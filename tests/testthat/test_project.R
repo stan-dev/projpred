@@ -609,3 +609,73 @@ test_that("formula() of a `projection` gives the formula of the submodel fits", 
     expect_identical(fml[[3]], fml_divmin[[3]], info = tstsetup)
   }
 })
+
+test_that("formula() of a `vsel` uses the first `nterms` ranked terms", {
+  fml_ref <- y ~ x1 + x2 + s(x1) + (x1 | g)
+  vs <- structure(
+    list(predictor_ranking = c("x1", "(1 | g)", "s(x1)", "(x1 | g)", "x2"),
+         refmodel = list(formula = fml_ref)),
+    class = "vsel"
+  )
+  expect_equal(formula(vs, nterms = 0), y ~ 1)
+  expect_equal(formula(vs, nterms = 1), y ~ x1)
+  expect_equal(formula(vs, nterms = 2L), y ~ x1 + (1 | g))
+  expect_equal(formula(vs, nterms = 3), y ~ s(x1) + (1 | g))
+  expect_equal(formula(vs, nterms = 5), y ~ x2 + s(x1) + (x1 | g))
+  expect_identical(environment(formula(vs, nterms = 1)), environment(fml_ref))
+  expect_error(formula(vs, nterms = 6), "larger than the number of terms")
+  for (nterms_wrong in list(1:2, -1, 1.5, NA, NA_real_, Inf, "2")) {
+    expect_error(formula(vs, nterms = nterms_wrong),
+                 "single non-negative whole number",
+                 info = deparse(nterms_wrong))
+  }
+  # `nterms = NULL`: the size of suggest_size(), at most the ranking length:
+  with_mocked_bindings(
+    expect_equal(formula(vs), formula(vs, nterms = 2)),
+    suggest_size = function(...) 2
+  )
+  with_mocked_bindings(
+    expect_equal(formula(vs), formula(vs, nterms = 5)),
+    suggest_size = function(...) 9
+  )
+  with_mocked_bindings(
+    expect_error(formula(vs), "Could not suggest a submodel size"),
+    suggest_size = function(...) NA
+  )
+})
+
+# Checks that formula() of the `vsel` objects `vsels` gives the formulas of
+# the projections `prjs` (made by project() with the arguments `args_prj`):
+expect_formula_vsel <- function(prjs, args_prj, vsels) {
+  for (tstsetup in names(prjs)) {
+    nterms_crr <- args_prj[[tstsetup]]$nterms
+    vs <- vsels[[args_prj[[tstsetup]]$tstsetup_vsel]]
+    if (length(nterms_crr) <= 1) {
+      # (`nterms = NULL`: the size of suggest_size(), as in project())
+      expect_equal(formula(vs, nterms = nterms_crr), formula(prjs[[tstsetup]]),
+                   info = tstsetup)
+    } else {
+      # A list of projections, one per element of `nterms`:
+      for (i in seq_along(nterms_crr)) {
+        expect_equal(formula(vs, nterms = nterms_crr[i]),
+                     formula(prjs[[tstsetup]][[i]]), info = tstsetup)
+      }
+    }
+  }
+}
+
+test_that(paste(
+  "formula() of a `vsel` from varsel() gives the formula of the projection",
+  "of that size, without a projection"
+), {
+  skip_if_not(run_vs)
+  expect_formula_vsel(prjs_vs, args_prj_vs, vss)
+})
+
+test_that(paste(
+  "formula() of a `vsel` from cv_varsel() gives the formula of the projection",
+  "of that size, without a projection"
+), {
+  skip_if_not(run_cvvs)
+  expect_formula_vsel(prjs_cvvs, args_prj_cvvs, cvvss)
+})

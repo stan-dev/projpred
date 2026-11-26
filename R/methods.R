@@ -2994,20 +2994,29 @@ predictor_terms.projection <- function(object, ...) {
   return(object[["predictor_terms"]])
 }
 
-#' Formula of the submodel of a [project()] run
+#' Formula of a submodel
 #'
 #' For a `projection` object (returned by [project()]), this method gives the
-#' formula of the submodel of the projection. The formula has the form that
-#' \pkg{projpred} uses for the submodel fits. Use it, for example, to set up the
-#' submodel in another package. For a `list` of `projection` objects, use
-#' [lapply()].
+#' formula of the submodel of the projection. For a `vsel` object (returned by
+#' [varsel()] or [cv_varsel()]), it gives the formula of the submodel of a given
+#' size, without a projection. The formula has the form that \pkg{projpred}
+#' uses for the submodel fits. Use it, for example, to set up the submodel in
+#' another package. For a `list` of `projection` objects, use [lapply()].
 #'
-#' @param x An object of class `projection` (returned by [project()]).
+#' @param x An object of class `projection` (returned by [project()]) or `vsel`
+#'   (returned by [varsel()] or [cv_varsel()]).
+#' @param nterms Only for a `vsel` object: a single number, the submodel size
+#'   (number of predictor terms, not counting the intercept). The submodel has
+#'   the first `nterms` terms of the full-data predictor ranking (see
+#'   [ranking()]), as in [project()] with argument `nterms`. If `NULL`, the
+#'   size that [suggest_size()] suggests with its default arguments, at most
+#'   the length of the ranking (as in [project()]). For several sizes, use
+#'   `lapply(sizes, function(k) formula(x, nterms = k))`.
 #' @param ... Currently ignored.
 #'
-#' @details The right-hand side has an intercept and the predictor terms of `x`
-#'   (see [predictor_terms()]), with two changes that \pkg{projpred} applies to
-#'   its submodel fits:
+#' @details The right-hand side has an intercept and the predictor terms of
+#'   the submodel (for a `projection` object, see [predictor_terms()]), with
+#'   two changes that \pkg{projpred} applies to its submodel fits:
 #'   * The group-level terms of one grouping factor are merged into one term.
 #'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
 #'   * A linear main-effect term is dropped if the submodel also has a smooth
@@ -3039,10 +3048,13 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #'   The environment of the formula is that of the reference model formula.
 #'
-#'   With `refit_prj = FALSE` in [project()], the submodel fits come from the
-#'   search. After an L1 search, these fits are the L1-penalized fits of the
-#'   search path. A fit of this formula in another package gives other
-#'   coefficients.
+#'   For a `vsel` object, the formula is that of `project(x, nterms = nterms)`,
+#'   for both values of argument `refit_prj` of [project()].
+#'
+#'   For a `projection` object: with `refit_prj = FALSE` in [project()], the
+#'   submodel fits come from the search. After an L1 search, these fits are
+#'   the L1-penalized fits of the search path. A fit of this formula in another
+#'   package gives other coefficients.
 #'
 #' @return A [`formula`].
 #'
@@ -3067,10 +3079,39 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #' @export
 formula.projection <- function(x, ...) {
-  return(flatten_formula(
-    make_formula(predictor_terms(x), formula = x[["refmodel"]][["formula"]]),
-    duplicates = FALSE
-  ))
+  return(submodl_formula(predictor_terms(x), x[["refmodel"]][["formula"]]))
+}
+
+#' @rdname formula.projection
+#' @export
+formula.vsel <- function(x, nterms = NULL, ...) {
+  rk <- x[["predictor_ranking"]]
+  if (is.null(nterms)) {
+    sgg_size <- try(suggest_size(x, warnings = FALSE), silent = TRUE)
+    if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
+        is.na(sgg_size)) {
+      stop("Could not suggest a submodel size automatically; please specify ",
+           "`nterms`.")
+    }
+    nterms <- min(sgg_size, length(rk))
+  }
+  if (!is.numeric(nterms) || length(nterms) != 1 || !is.finite(nterms) ||
+      nterms < 0 || !is_wholenumber(nterms)) {
+    stop("Argument `nterms` must be a single non-negative whole number.")
+  }
+  if (nterms > length(rk)) {
+    stop("Argument `nterms` (", nterms, ") is larger than the number of ",
+         "terms in the predictor ranking (", length(rk), ").")
+  }
+  return(submodl_formula(rk[seq_len(nterms)], x[["refmodel"]][["formula"]]))
+}
+
+# The formula of the submodel with the predictor terms `prd_trms`, in the form
+# of the submodel fits (see formula.projection()), with the left-hand side and
+# the environment of the reference model formula `fml_ref`.
+submodl_formula <- function(prd_trms, fml_ref) {
+  return(flatten_formula(make_formula(prd_trms, formula = fml_ref),
+                         duplicates = FALSE))
 }
 
 #' Predictor ranking(s)

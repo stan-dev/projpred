@@ -2,29 +2,42 @@
 % Please edit documentation in R/methods.R
 \name{formula.projection}
 \alias{formula.projection}
-\title{Formula of the submodel of a \code{\link[=project]{project()}} run}
+\alias{formula.vsel}
+\title{Formula of a submodel}
 \usage{
 \method{formula}{projection}(x, ...)
+
+\method{formula}{vsel}(x, nterms = NULL, ...)
 }
 \arguments{
-\item{x}{An object of class \code{projection} (returned by \code{\link[=project]{project()}}).}
+\item{x}{An object of class \code{projection} (returned by \code{\link[=project]{project()}}) or \code{vsel}
+(returned by \code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}).}
 
 \item{...}{Currently ignored.}
+
+\item{nterms}{Only for a \code{vsel} object: a single number, the submodel size
+(number of predictor terms, not counting the intercept). The submodel has
+the first \code{nterms} terms of the full-data predictor ranking (see
+\code{\link[=ranking]{ranking()}}), as in \code{\link[=project]{project()}} with argument \code{nterms}. If \code{NULL}, the
+size that \code{\link[=suggest_size]{suggest_size()}} suggests with its default arguments, at most
+the length of the ranking (as in \code{\link[=project]{project()}}). For several sizes, use
+\code{lapply(sizes, function(k) formula(x, nterms = k))}.}
 }
 \value{
 A \code{\link{formula}}.
 }
 \description{
 For a \code{projection} object (returned by \code{\link[=project]{project()}}), this method gives the
-formula of the submodel of the projection. The formula has the form that
-\pkg{projpred} uses for the submodel fits. Use it, for example, to set up the
-submodel in another package. For a \code{list} of \code{projection} objects, use
-\code{\link[=lapply]{lapply()}}.
+formula of the submodel of the projection. For a \code{vsel} object (returned by
+\code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}), it gives the formula of the submodel of a given
+size, without a projection. The formula has the form that \pkg{projpred}
+uses for the submodel fits. Use it, for example, to set up the submodel in
+another package. For a \code{list} of \code{projection} objects, use \code{\link[=lapply]{lapply()}}.
 }
 \details{
-The right-hand side has an intercept and the predictor terms of \code{x}
-(see \code{\link[=predictor_terms]{predictor_terms()}}), with two changes that \pkg{projpred} applies to
-its submodel fits:
+The right-hand side has an intercept and the predictor terms of
+the submodel (for a \code{projection} object, see \code{\link[=predictor_terms]{predictor_terms()}}), with
+two changes that \pkg{projpred} applies to its submodel fits:
 \itemize{
 \item The group-level terms of one grouping factor are merged into one term.
 For example, \code{(1 | g) + (x1 | g)} becomes \code{(x1 | g)}.
@@ -60,10 +73,13 @@ another package, add the offsets there.
 
 The environment of the formula is that of the reference model formula.
 
-With \code{refit_prj = FALSE} in \code{\link[=project]{project()}}, the submodel fits come from the
-search. After an L1 search, these fits are the L1-penalized fits of the
-search path. A fit of this formula in another package gives other
-coefficients.
+For a \code{vsel} object, the formula is that of \code{project(x, nterms = nterms)},
+for both values of argument \code{refit_prj} of \code{\link[=project]{project()}}.
+
+For a \code{projection} object: with \code{refit_prj = FALSE} in \code{\link[=project]{project()}}, the
+submodel fits come from the search. After an L1 search, these fits are
+the L1-penalized fits of the search path. A fit of this formula in another
+package gives other coefficients.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}
