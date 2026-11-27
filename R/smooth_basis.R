@@ -1,7 +1,8 @@
 # Projected draws of smooth terms in the basis of the reference model fit
 # ------------------------------------------------------------------------
 #
-# The additive submodels are mgcv::gam() fits in the basis of mgcv. brms and
+# The additive submodels are fits on the fixed basis of divmin_smooth() or
+# mgcv::gam() fits, both in bases of mgcv. brms and
 # rstanarm use other bases for the same smooth terms: brms uses
 # mgcv::smoothCon(absorb.cons = TRUE, modCon = 3, diagonal.penalty = TRUE) and
 # mgcv::smooth2random(type = 2) (parameters `bs_*`, `s_*`, `sds_*`), rstanarm
@@ -30,6 +31,10 @@
 #    model exactly), the SD is not identified and is `NA`. A smoothing
 #    parameter equal to attribute `projpred_sp_zero` of the fit gives an SD of
 #    0 for each block that its penalty acts on.
+# For the fits on the fixed basis, step 3 is not used: the SD of a block is the
+# root mean square of the coefficients of the block in the target basis, in
+# each draw (smooth_sds_coef()). One smoothing parameter serves all draws
+# there, so an SD from it would not vary over the draws.
 
 # brms's default renaming of special characters in parameter names. Copied over
 # from brms::rename() (brms 2.23.0) with the default `pattern` and
@@ -137,24 +142,31 @@ smooth_key <- function(sm, nm_scheme) {
 }
 
 # Replace the columns of the smooth terms in `res` (the output of
-# get_subparams() for the `gam` fits `fits`, one row per fit) by the
-# parameters in the basis of the reference model fit. Each smooth term for
-# which this is not possible keeps its columns in the basis of mgcv::gam(),
-# with a warning. `refmodel` is the reference model object. `warn_no_basis`:
-# give a warning if the reference model fit does not give the bases.
+# get_subparams() for the fits `fits`, one row per fit; `gam` fits or fits on
+# the fixed basis of divmin_smooth()) by the parameters in the basis of the
+# reference model fit. Each smooth term for which this is not possible keeps
+# its columns in the basis of the submodel fit, with a warning. `refmodel` is
+# the reference model object. `warn_no_basis`: give a warning if the
+# reference model fit does not give the bases.
 smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
-  fit_1 <- fits[[1]]
-  if (!length(fit_1$smooth)) {
-    return(res)
-  }
-  warn_mgcv_basis <- function(reason) {
+  is_fixed <- inherits(fits[[1]], "subfit_smooth")
+  basis_txt <- if (is_fixed) "the fixed basis of projpred" else "mgcv::gam()"
+  warn_sub_basis <- function(reason) {
     warning(reason, " The columns of the smooth terms are the coefficients ",
-            "in the basis of mgcv::gam().", call. = FALSE)
+            "in the basis of ", basis_txt, ".", call. = FALSE)
+  }
+  n_sm <- if (is_fixed) {
+    length(fits[[1]]$design$smooths)
+  } else {
+    length(fits[[1]]$smooth)
+  }
+  if (!n_sm) {
+    return(res)
   }
   targets <- smooth_targets(refmodel$fit, nm_scheme)
   if (is.null(targets)) {
     if (warn_no_basis) {
-      warn_mgcv_basis(paste0(
+      warn_sub_basis(paste0(
         "The reference model fit does not give the bases of the smooth terms ",
         "for `nm_scheme = \"", nm_scheme, "\"`."
       ))
@@ -162,33 +174,26 @@ smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
     return(res)
   }
   data <- refmodel$fetch_data()
-  if (!all(vapply(fits, function(fit) {
-    NROW(fit$model) == nrow(data)
-  }, logical(1))) ||
-      !all(vapply(targets, function(tgt) {
-        nrow(tgt$B) == nrow(data)
-      }, logical(1)))) {
-    warn_mgcv_basis(paste(
+  if (!all(vapply(targets, function(tgt) {
+    nrow(tgt$B) == nrow(data)
+  }, logical(1)))) {
+    warn_sub_basis(paste(
       "The submodel fits or the reference model fit do not have the",
       "observations of the reference model data."
     ))
-    return(res)
-  }
-  if (!all(vapply(fits, gam_same_smooths, logical(1), fit_ref = fit_1))) {
-    warn_mgcv_basis("The submodel fits of the projected draws differ.")
     return(res)
   }
   # The data of some reference model fits (for example rstanarm::stan_gamm4()
   # with argument `random`) is a model frame; predict.gam() would then require
   # the response of the submodel fit in it:
   attr(data, "terms") <- NULL
-  setup <- gam_setup_for_basis(fit_1, data)
-  lp_mat <- tryCatch(
-    stats::predict(fit_1, newdata = data, type = "lpmatrix"),
-    error = function(e) NULL
-  )
-  if (is.null(setup) || is.null(lp_mat)) {
-    warn_mgcv_basis("The setup of the submodel fit could not be rebuilt.")
+  info <- if (is_fixed) {
+    smooth_info_fixed(fits, data)
+  } else {
+    smooth_info_gam(fits, data)
+  }
+  if (is.character(info)) {
+    warn_sub_basis(info)
     return(res)
   }
   coefs <- do.call(cbind, lapply(fits, stats::coef))
@@ -202,28 +207,29 @@ smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
   # in `res`:
   new_cols <- list()
   drop_nms <- character()
-  for (j in seq_along(fit_1$smooth)) {
-    sm <- fit_1$smooth[[j]]
-    tgt <- targets[[smooth_key(sm, nm_scheme)]]
-    idxs <- sm$first.para:sm$last.para
-    res_nms <- colnames(res)[match(names(stats::coef(fit_1))[idxs],
+  for (j in seq_len(n_sm)) {
+    lab <- info$labels[j]
+    tgt <- targets[[smooth_key(list(label = lab), nm_scheme)]]
+    idxs <- info$idxs[[j]]
+    res_nms <- colnames(res)[match(names(stats::coef(fits[[1]]))[idxs],
                                    res_coef_nms)]
     mapped <- NULL
     if (!is.null(tgt) && !anyNA(res_nms) && icpt_nm %in% colnames(res)) {
       mapped <- smooth_map(
-        lp_j = lp_mat[, idxs, drop = FALSE] %*% coefs[idxs, , drop = FALSE],
-        tgt = tgt, setup = setup, j = j, fits = fits
+        lp_j = info$lp_mat[, idxs, drop = FALSE] %*%
+          coefs[idxs, , drop = FALSE],
+        tgt = tgt, sd_fun = info$sd_fun(j)
       )
     }
     if (is.null(mapped)) {
-      warning("The smooth term `", sm$label, "` of the submodel does not ",
+      warning("The smooth term `", lab, "` of the submodel does not ",
               "match a smooth term of the reference model fit. Its columns ",
-              "are the coefficients in the basis of mgcv::gam().",
+              "are the coefficients in the basis of ", basis_txt, ".",
               call. = FALSE)
       next
     }
     if (!is.null(mapped$sd_problem)) {
-      warning("The smooth term `", sm$label, "` of the submodel ",
+      warning("The smooth term `", lab, "` of the submodel ",
               mapped$sd_problem, call. = FALSE)
     }
     res[, icpt_nm] <- res[, icpt_nm] + mapped$icpt
@@ -245,6 +251,84 @@ smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
   out <- do.call(cbind, out)
   rownames(out) <- rownames(res)
   return(out)
+}
+
+# For smooth_to_ref_basis(): the labels of the smooth terms of the `gam` fits
+# `fits`, the positions `idxs` of their coefficients, the model matrix
+# `lp_mat` of the fits for the reference model data `data`, and `sd_fun(j)`,
+# which gives the function of smooth_map() for the SD columns of term `j`.
+# Returns the reason (a string) if this is not possible.
+smooth_info_gam <- function(fits, data) {
+  fit_1 <- fits[[1]]
+  if (!all(vapply(fits, function(fit) {
+    NROW(fit$model) == nrow(data)
+  }, logical(1)))) {
+    return(paste(
+      "The submodel fits or the reference model fit do not have the",
+      "observations of the reference model data."
+    ))
+  }
+  if (!all(vapply(fits, gam_same_smooths, logical(1), fit_ref = fit_1))) {
+    return("The submodel fits of the projected draws differ.")
+  }
+  setup <- gam_setup_for_basis(fit_1, data)
+  lp_mat <- tryCatch(
+    stats::predict(fit_1, newdata = data, type = "lpmatrix"),
+    error = function(e) NULL
+  )
+  if (is.null(setup) || is.null(lp_mat)) {
+    return("The setup of the submodel fit could not be rebuilt.")
+  }
+  list(
+    labels = vapply(fit_1$smooth, `[[`, character(1), "label"),
+    idxs = lapply(fit_1$smooth, function(sm) sm$first.para:sm$last.para),
+    lp_mat = lp_mat,
+    sd_fun = function(j) {
+      function(qr_B1, tgt, tol) {
+        smooth_sds(setup, j = j, fits = fits, qr_B1 = qr_B1, tgt = tgt,
+                   tol = tol)
+      }
+    }
+  )
+}
+
+# As smooth_info_gam(), for the fits on the fixed basis of divmin_smooth().
+# The SD of a block of the target basis is the root mean square of the
+# coefficients of the block in each draw (see smooth_sds_coef()).
+smooth_info_fixed <- function(fits, data) {
+  des <- fits[[1]]$design
+  if (!all(vapply(fits, function(fit) identical(fit$design, des),
+                  logical(1)))) {
+    return("The submodel fits of the projected draws differ.")
+  }
+  lp_mat <- tryCatch(smooth_design_x(des, data), error = function(e) NULL)
+  if (is.null(lp_mat) || nrow(lp_mat) != nrow(data)) {
+    return("The basis of the submodel fit could not be rebuilt.")
+  }
+  list(
+    labels = vapply(des$smooths, `[[`, character(1), "label"),
+    idxs = des$idxs,
+    lp_mat = lp_mat,
+    sd_fun = function(j) smooth_sds_coef
+  )
+}
+
+# The SD columns of a smooth term from its coefficients `cols` in the target
+# basis `tgt` (one row per draw): for each block with an SD parameter, the
+# root mean square of the coefficients of the block. In the target bases, the
+# coefficients of a block have the prior N(0, SD^2 I), so this is the SD that
+# the coefficients of the draw imply.
+smooth_sds_coef <- function(cols, tgt) {
+  blks <- sort(unique(tgt$blk[tgt$blk > 0L]))
+  if (!length(blks)) {
+    return(list(sds = NULL, problem = NULL))
+  }
+  sds <- vapply(blks, function(b) {
+    sqrt(rowMeans(cols[, tgt$blk == b, drop = FALSE]^2))
+  }, numeric(nrow(cols)))
+  sds <- matrix(sds, nrow = nrow(cols))
+  colnames(sds) <- tgt$sd_nms[blks]
+  return(list(sds = sds, problem = NULL))
 }
 
 # Whether the `gam` fit `fit` has the same smooth terms and coefficients as the
@@ -279,14 +363,14 @@ gam_setup_for_basis <- function(fit, data) {
   return(setup)
 }
 
-# Map smooth term `j` of the `gam` fits `fits` into the target basis `tgt` (an
-# element of the output of smooth_targets()). `lp_j` is the linear predictor
-# of the term (one column per fit), `setup` the output of
-# gam_setup_for_basis(). Returns `NULL` if the bases do not match, else a list
-# with the intercept shifts `icpt` (one per fit), the new columns `cols` (one
-# row per fit) and `sd_problem` (`NULL` or the end of a warning message about
-# the SD columns).
-smooth_map <- function(lp_j, tgt, setup, j, fits, tol = 1e-8) {
+# Map a smooth term into the target basis `tgt` (an element of the output of
+# smooth_targets()). `lp_j` is the linear predictor of the term (one column
+# per fit). `sd_fun` gives the SD columns: a function of `qr_B1`, `tgt` and
+# `tol` (see smooth_sds()) or of `cols` and `tgt` (see smooth_sds_coef()).
+# Returns `NULL` if the bases do not match, else a list with the intercept
+# shifts `icpt` (one per fit), the new columns `cols` (one row per fit) and
+# `sd_problem` (`NULL` or the end of a warning message about the SD columns).
+smooth_map <- function(lp_j, tgt, sd_fun, tol = 1e-8) {
   B1 <- cbind(1, tgt$B)
   qr_B1 <- qr(B1)
   if (qr_B1$rank < ncol(B1)) {
@@ -298,8 +382,11 @@ smooth_map <- function(lp_j, tgt, setup, j, fits, tol = 1e-8) {
   theta <- qr.coef(qr_B1, lp_j)
   cols <- t(theta[-1, , drop = FALSE])
   colnames(cols) <- tgt$coef_nms
-  sd_out <- smooth_sds(setup, j = j, fits = fits, qr_B1 = qr_B1, tgt = tgt,
-                       tol = tol)
+  sd_out <- if ("cols" %in% names(formals(sd_fun))) {
+    sd_fun(cols = cols, tgt = tgt)
+  } else {
+    sd_fun(qr_B1 = qr_B1, tgt = tgt, tol = tol)
+  }
   if (!is.null(sd_out$sds)) {
     # Within the term, the SD columns come after the columns without an SD
     # (brms: `bs_*`) and before the other coefficients:

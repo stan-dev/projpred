@@ -35,9 +35,12 @@ muffle_refmodel_warnings <- function(expr) {
 
 # A projection with the custom reference model of `fit`. `wcol`: the column of
 # the observation weights (or `NULL`). `data`: the reference model data.
+# `fixed_basis`: the value of option `projpred.smooth_fixed_basis` (`FALSE`:
+# the fits of mgcv::gam()).
 prj_sb <- function(fit, fml, predictor_terms, family = gaussian(),
                    eta_draws = eta_draws_sb, wcol = NULL, data = dat_sb,
-                   ...) {
+                   fixed_basis = FALSE, ...) {
+  withr::local_options(projpred.smooth_fixed_basis = fixed_basis)
   resp <- as.character(fml[[2]])
   refm <- muffle_refmodel_warnings(init_refmodel(
     fit, data = data, formula = fml, family = family,
@@ -205,6 +208,68 @@ test_that("as.matrix.projection() gives smooth terms in the brms basis", {
   expect_warning(m_r <- as.matrix(prj, nm_scheme = "rstanarm"),
                  "does not give the bases of the smooth terms")
   expect_all_true_tst(c("s(x).1", "t2(z,w).1") %in% colnames(m_r))
+})
+
+# Checks the SD columns of the fits on the fixed basis: for each SD block,
+# the root mean square of the coefficients of the block in each draw.
+expect_sds_coef <- function(m, blocks, info) {
+  for (sd_nm in names(blocks)) {
+    expect_equal(unname(m[, sd_nm]),
+                 sqrt(rowMeans(m[, blocks[[sd_nm]], drop = FALSE]^2)),
+                 tolerance = 1e-12, info = paste(info, sd_nm))
+  }
+  expect_false(anyNA(m[, names(blocks)]), info = info)
+}
+
+test_that(paste(
+  "as.matrix.projection() gives the fits on the fixed basis in the brms and",
+  "the rstanarm basis, with SDs from the coefficients"
+), {
+  skip_if_not_installed("brms")
+  fml <- y ~ s(x) + t2(z, w) + v
+  fit <- brmsfit_sb(fml)
+  X_sm <- brms_basis_sb(fit)
+  X_par <- cbind(b_Intercept = 1, b_v = dat_sb$v)
+  blocks <- brms_blocks_sb(X_sm)
+  for (trms in list(c("s(x)", "t2(z, w)", "v"), c("s(x)", "v"))) {
+    info <- paste("brms,", paste(trms, collapse = " + "))
+    prj <- prj_sb(fit, fml, trms, wcol = "wt", ndraws = ndr_sb,
+                  fixed_basis = TRUE)
+    expect_s3_class(prj$outdmin[[1]], "subfit_smooth")
+    expect_warning(m <- as.matrix(prj), NA, info = info)
+    blk <- blocks[names(blocks) %in% colnames(m)]
+    expect_length(blk, if (length(trms) == 3) 4 else 1)
+    expect_lp_rebuilt(m, prj, X_par, X_sm, info = info)
+    expect_sds_coef(m, blk, info = info)
+    # The SDs vary over the draws:
+    expect_gt(sd(m[, names(blk)[1]]), 0)
+  }
+
+  fit_r <- stanreg_sb(fml)
+  X <- fit_r$x
+  prj_r <- prj_sb(fit_r, fml, c("s(x)", "t2(z, w)", "v"), ndraws = ndr_sb,
+                  fixed_basis = TRUE)
+  expect_warning(m_r <- as.matrix(prj_r), NA)
+  # All blocks of the reference model fit get an SD column, also the null
+  # spaces (unlike the fits of mgcv::gam(), which do not penalize them):
+  sd_nms <- paste0("smooth_sd[", names(fit_r$jam$sp), "]")
+  expect_setequal(colnames(m_r), c(colnames(X), sd_nms, "sigma"))
+  X_par_r <- X[, c("(Intercept)", "v")]
+  expect_lp_rebuilt(m_r, prj_r, X_par_r,
+                    X[, setdiff(colnames(X), colnames(X_par_r))],
+                    info = "rstanarm")
+  blocks_r <- list()
+  sp_i <- 0L
+  for (sm in fit_r$jam$smooth) {
+    col_i <- sm$first.para - 1L
+    for (r in sm$rank) {
+      sp_i <- sp_i + 1L
+      blocks_r[[paste0("smooth_sd[", names(fit_r$jam$sp)[sp_i], "]")]] <-
+        colnames(X)[col_i + seq_len(r)]
+      col_i <- col_i + r
+    }
+  }
+  expect_sds_coef(m_r, blocks_r[sd_nms], info = "rstanarm")
 })
 
 test_that(paste(

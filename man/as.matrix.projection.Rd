@@ -55,7 +55,8 @@ therefore also their names) slightly differ from those in the \pkg{brms}
 reference model fit (see section "Augmented-data projection" in
 \code{\link[=extend_family]{extend_family()}}'s documentation).
 
-For a submodel with smooth terms (fitted with \code{\link[mgcv:gam]{mgcv::gam()}}), the columns
+For a submodel with smooth terms (fitted on the fixed basis of global
+option \code{projpred.smooth_fixed_basis} or with \code{\link[mgcv:gam]{mgcv::gam()}}), the columns
 of the smooth terms use the basis and the parameter names of the
 reference model fit if the fit gives them: a \pkg{brms} fit with
 \code{nm_scheme = "brms"} (columns \verb{bs_<label>_<k>}, \verb{sds_<label>_<k>} and
@@ -65,8 +66,13 @@ goes into the intercept. The SD columns come from the smoothing parameters
 and the scale of each \code{gam()} fit (by default, \code{gam()} estimates the
 smoothing parameters with GCV, or with UBRE for a known scale), as in the
 mixed-model form of the smooth term, so they are point estimates for each
-projected draw. Otherwise, the columns of the smooth terms are the
-coefficients in the basis of \code{gam()}.
+projected draw. For the fits on the fixed basis, one smoothing parameter
+serves all projected draws, so the SD of a block of coefficients is the
+root mean square of the coefficients of the block in each projected draw
+(in the basis of the reference model fit, where the coefficients of a
+block have the prior N(0, SD^2)); these fits also give the SDs of the
+null spaces of \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}. Otherwise, the columns of the
+smooth terms are the coefficients in the basis of the submodel fit.
 
 For a submodel with smooth and group-level terms (fitted with
 \code{\link[gamm4:gamm4]{gamm4::gamm4()}}), the columns of the smooth terms are as for a \code{gam()}
