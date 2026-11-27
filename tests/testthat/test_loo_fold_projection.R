@@ -222,6 +222,7 @@ test_that(paste(
   # The fits on the fixed basis recode the lost level in the same way, also
   # with sum contrasts:
   options(projpred.smooth_fixed_basis = TRUE)
+  prd_fixed <- list()
   for (dat_crr in list(dat, dat_sum)) {
     fits_fixed <- divmin_w0(fmls$gam, data = dat_crr)
     expect_s3_class(fits_fixed[[1]], "subfit_smooth")
@@ -231,7 +232,11 @@ test_that(paste(
       strip_contrasts(dat_crr), attr(fits_fixed, "projpred_lost_lvls")
     ))
     expect_equal(prd, subprd(fits_fixed, dat_ref), tolerance = 1e-12)
+    prd_fixed <- c(prd_fixed, list(prd))
   }
+  # Without the lost level, the contrasts are those of the default; the fits
+  # differ only by the ridge (which depends on the coding of the columns):
+  expect_equal(prd_fixed[[2]], prd_fixed[[1]], tolerance = 1e-4)
   options(projpred.smooth_fixed_basis = FALSE)
   # Augmented-data projection (rows: the observations within the response
   # categories):

@@ -108,10 +108,23 @@ smooth_design <- function(formula, data) {
 # The model matrix (with the intercept column) of the design `des` (see
 # smooth_design()) for `newdata`.
 smooth_design_x <- function(des, newdata) {
-  mf <- stats::model.frame(des$tt, data = newdata, xlev = des$xlev)
+  # A missing value in a predictor gives a row of `NA` (as predict.gam()):
+  mf <- stats::model.frame(des$tt, data = newdata, xlev = des$xlev,
+                           na.action = stats::na.pass)
   x_par <- stats::model.matrix(des$tt, data = mf,
                                contrasts.arg = des$contrasts)
-  x_sm <- lapply(des$smooths, mgcv::PredictMat, data = newdata)
+  if (nrow(x_par) != nrow(newdata)) {
+    stop("Internal error: the model matrix of the submodel has other rows ",
+         "than the data. Please notify the package maintainer.")
+  }
+  x_sm <- Map(function(sm, idx) {
+    x_j <- matrix(NA_real_, nrow(newdata), length(idx))
+    ok <- stats::complete.cases(newdata[sm$term])
+    if (any(ok)) {
+      x_j[ok, ] <- mgcv::PredictMat(sm, data = newdata[ok, , drop = FALSE])
+    }
+    x_j
+  }, des$smooths, des$idxs)
   x <- cbind(x_par, do.call(cbind, x_sm))
   colnames(x) <- des$coef_nms
   return(x)
@@ -136,7 +149,8 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE) {
   # observation): as in the fits of mgcv::gam() (see data_without_weight0()),
   # these rows get a level of the other rows, and the predictions recode the
   # lost levels (see recode_lost_levels()). The rows stay in the data, so that
-  # the smooth bases are those of all rows.
+  # the smooth bases are those of all rows (a factor inside a smooth term,
+  # which projpred does not accept, would lose a basis column).
   lost_lvls <- NULL
   if (any(w == 0)) {
     lost_lvls <- lost_levels(data, keep = w != 0, formula = formulas[[1]])

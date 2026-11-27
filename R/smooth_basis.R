@@ -284,7 +284,7 @@ smooth_info_gam <- function(fits, data) {
     idxs = lapply(fit_1$smooth, function(sm) sm$first.para:sm$last.para),
     lp_mat = lp_mat,
     sd_fun = function(j) {
-      function(qr_B1, tgt, tol) {
+      function(cols, qr_B1, tgt, tol) {
         smooth_sds(setup, j = j, fits = fits, qr_B1 = qr_B1, tgt = tgt,
                    tol = tol)
       }
@@ -318,7 +318,7 @@ smooth_info_fixed <- function(fits, data) {
 # root mean square of the coefficients of the block. In the target bases, the
 # coefficients of a block have the prior N(0, SD^2 I), so this is the SD that
 # the coefficients of the draw imply.
-smooth_sds_coef <- function(cols, tgt) {
+smooth_sds_coef <- function(cols, qr_B1, tgt, tol) {
   blks <- sort(unique(tgt$blk[tgt$blk > 0L]))
   if (!length(blks)) {
     return(list(sds = NULL, problem = NULL))
@@ -365,8 +365,8 @@ gam_setup_for_basis <- function(fit, data) {
 
 # Map a smooth term into the target basis `tgt` (an element of the output of
 # smooth_targets()). `lp_j` is the linear predictor of the term (one column
-# per fit). `sd_fun` gives the SD columns: a function of `qr_B1`, `tgt` and
-# `tol` (see smooth_sds()) or of `cols` and `tgt` (see smooth_sds_coef()).
+# per fit). `sd_fun(cols, qr_B1, tgt, tol)` gives the SD columns (see
+# smooth_sds() and smooth_sds_coef()).
 # Returns `NULL` if the bases do not match, else a list with the intercept
 # shifts `icpt` (one per fit), the new columns `cols` (one row per fit) and
 # `sd_problem` (`NULL` or the end of a warning message about the SD columns).
@@ -382,11 +382,7 @@ smooth_map <- function(lp_j, tgt, sd_fun, tol = 1e-8) {
   theta <- qr.coef(qr_B1, lp_j)
   cols <- t(theta[-1, , drop = FALSE])
   colnames(cols) <- tgt$coef_nms
-  sd_out <- if ("cols" %in% names(formals(sd_fun))) {
-    sd_fun(cols = cols, tgt = tgt)
-  } else {
-    sd_fun(qr_B1 = qr_B1, tgt = tgt, tol = tol)
-  }
+  sd_out <- sd_fun(cols = cols, qr_B1 = qr_B1, tgt = tgt, tol = tol)
   if (!is.null(sd_out$sds)) {
     # Within the term, the SD columns come after the columns without an SD
     # (brms: `bs_*`) and before the other coefficients:

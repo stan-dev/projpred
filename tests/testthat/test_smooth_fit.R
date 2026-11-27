@@ -167,6 +167,13 @@ test_that(paste(
   rows <- c(3, 7, 20)
   expect_equal(subprd(fits, dat[rows, ]), subprd(fits, dat)[rows, ],
                tolerance = 1e-10)
+  # A missing predictor value gives a row of `NA` (as predict.gam()):
+  nd <- dat[rows, ]
+  nd$x1[1] <- NA
+  nd$z[2] <- NA
+  prd <- subprd(fits, nd)
+  expect_true(all(is.na(prd[1:2, ])))
+  expect_equal(prd[3, ], subprd(fits, dat)[rows[3], ], tolerance = 1e-10)
 })
 
 test_that(paste(

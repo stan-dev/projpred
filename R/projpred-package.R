@@ -141,14 +141,15 @@
 #' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
 #' global option `projpred.smooth_fixed_basis` in section "Global options"),
 #' for all projected draws at once (class `subfit_smooth`; argument `regul`
-#' as for the GLM submodels, at least `1e-6`).
+#' as for the GLM submodels). A `regul` below `1e-6` or a missing value in
+#' the projected responses gives fits of [mgcv::gam()] instead.
 #' * Other submodels without multilevel but additive terms: [mgcv::gam()] (the
 #' returned object inherits from class `gam`). \pkg{projpred} uses the
-#' default `method` of [mgcv::gam()]. For the [poisson()] family, the responses of the
-#' traditional projection are not integers. Then [mgcv::gam()] with
-#' `method = "REML"` or `method = "ML"` stops with an error. Such a `method`
-#' can come from `...` or (\pkg{mgcv} >= 1.9-5) from global option
-#' `mgcv.gam.method`.
+#' default `method` of [mgcv::gam()]. For the [poisson()] family, the
+#' responses of the traditional projection are not integers. Then
+#' [mgcv::gam()] with `method = "REML"` or `method = "ML"` stops with an
+#' error. Such a `method` can come from `...` or (\pkg{mgcv} >= 1.9-5) from
+#' global option `mgcv.gam.method`.
 #' * Submodel with multilevel and additive terms: [gamm4::gamm4()] (within
 #' \pkg{projpred}, the returned object inherits from class `gamm4`). For the
 #' [binomial()] and the [poisson()] family, \pkg{projpred} passes the same
