@@ -383,6 +383,15 @@
 #' the latent projection) from cross-products of the model matrix (default
 #' `TRUE`). With `FALSE`, \pkg{projpred} projects onto each candidate submodel
 #' draw by draw. The cross-products are used only with a positive `regul`.
+#' * `projpred.search_smooth_basis`: A single logical value indicating
+#' whether the forward search for Gaussian submodels with the identity link
+#' (including the latent projection) and without multilevel terms ranks smooth
+#' terms by least-squares fits on a fixed basis (default `TRUE`). The basis of
+#' each smooth term comes from [mgcv::smoothCon()] for the data of the
+#' reference model, and the search uses the cross-products of option
+#' `projpred.search_gauss_crossprod`. The submodel fits of the performance
+#' evaluation and of [project()] come from [mgcv::gam()] in both cases. With
+#' `FALSE`, the search fits each candidate submodel with [mgcv::gam()].
 #' * `projpred.categ_mlvl_mblogit`: A single logical value indicating whether to
 #' fit the multilevel submodels of the augmented-data projection for the
 #' [brms::categorical()] family with [mclogit::mblogit()] (`TRUE`) or with

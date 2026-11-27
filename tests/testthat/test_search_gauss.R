@@ -803,3 +803,251 @@ test_that(paste(
     single_label_info = function(term_info) NULL
   ))
 })
+
+# A reference model with smooth terms. The draws come from the approximate
+# posterior of a mgcv::gam() fit (no Stan fit is necessary). `latent = TRUE`
+# gives a Bernoulli model for the latent projection.
+refm_search_smooth <- function(fml = y ~ s(x1) + s(x2) + x3 + f, n = 60,
+                               ndraws = 50, seed = 6284, latent = FALSE) {
+  set.seed(seed)
+  dat <- data.frame(x1 = runif(n), x2 = runif(n), x3 = rnorm(n),
+                    f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
+  eta <- sin(2 * pi * dat$x1) + 2 * (dat$x2 - 0.5)^2 + 0.3 * dat$x3 +
+    c(a = 0, b = 0.5, c = -0.5)[as.character(dat$f)]
+  if (latent) {
+    dat$y <- rbinom(n, 1, plogis(2 * eta))
+    fam <- binomial()
+  } else {
+    dat$y <- eta + rnorm(n, sd = 0.3)
+    fam <- gaussian()
+  }
+  # The fit only gives the draws, so its warnings are not relevant:
+  fit <- suppressWarnings(mgcv::gam(fml, data = dat, family = fam,
+                                    method = "REML"))
+  beta <- t(mgcv::rmvn(ndraws, coef(fit), vcov(fit)))
+  ref_predfun <- function(fit, newdata = NULL) {
+    lp <- if (is.null(newdata)) {
+      predict(fit, type = "lpmatrix")
+    } else {
+      predict(fit, newdata = newdata, type = "lpmatrix")
+    }
+    unname(lp %*% beta)
+  }
+  args <- list(fit, data = dat, formula = fml, family = fam,
+               ref_predfun = ref_predfun,
+               dis = rep(if (latent) 1 else sqrt(fit$sig2), ndraws))
+  if (latent) {
+    args <- c(args, list(latent = TRUE))
+  }
+  suppressWarnings(do.call(init_refmodel, args))
+}
+
+# The basis of mgcv::smoothCon() for the smooth term `lab` (a string).
+smooth_con_x <- function(lab, dat) {
+  spec <- eval(str2lang(lab), list(s = mgcv::s, t2 = mgcv::t2))
+  mgcv::smoothCon(spec, data = dat, absorb.cons = TRUE)[[1]]$X
+}
+
+# Whether each smooth term comes after its linear terms in the ranking `rk`.
+# `needs` is a named list: the linear terms of each smooth term.
+smooth_after_linear <- function(rk, needs) {
+  all(vapply(names(needs), function(sm) {
+    all(match(needs[[sm]], rk) < match(sm, rk))
+  }, logical(1)))
+}
+
+# A forward search with weighted least-squares fits to the draws `mu` on the
+# columns `blocks` (a named list with the columns of each term; a smooth term
+# has the basis of mgcv::smoothCon()). A term enters after its terms in
+# `needs`.
+search_ls <- function(blocks, needs, mu, wdraws, wobs) {
+  rss <- function(trms) {
+    x <- do.call(cbind, c(list(rep(1, nrow(mu))), blocks[trms]))
+    sum(wdraws * colSums(qr.resid(qr(x * sqrt(wobs)), mu * sqrt(wobs))^2))
+  }
+  chosen <- character()
+  for (k in seq_along(blocks)) {
+    cands <- setdiff(names(blocks), chosen)
+    cands <- cands[vapply(cands, function(cand) {
+      all(needs[[cand]] %in% chosen)
+    }, logical(1))]
+    rss_cands <- vapply(cands, function(cand) rss(c(chosen, cand)),
+                        numeric(1))
+    chosen <- c(chosen, cands[which.min(rss_cands)])
+  }
+  return(chosen)
+}
+
+test_that(paste(
+  "smooth_search_basis() gives the basis terms, and `NULL` in the cases",
+  "without a fixed basis"
+), {
+  refm <- refm_search_smooth(y ~ s(x1) + t2(x2, x3) + f)
+  dat <- refm$fetch_data()
+  nms <- paste0("projpred_smooth_basis_", 1:2)
+  sb <- smooth_search_basis(
+    refm, c("1", "s(x1)", "t2(x2, x3)", "x1", "x2", "f")
+  )
+  expect_identical(sb$search_terms,
+                   c("1", paste("x1 +", nms[1]), paste("x2 +", nms[2]), "x1",
+                     "x2", "f"))
+  expect_identical(sb$map, setNames(c("s(x1)", "t2(x2, x3)"), nms))
+  expect_identical(sb$data[names(dat)], dat)
+  # With the intercept and the linear terms, the basis term spans the space
+  # of the mgcv basis, with the same number of columns:
+  expect_same_span <- function(x_1, x_2) {
+    expect_identical(ncol(x_1), ncol(x_2))
+    expect_lt(max(abs(qr.resid(qr(x_1), x_2))), 1e-8)
+    expect_lt(max(abs(qr.resid(qr(x_2), x_1))), 1e-8)
+  }
+  x_s <- smooth_con_x("s(x1)", dat)
+  expect_same_span(cbind(1, dat$x1, sb$data[[nms[1]]]), cbind(1, x_s))
+  x_t2 <- smooth_con_x("t2(x2, x3)", dat)
+  expect_same_span(cbind(1, dat$x2, sb$data[[nms[2]]]), cbind(1, x_t2))
+  sb_both <- smooth_search_basis(refm, c("1", "t2(x2, x3)", "x2", "x3"))
+  expect_identical(sb_both$search_terms,
+                   c("1", paste("x2 + x3 +", nms[1]), "x2", "x3"))
+  expect_same_span(cbind(1, dat$x2, dat$x3, sb_both$data[[nms[1]]]),
+                   cbind(1, x_t2))
+  # Without linear search terms of its variables, a smooth term gets the mgcv
+  # basis:
+  sb_full <- smooth_search_basis(refm, c("1", "s(x1)", "f"))
+  expect_identical(sb_full$search_terms, c("1", nms[1], "f"))
+  expect_equal(sb_full$data[[nms[1]]], unname(x_s))
+  # A search term with several terms, without a variable of a smooth term:
+  sb_multi <- smooth_search_basis(refm, c("1", "s(x1)", "x1", "x2 + x3"))
+  expect_identical(sb_multi$search_terms,
+                   c("1", paste("x1 +", nms[1]), "x1", "x2 + x3"))
+
+  expect_null(smooth_search_basis(refm, c("1", "x1", "f")))
+  expect_null(smooth_search_basis(refm, c("1", "x1 + s(x1)", "f")))
+  expect_null(smooth_search_basis(refm, c("1", "x1 + x2", "s(x1)", "f")))
+  refm_clash <- refm
+  refm_clash$fetch_data <- function(...) {
+    dat[[nms[1]]] <- 0
+    dat
+  }
+  expect_null(smooth_search_basis(refm_clash, c("1", "s(x1)", "f")))
+  opts_old <- options(projpred.search_smooth_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  expect_null(smooth_search_basis(refm, c("1", "s(x1)", "f")))
+})
+
+test_that(paste(
+  "the cross-product search ranks smooth terms by least-squares fits on a",
+  "fixed basis"
+), {
+  for (case in c("s", "weights", "t2")) {
+    if (case == "t2") {
+      refm <- refm_search_smooth(y ~ s(x1) + t2(x2, x3) + f)
+      needs <- list("s(x1)" = "x1", "t2(x2, x3)" = c("x2", "x3"))
+    } else {
+      refm <- refm_search_smooth()
+      needs <- list("s(x1)" = "x1", "s(x2)" = "x2")
+    }
+    dat <- refm$fetch_data()
+    if (case == "weights") {
+      # Observation weights, with a weight of 0 as in a LOO fold:
+      set.seed(5529)
+      refm$wobs <- runif(nrow(dat), 0.5, 2)
+      refm$wobs[c(3, 17)] <- 0
+    }
+    p_ref <- get_refdist(refm, nclusters = 5)
+    blocks <- c(
+      list(x1 = dat$x1, x2 = dat$x2, x3 = dat$x3,
+           f = model.matrix(~ f, dat)[, -1]),
+      setNames(lapply(names(needs), smooth_con_x, dat = dat), names(needs))
+    )
+    search_terms <- c("1", names(needs), "x1", "x2", "x3", "f")
+    out <- search_forward_gauss(
+      p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+      verbose = FALSE, search_terms = search_terms,
+      return_outdmins = case == "s"
+    )
+    expect_false(is.null(out), info = case)
+    chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                        wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+    expect_true(smooth_after_linear(chosen, needs), info = case)
+    expect_identical(out$predictor_ranking, chosen, info = case)
+    if (case != "s") {
+      expect_null(out$outdmins, info = case)
+      next
+    }
+    # The submodel fits along the ranking come from the submodel fitter:
+    is_gam <- vapply(out$outdmins, function(fits) inherits(fits[[1]], "gam"),
+                     logical(1))
+    n_before <- min(match(names(needs), chosen))
+    expect_identical(is_gam, seq_along(out$outdmins) > n_before)
+    outdmin_all <- proj_to_submodl(predictor_terms = c("1", chosen),
+                                   p_ref = p_ref, refmodel = refm,
+                                   verbose = FALSE)$outdmin
+    expect_equal(lapply(out$outdmins[[length(out$outdmins)]], coef),
+                 lapply(outdmin_all, coef))
+    # Without the fixed basis, search_forward() runs its own search:
+    opts_old <- options(projpred.search_smooth_basis = FALSE)
+    on.exit(options(opts_old), add = TRUE)
+    expect_null(search_forward_gauss(
+      p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+      verbose = FALSE, search_terms = search_terms
+    ))
+    options(opts_old)
+  }
+})
+
+test_that(paste(
+  "varsel() and cv_varsel() rank smooth terms with the cross-product search"
+), {
+  needs <- list("s(x1)" = "x1", "s(x2)" = "x2")
+  terms_all <- c("x1", "x2", "x3", "f", names(needs))
+  for (latent in c(FALSE, TRUE)) {
+    info <- paste("latent:", latent)
+    refm <- refm_search_smooth(n = 40, latent = latent)
+    expect_identical(isTRUE(refm$family$for_latent), latent, info = info)
+    args_vs <- list(refm, nclusters = 3, nclusters_pred = 3, seed = 3317,
+                    verbose = FALSE)
+    res <- with_gauss_search_count(suppressWarnings(do.call(varsel, args_vs)))
+    expect_identical(res$n, 1L, info = info)
+    rk <- ranking(res$value)$fulldata
+    expect_setequal(rk, terms_all)
+    expect_true(smooth_after_linear(rk, needs), info = info)
+    expect_true(all(is.finite(
+      performances(res$value, deltas = FALSE)$submodels$elpd
+    )), info = info)
+  }
+
+  # Without the fixed basis, the search projects draw by draw:
+  opts_old <- options(projpred.search_smooth_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  res_drawwise <- with_gauss_search_count(
+    suppressWarnings(do.call(varsel, args_vs))
+  )
+  options(opts_old)
+  expect_identical(res_drawwise$n, 0L)
+  expect_true(smooth_after_linear(ranking(res_drawwise$value)$fulldata,
+                                  needs))
+
+  # Smooth terms without the linear terms of their variables:
+  search_terms <- c(names(needs), "x3", "f")
+  res_cust <- with_gauss_search_count(suppressWarnings(do.call(
+    varsel, c(args_vs, list(search_terms = search_terms))
+  )))
+  expect_identical(res_cust$n, 1L)
+  expect_setequal(ranking(res_cust$value)$fulldata, search_terms)
+
+  # LOO CV with validated search: one search for each fold and one for the
+  # full data. The fold-wise rankings have `NA` for the other observations.
+  nloo <- 6L
+  res_cv <- with_gauss_search_count(suppressWarnings(do.call(
+    cv_varsel, c(args_vs, list(cv_method = "LOO", validate_search = TRUE,
+                               nloo = nloo))
+  )))
+  expect_identical(res_cv$n, nloo + 1L)
+  rk_cv <- ranking(res_cv$value)
+  expect_identical(rk_cv$fulldata, rk)
+  rk_fw <- rk_cv$foldwise
+  rk_fw <- rk_fw[rowSums(is.na(rk_fw)) == 0, , drop = FALSE]
+  expect_identical(nrow(rk_fw), nloo)
+  expect_true(all(apply(rk_fw, 1, function(rk_k) {
+    setequal(rk_k, terms_all) && smooth_after_linear(rk_k, needs)
+  })))
+})
