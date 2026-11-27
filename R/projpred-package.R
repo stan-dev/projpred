@@ -135,9 +135,16 @@
 #'     uses the other of these two links. For the [brms::categorical()] family,
 #'     \pkg{projpred} only supports `catCov = "free"` (see
 #'     [mclogit::mblogit()]).
-#' * Submodel without multilevel but additive terms: [mgcv::gam()] (the returned
-#' object inherits from class `gam`). \pkg{projpred} uses the default `method`
-#' of [mgcv::gam()]. For the [poisson()] family, the responses of the
+#' * Submodel without multilevel but additive terms, with the [gaussian()]
+#' family and the identity link (also in the latent projection), without
+#' `mo()` terms, offsets or arguments for [mgcv::gam()] in `...`:
+#' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
+#' global option `projpred.smooth_fixed_basis` in section "Global options"),
+#' for all projected draws at once (class `subfit_smooth`; argument `regul`
+#' as for the GLM submodels, at least `1e-6`).
+#' * Other submodels without multilevel but additive terms: [mgcv::gam()] (the
+#' returned object inherits from class `gam`). \pkg{projpred} uses the
+#' default `method` of [mgcv::gam()]. For the [poisson()] family, the responses of the
 #' traditional projection are not integers. Then [mgcv::gam()] with
 #' `method = "REML"` or `method = "ML"` stops with an error. Such a `method`
 #' can come from `...` or (\pkg{mgcv} >= 1.9-5) from global option
@@ -383,15 +390,20 @@
 #' the latent projection) from cross-products of the model matrix (default
 #' `TRUE`). With `FALSE`, \pkg{projpred} projects onto each candidate submodel
 #' draw by draw. The cross-products are used only with a positive `regul`.
-#' * `projpred.search_smooth_basis`: A single logical value indicating
-#' whether the forward search for Gaussian submodels with the identity link
-#' (including the latent projection) and without multilevel terms ranks smooth
-#' terms by least-squares fits on a fixed basis (default `TRUE`). The basis of
-#' each smooth term comes from [mgcv::smoothCon()] for the data of the
-#' reference model, and the search uses the cross-products of option
-#' `projpred.search_gauss_crossprod`. The submodel fits of the performance
-#' evaluation and of [project()] come from [mgcv::gam()] in both cases. With
-#' `FALSE`, the search fits each candidate submodel with [mgcv::gam()].
+#' * `projpred.smooth_fixed_basis`: A single logical value indicating
+#' whether \pkg{projpred} uses a fixed basis for the smooth terms of Gaussian
+#' submodels with the identity link (including the latent projection) without
+#' multilevel terms (default `TRUE`). The basis of each smooth term comes from
+#' [mgcv::smoothCon()] for the data of the reference model, and the same basis
+#' serves all submodels and all folds of a cross-validation. The forward search
+#' ranks the smooth terms by least-squares fits on this basis (from the
+#' cross-products of option `projpred.search_gauss_crossprod`). The submodel
+#' fits (in the performance evaluation and in [project()]) are penalized
+#' least-squares fits on this basis, with the penalties of
+#' [mgcv::smoothCon()] and one smoothing parameter for each penalty and all
+#' projected draws, chosen by the generalized cross-validation (GCV) score
+#' summed over the draws. With `FALSE`, \pkg{projpred} fits each candidate
+#' submodel and each projected draw with [mgcv::gam()].
 #' * `projpred.categ_mlvl_mblogit`: A single logical value indicating whether to
 #' fit the multilevel submodels of the augmented-data projection for the
 #' [brms::categorical()] family with [mclogit::mblogit()] (`TRUE`) or with

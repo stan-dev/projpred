@@ -156,6 +156,9 @@ test_that(paste(
   "weight 0 has as the reference level"
 ), {
   skip_on_cran()
+  # The gam() fits (the fits on the fixed basis are checked below):
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
   set.seed(4)
   n <- 40
   dat <- data.frame(x = rnorm(n), g = factor(rep(paste0("g", 1:5), 8)),
@@ -216,6 +219,20 @@ test_that(paste(
     expect_identical(prd, subprd(fits, dat_ref), info = nm)
     expect_equal(prd, subprd(divmin_w0(fmls[[nm]]), dat_ref), info = nm)
   }
+  # The fits on the fixed basis recode the lost level in the same way, also
+  # with sum contrasts:
+  options(projpred.smooth_fixed_basis = TRUE)
+  for (dat_crr in list(dat, dat_sum)) {
+    fits_fixed <- divmin_w0(fmls$gam, data = dat_crr)
+    expect_s3_class(fits_fixed[[1]], "subfit_smooth")
+    expect_identical(attr(fits_fixed, "projpred_lost_lvls"),
+                     list(xc = list(lost = "r", ref = "a")))
+    prd <- subprd(fits_fixed, recode_lost_levels(
+      strip_contrasts(dat_crr), attr(fits_fixed, "projpred_lost_lvls")
+    ))
+    expect_equal(prd, subprd(fits_fixed, dat_ref), tolerance = 1e-12)
+  }
+  options(projpred.smooth_fixed_basis = FALSE)
   # Augmented-data projection (rows: the observations within the response
   # categories):
   ncat <- 3

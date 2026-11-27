@@ -145,7 +145,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
 # the smooth term of each basis term. The bases of two smooth terms with a
 # common variable overlap; then only the ridge term makes the system regular.
 # Returns `NULL` if no search term is a smooth term, with option
-# `projpred.search_smooth_basis = FALSE`, or in a case that is not covered:
+# `projpred.smooth_fixed_basis = FALSE`, or in a case that is not covered:
 # a search term with a smooth term and other terms, a search term without an
 # intercept, a search term with several terms that has a variable of a smooth
 # term, a basis that mgcv::smoothCon() cannot build or that has non-finite
@@ -153,7 +153,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
 smooth_search_basis <- function(refmodel, search_terms) {
   # search_term_info() is cached and gives `NULL` only if a search term has a
   # smooth, group-level or offset term or no intercept:
-  if (!getOption("projpred.search_smooth_basis", TRUE) ||
+  if (!getOption("projpred.smooth_fixed_basis", TRUE) ||
       !is.null(search_term_info(search_terms))) {
     return(NULL)
   }
@@ -196,7 +196,9 @@ smooth_search_basis <- function(refmodel, search_terms) {
   for (k in seq_along(nms)) {
     spec <- eval(str2lang(sm_labs[k]), list(s = mgcv::s, t2 = mgcv::t2),
                  baseenv())
-    sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE),
+    # The basis of the fits on the fixed basis (see smooth_design()):
+    sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE,
+                                   modCon = 3),
                    error = function(e) NULL)
     if (length(sm) != 1) {
       return(NULL)

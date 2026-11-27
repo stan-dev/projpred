@@ -1112,8 +1112,10 @@ outdmin_tester_trad <- function(
       }
     }
   } else if (!has_grp && has_add) {
+    # Gaussian submodels (also latent): fits on the fixed basis (see
+    # divmin_smooth()); other families: mgcv::gam() fits.
     for (j in seq_along(outdmin_totest)) {
-      expect_s3_class(outdmin_totest[[!!j]], "gam")
+      expect_s3_class(outdmin_totest[[!!j]], c("subfit_smooth", "gam"))
     }
     # TODO (GAMs): Add more expectations for GAMs.
   } else if (has_grp && has_add) {

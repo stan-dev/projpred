@@ -928,7 +928,7 @@ test_that(paste(
     dat
   }
   expect_null(smooth_search_basis(refm_clash, c("1", "s(x1)", "f")))
-  opts_old <- options(projpred.search_smooth_basis = FALSE)
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
   expect_null(smooth_search_basis(refm, c("1", "s(x1)", "f")))
 })
@@ -973,18 +973,20 @@ test_that(paste(
       expect_null(out$outdmins, info = case)
       next
     }
-    # The submodel fits along the ranking come from the submodel fitter:
-    is_gam <- vapply(out$outdmins, function(fits) inherits(fits[[1]], "gam"),
-                     logical(1))
+    # The submodel fits along the ranking come from the submodel fitters
+    # (with a smooth term: the fits on the fixed basis):
+    is_sm <- vapply(out$outdmins, function(fits) {
+      inherits(fits[[1]], "subfit_smooth")
+    }, logical(1))
     n_before <- min(match(names(needs), chosen))
-    expect_identical(is_gam, seq_along(out$outdmins) > n_before)
+    expect_identical(is_sm, seq_along(out$outdmins) > n_before)
     outdmin_all <- proj_to_submodl(predictor_terms = c("1", chosen),
                                    p_ref = p_ref, refmodel = refm,
                                    verbose = FALSE)$outdmin
     expect_equal(lapply(out$outdmins[[length(out$outdmins)]], coef),
                  lapply(outdmin_all, coef))
     # Without the fixed basis, search_forward() runs its own search:
-    opts_old <- options(projpred.search_smooth_basis = FALSE)
+    opts_old <- options(projpred.smooth_fixed_basis = FALSE)
     on.exit(options(opts_old), add = TRUE)
     expect_null(search_forward_gauss(
       p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
@@ -1016,7 +1018,7 @@ test_that(paste(
   }
 
   # Without the fixed basis, the search projects draw by draw:
-  opts_old <- options(projpred.search_smooth_basis = FALSE)
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
   res_drawwise <- with_gauss_search_count(
     suppressWarnings(do.call(varsel, args_vs))

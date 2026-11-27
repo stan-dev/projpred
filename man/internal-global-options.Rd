@@ -45,15 +45,20 @@ validated search for Gaussian submodels with the identity link (including
 the latent projection) from cross-products of the model matrix (default
 \code{TRUE}). With \code{FALSE}, \pkg{projpred} projects onto each candidate submodel
 draw by draw. The cross-products are used only with a positive \code{regul}.
-\item \code{projpred.search_smooth_basis}: A single logical value indicating
-whether the forward search for Gaussian submodels with the identity link
-(including the latent projection) and without multilevel terms ranks smooth
-terms by least-squares fits on a fixed basis (default \code{TRUE}). The basis of
-each smooth term comes from \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} for the data of the
-reference model, and the search uses the cross-products of option
-\code{projpred.search_gauss_crossprod}. The submodel fits of the performance
-evaluation and of \code{\link[=project]{project()}} come from \code{\link[mgcv:gam]{mgcv::gam()}} in both cases. With
-\code{FALSE}, the search fits each candidate submodel with \code{\link[mgcv:gam]{mgcv::gam()}}.
+\item \code{projpred.smooth_fixed_basis}: A single logical value indicating
+whether \pkg{projpred} uses a fixed basis for the smooth terms of Gaussian
+submodels with the identity link (including the latent projection) without
+multilevel terms (default \code{TRUE}). The basis of each smooth term comes from
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} for the data of the reference model, and the same basis
+serves all submodels and all folds of a cross-validation. The forward search
+ranks the smooth terms by least-squares fits on this basis (from the
+cross-products of option \code{projpred.search_gauss_crossprod}). The submodel
+fits (in the performance evaluation and in \code{\link[=project]{project()}}) are penalized
+least-squares fits on this basis, with the penalties of
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} and one smoothing parameter for each penalty and all
+projected draws, chosen by the generalized cross-validation (GCV) score
+summed over the draws. With \code{FALSE}, \pkg{projpred} fits each candidate
+submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
 \code{\link[brms:categorical]{brms::categorical()}} family with \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{TRUE}) or with
