@@ -239,12 +239,20 @@ correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmode
 warning if all these terms have the same \pkg{brms} correlation ID).
 
 For additive models (still an experimental feature), only \code{\link[mgcv:s]{mgcv::s()}} and
-\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Furthermore, these need
-to be called without any arguments apart from the predictor names (symbols).
-For example, for smoothing the effect of a predictor \code{x}, only \code{s(x)} or
-\code{t2(x)} are allowed. As another example, for smoothing the joint effect of
-two predictors \code{x} and \code{z}, only \code{s(x, z)} or \code{t2(x, z)} are allowed (and
-analogously for higher-order joint effects, e.g., of three predictors). Note
+\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Apart from the
+predictors, these can have only the arguments \code{k} (the basis dimension) and
+\code{bs} (the basis type; one of \code{"tp"}, \code{"cr"}, and \code{"ps"}). The value of \code{k}
+needs to be a whole number and the value of \code{bs} a string (not a variable or
+another expression). In \code{\link[mgcv:t2]{mgcv::t2()}}, they can also be given with \code{c()}, with
+one value per predictor. In \code{\link[mgcv:s]{mgcv::s()}}, the bases \code{"cr"} and \code{"ps"} need a
+single predictor. For example, for smoothing the effect of a predictor
+\code{x}, \code{s(x)}, \code{s(x, k = 5)}, \code{s(x, bs = "cr")}, and \code{t2(x)} are allowed. For
+smoothing the joint effect of two predictors \code{x} and \code{z}, \code{s(x, z)},
+\code{t2(x, z)}, and \code{t2(x, z, k = c(4, 6))} are allowed (and analogously for
+higher-order joint effects, e.g., of three predictors). A value of \code{k} below
+the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
+error, and so do two smooth terms of the same predictors that differ only in
+\code{k} or \code{bs}. Note
 that all smooth terms need to be included in \code{formula} (there is no \code{random}
 argument as in \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}, for example).
 }

@@ -96,6 +96,25 @@ brms_blocks_sb <- function(X_sm) {
   split(s_nms, sd_of)
 }
 
+# The SD blocks of an object from stanreg_sb(), as in rstanarm::stan_gamm4():
+# by the ranks of the penalties. For each SD parameter, the coefficient
+# columns.
+stanreg_blocks_sb <- function(fit) {
+  blocks <- list()
+  sp_nms <- names(fit$jam$sp)
+  sp_i <- 0L
+  for (sm in fit$jam$smooth) {
+    col_i <- sm$first.para - 1L
+    for (r in sm$rank) {
+      sp_i <- sp_i + 1L
+      blocks[[paste0("smooth_sd[", sp_nms[sp_i], "]")]] <-
+        colnames(fit$x)[col_i + seq_len(r)]
+      col_i <- col_i + r
+    }
+  }
+  return(blocks)
+}
+
 # Checks that the columns of the smooth terms in `m` (from as.matrix()) and the
 # basis `X_sm` (columns named as the parameters) give the linear predictor of
 # the projection, with `X_par` (the intercept and parametric columns):
@@ -250,20 +269,7 @@ test_that(paste(
   X <- fit$x
   X_par <- X[, c("(Intercept)", "v")]
   X_sm <- X[, setdiff(colnames(X), colnames(X_par))]
-  # The blocks of rstanarm::stan_gamm4(): by the ranks of the penalties.
-  blocks <- list()
-  sp_nms <- names(fit$jam$sp)
-  sp_i <- 0L
-  for (sm in fit$jam$smooth) {
-    col_i <- sm$first.para - 1L
-    for (r in sm$rank) {
-      sp_i <- sp_i + 1L
-      blocks[[paste0("smooth_sd[", sp_nms[sp_i], "]")]] <-
-        colnames(X)[col_i + seq_len(r)]
-      col_i <- col_i + r
-    }
-  }
-  blocks <- blocks[sd_nms]
+  blocks <- stanreg_blocks_sb(fit)[sd_nms]
   for (fam_nm in c("gaussian", "binomial")) {
     if (fam_nm == "gaussian") {
       prj <- prj_sb(fit, fml, c("s(x)", "t2(z, w)", "v"), ndraws = ndr_sb)
@@ -279,6 +285,69 @@ test_that(paste(
     expect_lp_rebuilt(m, prj, X_par, X_sm, info = fam_nm)
     expect_sds_reproduce_fit(m, prj, X_par, X_sm, blocks, info = fam_nm)
   }
+})
+
+test_that(paste(
+  "as.matrix.projection() gives smooth terms with the arguments `k` and `bs`",
+  "in the brms basis and in the rstanarm basis"
+), {
+  # For each formula: the numbers of brms `s_*` coefficients per SD parameter
+  # and the rstanarm SD parameters that the submodel has.
+  cases <- list(
+    list(fml = y ~ s(x, k = 5) + s(z, bs = "cr") + v,
+         n_s_brms = c(sds_sx_1 = 3L, sds_sz_1 = 8L),
+         sd_nms_rstanarm = c("s(x)1", "s(z)1")),
+    list(fml = y ~ s(x, bs = "ps", k = 6) + t2(z, w, k = c(3, 4)) + v,
+         n_s_brms = c(sds_sx_1 = 4L, sds_t2zw_1 = 2L, sds_t2zw_2 = 4L,
+                      sds_t2zw_3 = 2L),
+         sd_nms_rstanarm = c("s(x)1", "t2(z,w)rr", "t2(z,w)nr", "t2(z,w)rn"))
+  )
+  for (case in cases) {
+    fml <- case$fml
+    trms <- labels(terms(fml))
+    info <- paste(trms, collapse = " + ")
+    expect_true(any(grepl("k = ", trms)) && any(grepl("bs = ", trms)),
+                info = info)
+    if (requireNamespace("brms", quietly = TRUE)) {
+      fit <- brmsfit_sb(fml)
+      prj <- prj_sb(fit, fml, trms, ndraws = ndr_sb)
+      expect_warning(m <- as.matrix(prj), NA, info = info)
+      X_sm <- brms_basis_sb(fit)
+      blocks <- brms_blocks_sb(X_sm)
+      expect_identical(lengths(blocks)[names(case$n_s_brms)], case$n_s_brms,
+                       info = info)
+      expect_setequal(colnames(m), c("b_Intercept", "b_v", colnames(X_sm),
+                                     names(case$n_s_brms), "sigma"))
+      X_par <- cbind(b_Intercept = 1, b_v = dat_sb$v)
+      expect_lp_rebuilt(m, prj, X_par, X_sm, info = paste("brms,", info))
+      expect_sds_reproduce_fit(m, prj, X_par, X_sm, blocks,
+                               info = paste("brms,", info))
+    }
+    fit_r <- stanreg_sb(fml)
+    prj_r <- prj_sb(fit_r, fml, trms, ndraws = ndr_sb)
+    expect_warning(m_r <- as.matrix(prj_r), NA, info = info)
+    X <- fit_r$x
+    sd_nms_r <- paste0("smooth_sd[", case$sd_nms_rstanarm, "]")
+    expect_setequal(colnames(m_r), c(colnames(X), sd_nms_r, "sigma"))
+    X_par_r <- X[, c("(Intercept)", "v")]
+    X_sm_r <- X[, setdiff(colnames(X), colnames(X_par_r))]
+    expect_lp_rebuilt(m_r, prj_r, X_par_r, X_sm_r,
+                      info = paste("rstanarm,", info))
+    expect_sds_reproduce_fit(m_r, prj_r, X_par_r, X_sm_r,
+                             stanreg_blocks_sb(fit_r)[sd_nms_r],
+                             info = paste("rstanarm,", info))
+  }
+})
+
+test_that(paste(
+  "as.matrix.projection() keeps the mgcv basis with a warning if the",
+  "reference model fit has another `k` than the submodel"
+), {
+  fit <- stanreg_sb(y ~ s(x, k = 5) + v)
+  fml <- y ~ s(x, k = 8) + v
+  prj <- prj_sb(fit, fml, c("s(x, k = 8)", "v"), ndraws = ndr_sb)
+  expect_warning(m <- as.matrix(prj), "does not match a smooth term")
+  expect_true("s(x).7" %in% colnames(m))
 })
 
 test_that(paste(

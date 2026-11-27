@@ -168,12 +168,20 @@
 #' warning if all these terms have the same \pkg{brms} correlation ID).
 #'
 #' For additive models (still an experimental feature), only [mgcv::s()] and
-#' [mgcv::t2()] are currently supported as smooth terms. Furthermore, these need
-#' to be called without any arguments apart from the predictor names (symbols).
-#' For example, for smoothing the effect of a predictor `x`, only `s(x)` or
-#' `t2(x)` are allowed. As another example, for smoothing the joint effect of
-#' two predictors `x` and `z`, only `s(x, z)` or `t2(x, z)` are allowed (and
-#' analogously for higher-order joint effects, e.g., of three predictors). Note
+#' [mgcv::t2()] are currently supported as smooth terms. Apart from the
+#' predictors, these can have only the arguments `k` (the basis dimension) and
+#' `bs` (the basis type; one of `"tp"`, `"cr"`, and `"ps"`). The value of `k`
+#' needs to be a whole number and the value of `bs` a string (not a variable or
+#' another expression). In [mgcv::t2()], they can also be given with `c()`, with
+#' one value per predictor. In [mgcv::s()], the bases `"cr"` and `"ps"` need a
+#' single predictor. For example, for smoothing the effect of a predictor
+#' `x`, `s(x)`, `s(x, k = 5)`, `s(x, bs = "cr")`, and `t2(x)` are allowed. For
+#' smoothing the joint effect of two predictors `x` and `z`, `s(x, z)`,
+#' `t2(x, z)`, and `t2(x, z, k = c(4, 6))` are allowed (and analogously for
+#' higher-order joint effects, e.g., of three predictors). A value of `k` below
+#' the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
+#' error, and so do two smooth terms of the same predictors that differ only in
+#' `k` or `bs`. Note
 #' that all smooth terms need to be included in `formula` (there is no `random`
 #' argument as in [rstanarm::stan_gamm4()], for example).
 #'
