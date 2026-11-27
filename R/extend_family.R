@@ -322,18 +322,26 @@ extend_family <- function(family,
     return(family)
   }
   # Unsupported brms families:
-  # * families with `trials()` other than binomial(). projpred cannot use more
-  #   than one trial per observation for them, and with one trial they reduce
-  #   to the Bernoulli family;
+  # * families with `trials()` other than binomial(), in the traditional
+  #   projection. projpred cannot use more than one trial per observation for
+  #   them, and with one trial they reduce to the Bernoulli family. The latent
+  #   projection does not use the trials; only the response-scale functions
+  #   (`latent_ll_oscale` etc.) need them;
   # * families with one linear predictor per non-reference response category,
   #   other than categorical().
   # Check them before `latent = TRUE` replaces the family with gaussian():
-  if (isTRUE(family$family %in% c("beta_binomial", "zero_inflated_binomial",
-                                  "zero_inflated_beta_binomial",
-                                  "multinomial", "dirichlet", "dirichlet2",
-                                  "dirichlet_multinomial", "logistic_normal"))) {
+  fams_trials <- c("beta_binomial", "zero_inflated_binomial",
+                   "zero_inflated_beta_binomial")
+  fams_multi <- c("multinomial", "dirichlet", "dirichlet2",
+                  "dirichlet_multinomial", "logistic_normal")
+  if (isTRUE(family$family %in% fams_multi) ||
+      (!latent && isTRUE(family$family %in% fams_trials))) {
     stop("Currently, projpred does not support the brms family `",
-         family$family, "()`.", call. = FALSE)
+         family$family, "()`",
+         if (family$family %in% fams_trials) {
+           " in the traditional projection. Use `latent = TRUE` instead"
+         },
+         ".", call. = FALSE)
   }
   # The latent projection needs one linear predictor per observation, but
   # brms::categorical() has one per non-reference response category:
@@ -382,6 +390,18 @@ extend_family <- function(family,
             }
             return(ilpreds)
           }
+        } else if (family$family_oscale %in% fams_trials) {
+          # `family$linkinv` gives the success probability, not the expected
+          # value, which depends on the numbers of trials:
+          latent_ilink <- function(lpreds, cl_ref,
+                                   wdraws_ref = rep(1, length(cl_ref))) {
+            return(array(NA_real_, dim = dim(lpreds)))
+          }
+          message("`latent_ilink` was `NULL`, and for the brms family `",
+                  family$family_oscale, "()`, the expected values of the ",
+                  "response depend on the numbers of trials. Thus, ",
+                  "`latent_ilink` is a function returning only `NA`s, and ",
+                  "the response-scale results are `NA`.")
         } else {
           if (!family$family_oscale %in% fams_linkinv_mean()) {
             message("Defining `latent_ilink` as a function which calls ",

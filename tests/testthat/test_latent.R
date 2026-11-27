@@ -412,7 +412,7 @@ test_that(paste(
 
 test_that(paste(
   "extend_family() stops for the brms families with `trials()` other than",
-  "binomial(), in the latent and in the traditional projection"
+  "binomial() in the traditional projection, but not in the latent projection"
 ), {
   for (fam_nm in c("beta_binomial", "zero_inflated_binomial",
                    "zero_inflated_beta_binomial")) {
@@ -420,14 +420,33 @@ test_that(paste(
     # check reads only `family$family`:
     fam <- binomial()
     fam$family <- fam_nm
-    for (latent in c(FALSE, TRUE)) {
-      expect_error(
-        extend_family(fam, latent = latent),
-        paste0("Currently, projpred does not support the brms family `",
-               fam_nm, "()`."),
-        fixed = TRUE, info = paste(fam_nm, "latent:", latent)
-      )
-    }
+    expect_error(
+      extend_family(fam, latent = FALSE),
+      paste0("Currently, projpred does not support the brms family `",
+             fam_nm, "()` in the traditional projection. Use ",
+             "`latent = TRUE` instead."),
+      fixed = TRUE, info = fam_nm
+    )
+    # Without response-scale functions, projpred uses functions that return
+    # `NA`s and says so in messages:
+    suppressMessages(expect_message(
+      fam_lat <- extend_family(fam, latent = TRUE),
+      "the expected values of the response depend on the numbers of trials",
+      fixed = TRUE
+    ))
+    expect_identical(fam_lat$family, "gaussian", info = fam_nm)
+    expect_identical(fam_lat$family_oscale, fam_nm, info = fam_nm)
+    expect_identical(fam_lat$link_oscale, "logit", info = fam_nm)
+    expect_true(fam_lat$for_latent, info = fam_nm)
+    lpreds <- matrix(c(-1, 0, 1, 2), nrow = 2)
+    expect_identical(fam_lat$latent_ilink(lpreds, cl_ref = 1:2),
+                     matrix(NA_real_, nrow = 2, ncol = 2), info = fam_nm)
+    expect_true(all(is.na(fam_lat$latent_ll_oscale(
+      lpreds, y_oscale = c(1, 2), cens = NULL, cl_ref = 1:2
+    ))), info = fam_nm)
+    expect_true(all(is.na(fam_lat$latent_ppd_oscale(
+      lpreds, cl_ref = 1:2, idxs_prjdraws = 1:2
+    ))), info = fam_nm)
   }
 })
 
