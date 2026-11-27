@@ -192,6 +192,8 @@ test_that(paste(
   expect_setequal(rk_st, c("x", "v", s_x))
   expect_lt(match("x", rk_st), match(s_x, rk_st))
 
+  opts_old <- options(projpred.mssg_smooth_linear = TRUE)
+  on.exit(options(opts_old), add = TRUE)
   expect_message(
     prj <- project(refm, predictor_terms = c("x", s_x, "v"), ndraws = ndr_sa,
                    verbose = FALSE),

@@ -340,6 +340,36 @@ test_that(paste(
 })
 
 test_that(paste(
+  "smooth_sds() gives no warning for a block without a penalty whose penalty",
+  "factor is negative from rounding"
+), {
+  n <- 20L
+  idx <- seq_len(n)
+  # The target basis is the basis of the setup. Block 1 (two columns) has a
+  # penalty. Block 2 has none: its factor is a small negative number, as the
+  # rounding of the change of basis can give (for example for the null space
+  # of a "cr" basis in the rstanarm basis).
+  B <- cbind(sin(idx), cos(2 * idx), idx / n)
+  setup <- list(
+    X = cbind(1, B),
+    smooth = list(list(first.para = 2L, last.para = 4L, first.sp = 1L,
+                       last.sp = 1L)),
+    S = list(diag(c(1, 1, -1e-14))),
+    off = 2L
+  )
+  tgt <- list(B = B, blk = c(1L, 1L, 2L), sd_nms = c("sd_1", "sd_2"))
+  fits <- list(list(sp = 1e11, sig2 = 0.5, weights = rep(1, n)))
+  expect_warning(
+    out <- smooth_sds(setup, j = 1L, fits = fits, qr_B1 = qr(cbind(1, B)),
+                      tgt = tgt, tol = 1e-8),
+    NA
+  )
+  expect_null(out$problem)
+  expect_identical(dimnames(out$sds), list(NULL, "sd_1"))
+  expect_equal(unname(drop(out$sds)), sqrt(0.5 / 1e11), tolerance = 1e-10)
+})
+
+test_that(paste(
   "as.matrix.projection() keeps the mgcv basis with a warning if the",
   "reference model fit has another `k` than the submodel"
 ), {

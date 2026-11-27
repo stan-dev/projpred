@@ -412,9 +412,11 @@ smooth_sds <- function(setup, j, fits, qr_B1, tgt, tol) {
     } else {
       info_const
     }
-    sd_b <- sqrt(fit$sig2 / kappa_b)
-    unident <- has_pen & (!(kappa_b > tol_ident * info_b) | !(fit$sig2 > 0))
-    sd_b[unident] <- NA_real_
+    # Only for the blocks with a penalty and an identified SD. For a block
+    # without a penalty, kappa_b is 0 up to rounding and can be negative:
+    ident <- which(has_pen & kappa_b > tol_ident * info_b & fit$sig2 > 0)
+    sd_b <- rep(NA_real_, nblk)
+    sd_b[ident] <- sqrt(fit$sig2 / kappa_b[ident])
     # A block with a smoothing parameter at the value that stands for a
     # variance component of 0 (attribute `projpred_sp_zero`, see
     # as.matrix.projection()) has an SD of 0. One such penalty on a block is

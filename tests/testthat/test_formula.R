@@ -857,7 +857,7 @@ test_that(paste(
       "s(x, k = 3) + (x | g)", "t2(z, bs = \"ps\") + (z | g)",
       "s(x, k = 3) + (1 | g)", "t2(z, bs = \"ps\") + (1 | g)", "x", "z")
   )
-  # As without the arguments:
+  # Without `k` and `bs`: the smooth term of the formula, also for t2():
   expect_identical(
     split_formula(y ~ s(x) + t2(z) + (x + z | g)),
     c("1", "s(x)", "t2(z)", "(1 | g)", "s(x) + (x | g)", "t2(z) + (z | g)",
