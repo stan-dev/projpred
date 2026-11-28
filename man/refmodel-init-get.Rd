@@ -262,7 +262,7 @@ to those of the next value). Argument \code{id} of \code{\link[brms:mo]{brms::mo
 the training data (in \eqn{K}-fold CV, the training data of a fold). An
 ordered factor \code{x} must be a factor or a character vector in new data, and an
 integer \code{x} must be an integer. Monotonic terms are not supported in
-group-level terms and in additive multilevel models.
+group-level terms.
 
 If no observation has a value inside the range of an integer \code{x}, the
 indicator of this value equals the indicator of the next value. In LOO CV

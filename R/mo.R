@@ -339,24 +339,16 @@ lost_levels_mo <- function(x, keep) {
   return(list(lost = lost, ref = ifelse(lost < rng[1], rng[1], rng[2])))
 }
 
-# Throw an error for mo() terms in the cases that projpred does not support:
-# in group-level terms and in additive multilevel models (the predictions of
-# such submodels for new data would not use the levels of the training data).
-# `fml_extractions` is the output of extract_terms_response().
+# Throw an error for mo() terms in group-level terms: the group-level part of
+# the predictions for new data builds its model frame from the group-level
+# formula, not from stored terms, so it would not use the levels of the
+# training data. `fml_extractions` is the output of extract_terms_response().
 check_mo_terms <- function(fml_extractions) {
-  has_mo <- function(trms) {
-    any(vapply(trms, function(trm) has_mo_call(str2lang(trm)), logical(1)))
-  }
-  grp_trms <- fml_extractions$group_terms
-  if (length(grp_trms) > 0 && has_mo(grp_trms)) {
+  is_mo <- vapply(fml_extractions$group_terms, function(trm) {
+    has_mo_call(str2lang(trm))
+  }, logical(1))
+  if (any(is_mo)) {
     stop("mo() terms are not supported in group-level terms.")
-  }
-  other_trms <- c(fml_extractions$individual_terms,
-                  fml_extractions$interaction_terms)
-  if (length(grp_trms) > 0 && length(fml_extractions$additive_terms) > 0 &&
-      length(other_trms) > 0 && has_mo(other_trms)) {
-    stop("mo() terms are not supported in additive multilevel models (models ",
-         "with group-level and smooth terms).")
   }
   return(invisible(TRUE))
 }
@@ -515,6 +507,9 @@ mo_fit_coefs <- function(fit) {
   }
   if (inherits(fit, "lme")) {
     return(fit$coefficients$fixed)
+  }
+  if (inherits(fit, "gamm4")) {
+    return(stats::coef(fit$gam))
   }
   return(stats::coef(fit))
 }
@@ -756,8 +751,18 @@ mo_effects <- function(object, ...) {
     stop("mo_effects() does not support the augmented-data projection.")
   }
   fml <- make_formula(object$predictor_terms, formula = refm$formula)
+  # The population-level terms without the smooth terms (model.frame() cannot
+  # evaluate s() and t2()), in the written order, which sets the names of the
+  # interaction columns:
   fml_fixed <- reformulas::nobars(fml)
-  fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
+  trms_par <- setdiff(
+    attr(stats::terms(fml_fixed, keep.order = TRUE), "term.labels"),
+    extract_terms_response(fml_fixed)$additive_terms
+  )
+  if (length(trms_par) == 0) {
+    trms_par <- "1"
+  }
+  fml_rhs <- stats::as.formula(paste("~", paste(trms_par, collapse = " + ")),
                                env = environment(fml))
   # The contrasts of the reference model, as in the submodel fits:
   fr <- model.frame(fml_rhs,

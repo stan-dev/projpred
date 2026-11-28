@@ -191,7 +191,7 @@
 #' the training data (in \eqn{K}-fold CV, the training data of a fold). An
 #' ordered factor `x` must be a factor or a character vector in new data, and an
 #' integer `x` must be an integer. Monotonic terms are not supported in
-#' group-level terms and in additive multilevel models.
+#' group-level terms.
 #'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV

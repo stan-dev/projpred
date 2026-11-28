@@ -179,12 +179,18 @@ test_that("mo() matches new data by the type of the training levels", {
   expect_error(mo(factor(1), mo_levels = 0:3), "must be an integer in new")
 })
 
-test_that("mo() terms in unsupported positions throw an error", {
+test_that(paste(
+  "mo() terms in group-level terms throw an error, mo() terms in additive",
+  "multilevel models do not"
+), {
   sim <- mo_sim(n = 60, S = 4)
   expect_error(mo_refm(sim, y_gauss ~ z + (mo(x) | g)),
                "not supported in group-level terms")
-  expect_error(mo_refm(sim, y_gauss ~ mo(x) + s(z) + (1 | g)),
-               "not supported in additive multilevel models")
+  opts_old <- options(projpred.warn_additive_experimental = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  expect_error(mo_refm(sim, y_gauss ~ s(z) + (mo(x) | g)),
+               "not supported in group-level terms")
+  expect_s3_class(mo_refm(sim, y_gauss ~ mo(x) + s(z) + (1 | g)), "refmodel")
 })
 
 test_that(paste(
@@ -676,7 +682,13 @@ test_that("multilevel and additive submodels with mo() terms work", {
     glmm_binom = list(fml = y_binom ~ mo(x) + z + (1 | g),
                       trms = c("mo(x)", "z", "(1 | g)"), family = binomial()),
     gam = list(fml = y_gauss ~ mo(x) + s(z), trms = c("mo(x)", "s(z)"),
-               family = gaussian())
+               family = gaussian()),
+    gamm = list(fml = y_gauss ~ mo(x) + z + s(w) + (1 | g),
+                trms = c("mo(x)", "z", "s(w)", "(1 | g)"),
+                family = gaussian()),
+    gamm_ordered = list(fml = y_gauss ~ mo(f) + z + s(w) + (1 | g),
+                        trms = c("mo(f)", "z", "s(w)", "(1 | g)"),
+                        family = gaussian())
   )
   for (nm in names(cases)) {
     refm <- mo_refm(sim, cases[[nm]]$fml, family = cases[[nm]]$family)
@@ -1453,6 +1465,58 @@ test_that(paste(
   expect_identical(out_k$n, 1L)
   expect_identical(nrow(ranking(out_k$value)$foldwise), 2L)
 
+  # An additive multilevel reference model (gamm4::gamm4() submodels; their
+  # fits to the small data can give CHOLMOD warnings):
+  refm_m <- mo_refm(sim, y_gauss ~ mo(x) + z + s(w) + (1 | g))
+  trms_m <- c("mo(x)", "z", "s(w)", "(1 | g)")
+  muffle_chol <- function(expr) muffle_warning(expr, "CHOLMOD warning")
+  prj_m <- function() {
+    project(refm_m, predictor_terms = trms_m, ndraws = 4, verbose = FALSE)
+  }
+  out_m <- n_msg(muffle_chol(prj_m()))
+  expect_identical(out_m$n, 1L)
+  expect_s3_class(out_m$value$outdmin[[1]], "gamm4")
+  options(projpred.mo_monotone = TRUE)
+  expect_error(prj_m(), "do not support reference models with smooth terms")
+  options(projpred.mo_monotone = NULL)
+  out_m_loo <- n_msg(muffle_chol(muffle_warning(muffle_warning(
+    cv_varsel(refm_m, cv_method = "LOO", validate_search = TRUE, nloo = 2,
+              nclusters = 1, nclusters_pred = 2, seed = 3906,
+              verbose = FALSE),
+    "Not enough tail samples"
+  ), "Pareto k diagnostic")))
+  expect_identical(out_m_loo$n, 1L)
+  out_m_k <- n_msg(muffle_chol(cv_varsel(
+    refm_m, cv_method = "kfold", K = 2, nclusters = 1, nclusters_pred = 2,
+    seed = 3906, verbose = FALSE
+  )))
+  expect_identical(out_m_k$n, 1L)
+  expect_identical(nrow(ranking(out_m_k$value)$foldwise), 2L)
+  # The latent projection:
+  refm_ml <- mo_refm(sim, y_binom ~ mo(x) + z + s(w) + (1 | g),
+                     family = binomial(), latent = TRUE)
+  out_ml <- n_msg(muffle_chol(project(refm_ml, predictor_terms = trms_m,
+                                      ndraws = 4, verbose = FALSE)))
+  expect_identical(out_ml$n, 1L)
+  expect_s3_class(out_ml$value$outdmin[[1]], "gamm4")
+  expect_all_true_tst(is.finite(proj_linpred(out_ml$value)$pred))
+
+  # mo_effects() for the projections with smooth terms (GAM and GAMM):
+  vars_me <- c("bsp_mox", paste0("simo_mox1[", 1:4, "]"))
+  me_s <- mo_effects(out_unset$value)
+  expect_identical(posterior::variables(me_s), vars_me)
+  expect_equal(posterior::extract_variable(me_s, "bsp_mox"),
+               unname(rowSums(b_false) / 4), tolerance = 1e-10)
+  me_m <- mo_effects(out_m$value)
+  expect_identical(posterior::variables(me_m), vars_me)
+  b_m <- t(vapply(out_m$value$outdmin, function(o) {
+    stats::coef(o$gam)[cols_x]
+  }, numeric(4)))
+  expect_equal(posterior::extract_variable(me_m, "bsp_mox"),
+               unname(rowSums(b_m) / 4), tolerance = 1e-10)
+  expect_equal(posterior::extract_variable(me_m, "simo_mox1[2]"),
+               unname(b_m[, 2] / rowSums(b_m)), tolerance = 1e-10)
+
   # A reference model without smooth terms keeps the monotonic projection,
   # without the message:
   refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
@@ -1595,6 +1659,38 @@ test_that(paste(
                  info = grp)
     expect_all_true_tst(zeta >= 0, info = grp)
   }
+  # An interaction with the label `z:mo(x)` (`z` comes first in the formula):
+  # the GLM fit and mgcv::gam() can order its variables in another way, and
+  # mo_effects() gives the same names for both:
+  nms_o <- c("bsp_mox", paste0("simo_mox1[", 1:4, "]"), "bsp_mox:z",
+             paste0("simo_mox:z1[", 1:4, "]"))
+  trms_o <- c("z:mo(x)", "mo(x)", "z")
+  # The sum of the coefficients of the interaction (named `z:mo(x)k` or
+  # `mo(x)k:z`, depending on the fit) for each projected draw:
+  sum_int <- function(b) {
+    rowSums(b[, grepl(":", colnames(b)) &
+                grepl("mo(x)", colnames(b), fixed = TRUE), drop = FALSE])
+  }
+  refm_o <- mo_nonmono_refm(fml = y ~ z + mo(x) + z:mo(x))
+  prj_o <- project(refm_o, predictor_terms = trms_o, ndraws = 4,
+                   verbose = FALSE)
+  eff_o <- mo_effects(prj_o)
+  expect_setequal(posterior::variables(eff_o), nms_o)
+  expect_equal(posterior::extract_variable(eff_o, "bsp_mox:z"),
+               unname(sum_int(prj_coefs(prj_o)) / 4), tolerance = 1e-10)
+  opts_old <- options(projpred.warn_additive_experimental = FALSE,
+                      projpred.mo_monotone = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  refm_os <- mo_nonmono_refm(fml = y ~ z + mo(x) + z:mo(x) + s(w))
+  prj_os <- project(refm_os, predictor_terms = c(trms_o, "s(w)"),
+                    ndraws = 4, verbose = FALSE)
+  eff_os <- mo_effects(prj_os)
+  expect_setequal(posterior::variables(eff_os), nms_o)
+  b_os <- do.call(rbind, lapply(prj_os$outdmin, stats::coef))
+  expect_equal(posterior::extract_variable(eff_os, "bsp_mox:z"),
+               unname(sum_int(b_os) / 4), tolerance = 1e-10)
+  options(opts_old)
+
   # With the main effects (contrast coding of `f`), each group is monotonic:
   refm_c <- mo_nonmono_refm(fml = y ~ mo(x) * f)
   prj_c <- project(refm_c, predictor_terms = c("mo(x)", "f", "mo(x):f"),
@@ -1850,6 +1946,22 @@ test_that(paste(
     fits <- divmin_w0(paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)"),
                       gaussian())
     expect_pred_nb(fits, x_nm, info = paste("gam", x_nm))
+    # Additive multilevel submodels (gamm4::gamm4()):
+    info_gamm <- paste("gamm", x_nm)
+    fits <- muffle_warning(divmin_w0(
+      paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z) + (1 | g)"),
+      gaussian()
+    ), "CHOLMOD warning")
+    expect_true(all(vapply(fits, inherits, logical(1), what = "gamm4")),
+                info = info_gamm)
+    # The fit for the data without observation n:
+    fit_rm <- muffle_warning(gamm4::gamm4(
+      mo_formula_env(as.formula(paste0(".y.1 ~ mo(", x_nm, ") + s(z)"))),
+      random = ~ (1 | g), data = droplevels(dat[-n, ])
+    ), "CHOLMOD warning")
+    expect_equal(stats::coef(fits[[1]]$gam), stats::coef(fit_rm$gam),
+                 tolerance = 1e-4, info = info_gamm)
+    expect_pred_nb(fits, x_nm, info = info_gamm)
   }
   # Augmented-data projection (MASS::polr()), unconstrained:
   skip_if_not_installed("MASS")
