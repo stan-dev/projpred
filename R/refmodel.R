@@ -168,7 +168,8 @@
 #' warning if all these terms have the same \pkg{brms} correlation ID).
 #'
 #' For additive models (still an experimental feature), only [mgcv::s()] and
-#' [mgcv::t2()] are currently supported as smooth terms. Apart from the
+#' [mgcv::t2()] are currently supported as smooth terms, written without a
+#' namespace (`s(x)`, not `mgcv::s(x)`). Apart from the
 #' predictors, these can have only the arguments `k` (the basis dimension) and
 #' `bs` (the basis type; one of `"tp"`, `"cr"`, and `"ps"`). The value of `k`
 #' needs to be a whole number and the value of `bs` a string (not a variable or

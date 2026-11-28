@@ -217,9 +217,10 @@ test_that(paste(
   refm <- refm_sa(y ~ s(x, k = 4) + v, eta_draws = eta_draws)
   opts_old <- options(projpred.warn_psis = FALSE)
   on.exit(options(opts_old), add = TRUE)
+  # (The seed fixes the clusters of the performance evaluation.)
   cvvs <- cv_varsel(refm, cv_method = "LOO", validate_search = TRUE,
                     method = "forward", nclusters = 1, nclusters_pred = 2,
-                    verbose = FALSE)
+                    seed = 4827, verbose = FALSE)
   rk <- ranking(cvvs)
   expect_setequal(rk$fulldata, c("x", "v", s_x))
   expect_identical(dim(rk$foldwise), c(n_sa, 3L))

@@ -213,9 +213,13 @@ test_that("as.matrix.projection() gives smooth terms in the brms basis", {
   expect_lp_rebuilt(m_x, prj_x, cbind(b_Intercept = rep(1, n_sb)), X_sm,
                     info = "brms, s(x)")
 
-  # Clustered projection:
-  prj_cl <- prj_sb(fit, fml, c("s(x)", "t2(z, w)", "v"), nclusters = 3)
-  m_cl <- as.matrix(prj_cl, allow_nonconst_wdraws_prj = TRUE)
+  # Clustered projection. The seed fixes the clusters: for some other
+  # clusters, one fit does not penalize `s(x)`, and as.matrix() then gives the
+  # warning about SD values that are not identified.
+  prj_cl <- prj_sb(fit, fml, c("s(x)", "t2(z, w)", "v"), nclusters = 3,
+                   seed = 7)
+  expect_warning(m_cl <- as.matrix(prj_cl, allow_nonconst_wdraws_prj = TRUE),
+                 NA)
   expect_identical(colnames(m_cl), colnames(m))
   expect_lp_rebuilt(m_cl, prj_cl, X_par, X_sm, info = "brms, clusters",
                     allow_nonconst_wdraws_prj = TRUE)

@@ -35,6 +35,15 @@ extract_terms_response_uncached <- function(formula) {
     offset_terms <- NULL
   }
 
+  # A smooth term with a namespace would count as an interaction (the `:`):
+  for (trm in grep("::", terms_, fixed = TRUE, value = TRUE)) {
+    if (length(called_funs(str2lang(trm),
+                           c(smooth_funs, smooth_funs_excluded),
+                           ns = TRUE)) > 0) {
+      stop("Smooth terms with a namespace are not supported (term `", trm,
+           "`). Write s() or t2() without the namespace.")
+    }
+  }
   hier <- grepl("\\|", terms_)
   int <- grepl(":", terms_)
   group_terms <- terms_[hier]
@@ -66,12 +75,41 @@ expand_formula <- function(formula, data) {
 # smooth_covered_terms()), and brms gives each of them unpenalized columns
 # (see smooth_targets_brms()).
 smooth_funs <- c("s", "t2")
+# The smooth functions of mgcv that projpred does not support:
+smooth_funs_excluded <- c("te", "ti")
 smooth_arg_nms <- c("k", "bs")
 smooth_bs_allowed <- c("tp", "cr", "ps")
 
 # Whether the expression `e` is a call to s() or t2().
 is_smooth_call <- function(e) {
   is.call(e) && is.name(e[[1]]) && as.character(e[[1]]) %in% smooth_funs
+}
+
+# The functions from `funs` (a character vector) that the expression `expr`
+# calls, at any depth. With `ns = TRUE`, only the calls with a namespace count
+# (for example `mgcv::s()`), otherwise only the calls without one. Text inside
+# a string is not a call.
+called_funs <- function(expr, funs, ns = FALSE) {
+  # A loop with a stack of calls, not recursion (see has_mo_call()):
+  found <- character()
+  stack <- if (is.call(expr)) list(expr) else list()
+  while (length(stack) > 0L) {
+    e <- stack[[length(stack)]]
+    stack[[length(stack)]] <- NULL
+    fn <- e[[1L]]
+    has_ns <- is.call(fn) && length(fn) == 3L && is.name(fn[[1L]]) &&
+      as.character(fn[[1L]]) %in% c("::", ":::")
+    if (has_ns) {
+      fn <- fn[[3L]]
+    }
+    if (has_ns == ns && is.name(fn) && as.character(fn) %in% funs) {
+      found <- c(found, as.character(fn))
+    }
+    # The function can be a call itself, as in `f(s(x))(y)`:
+    args <- c(as.list(e)[-1L], if (!has_ns && is.call(fn)) list(fn))
+    stack <- c(stack, args[vapply(args, is.call, logical(1))])
+  }
+  return(unique(found))
 }
 
 # The parts of the smooth term `smooth` (a string, for example
@@ -331,18 +369,24 @@ grp_fctrs_multi <- function(group_terms) {
 ## @param terms list of terms to parse
 ## @return a vector of smooth terms
 parse_additive_terms <- function(terms) {
-  excluded_terms <- c("te", "ti")
-  smooth_terms <- c("s", "t2")
-  excluded <- sapply(excluded_terms, function(et) {
-    any(grepl(make_function_regexp(et), terms))
-  })
-  if (any(excluded)) {
+  funs_all <- c(smooth_funs, smooth_funs_excluded)
+  # The regular expression selects the terms to parse. The calls of the parsed
+  # term decide (the name of a function can also occur inside a string):
+  is_cand <- rep(FALSE, length(terms))
+  for (fun in funs_all) {
+    is_cand <- is_cand | grepl(make_function_regexp(fun), terms)
+  }
+  exprs <- lapply(terms[is_cand], str2lang)
+  funs <- lapply(exprs, called_funs, funs = funs_all)
+  if (any(smooth_funs_excluded %in% unlist(funs))) {
     stop("te() and ti() terms are not supported, please use t2() instead.")
   }
-  smooth <- unlist(lapply(smooth_terms, function(st) {
-    grep(make_function_regexp(st), terms, value = TRUE)
+  # The s() terms come first, then the t2() terms:
+  idxs <- unlist(lapply(smooth_funs, function(fun) {
+    which(vapply(funs, function(funs_trm) fun %in% funs_trm, logical(1)))
   }))
-  exprs <- lapply(smooth, str2lang)
+  smooth <- terms[is_cand][idxs]
+  exprs <- exprs[idxs]
   is_top <- vapply(exprs, is_smooth_call, logical(1))
   for (e in exprs[is_top]) {
     check_smooth_call(e)

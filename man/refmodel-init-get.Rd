@@ -239,7 +239,8 @@ correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmode
 warning if all these terms have the same \pkg{brms} correlation ID).
 
 For additive models (still an experimental feature), only \code{\link[mgcv:s]{mgcv::s()}} and
-\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Apart from the
+\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms, written without a
+namespace (\code{s(x)}, not \code{mgcv::s(x)}). Apart from the
 predictors, these can have only the arguments \code{k} (the basis dimension) and
 \code{bs} (the basis type; one of \code{"tp"}, \code{"cr"}, and \code{"ps"}). The value of \code{k}
 needs to be a whole number and the value of \code{bs} a string (not a variable or

@@ -792,6 +792,56 @@ test_that(paste(
   }
 })
 
+test_that(paste(
+  "parse_additive_terms() finds smooth terms by their calls, and a smooth",
+  "term with a namespace gives an error"
+), {
+  funs <- c("s", "t2", "te", "ti")
+  expr <- quote(f(s(x), g(t2(y, z)), "te(1)", mgcv::ti(u), s))
+  expect_setequal(called_funs(expr, funs), c("s", "t2"))
+  expect_identical(called_funs(expr, funs, ns = TRUE), "ti")
+  expect_identical(called_funs(quote(x), funs), character(0))
+  # A call whose function is a call, and a function inside a list:
+  expect_identical(called_funs(quote(f(s(x))(y)), funs), "s")
+  expect_identical(called_funs(quote(x$s(1)), funs), character(0))
+  expect_error(parse_additive_terms("f(s(x))(y)"),
+               "A call to s() or t2() inside another call is not",
+               fixed = TRUE)
+  # A sum of many terms (a deep call tree):
+  sum_expr <- str2lang(paste(c(paste0("x", 1:5000), "s(z)"), collapse = " + "))
+  expect_identical(called_funs(sum_expr, funs), "s")
+
+  # The name of a smooth function inside a string is not a smooth term:
+  trms_str <- c("factor(f, levels = c(\"s(1)\", \"b\"))",
+                "relevel(f, ref = \"class t2(1)\")",
+                "relevel(f, ref = \"te(1) ti(2)\")")
+  expect_identical(parse_additive_terms(c(trms_str, "z")), character(0))
+  expect_identical(parse_additive_terms(c(trms_str, "t2(x, z)", "s(x)")),
+                   c("s(x)", "t2(x, z)"))
+  tt <- extract_terms_response(
+    y ~ relevel(f, ref = "class s(1)") + s(x, k = 4) + z
+  )
+  expect_identical(tt$additive_terms, "s(x, k = 4)")
+  expect_identical(tt$individual_terms,
+                   c("relevel(f, ref = \"class s(1)\")", "z"))
+  for (trm in c("te(x, z)", "ti(x, z)", "I(2 * te(x, z))")) {
+    expect_error(parse_additive_terms(c("z", trm)),
+                 "te() and ti() terms are not supported", fixed = TRUE,
+                 info = trm)
+  }
+
+  # With a namespace, the `:` would make the term an interaction:
+  for (fml in list(y ~ mgcv::s(x) + z, y ~ z + mgcv::t2(x, z, k = 4),
+                   y ~ mgcv::s(x, by = g), y ~ mgcv:::te(x, z))) {
+    expect_error(extract_terms_response(fml),
+                 "Smooth terms with a namespace are not supported",
+                 fixed = TRUE, info = paste(deparse(fml), collapse = ""))
+  }
+  # Other functions with a namespace do not give this error (only the absence
+  # of the error is tested, not the kind of term):
+  expect_no_error(extract_terms_response(y ~ splines::ns(x, 3) + z))
+})
+
 test_that("smooth_k_min() gives the smallest `k` that mgcv does not change", {
   idx <- seq_len(80)
   dat <- data.frame(x = sin(1.7 * idx), z = cos(2.3 * idx),
