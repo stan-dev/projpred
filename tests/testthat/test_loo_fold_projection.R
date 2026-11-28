@@ -124,11 +124,23 @@ test_that(paste(
       )$outdmin))
       unclass(refm$mu_fun(outdmin, offset = refm$offset))
     }
+    # Additive submodels without group-level terms can get the fits on the fixed
+    # basis, which use the predictor values of all rows for the smooth bases.
+    # For them, `w0_x` is checked with the fits of mgcv::gam(); the fits on the
+    # fixed basis are checked with `w0_chg` only:
+    is_fixed_basis <- any(grepl("^s\\(", trms)) && !any(grepl("\\|", trms))
+    prd_w0_x <- function() {
+      if (is_fixed_basis) {
+        withr::local_options(projpred.smooth_fixed_basis = FALSE)
+        return(list(w0_x = prd(p_ref, refm_w0_x), w0 = prd(p_ref, refm_w0)))
+      }
+      list(w0_x = prd(p_ref, refm_w0_x), w0 = NULL)
+    }
     # An error in one setup is a failure for that setup only:
     res <- tryCatch(
       list(w0_chg = prd(p_ref_chg, refm_w0), w0 = prd(p_ref, refm_w0),
            w1_chg = prd(p_ref_chg, refm), w1 = prd(p_ref, refm),
-           w0_x = if (is_mlvl_add) prd(p_ref, refm_w0_x)),
+           w0x = if (is_mlvl_add) prd_w0_x()),
       error = function(e) conditionMessage(e)
     )
     if (is.character(res)) {
@@ -140,11 +152,12 @@ test_that(paste(
     }
     # With weight 0, the changed target of observation 1 does not matter:
     expect_equal(res$w0_chg, res$w0, tolerance = 1e-5, info = tstsetup)
-    # The multilevel and additive fitters get the data without the rows with
+    # The multilevel fitters and mgcv::gam() get the data without the rows with
     # weight 0, so the predictor values of observation 1 must not matter
     # either:
     if (is_mlvl_add) {
-      expect_equal(res$w0_x, res$w0, tolerance = 1e-5, info = tstsetup)
+      expect_equal(res$w0x$w0_x, res$w0x$w0 %||% res$w0, tolerance = 1e-5,
+                   info = tstsetup)
     }
     # With its original weight, it does:
     expect_gt(max(abs(res$w1_chg - res$w1)), 1e-4, label = tstsetup)

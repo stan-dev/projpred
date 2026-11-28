@@ -396,7 +396,10 @@
 #' submodels with the identity link (including the latent projection) without
 #' multilevel terms (default `TRUE`). The basis of each smooth term comes from
 #' [mgcv::smoothCon()] for the data of the reference model, and the same basis
-#' serves all submodels and all folds of a cross-validation. The forward search
+#' serves all submodels and all folds of a cross-validation. In LOO CV with
+#' `validate_search = TRUE`, the basis therefore also uses the predictor values
+#' of the left-out observation (as the reference model fit that PSIS-LOO uses),
+#' but not its response. The forward search
 #' ranks the smooth terms by least-squares fits on this basis (from the
 #' cross-products of option `projpred.search_gauss_crossprod`). The submodel
 #' fits (in the performance evaluation and in [project()]) are penalized

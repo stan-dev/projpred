@@ -289,7 +289,11 @@
 #'     numeric vector) or `NULL` (for using a vector of ones as weights). In
 #'     LOO CV with `validate_search = TRUE`, the left-out observation gets
 #'     weight 0. `div_minimizer` must then give the fit without this
-#'     observation.
+#'     observation. The default `div_minimizer` gives this fit without the
+#'     response of this observation. For Gaussian additive submodels without
+#'     group-level terms, its fixed basis of the smooth terms uses the predictor
+#'     values of this observation (see option `projpred.smooth_fixed_basis` in
+#'     [internal-global-options]).
 #'     + `projpred_var` accepts an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj}
 #'     matrix of predictive variances (necessary for \pkg{projpred}'s internal
 #'     GLM fitter) in case of the traditional or the latent projection and an
