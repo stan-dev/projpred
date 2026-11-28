@@ -33,7 +33,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
   y_fit <- if (is.null(y_unqs_aug)) mu_fit else p_ref$mu
   # divmin_multi() has no sign constraints, so the monotonic projection of mo()
   # terms uses divmin():
-  mo_cons <- mo_monotone() && has_mo_term(terms_)
+  mo_cons <- has_mo_term(terms_) && mo_monotone(refmodel)
   use_fast <- !mo_cons && is.null(y_unqs_aug) && !nb_alt &&
     uses_divmin(refmodel) &&
     proj_fast_ok(dot_args_divmin) &&

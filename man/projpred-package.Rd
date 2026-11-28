@@ -250,9 +250,11 @@ are shown in the main R session.
 }
 
 \section{Monotonic terms}{
-Global option \code{projpred.mo_monotone} (default \code{TRUE}) controls whether the
-projected effects of monotonic terms \code{mo()} are monotonic. See section
-"Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=mo_effects]{mo_effects()}}.
+Global option \code{projpred.mo_monotone} (\code{NA}, \code{TRUE}, or \code{FALSE}; default
+\code{NA}) controls whether the projected effects of monotonic terms \code{mo()} are
+monotonic. With the default, they are monotonic except for reference models
+with smooth terms. See section "Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and
+\code{\link[=mo_effects]{mo_effects()}}.
 }
 
 \section{Multilevel models: "Integrating out" group-level effects}{

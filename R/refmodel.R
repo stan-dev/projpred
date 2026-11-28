@@ -201,13 +201,14 @@
 #' predictions of [MASS::polr()] fail. To avoid this, use an ordered factor
 #' without unused levels.
 #'
-#' By default (global option `projpred.mo_monotone = TRUE`), the projected
-#' effect of each `mo()` term is monotonic: the coefficients of its indicators
-#' have the same sign. If the unconstrained projection of a projected draw (or
-#' cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
-#' takes the sign from the unconstrained projection of the same draw onto the
-#' full model (all predictor terms of `formula`): the sign of the sum of the
-#' coefficients of the same term (same name and same coding of its factors).
+#' In a monotonic projection (see global option `projpred.mo_monotone` below),
+#' the projected effect of each `mo()` term is monotonic: the coefficients of
+#' its indicators have the same sign. If the unconstrained projection of a
+#' projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
+#' Otherwise, \pkg{projpred} takes the sign from the unconstrained projection
+#' of the same draw onto the full model (all predictor terms of `formula`):
+#' the sign of the sum of the coefficients of the same term (same name and
+#' same coding of its factors).
 #' In `mo(x) * z`, for example, the full-model term `mo(x)` is the effect of
 #' `x` at `z = 0`. If the full model does not have the term (possible with
 #' custom `search_terms`) or if the projection onto the full model fails,
@@ -222,22 +223,32 @@
 #' Monotonic projections are supported for forward search. They are supported
 #' for submodels without group-level and smooth terms (with the default
 #' submodel fitter) and for multilevel submodels with the [gaussian()] family
-#' (also in the latent projection). \pkg{projpred} throws an error before the
-#' search or the projection starts for L1 search, the augmented-data
-#' projection, custom divergence minimizers, reference models with smooth
-#' terms, multilevel submodels with another family, terms with more than one
-#' `mo()` call, and `mo()` calls inside other calls.
-#' With `options(projpred.mo_monotone = FALSE)`, the coefficients of the
-#' indicators are not constrained (so the projected effect of `x` is not
-#' necessarily monotonic), and these cases are supported. \pkg{projpred} reads
-#' the option when it projects. With `refit_prj = FALSE`, the submodel fits of
-#' the search are reused, so the value of the option at the time of the search
-#' applies. In a parallel run, the workers get the value of the option from
-#' the main R session if the option is set there; otherwise, each worker uses
-#' the value of its own R session. In a screened forward search (argument
-#' `search_screen` of [varsel()] and [cv_varsel()]), the screening criterion
-#' ranks the candidates without the monotonicity constraint; the exact
-#' projections onto the m best candidates apply it.
+#' (also in the latent projection). They are not supported for L1 search, the
+#' augmented-data projection, custom divergence minimizers, reference models
+#' with smooth terms, multilevel submodels with another family, terms with more
+#' than one `mo()` call, and `mo()` calls inside other calls.
+#'
+#' Global option `projpred.mo_monotone` has three values:
+#' * `NA` (the default, also if the option is not set): monotonic projections,
+#'   except for reference models with smooth terms. For these, the
+#'   coefficients of the indicators are not constrained, and \pkg{projpred}
+#'   gives a message. For the other unsupported cases in reference models
+#'   without smooth terms, \pkg{projpred} throws an error before the search or
+#'   the projection starts.
+#' * `TRUE`: monotonic projections. \pkg{projpred} throws an error before the
+#'   search or the projection starts for all cases that are not supported,
+#'   also for reference models with smooth terms.
+#' * `FALSE`: the coefficients of the indicators are not constrained (so the
+#'   projected effect of `x` is not necessarily monotonic), and all these
+#'   cases are supported. \pkg{projpred} gives no message.
+#'
+#' \pkg{projpred} reads the option when it projects. With `refit_prj = FALSE`,
+#' the submodel fits of the search are reused, so the value of the option at
+#' the time of the search applies. In a parallel run, the workers use the
+#' value of the option in the main R session. In a screened forward search
+#' (argument `search_screen` of [varsel()] and [cv_varsel()]), the screening
+#' criterion ranks the candidates without the monotonicity constraint; the
+#' exact projections onto the m best candidates apply it.
 #'
 #' # Arguments `ref_predfun`, `proj_predfun`, and `div_minimizer`
 #'

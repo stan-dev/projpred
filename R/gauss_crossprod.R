@@ -63,7 +63,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   if (length(terms_all) == 0) {
     return(NULL)
   }
-  with_mo <- mo_monotone() && has_mo_term(terms_all)
+  with_mo <- has_mo_term(terms_all) && mo_monotone(refmodel)
   trms <- extract_terms_response(make_formula(terms_all))
   if (length(trms$group_terms) > 0 || length(trms$additive_terms) > 0) {
     return(NULL)

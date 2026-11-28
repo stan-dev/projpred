@@ -363,10 +363,25 @@ check_mo_terms <- function(fml_extractions) {
 
 # Monotonic projections ---------------------------------------------------
 
-# Are the projections of mo() terms monotonic (global option
-# `projpred.mo_monotone`)?
-mo_monotone <- function() {
-  return(isTRUE(getOption("projpred.mo_monotone", TRUE)))
+# The value of global option `projpred.mo_monotone`: `TRUE`, `FALSE`, or `NA`
+# (the default; also if the option is not set).
+mo_monotone_opt <- function() {
+  opt <- getOption("projpred.mo_monotone", NA)
+  if (!is.logical(opt) || length(opt) != 1L) {
+    stop("Global option `projpred.mo_monotone` must be `TRUE`, `FALSE`, or ",
+         "`NA`.", call. = FALSE)
+  }
+  return(opt)
+}
+
+# Are the projections of the mo() terms of `refmodel` monotonic (global option
+# `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
+# monotonic except for reference models with smooth terms.
+mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
+  if (!is.na(opt)) {
+    return(opt)
+  }
+  return(!formula_contains_additive_terms(refmodel$formula))
 }
 
 # Does one of the predictor terms `terms_` (character) contain a mo() call?
@@ -631,14 +646,24 @@ has_nested_mo <- function(expr) {
 # submodels (elements can be sums, as in `search_terms`); `method` is the
 # search method (`NULL` for project()). For a search, the check is
 # conservative: a group term with a non-Gaussian family stops it also if no
-# submodel combines the group term with a mo() term.
+# submodel combines the group term with a mo() term. With the default of
+# global option `projpred.mo_monotone`, a reference model with smooth terms
+# gives unconstrained projections and a message instead.
 check_mo_monotone <- function(refmodel, terms_, method = NULL) {
-  if (!mo_monotone()) {
-    return(invisible(TRUE))
-  }
   exprs <- split_term_exprs(terms_)
   is_mo <- vapply(exprs, has_mo_call, logical(1))
   if (!any(is_mo)) {
+    return(invisible(TRUE))
+  }
+  opt <- mo_monotone_opt()
+  if (!mo_monotone(refmodel, opt = opt)) {
+    if (is.na(opt)) {
+      message("The projected effects of the mo() terms are not constrained ",
+              "to be monotonic: monotonic projections do not support ",
+              "reference models with smooth terms. Use ",
+              "`options(projpred.mo_monotone = FALSE)` to turn off this ",
+              "message.")
+    }
     return(invisible(TRUE))
   }
   fml_ref <- refmodel$formula
@@ -694,9 +719,10 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #' @details For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
 #'   ..., beta_D} of the levels of a `mo()` term, \eqn{b = \sum_k \beta_k / D}{b
 #'   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
-#'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In the
-#'   default monotonic projection (global option `projpred.mo_monotone`), all
-#'   coefficients of a term have the same sign, so `zeta` is on the simplex.
+#'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In a
+#'   monotonic projection (the default for reference models without smooth
+#'   terms; global option `projpred.mo_monotone`), all coefficients of a term
+#'   have the same sign, so `zeta` is on the simplex.
 #'   In an unconstrained projection, elements of `zeta` can be negative or
 #'   larger than 1.
 #'

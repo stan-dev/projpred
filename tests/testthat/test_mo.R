@@ -1349,6 +1349,147 @@ test_that(paste(
 })
 
 test_that(paste(
+  "with the default of global option `projpred.mo_monotone`, reference",
+  "models with smooth terms give unconstrained projections and one message"
+), {
+  opts_old <- options(projpred.warn_additive_experimental = FALSE,
+                      projpred.warn_instable_projections = FALSE,
+                      projpred.warn_psis = FALSE,
+                      projpred.mo_monotone = NULL)
+  on.exit(options(opts_old), add = TRUE)
+  msg <- "not constrained to be monotonic"
+  # The number of messages that contain `msg` while `expr` runs, and the
+  # value of `expr`:
+  n_msg <- function(expr) {
+    msgs <- character()
+    val <- withCallingHandlers(expr, message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    })
+    list(n = sum(grepl(msg, msgs, fixed = TRUE)), value = val)
+  }
+  cols_x <- paste0("mo(x)", 1:4)
+  # The coefficients of mo(x) of the projected draws (gam() fits):
+  coefs_x <- function(prj) {
+    t(vapply(prj$outdmin, function(o) coef(o)[cols_x], numeric(4)))
+  }
+  refm_s <- mo_nonmono_refm(fml = y ~ mo(x) + s(z) + w)
+  trms_s <- c("mo(x)", "s(z)", "w")
+  prj_s <- function() {
+    project(refm_s, predictor_terms = trms_s, ndraws = 20, verbose = FALSE)
+  }
+  out_unset <- n_msg(prj_s())
+  expect_identical(out_unset$n, 1L)
+  options(projpred.mo_monotone = NA)
+  out_na <- n_msg(prj_s())
+  expect_identical(out_na$n, 1L)
+  options(projpred.mo_monotone = FALSE)
+  out_false <- n_msg(prj_s())
+  expect_identical(out_false$n, 0L)
+  # The default gives the unconstrained fits, and some of them are not
+  # monotonic:
+  b_false <- coefs_x(out_false$value)
+  expect_false(all(is_mono(b_false)))
+  expect_equal(coefs_x(out_unset$value), b_false, tolerance = 1e-10)
+  expect_equal(coefs_x(out_na$value), b_false, tolerance = 1e-10)
+  # `TRUE` throws the error:
+  options(projpred.mo_monotone = TRUE)
+  expect_error(prj_s(), "do not support reference models with smooth terms")
+
+  # varsel() and cv_varsel() (LOO with validated search, K-fold) run with one
+  # message:
+  options(projpred.mo_monotone = NULL)
+  out_vs <- n_msg(varsel(refm_s, nclusters = 1, nclusters_pred = 2,
+                         seed = 3906, verbose = FALSE))
+  expect_identical(out_vs$n, 1L)
+  # (The search adds the linear term `z` before `s(z)`.)
+  rk <- ranking(out_vs$value)$fulldata
+  expect_setequal(rk, c("z", trms_s))
+  # project() and proj_linpred() on the `vsel` object: one message with new
+  # fits, none with the fits of the search:
+  k <- match("mo(x)", rk)
+  expect_lt(k, length(rk))
+  out_prj_vs <- n_msg(project(out_vs$value, nterms = k, verbose = FALSE))
+  expect_identical(out_prj_vs$n, 1L)
+  out_prj_vs0 <- n_msg(project(out_vs$value, nterms = k, refit_prj = FALSE,
+                               verbose = FALSE))
+  expect_identical(out_prj_vs0$n, 0L)
+  out_pl <- n_msg(proj_linpred(out_vs$value, nterms = k, verbose = FALSE))
+  expect_identical(out_pl$n, 1L)
+  # Submodel terms without mo() terms give no message:
+  out_nomo <- n_msg(project(refm_s, predictor_terms = c("s(z)", "w"),
+                            ndraws = 4, verbose = FALSE))
+  expect_identical(out_nomo$n, 0L)
+  # Search terms without smooth terms (the Gaussian search uses the
+  # cross-products) give the results of unconstrained projections:
+  trms_lin <- c("mo(x)", "z", "w")
+  vs_lin <- function() {
+    varsel(refm_s, search_terms = trms_lin, nclusters = 1,
+           nclusters_pred = 2, seed = 3906, verbose = FALSE)
+  }
+  out_vs_lin <- n_msg(vs_lin())
+  expect_identical(out_vs_lin$n, 1L)
+  options(projpred.mo_monotone = FALSE)
+  vs_lin_false <- vs_lin()
+  expect_identical(ranking(out_vs_lin$value)$fulldata,
+                   ranking(vs_lin_false)$fulldata)
+  expect_equal(summary(out_vs_lin$value)$perf_sub,
+               summary(vs_lin_false)$perf_sub, tolerance = 1e-10)
+  options(projpred.mo_monotone = NULL)
+  # (PSIS with 20 draws warns about the Pareto k values.)
+  out_loo <- n_msg(muffle_warning(muffle_warning(
+    cv_varsel(refm_s, cv_method = "LOO", validate_search = TRUE, nloo = 3,
+              nclusters = 1, nclusters_pred = 2, seed = 3906,
+              verbose = FALSE),
+    "Not enough tail samples"
+  ), "Pareto k diagnostic"))
+  expect_identical(out_loo$n, 1L)
+  expect_identical(nrow(ranking(out_loo$value)$foldwise), 100L)
+  sim <- mo_sim(n = 60, S = 20)
+  refm_k <- mo_refm(sim, y_gauss ~ mo(x) + s(z) + w)
+  out_k <- n_msg(cv_varsel(refm_k, cv_method = "kfold", K = 2,
+                           nclusters = 1, nclusters_pred = 2, seed = 3906,
+                           verbose = FALSE))
+  expect_identical(out_k$n, 1L)
+  expect_identical(nrow(ranking(out_k$value)$foldwise), 2L)
+
+  # A reference model without smooth terms keeps the monotonic projection,
+  # without the message:
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
+  prj_lin <- function() {
+    project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 20,
+            verbose = FALSE)
+  }
+  out_lin <- n_msg(prj_lin())
+  expect_identical(out_lin$n, 0L)
+  b_lin <- prj_coefs(out_lin$value)[, cols_x]
+  expect_all_true_tst(is_mono(b_lin))
+  options(projpred.mo_monotone = TRUE)
+  expect_equal(prj_coefs(prj_lin())[, cols_x], b_lin, tolerance = 1e-10)
+  options(projpred.mo_monotone = FALSE)
+  expect_false(all(is_mono(prj_coefs(prj_lin())[, cols_x])))
+
+  # The parallel workers get the value of the main R session, `NA` if the
+  # option is not set there (the tasks run in this R session, as on the
+  # workers):
+  opt_worker <- function() {
+    par_lapply(1, function(i) getOption("projpred.mo_monotone"),
+               .backend = NULL)[[1]]
+  }
+  options(projpred.mo_monotone = NULL)
+  expect_identical(opt_worker(), NA)
+  options(projpred.mo_monotone = FALSE)
+  expect_identical(opt_worker(), FALSE)
+
+  # Other values of the option give an error:
+  for (val in list("yes", 1, c(TRUE, FALSE))) {
+    options(projpred.mo_monotone = val)
+    expect_error(prj_lin(), "must be `TRUE`, `FALSE`, or `NA`",
+                 info = deparse(val))
+  }
+})
+
+test_that(paste(
   "the checks in proj_to_submodl() stop unsupported monotonic projections",
   "also without the early checks"
 ), {

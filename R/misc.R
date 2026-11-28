@@ -1547,7 +1547,8 @@ par_backend <- function(warn_once = FALSE) {
 # a backend (`.backend = NULL`), the elements run as one task in this R
 # session, which gives the same results as the workers.
 #
-# The workers get the global options of projpred, except those of the
+# The workers get the global options of projpred (an unset
+# `projpred.mo_monotone` as `NA`), except those of the
 # parallelization (so the workers run their loops sequentially), the global
 # options `contrasts` and `na.action`, which the submodel fits use, and the
 # objects of the global environment that the tasks need (see par_globals()).
@@ -1567,6 +1568,12 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
   opts_prll <- c("projpred.parallel_proj_trigger", "projpred.prll_prj_trigger",
                  "projpred.parallel_cv", "projpred.prll_cv")
   opts[opts_prll] <- list(NULL)
+  # If projpred.mo_monotone is not set, send its default `NA` (see
+  # mo_monotone_opt()), so that a worker does not use the value of its own R
+  # session:
+  if (is.null(opts[["projpred.mo_monotone"]])) {
+    opts["projpred.mo_monotone"] <- list(NA)
+  }
   seeds <- if (.rng) par_rng_streams(n)
   task <- list(fun = .FUN, args = list(...), opts = opts)
   if (is.null(.backend)) {

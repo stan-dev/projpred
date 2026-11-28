@@ -272,13 +272,14 @@ has the value. The GLM submodel fitter handles equal indicators.
 predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid this, use an ordered factor
 without unused levels.
 
-By default (global option \code{projpred.mo_monotone = TRUE}), the projected
-effect of each \code{mo()} term is monotonic: the coefficients of its indicators
-have the same sign. If the unconstrained projection of a projected draw (or
-cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
-takes the sign from the unconstrained projection of the same draw onto the
-full model (all predictor terms of \code{formula}): the sign of the sum of the
-coefficients of the same term (same name and same coding of its factors).
+In a monotonic projection (see global option \code{projpred.mo_monotone} below),
+the projected effect of each \code{mo()} term is monotonic: the coefficients of
+its indicators have the same sign. If the unconstrained projection of a
+projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
+Otherwise, \pkg{projpred} takes the sign from the unconstrained projection
+of the same draw onto the full model (all predictor terms of \code{formula}):
+the sign of the sum of the coefficients of the same term (same name and
+same coding of its factors).
 In \code{mo(x) * z}, for example, the full-model term \code{mo(x)} is the effect of
 \code{x} at \code{z = 0}. If the full model does not have the term (possible with
 custom \code{search_terms}) or if the projection onto the full model fails,
@@ -293,22 +294,34 @@ parametrization of \pkg{brms}.
 Monotonic projections are supported for forward search. They are supported
 for submodels without group-level and smooth terms (with the default
 submodel fitter) and for multilevel submodels with the \code{\link[=gaussian]{gaussian()}} family
-(also in the latent projection). \pkg{projpred} throws an error before the
-search or the projection starts for L1 search, the augmented-data
-projection, custom divergence minimizers, reference models with smooth
-terms, multilevel submodels with another family, terms with more than one
-\code{mo()} call, and \code{mo()} calls inside other calls.
-With \code{options(projpred.mo_monotone = FALSE)}, the coefficients of the
-indicators are not constrained (so the projected effect of \code{x} is not
-necessarily monotonic), and these cases are supported. \pkg{projpred} reads
-the option when it projects. With \code{refit_prj = FALSE}, the submodel fits of
-the search are reused, so the value of the option at the time of the search
-applies. In a parallel run, the workers get the value of the option from
-the main R session if the option is set there; otherwise, each worker uses
-the value of its own R session. In a screened forward search (argument
-\code{search_screen} of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}}), the screening criterion
-ranks the candidates without the monotonicity constraint; the exact
-projections onto the m best candidates apply it.
+(also in the latent projection). They are not supported for L1 search, the
+augmented-data projection, custom divergence minimizers, reference models
+with smooth terms, multilevel submodels with another family, terms with more
+than one \code{mo()} call, and \code{mo()} calls inside other calls.
+
+Global option \code{projpred.mo_monotone} has three values:
+\itemize{
+\item \code{NA} (the default, also if the option is not set): monotonic projections,
+except for reference models with smooth terms. For these, the
+coefficients of the indicators are not constrained, and \pkg{projpred}
+gives a message. For the other unsupported cases in reference models
+without smooth terms, \pkg{projpred} throws an error before the search or
+the projection starts.
+\item \code{TRUE}: monotonic projections. \pkg{projpred} throws an error before the
+search or the projection starts for all cases that are not supported,
+also for reference models with smooth terms.
+\item \code{FALSE}: the coefficients of the indicators are not constrained (so the
+projected effect of \code{x} is not necessarily monotonic), and all these
+cases are supported. \pkg{projpred} gives no message.
+}
+
+\pkg{projpred} reads the option when it projects. With \code{refit_prj = FALSE},
+the submodel fits of the search are reused, so the value of the option at
+the time of the search applies. In a parallel run, the workers use the
+value of the option in the main R session. In a screened forward search
+(argument \code{search_screen} of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}}), the screening
+criterion ranks the candidates without the monotonicity constraint; the
+exact projections onto the m best candidates apply it.
 }
 
 \section{Arguments \code{ref_predfun}, \code{proj_predfun}, and \code{div_minimizer}}{
