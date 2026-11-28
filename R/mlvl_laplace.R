@@ -74,7 +74,8 @@ mlvl_laplace_design <- function(formula, data, weights, grps, fam,
       qr(x)$rank < ncol(x)) {
     return(NULL)
   }
-  if (any(y < 0) || (fam == 0L && any(y > 1))) return(NULL)
+  # (`fam` 2: the Gaussian family of mlvl_fixed_pls(), any response.)
+  if (fam != 2L && (any(y < 0) || (fam == 0L && any(y > 1)))) return(NULL)
   if (is.null(weights)) weights <- rep(1, n)
   if (length(weights) != n || anyNA(weights) || any(weights < 0)) return(NULL)
   if (is.null(offset)) offset <- rep(0, n)

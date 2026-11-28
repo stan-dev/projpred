@@ -1,0 +1,232 @@
+# Gaussian multilevel submodels on a fixed basis
+# ----------------------------------------------
+#
+# For a Gaussian submodel with the identity link (also in the latent
+# projection) whose group-level terms are all `(1 | <group>)`, divmin() fits
+# all projected draws at once with divmin_mlvl_fixed(). The group-level effects
+# of grouping variable k are the coefficients of the indicator columns Z_k of
+# its levels, with the penalty lambda_k ||u_k||^2. The fit of draw s solves the
+# weighted penalized least-squares problem
+#   min_b ||W^(1/2) (y_s - 1 a - X b)||^2 + b' (R + sum_k lambda_k P_k) b,
+# where X holds the centered population-level columns and the columns of all
+# Z_k, P_k selects the columns of Z_k, and R is the ridge `regul * diag(sd^2)`
+# of glm_ridge(). One vector `lambda` serves all draws: it minimizes the REML
+# criterion summed over the draws (with equal weights, also for clustered
+# draws; the residual variance of each draw is profiled out), so that one
+# Cholesky factor gives the coefficients of all draws. With one draw and
+# without the ridge, the fit is that of lme4::lmer() with `REML = TRUE`.
+#
+# The SD of the group-level effects of term k in draw s (used for new group
+# levels and by as.matrix()) is
+#   sqrt(mean(u_ks^2) + sigma_s^2 * mean(diag((X'WX + R + P)^(-1))[term k])),
+# the root mean square of the effects plus their mean conditional variance.
+# Each draw gets an object of class `projpred_mlvl` (see mlvl_laplace()).
+
+# The arguments in the `...` of divmin() that divmin_mlvl_fixed() accepts
+# (other arguments, for example of lme4::lmer(), give the fits of lmer()).
+# `thresh` (of glm_ridge()) and `mlvl_laplace` (see fit_glmer_callback()) have
+# no role here:
+mlvl_fixed_args <- c("data", "family", "weights", "regul", "thresh",
+                     "offset", "mlvl_laplace")
+
+# Whether divmin_mlvl_fixed() applies to the formula `formula` (of one draw)
+# and the arguments `dot_args` of divmin().
+mlvl_fixed_ok <- function(formula, dot_args) {
+  fam <- dot_args$family
+  offs <- dot_args[["offset"]]
+  if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
+      getOption("projpred.PQL", FALSE) ||
+      !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
+      is.null(fam) || !identical(fam$family, "gaussian") ||
+      !identical(fam$link, "identity") || isTRUE(fam$for_augdat) ||
+      !all(names(dot_args) %in% mlvl_fixed_args) ||
+      !is.data.frame(dot_args$data) ||
+      !(is.null(offs) || all(offs == 0)) ||
+      !isTRUE((dot_args$regul %||% 1e-4) >= 1e-6) ||
+      is.null(mlvl_laplace_grps(formula))) {
+    return(FALSE)
+  }
+  # mo() terms keep the fits of lme4::lmer():
+  trm_labs <- labels(terms(reformulas::nobars(formula)))
+  return(!(length(trm_labs) && has_mo_term(trm_labs)))
+}
+
+# The penalized least-squares fits of all draws, or `NULL` if
+# divmin_mlvl_fixed() does not apply. `formulas` are the formulas of the
+# draws (see divmin()) and `dot_args` the other arguments of divmin(), after
+# the removal of the rows with weight 0.
+divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
+  if (!mlvl_fixed_ok(formulas[[1]], dot_args)) {
+    return(NULL)
+  }
+  data <- dot_args$data
+  resp_nms <- vapply(formulas, function(fml) deparse_combine(fml[[2]]),
+                     character(1))
+  if (!all(resp_nms %in% names(data))) {
+    return(NULL)
+  }
+  y <- as.matrix(data[resp_nms])
+  if (!is.numeric(y) || anyNA(y)) {
+    return(NULL)
+  }
+  grps <- mlvl_laplace_grps(formulas[[1]])
+  des <- mlvl_laplace_design(formulas[[1]], data, dot_args$weights, grps,
+                             fam = 2L)
+  if (is.null(des) || any(des$w <= 0)) {
+    return(NULL)
+  }
+  fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4),
+                  error = function(e) NULL)
+  if (is.null(fit)) {
+    return(NULL)
+  }
+  optinfo <- list(lambda = setNames(fit$lambda, names(des$lvls)),
+                  message = fit$message)
+  outdmin <- lapply(seq_along(formulas), function(s) {
+    new_projpred_mlvl(
+      formula = formulas[[s]], family = "gaussian", link = "identity",
+      terms = des$terms, xlevels = des$xlevels, contrasts = des$contrasts,
+      coefficients = setNames(fit$beta[, s], colnames(des$x)),
+      sd = setNames(sqrt(fit$tau2[, s]), names(des$lvls)),
+      ranef = setNames(lapply(seq_along(des$lvls), function(k) {
+        setNames(fit$u[[k]][, s], des$lvls[[k]])
+      }), names(des$lvls)),
+      deviance = fit$deviance, convergence = fit$convergence,
+      optinfo = c(optinfo, list(sigma2 = fit$sigma2[s]))
+    )
+  })
+  check_conv(outdmin, rep(0L, length(outdmin)), do_check = do_check_conv)
+  return(outdmin)
+}
+
+# The fits (see the top of this file) of the draws `y` (one column per draw)
+# for the design `des` of mlvl_laplace_design(). Returns the population-level
+# coefficients `beta` (with the intercept; one column per draw), the
+# group-level effects `u` (one matrix per grouping variable: levels x draws),
+# the variances `tau2` of the SD definition (grouping variables x draws),
+# `lambda`, the residual variances `sigma2`, the REML deviance (mean over the
+# draws), `convergence` (0 or 1) and `message`. Stops if the system is
+# singular for all values of `lambda`.
+mlvl_fixed_pls <- function(des, y, regul) {
+  w <- des$w
+  n <- nrow(des$x)
+  n_s <- ncol(y)
+  sum_w <- sum(w)
+  x_noi <- des$x[, -1, drop = FALSE]
+  p_fix <- ncol(x_noi)
+  z_list <- lapply(seq_along(des$nlev), function(k) {
+    z <- matrix(0, n, des$nlev[k])
+    z[cbind(seq_len(n), des$grp[, k] + 1L)] <- 1
+    z
+  })
+  xz <- cbind(x_noi, do.call(cbind, z_list))
+  ends <- p_fix + cumsum(des$nlev)
+  blocks <- Map(function(e, q) e - q + seq_len(q), ends, des$nlev)
+  x_means <- colSums(xz * w) / sum_w
+  y_means <- colSums(y * w) / sum_w
+  xc <- sweep(xz, 2, x_means)
+  yc <- sweep(y, 2, y_means)
+  g_mat <- crossprod(xc, xc * w)
+  sd2 <- diag(g_mat) / sum_w
+  # Population-level columns without variance get the coefficient 0. Each
+  # group level has a row with a positive weight (see the caller), so the
+  # group-level columns have a variance unless a factor has one level:
+  keep <- sd2 > 1e-12 * max(sd2, 1e-300)
+  if (!all(keep[unlist(blocks)])) {
+    stop("A grouping variable has only one level.")
+  }
+  g_k <- g_mat[keep, keep, drop = FALSE]
+  c_mat <- crossprod(xc[, keep, drop = FALSE] * w, yc)
+  yy <- colSums(yc^2 * w)
+  base <- g_k
+  diag(base) <- diag(base) + regul * sd2[keep]
+  blocks_k <- lapply(blocks, function(bk) match(bk, which(keep)))
+  q_k <- lengths(blocks_k)
+  # The number of population-level coefficients (with the intercept):
+  p0 <- 1L + sum(keep[seq_len(p_fix)])
+  solve_rho <- function(rho, with_inv = FALSE) {
+    a_mat <- base
+    for (k in seq_along(blocks_k)) {
+      bk <- blocks_k[[k]]
+      diag(a_mat)[bk] <- diag(a_mat)[bk] + exp(rho[k])
+    }
+    r <- chol(a_mat)
+    b <- backsolve(r, forwardsolve(t(r), c_mat))
+    # The penalized residual sums of squares (with the ridge); below 1e-10 of
+    # the total sums of squares, they are rounding noise:
+    dpen <- pmax(yy - colSums(b * c_mat), 1e-10 * yy, 1e-300)
+    list(b = b, dpen = dpen, logdet = 2 * sum(log(diag(r))),
+         ainv = if (with_inv) {
+           d_inv <- diag(chol2inv(r))
+           vapply(blocks_k, function(bk) mean(d_inv[bk]), numeric(1))
+         })
+  }
+  # The REML criterion summed over the draws, divided by the number of draws
+  # and the number of observations (better scaled for the optimizer):
+  crit <- function(rho) {
+    f <- tryCatch(solve_rho(rho), error = function(e) NULL)
+    if (is.null(f)) {
+      return(Inf)
+    }
+    ((n - p0) * sum(log(f$dpen)) + n_s * (f$logdet - sum(q_k * rho))) /
+      (n_s * n)
+  }
+  # Start values: a penalty of the size of the data information of the
+  # columns, and 8 units of log(lambda) below and above:
+  off <- vapply(blocks_k, function(bk) log(mean(diag(g_k)[bk])), numeric(1))
+  run <- function(start) {
+    tryCatch(stats::nlminb(start, crit, lower = off - 25, upper = off + 25),
+             error = function(e) NULL)
+  }
+  opts <- Filter(Negate(is.null), lapply(c(0, -8, 8), function(shift) {
+    run(off + shift)
+  }))
+  if (!length(opts)) {
+    stop("The optimizer of the smoothing parameters failed.")
+  }
+  best <- opts[[which.min(vapply(opts, `[[`, numeric(1), "objective"))]]
+  # One restart from the best point (nlminb() can stop early in flat parts of
+  # the criterion):
+  again <- run(best$par)
+  if (!is.null(again) && again$objective < best$objective) {
+    best <- again
+  }
+  if (!is.finite(best$objective)) {
+    stop("The REML criterion is not finite.")
+  }
+  f <- solve_rho(best$par, with_inv = TRUE)
+  # Convergence: no log(lambda) at a bound, and no step of 0.5 in one
+  # log(lambda) (within the bounds) lowers the REML deviance of a draw by more
+  # than 0.01. nlminb() reports "false convergence" also in flat parts of the
+  # criterion:
+  at_bound <- any(abs(best$par - off) > 25 - 1e-6)
+  steps <- unlist(lapply(seq_along(off), function(k) {
+    lapply(c(-0.5, 0.5), function(d) {
+      rho <- best$par
+      rho[k] <- min(max(rho[k] + d, off[k] - 25), off[k] + 25)
+      rho
+    })
+  }), recursive = FALSE)
+  lower <- any(vapply(steps, crit, numeric(1)) < best$objective - 0.01 / n)
+  coefs <- matrix(0, ncol(xz), n_s)
+  coefs[keep, ] <- f$b
+  sigma2 <- f$dpen / (n - p0)
+  u <- lapply(blocks, function(bk) coefs[bk, , drop = FALSE])
+  tau2 <- do.call(rbind, lapply(seq_along(blocks), function(k) {
+    colMeans(u[[k]]^2) + sigma2 * f$ainv[k]
+  }))
+  alpha <- y_means - drop(x_means %*% coefs)
+  return(list(
+    beta = rbind(alpha, coefs[seq_len(p_fix), , drop = FALSE]), u = u,
+    tau2 = tau2, lambda = exp(best$par),
+    sigma2 = sigma2, deviance = best$objective * n,
+    convergence = if (at_bound || lower) 1L else 0L,
+    message = if (at_bound) {
+      "a smoothing parameter is at a bound"
+    } else if (lower) {
+      "the REML criterion is not at its minimum"
+    } else {
+      best$message
+    }
+  ))
+}
