@@ -86,13 +86,15 @@ summed over the draws. With one draw and without the ridge of argument
 deviation of a draw (for new group levels and for
 \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
 effects plus their mean conditional variance. \pkg{projpred} uses
-\code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has \code{mo()} terms or an \code{offset()}
-term, a grouping that is not a variable name (for example \code{(1 | a:b)}),
-missing values, a rank-deficient model matrix, more than 500 group
-levels in total or a grouping variable with a level for each
-observation, if \code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul}
-is below \code{1e-6}, or if global option \code{projpred.mlvl_fixed_basis} is
-\code{FALSE} (or global option \code{projpred.PQL} is \code{TRUE}). Exception also for
+\code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has \code{mo()} terms, offsets or no
+intercept, a grouping that is not a variable name (for example
+\code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
+500 group levels in total, a grouping variable with a level for each
+observation or no degrees of freedom for the residual variance, if
+\code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
+or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global
+option \code{projpred.PQL} is \code{TRUE} or global option
+\code{projpred.gaussian_not_as_generalized} is \code{FALSE}). Exception also for
 the
 \code{\link[=binomial]{binomial()}} family with the logit link and the \code{\link[=poisson]{poisson()}} family with
 the log link, if all group-level terms are random intercepts

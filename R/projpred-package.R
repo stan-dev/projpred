@@ -92,13 +92,15 @@
 #'     deviation of a draw (for new group levels and for
 #'     [as.matrix.projection()]) is the root mean square of its group-level
 #'     effects plus their mean conditional variance. \pkg{projpred} uses
-#'     [lme4::lmer()] instead if the submodel has `mo()` terms or an `offset()`
-#'     term, a grouping that is not a variable name (for example `(1 | a:b)`),
-#'     missing values, a rank-deficient model matrix, more than 500 group
-#'     levels in total or a grouping variable with a level for each
-#'     observation, if `...` contains arguments of [lme4::lmer()], if `regul`
-#'     is below `1e-6`, or if global option `projpred.mlvl_fixed_basis` is
-#'     `FALSE` (or global option `projpred.PQL` is `TRUE`). Exception also for
+#'     [lme4::lmer()] instead if the submodel has `mo()` terms, offsets or no
+#'     intercept, a grouping that is not a variable name (for example
+#'     `(1 | a:b)`), missing values, a rank-deficient model matrix, more than
+#'     500 group levels in total, a grouping variable with a level for each
+#'     observation or no degrees of freedom for the residual variance, if
+#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
+#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE` (or global
+#'     option `projpred.PQL` is `TRUE` or global option
+#'     `projpred.gaussian_not_as_generalized` is `FALSE`). Exception also for
 #'     the
 #'     [binomial()] family with the logit link and the [poisson()] family with
 #'     the log link, if all group-level terms are random intercepts
