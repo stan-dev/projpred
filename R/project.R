@@ -21,7 +21,12 @@
 #' @param predictor_terms If not `NULL`, then this needs to be a character
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
-#'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. If a
+#'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. A term
+#'   can have a spacing other than in the table of possible predictor terms
+#'   (the predictor ranking of a `vsel` object, otherwise the terms of the
+#'   reference model formula), for example `"poly(x,2)"` for `poly(x, 2)`. The
+#'   variables of an interaction term can have another order (`"x2:x1"` for
+#'   `x1:x2`). If a
 #'   submodel has a linear term and a smooth term of the same variable (for
 #'   example, `x` and `s(x)`), the projection drops the linear term and gives a
 #'   message. The coefficient of this linear term is not identifiable.
@@ -226,6 +231,19 @@ project <- function(
   }
 
   stopifnot(is.null(predictor_terms) || is.vector(predictor_terms, "character"))
+  if (!is.null(predictor_terms)) {
+    # The table of possible predictor terms:
+    if (!is.null(object$predictor_ranking)) {
+      vars <- object$predictor_ranking
+    } else {
+      vars <- split_formula(refmodel$formula, data = refmodel$fetch_data(),
+                            add_lower_terms = FALSE)
+      vars <- setdiff(vars, "1")
+    }
+    # A term in another notation (spacing, order of the variables of an
+    # interaction) gets the notation of the table:
+    predictor_terms <- match_term_notation(predictor_terms, vars)
+  }
   if (!refit_prj &&
       !is.null(predictor_terms) &&
       any(
@@ -246,17 +264,8 @@ project <- function(
       verbose <- verbose + 1L
     }
 
-    # The table of possible predictor terms:
-    if (!is.null(object$predictor_ranking)) {
-      vars <- object$predictor_ranking
-    } else {
-      vars <- split_formula(refmodel$formula, data = refmodel$fetch_data(),
-                            add_lower_terms = FALSE)
-      vars <- setdiff(vars, "1")
-    }
-
     # Reduce `predictor_terms` to those predictor terms that can be found in the
-    # table of possible predictor terms:
+    # table of possible predictor terms (`vars`, see above):
     if (!all(predictor_terms %in% vars)) {
       warning(
         "The following element(s) of `predictor_terms` could not be found in ",

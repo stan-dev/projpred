@@ -37,7 +37,12 @@ instead.}
 \item{predictor_terms}{If not \code{NULL}, then this needs to be a character
 vector of predictor terms for the submodel onto which the projection will
 be performed. Argument \code{nterms} is ignored in that case. For an \code{object}
-which is not of class \code{vsel}, \code{predictor_terms} must not be \code{NULL}. If a
+which is not of class \code{vsel}, \code{predictor_terms} must not be \code{NULL}. A term
+can have a spacing other than in the table of possible predictor terms
+(the predictor ranking of a \code{vsel} object, otherwise the terms of the
+reference model formula), for example \code{"poly(x,2)"} for \code{poly(x, 2)}. The
+variables of an interaction term can have another order (\code{"x2:x1"} for
+\code{x1:x2}). If a
 submodel has a linear term and a smooth term of the same variable (for
 example, \code{x} and \code{s(x)}), the projection drops the linear term and gives a
 message. The coefficient of this linear term is not identifiable.}

@@ -648,6 +648,44 @@ test_that(paste(
 })
 
 test_that(paste(
+  "match_term_notation() gives a term in another notation the notation of",
+  "the table"
+), {
+  tbl <- c("z", "poly(x, 2)", "x1:x2", "s(x, z)", "(1 | g)", "x + (x | g)",
+           "f(a, b = \"u v\")")
+  expect_identical(
+    match_term_notation(c("poly(x,2)", "x2:x1", "z", "s(x,z)", "(1|g)",
+                          "x+(x|g)", "f(a,b='u v')"), tbl),
+    c("poly(x, 2)", "x1:x2", "z", "s(x, z)", "(1 | g)", "x + (x | g)",
+      "f(a, b = \"u v\")")
+  )
+  # Terms that are not in the table, and strings that are not R code:
+  other <- c("nope", "poly(x, 3)", "x1:x3", "x1 +", "1", "f(a, b = \"uv\")")
+  expect_identical(match_term_notation(other, tbl), other)
+  expect_identical(match_term_notation(c("x1 +", "poly(x,2)"), tbl),
+                   c("x1 +", "poly(x, 2)"))
+  # Only the `:` at the top of a term is an interaction. A `:` inside a call
+  # or inside a string gives another term:
+  tbl_int <- c("f(b:a:c)", "(1 | a:b:c)", "s(x, bs = \"a:b\")", "x1:x2:x3",
+               "I(x1^2):x2")
+  other_int <- c("a:f(b:c)", "b:(1 | a:c)", "s(x, bs = \"a : b\")",
+                 "f(a:b:c)", "(1 | c:b:a)", "x1:(x2:x3)")
+  expect_identical(match_term_notation(other_int, tbl_int), other_int)
+  expect_identical(
+    match_term_notation(c("x3:x1:x2", "x2:I(x1 ^ 2)", "f(b:a:c)"), tbl_int),
+    c("x1:x2:x3", "I(x1^2):x2", "f(b:a:c)")
+  )
+  # A sum matches only with its terms in the same order:
+  expect_identical(match_term_notation("(x|g)+x", "x + (x | g)"), "(x|g)+x")
+  # Elements and the order stay, also duplicates:
+  expect_identical(match_term_notation(c("z", "x2:x1", "z", "x2:x1"), tbl),
+                   c("z", "x1:x2", "z", "x1:x2"))
+  expect_identical(match_term_notation(character(0), tbl), character(0))
+  expect_identical(match_term_notation("poly(x,2)", character(0)),
+                   "poly(x,2)")
+})
+
+test_that(paste(
   "smooth_covered_terms() finds the linear terms next to a smooth term of the",
   "same variable, and flatten_formula() drops them with `duplicates = FALSE`"
 ), {
