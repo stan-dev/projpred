@@ -1078,19 +1078,32 @@ test_that(paste(
 ), {
   withr::local_options(projpred.full_size_ref = NULL)
   refm <- refm_search_smooth(n = 40)
-  res <- with_gauss_search_count(suppressWarnings(
-    varsel(refm, refit_prj = FALSE, nclusters = 3, seed = 3317,
-           verbose = FALSE)
-  ))
+  vs_fun <- function() {
+    suppressWarnings(varsel(refm, refit_prj = FALSE, nclusters = 3,
+                            seed = 3317, verbose = FALSE))
+  }
+  # Neither the search nor the evaluation projects onto the submodel with all
+  # 6 terms:
+  res <- with_gauss_search_count(with_full_prj_count(vs_fun(), nterms = 6L))
   expect_identical(res$n, 1L)
-  vs <- res$value
+  expect_identical(res$value$n, 0L)
+  vs <- res$value$value
   expect_true(vs$full_ref)
   outdmins <- vs$search_path$outdmins
   n_out <- length(outdmins)
   expect_identical(n_out, length(vs$predictor_ranking) + 1L)
   expect_null(outdmins[[n_out]])
+  # (With two smooth terms, the submodel without the last term of the ranking
+  # has a smooth term.)
   expect_s3_class(outdmins[[n_out - 1]][[1]], "subfit_smooth")
-  expect_true(all(is.finite(
-    performances(vs, deltas = FALSE)$submodels$elpd
-  )))
+  # The submodel with all terms gets the results of the reference model:
+  expect_identical(vs$summaries$sub[[n_out]], vs$summaries$ref)
+  # The ranking and the smaller submodels are the same as without the option:
+  vs_prj <- withr::with_options(list(projpred.full_size_ref = FALSE),
+                                vs_fun())
+  expect_false(vs_prj$full_ref)
+  expect_s3_class(vs_prj$search_path$outdmins[[n_out]][[1]], "subfit_smooth")
+  expect_identical(vs$predictor_ranking, vs_prj$predictor_ranking)
+  expect_identical(vs$summaries$sub[-n_out], vs_prj$summaries$sub[-n_out])
+  expect_identical(vs$ce[-n_out], vs_prj$ce[-n_out])
 })
