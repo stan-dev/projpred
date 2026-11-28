@@ -1588,13 +1588,16 @@ test_that(paste(
 ), {
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.warn_instable_projections = FALSE,
-                      projpred.check_convergence = FALSE)
+                      projpred.check_convergence = FALSE,
+                      projpred.warn_psis = FALSE)
   on.exit(options(opts_old), add = TRUE)
   # The intercept and the columns of mo(x) span the linear `x`:
   expect_identical(mo_term_vars(c("mo(x)", "z", "mo(f):z", "brms::mo(w)")),
                    c("x", "w"))
   expect_identical(smooth_covered_terms(y ~ mo(x) + x + z), "x")
   expect_identical(smooth_covered_terms(y ~ mo(x) + z), character(0))
+  # Without an intercept, mo(x) does not span `x`:
+  expect_identical(smooth_covered_terms(y ~ 0 + mo(x) + x), character(0))
   # The search terms of a group-level slope of `x` use mo(x):
   dat <- data.frame(y = 1, x = 0:3, z = 1, g = 1)
   expect_setequal(
@@ -1610,31 +1613,60 @@ test_that(paste(
   # one without the linear term:
   refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + x)
   opts_old2 <- options(projpred.mssg_smooth_linear = TRUE)
+  on.exit(options(opts_old2), add = TRUE)
   expect_message(
     prj <- project(refm, predictor_terms = c("mo(x)", "x"), ndraws = 4,
                    verbose = FALSE),
     paste0("drops the linear term(s) `x` from a submodel that also has the ",
-           "smooth or mo() term(s) `mo(x)`"),
+           "mo() term(s) `mo(x)`"),
     fixed = TRUE
   )
   options(opts_old2)
   expect_false("x" %in% colnames(prj_coefs(prj)))
+  # (The default monotonic projection, with the signs from the full model
+  # without `x`.)
+  expect_all_true_tst(is_mono(prj_coefs(prj)[, paste0("mo(x)", 1:4)]))
   prj_mo <- project(refm, predictor_terms = "mo(x)", ndraws = 4,
                     verbose = FALSE)
   expect_equal(prj_coefs(prj), prj_coefs(prj_mo), tolerance = 1e-10)
 
-  # The search adds the linear term only before the mo() term (Gaussian
-  # search with cross-products, and the draw-wise binomial search):
+  # The mo() term enters the search only after the linear term, so each
+  # ranking has all search terms (Gaussian and binomial):
+  trms_s <- c("mo(x)", "x", "z")
   for (fam in list(gaussian(), binomial())) {
     refm_f <- mo_nonmono_refm(fam, fml = y ~ mo(x) + z + x)
-    vs <- varsel(refm_f, search_terms = c("mo(x)", "x", "z"),
-                 nclusters = 2, nclusters_pred = 2, refit_prj = FALSE,
-                 seed = 3906, verbose = FALSE)
+    vs <- varsel(refm_f, search_terms = trms_s, nclusters = 2,
+                 nclusters_pred = 2, refit_prj = FALSE, seed = 3906,
+                 verbose = FALSE)
     rk <- ranking(vs)$fulldata
-    pos_x <- match("x", rk)
-    expect_true(is.na(pos_x) || pos_x < match("mo(x)", rk),
-                info = fam$family)
+    expect_setequal(rk, trms_s)
+    expect_lt(match("x", rk), match("mo(x)", rk))
   }
+  # The Gaussian search gives the same submodel fits with and without the
+  # cross-products (the projections drop `x` next to mo(x)):
+  refm_g <- mo_nonmono_refm(fml = y ~ mo(x) + z + x)
+  vs_g <- function() {
+    varsel(refm_g, search_terms = trms_s, nclusters = 2, nclusters_pred = 2,
+           refit_prj = FALSE, seed = 3906, verbose = FALSE)
+  }
+  vs_cp <- vs_g()
+  opts_old3 <- options(projpred.search_gauss_crossprod = FALSE)
+  on.exit(options(opts_old3), add = TRUE)
+  vs_dw <- vs_g()
+  options(opts_old3)
+  expect_identical(ranking(vs_cp)$fulldata, ranking(vs_dw)$fulldata)
+  expect_equal(summary(vs_cp)$perf_sub, summary(vs_dw)$perf_sub,
+               tolerance = 1e-8)
+  # LOO CV with validated search: all fold rankings have all search terms:
+  cvvs <- muffle_warning(muffle_warning(
+    cv_varsel(refm_g, search_terms = trms_s, cv_method = "LOO",
+              validate_search = TRUE, nloo = 5, nclusters = 2,
+              nclusters_pred = 2, seed = 3906, verbose = FALSE),
+    "Not enough tail samples"
+  ), "Pareto k diagnostic")
+  rk_fw <- ranking(cvvs)$foldwise
+  expect_all_true_tst(is.na(rk_fw) | rk_fw %in% trms_s)
+  expect_all_true_tst(rowSums(!is.na(rk_fw)) %in% c(0, length(trms_s)))
 
   # An additive multilevel reference model with a group-level slope of `x`
   # (the search terms with both mo(x) and the linear `x` made gamm4() stop):

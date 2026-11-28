@@ -346,7 +346,7 @@ test_that(paste(
   expect_message(
     prj_dup <- project(refmod, predictor_terms = c("s.1", "s(s.1)"),
                        ndraws = 3, seed = seed_tst, verbose = 0),
-    "drops the linear term(s) `s.1` from a submodel that also has the smooth or mo() term(s) `s(s.1)`",
+    "drops the linear term(s) `s.1` from a submodel that also has the smooth term(s) `s(s.1)`",
     fixed = TRUE
   )
   prj <- project(refmod, predictor_terms = "s(s.1)", ndraws = 3,

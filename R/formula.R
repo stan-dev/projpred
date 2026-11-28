@@ -69,17 +69,20 @@ smooth_args <- function(smooth) {
 }
 
 # Returns the linear terms of `formula` that are also an argument of a smooth
-# term or the variable of a mo() term, for example `x` next to `s(x)` or
-# `mo(x)`. With the default bases of mgcv, the smooth term contains the linear
-# term, and the intercept and the columns of `mo(x)` span the linear term, so
-# the coefficient of the linear term is not identifiable. Interaction terms
-# (such as `x:z` next to `t2(x, z)`) are not checked.
+# term or (in a formula with an intercept) the variable of a mo() term, for
+# example `x` next to `s(x)` or `mo(x)`. With the default bases of mgcv, the
+# smooth term contains the linear term, and the intercept and the columns of
+# `mo(x)` span the linear term, so the coefficient of the linear term is not
+# identifiable. Interaction terms (such as `x:z` next to `t2(x, z)` or next to
+# `mo(x):z`) are not checked.
 smooth_covered_terms <- function(formula) {
   terms <- extract_terms_response(formula)
   linear <- terms$individual_terms
-  covered <- unique(c(unlist(lapply(terms$additive_terms, smooth_args)),
-                      mo_term_vars(linear)))
-  return(linear[linear %in% covered])
+  covered <- unlist(lapply(terms$additive_terms, smooth_args))
+  if (isTRUE(terms$global_intercept)) {
+    covered <- c(covered, mo_term_vars(linear))
+  }
+  return(linear[linear %in% unique(covered)])
 }
 
 remove_duplicates <- function(formula) {
@@ -449,8 +452,10 @@ split_formula <- function(formula, data = NULL, add_lower_terms = TRUE) {
   mo_trms <- individual_terms[vapply(individual_terms, function(trm) {
     is_mo_call(str2lang(trm))
   }, logical(1))]
-  mo_map <- stats::setNames(mo_trms, vapply(mo_trms, mo_term_vars,
-                                            character(1)))
+  mo_map <- stats::setNames(mo_trms, vapply(mo_trms, function(trm) {
+    mo_term_vars(trm)[1] %||% NA_character_
+  }, character(1)))
+  mo_map <- mo_map[!is.na(names(mo_map))]
   if (length(mo_map) > 0) {
     group_split <- vapply(group_split, function(trm) {
       parts <- split_plus(trm)
@@ -965,7 +970,9 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   }
   # The variables of the chosen mo() terms: their linear terms are covered, as
   # those of the chosen smooth terms (see smooth_covered_terms()):
-  mo_vars_chosen <- mo_term_vars(terms_chosen$individual_terms)
+  mo_vars_chosen <- if (isTRUE(terms_chosen$global_intercept)) {
+    mo_term_vars(terms_chosen$individual_terms)
+  }
   additive <- unlist(regmatches(
     terms_chosen$additive_terms,
     gregexpr("(?<=\\().*?(?=\\))",
@@ -973,12 +980,12 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
              perl = TRUE)
   ))
   additive <- c(additive, mo_vars_chosen)
-  # A smooth term can enter only after the linear terms of its variables if
-  # these linear terms are search terms (without a smooth term). With the
-  # default bases of mgcv, a smooth term contains the linear term, so the smooth
-  # term then adds the nonlinear part, and a submodel has the same size on all
-  # search paths. Names are compared without backticks, as smooth_args() gives
-  # them:
+  # A smooth term or a mo() term can enter only after the linear terms of its
+  # variables if these linear terms are search terms (without a smooth term).
+  # With the default bases of mgcv, a smooth term contains the linear term (and
+  # with the intercept, a mo() term does), so the term then adds the nonlinear
+  # part, and a submodel has the same size on all search paths. Names are
+  # compared without backticks, as smooth_args() gives them:
   unquote <- function(nms) gsub("`", "", nms, fixed = TRUE)
   linear_search <- unique(unquote(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
@@ -992,8 +999,9 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     ## included, we reject it
     terms_new <- extract_terms_response(make_formula(x))
     linear <- terms_new$individual_terms
-    smooth_vars <- unquote(unlist(lapply(terms_new$additive_terms,
-                                         smooth_args)))
+    smooth_vars <- unquote(c(unlist(lapply(terms_new$additive_terms,
+                                           smooth_args)),
+                             mo_term_vars(linear)))
     if (!all(intersect(smooth_vars, linear_search) %in%
                unquote(c(terms_chosen$individual_terms, linear)))) {
       return(NA)

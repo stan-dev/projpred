@@ -340,9 +340,11 @@ project <- function(
       mos <- mos[vapply(mos, function(trm) {
         any(mo_term_vars(trm) %in% dups_smooth)
       }, logical(1))]
+      kinds <- c(if (length(smooths) > 0) "smooth",
+                 if (length(mos) > 0) "mo()")
       message("The projection drops the linear term(s) `",
               paste(dups_smooth, collapse = "`, `"), "` from a submodel that ",
-              "also has the smooth or mo() term(s) `",
+              "also has the ", paste(kinds, collapse = " or "), " term(s) `",
               paste(c(smooths, mos), collapse = "`, `"), "`. The coefficient ",
               "of such a linear term is not identifiable.")
     }

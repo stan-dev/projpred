@@ -432,7 +432,9 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   # The contrasts of the reference model, as in the submodel fits (the
   # columns of a sign group and their names depend on the contrasts):
   subset$data <- set_contrasts(subset$data, refmodel$contrasts)
-  fml_full <- flatten_formula(subset$formula)
+  # Without a linear term next to a mo() or smooth term of the same variable,
+  # as in the submodel fits (see smooth_covered_terms()):
+  fml_full <- flatten_formula(subset$formula, duplicates = FALSE)
   if (formula_contains_additive_terms(fml_full)) {
     stop_mo_unsupported("reference models with smooth terms")
   }

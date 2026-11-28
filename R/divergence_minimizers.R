@@ -1614,12 +1614,12 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
   return(fit)
 }
 
-# gamm4::gamm4() for the population-level formula `formula`. gamm4() builds the
-# formula of its model frame (with the grouping variables) from text, so this
-# formula has the environment of the gamm4() call and finds `mo` on the search
-# path, where it can be brms::mo() (which returns a list). For a formula with
-# mo() calls, the function is a copy of gamm4() whose enclosing environment
-# binds projpred's mo().
+# gamm4::gamm4() for the population-level formula `formula`. gamm4() (0.3-0)
+# builds the formula of its model frame (with the grouping variables) from
+# text with as.formula() in its own frame, so this formula finds `mo` on the
+# search path, where it can be brms::mo() (which returns a list). For a formula
+# with mo() calls, the function is a copy of gamm4() whose enclosing
+# environment binds projpred's mo().
 gamm4_fun <- function(formula) {
   fun <- gamm4::gamm4
   if (!has_mo_call(formula[[length(formula)]])) {

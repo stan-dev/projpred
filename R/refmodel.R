@@ -194,8 +194,9 @@
 #' group-level terms. A group-level slope of `x` (for example `(x | g)`) is
 #' supported: in the default search terms, its population-level part is
 #' `mo(x)`. The intercept and the indicators of `mo(x)` contain the linear term
-#' `x`, so the forward search does not add `x` after `mo(x)`, and [project()]
-#' drops `x` from a submodel with `mo(x)` (with a message).
+#' `x`, so `mo(x)` enters the forward search only after `x` if `x` is a search
+#' term (as a smooth term `s(x)` does), and [project()] drops `x` from a
+#' submodel with `mo(x)` (with a message).
 #'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV
