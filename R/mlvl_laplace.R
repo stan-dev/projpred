@@ -425,6 +425,11 @@ as_glmerMod <- function(object, data, weights = NULL, offset = NULL) {
   if (inherits(object, "projpred_mlvl_cumul")) {
     stop("as_glmerMod() does not support fits of the cumulative family.")
   }
+  if (identical(object$family, "gaussian")) {
+    stop("as_glmerMod() does not support the Gaussian fits on a fixed basis. ",
+         "Global option `projpred.mlvl_fixed_basis = FALSE` gives fits of ",
+         "lme4::lmer() instead.")
+  }
   if (is.null(object$coefficients) || is.null(object$sd)) {
     stop("`object` has no parameter estimates.")
   }

@@ -81,6 +81,22 @@
 #'     [lme4::lmer()] (the returned object inherits from class `lmerMod`) for
 #'     the [gaussian()] family, [lme4::glmer()] (the returned object inherits
 #'     from class `glmerMod`) for all other families. Exception: for the
+#'     [gaussian()] family with the identity link (also in the latent
+#'     projection), if all group-level terms are random intercepts
+#'     `(1 | <group>)`, \pkg{projpred} fits all projected draws at once by
+#'     penalized least squares (the returned objects inherit from class
+#'     `projpred_mlvl`). One penalty for each grouping variable serves all
+#'     draws; it minimizes the restricted maximum likelihood (REML) criterion
+#'     summed over the draws. With one draw and without the ridge of argument
+#'     `regul`, the fit is that of [lme4::lmer()]. The group-level standard
+#'     deviation of a draw (for new group levels and for
+#'     [as.matrix.projection()]) is the root mean square of its group-level
+#'     effects plus their mean conditional variance. \pkg{projpred} uses
+#'     [lme4::lmer()] instead if the submodel has `mo()` terms, an offset, a
+#'     rank-deficient model matrix or more than 500 group levels in total, if
+#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
+#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE`. Exception
+#'     also for the
 #'     [binomial()] family with the logit link and the [poisson()] family with
 #'     the log link, if all group-level terms are random intercepts
 #'     `(1 | <group>)`, \pkg{projpred} uses its own fit (the returned object

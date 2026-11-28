@@ -51,6 +51,22 @@ mlvl_fixed_ok <- function(formula, dot_args) {
   return(!(length(trm_labs) && has_mo_term(trm_labs)))
 }
 
+# Whether the projection onto the Gaussian multilevel submodel with the
+# predictor terms `predictor_terms` uses lme4::lmer() (for the warning of
+# warn_instable_full_text()). With the fits on the fixed basis, the ridge gives
+# the submodel with all terms of the reference model a finite optimum. The
+# arguments in `...` of the calling function are not checked here.
+mlvl_uses_lmer <- function(predictor_terms, refmodel) {
+  fml <- make_formula(predictor_terms)
+  return(!getOption("projpred.mlvl_fixed_basis", TRUE) ||
+           getOption("projpred.PQL", FALSE) ||
+           !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
+           !uses_divmin(refmodel) ||
+           formula_contains_additive_terms(fml) ||
+           is.null(mlvl_laplace_grps(fml)) ||
+           has_mo_term(predictor_terms))
+}
+
 # The penalized least-squares fits of all draws, or `NULL` if
 # divmin_mlvl_fixed() does not apply. `formulas` are the formulas of the
 # draws (see divmin()) and `dot_args` the other arguments of divmin(), after

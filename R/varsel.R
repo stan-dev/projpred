@@ -785,6 +785,7 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   # projected and has group-level terms:
   if (nterms_max == nterms_all && !full_ref &&
       formula_contains_group_terms(make_formula(search_terms)) &&
+      mlvl_uses_lmer(search_terms, refmodel) &&
       getOption("projpred.warn_instable_projections", TRUE) &&
       (refmodel$family$family == "gaussian" || refmodel$family$for_latent)) {
     warning(
