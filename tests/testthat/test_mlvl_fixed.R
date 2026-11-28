@@ -182,17 +182,134 @@ test_that("as_glmerMod() refuses the Gaussian fits on the fixed basis", {
   expect_error(as_glmerMod(fit, data = dat), "projpred.mlvl_fixed_basis")
 })
 
+# A reference model with simulated draws (no Stan fit is necessary):
+refm_mlvl_fixed <- function(n_g = 8, n = 80, ndraws = 20, family = gaussian(),
+                            seed = 5) {
+  withr::local_seed(seed)
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n),
+                    g = factor(sample(paste0("g", seq_len(n_g)), n, TRUE)))
+  u <- rnorm(n_g)
+  eta <- 0.8 * dat$x1 + u[dat$g]
+  dat$y <- eta + rnorm(n, sd = 0.5)
+  mu <- eta + matrix(rnorm(n * ndraws, sd = 0.1), n, ndraws)
+  suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ x1 + x2 + (1 | g),
+    family = family,
+    ref_predfun = function(fit, newdata = NULL) {
+      if (is.null(newdata)) {
+        return(fit$mu)
+      }
+      matrix(0.8 * newdata$x1, nrow(newdata), ncol(fit$mu))
+    },
+    dis = rep(0.5, ndraws)
+  ))
+}
+
 test_that(paste(
   "the warning about the projection onto the full model applies only to the",
   "fits of lme4::lmer()"
 ), {
-  refm <- list(div_minimizer = structure(divmin, projpred_default = "divmin"))
+  refm <- refm_mlvl_fixed()
   expect_false(mlvl_uses_lmer(c("x1", "(1 | g)"), refm))
+  # A combined term string (as in `search_terms`):
+  expect_false(mlvl_uses_lmer("x1 + (1 | g)", refm))
   expect_true(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm))
   expect_true(mlvl_uses_lmer(c("x1", "(1 | g)", "s(x2)"), refm))
   withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
     expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm))
   })
-  refm_custom <- list(div_minimizer = function(...) NULL)
+  refm_log <- refm
+  refm_log$family$link <- "log"
+  expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_log))
+  refm_custom <- refm
+  refm_custom$div_minimizer <- function(...) NULL
   expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_custom))
+  # More group levels than mlvl_laplace_max_levels:
+  refm_big <- refm_mlvl_fixed(n_g = 600, n = 1300, ndraws = 2)
+  expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_big))
+})
+
+test_that("a population-level predictor on a small scale keeps its effect", {
+  dat <- dat_mlvl_fixed()
+  dat$x3 <- rnorm(nrow(dat)) * 1e-7
+  dat$.y.1 <- dat$.y.1 + 3e6 * dat$x3
+  fit <- divmin_mlvl(.y.1 ~ x1 + x3 + (1 | g), data = dat, regul = 1e-6)[[1]]
+  expect_s3_class(fit, "projpred_mlvl")
+  # (lme4 warns about the different scales of the predictors.)
+  fit_lmer <- suppressWarnings(
+    lme4::lmer(.y.1 ~ x1 + x3 + (1 | g), data = dat, REML = TRUE)
+  )
+  expect_equal(fit$coefficients[["x3"]], lme4::fixef(fit_lmer)[["x3"]],
+               tolerance = 1e-4)
+})
+
+test_that(paste(
+  "the SD of a draw is the root mean square of its effects plus their mean",
+  "conditional variance"
+), {
+  dat <- dat_mlvl_fixed()
+  regul <- 1e-4
+  fits <- divmin_mlvl(cbind(.y.1, .y.2) ~ x1 + (1 | g), data = dat,
+                      regul = regul)
+  lam <- fits[[1]]$optinfo$lambda[["g"]]
+  z <- stats::model.matrix(~ 0 + g, dat)
+  xz <- cbind(dat$x1, z)
+  xc <- sweep(xz, 2, colMeans(xz))
+  a_mat <- crossprod(xc) + diag(regul * diag(crossprod(xc)) / nrow(xc))
+  a_mat[-1, -1] <- a_mat[-1, -1] + diag(lam, ncol(z))
+  m_g <- mean(diag(solve(a_mat))[-1])
+  for (s in 1:2) {
+    f <- fits[[s]]
+    expect_equal(f$sd[["g"]]^2,
+                 mean(f$ranef$g^2) + unname(f$optinfo$sigma2) * m_g,
+                 tolerance = 1e-8)
+  }
+})
+
+test_that(paste(
+  "a fit on the fixed basis that is not at the minimum gives the",
+  "convergence warning of its own"
+), {
+  dat <- dat_mlvl_fixed()
+  pls_orig <- mlvl_fixed_pls
+  expect_warning(
+    with_mocked_bindings(
+      divmin_mlvl(cbind(.y.1, .y.2) ~ x1 + (1 | g), data = dat,
+                  do_check_conv = TRUE),
+      mlvl_fixed_pls = function(...) {
+        out <- pls_orig(...)
+        out$convergence <- 1L
+        out
+      }
+    ),
+    "might not be at the minimum of the REML criterion"
+  )
+})
+
+test_that(paste(
+  "project(), varsel() and cv_varsel() use the fits on the fixed basis, also",
+  "with clusters, and as.matrix() gives their SDs"
+), {
+  refm <- refm_mlvl_fixed()
+  prj <- suppressWarnings(project(refm, predictor_terms = c("x1", "(1 | g)"),
+                                  nclusters = 3, seed = 1, verbose = FALSE))
+  expect_length(prj$outdmin, 3)
+  for (f in prj$outdmin) {
+    expect_s3_class(f, "projpred_mlvl")
+  }
+  mat <- suppressWarnings(as.matrix(prj, nm_scheme = "brms",
+                                    allow_nonconst_wdraws_prj = TRUE))
+  expect_equal(unname(mat[, "sd_g__Intercept"]),
+               vapply(prj$outdmin, function(f) f$sd[["g"]], numeric(1)))
+  expect_equal(unname(mat[, "r_g[g1,Intercept]"]),
+               vapply(prj$outdmin, function(f) f$ranef$g[["g1"]], numeric(1)))
+  vs <- suppressWarnings(varsel(refm, nclusters = 2, nclusters_pred = 3,
+                                seed = 1, verbose = FALSE))
+  expect_true("(1 | g)" %in% ranking(vs)$fulldata)
+  cvvs <- suppressWarnings(cv_varsel(refm, cv_method = "LOO",
+                                     validate_search = TRUE, nloo = 3,
+                                     nclusters = 2, nclusters_pred = 3,
+                                     seed = 1, verbose = FALSE))
+  expect_s3_class(cvvs, "vsel")
+  expect_true(all(is.finite(performances(cvvs, deltas = FALSE)$submodels$elpd)))
 })
