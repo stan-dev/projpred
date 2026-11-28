@@ -915,7 +915,17 @@ outdmin_tester_trad <- function(
       !uses_nagq && getOption("projpred.mlvl_laplace", TRUE) &&
       !getOption("projpred.PQL", FALSE) &&
       !is.null(mlvl_laplace_grps(sub_formul[[1]]))
-    if (sub_fam == "gaussian") {
+    # The fits on the fixed basis (see divmin_mlvl_fixed()) for Gaussian
+    # submodels with random intercepts only (without offsets and mo() terms):
+    is_mlvl_fixed <- sub_fam == "gaussian" && !with_offs &&
+      getOption("projpred.mlvl_fixed_basis", TRUE) &&
+      !getOption("projpred.PQL", FALSE) &&
+      !is.null(mlvl_laplace_grps(sub_formul[[1]])) &&
+      !has_mo_term(labels(terms(reformulas::nobars(sub_formul[[1]]))))
+    if (is_mlvl_fixed) {
+      is_mlvl <- TRUE
+    }
+    if (sub_fam == "gaussian" && !is_mlvl_fixed) {
       for (j in seq_along(outdmin_totest)) {
         expect_s4_class(outdmin_totest[[!!j]], "lmerMod")
       }
@@ -978,7 +988,8 @@ outdmin_tester_trad <- function(
       # The fixed effects of lme4::glmer() for the first of these draws (lme4
       # >= 2.1-1 does not round non-integer responses):
       j1 <- seq_extensive_tests[1]
-      if (utils::packageVersion("lme4") >= "2.1.1" && is.null(augdat_cats)) {
+      if (utils::packageVersion("lme4") >= "2.1.1" && is.null(augdat_cats) &&
+          !is_mlvl_fixed) {
         dat_j1 <- sub_data
         dat_j1$.w_tst <- if (is.null(wobs_expected)) {
           rep(1, nrow(sub_data))

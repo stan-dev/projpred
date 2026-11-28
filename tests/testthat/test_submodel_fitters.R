@@ -970,6 +970,8 @@ test_that(paste(
   "the shared lmer() and gam() setups give the warnings and fits of the",
   "draw-wise fits"
 ), {
+  # The lmer() path (not the fits on the fixed basis):
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   cases <- list(
     lmer = list(opt_nm = "projpred.lmer_shared", count_fun = "lmer_shared_fit",
                 rhs = "x + (1 | g)"),

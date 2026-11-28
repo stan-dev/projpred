@@ -400,6 +400,10 @@ test_that(paste(
   }
 
   refmod <- refmod_tst(y ~ x1 + (1 | g))
+  # The fits on the fixed basis have a finite optimum also for the full model:
+  expect_no_warning(prj_tst(refmod, c("x1", "(1 | g)")), message = warn_full)
+  # The warning applies to the fits of lme4::lmer():
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   warns <- capture_warnings(prj_tst(refmod, c("x1", "(1 | g)")))
   expect_match(warns, warn_full, all = FALSE)
   expect_match(warns, "sqrt(q / (n - p))", fixed = TRUE, all = FALSE)
