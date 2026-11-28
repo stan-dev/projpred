@@ -22,12 +22,12 @@
 # the root mean square of the effects plus their mean conditional variance.
 # Each draw gets an object of class `projpred_mlvl` (see mlvl_laplace()).
 
-# The arguments in the `...` of divmin() that divmin_mlvl_fixed() accepts
-# (other arguments, for example of lme4::lmer(), give the fits of lmer()).
-# `thresh` (of glm_ridge()) and `mlvl_laplace` (see fit_glmer_callback()) have
-# no role here:
-mlvl_fixed_args <- c("data", "family", "weights", "regul", "thresh",
-                     "offset", "mlvl_laplace")
+# The arguments of lme4::lmer() in the `...` of divmin() that
+# divmin_mlvl_fixed() accepts (other arguments of lmer(), for example
+# `control`, give the fits of lmer()). Arguments that lmer() does not take (for
+# example `regul`, or the arguments of proj_linpred() that reach divmin()
+# through project()) do not matter:
+mlvl_fixed_lmer_args <- c("data", "weights", "offset")
 
 # Whether divmin_mlvl_fixed() applies to the formula `formula` (of one draw)
 # and the arguments `dot_args` of divmin().
@@ -39,7 +39,8 @@ mlvl_fixed_ok <- function(formula, dot_args) {
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       is.null(fam) || !identical(fam$family, "gaussian") ||
       !identical(fam$link, "identity") || isTRUE(fam$for_augdat) ||
-      !all(names(dot_args) %in% mlvl_fixed_args) ||
+      !all(intersect(names(dot_args), methods::formalArgs(lme4::lmer)) %in%
+             mlvl_fixed_lmer_args) ||
       !is.data.frame(dot_args$data) ||
       !(is.null(offs) || all(offs == 0)) ||
       !isTRUE((dot_args$regul %||% 1e-4) >= 1e-6) ||
