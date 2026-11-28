@@ -167,8 +167,8 @@
 #' correlations (here `(x | g)`), and [init_refmodel()] gives a warning (no
 #' warning if all these terms have the same \pkg{brms} correlation ID).
 #'
-#' For additive models (still an experimental feature), only [mgcv::s()] and
-#' [mgcv::t2()] are currently supported as smooth terms. Furthermore, these need
+#' For additive models, only [mgcv::s()] and [mgcv::t2()] are currently
+#' supported as smooth terms. Furthermore, these need
 #' to be called without any arguments apart from the predictor names (symbols).
 #' For example, for smoothing the effect of a predictor `x`, only `s(x)` or
 #' `t2(x)` are allowed. As another example, for smoothing the joint effect of
@@ -1363,9 +1363,6 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     if (family$for_augdat) {
       stop("Currently, the augmented-data projection may not be combined with ",
            "additive models.")
-    } else if (getOption("projpred.warn_additive_experimental", TRUE) &&
-               !called_from_cvrefbuilder) {
-      warning("Support for additive models is still experimental.")
     }
   }
   # Terms of one grouping factor with the same brms ID are one correlated block

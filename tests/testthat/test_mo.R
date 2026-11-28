@@ -664,8 +664,7 @@ test_that("multilevel and additive submodels with mo() terms work", {
   # convergence warnings; this test only compares the predictions (of
   # unconstrained projections, because monotonic projections do not support
   # these submodels):
-  opts_old <- options(projpred.warn_additive_experimental = FALSE,
-                      projpred.warn_instable_projections = FALSE,
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.warn_proj_drawwise = FALSE,
                       projpred.check_convergence = FALSE,
                       projpred.mo_monotone = FALSE)
@@ -1279,8 +1278,7 @@ test_that(paste(
   "monotonic projections throw errors for unsupported cases before the",
   "search or the projection starts"
 ), {
-  opts_old <- options(projpred.warn_additive_experimental = FALSE,
-                      projpred.warn_instable_projections = FALSE,
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.mo_monotone = TRUE)
   on.exit(options(opts_old), add = TRUE)
   # get_refdist() runs at the start of each search and projection:

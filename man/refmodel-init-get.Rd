@@ -238,8 +238,8 @@ supported. If a grouping factor has more than one group term, such as
 correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning (no
 warning if all these terms have the same \pkg{brms} correlation ID).
 
-For additive models (still an experimental feature), only \code{\link[mgcv:s]{mgcv::s()}} and
-\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Furthermore, these need
+For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
+supported as smooth terms. Furthermore, these need
 to be called without any arguments apart from the predictor names (symbols).
 For example, for smoothing the effect of a predictor \code{x}, only \code{s(x)} or
 \code{t2(x)} are allowed. As another example, for smoothing the joint effect of

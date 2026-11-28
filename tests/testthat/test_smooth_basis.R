@@ -27,7 +27,7 @@ eta_draws_g_sb <- eta_draws_sb + eff_g_sb[as.integer(dat_sb$g)]
 # The warnings of init_refmodel() for these custom reference models:
 muffle_refmodel_warnings <- function(expr) {
   withCallingHandlers(expr, warning = function(w) {
-    if (grepl("cvrefbuilder|experimental", conditionMessage(w))) {
+    if (grepl("cvrefbuilder", conditionMessage(w))) {
       invokeRestart("muffleWarning")
     }
   })
