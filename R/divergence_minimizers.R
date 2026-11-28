@@ -246,17 +246,6 @@ divmin <- function(
     }
     projpred_var <- projpred_var[keep, , drop = FALSE]
   }
-  # Gaussian submodels with random intercepts only: all draws on a fixed basis
-  # (see divmin_mlvl_fixed()):
-  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
-    outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
-                                 do_check_conv = do_check_conv)
-    if (!is.null(outdmin)) {
-      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
-      return(outdmin)
-    }
-  }
-
   if (is.null(getOption("projpred.parallel_proj_trigger")) &&
       !is.null(getOption("projpred.prll_prj_trigger"))) {
     warning(
@@ -267,6 +256,16 @@ divmin <- function(
     prll_prj_trigger <- getOption("projpred.prll_prj_trigger")
   } else {
     prll_prj_trigger <- getOption("projpred.parallel_proj_trigger", Inf)
+  }
+  # Gaussian submodels with random intercepts only: all draws on a fixed basis
+  # (see divmin_mlvl_fixed()):
+  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
   }
   # The backend of the parallel case (`NULL` without parallel workers):
   backend <- if (length(draws_todo) >= prll_prj_trigger) {
@@ -3087,8 +3086,9 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
         "The penalties of the group-level effects in the multilevel submodel ",
         "fits on the fixed basis (shared by the ", length(is_conv),
         " projected draws) might not be at the minimum of the REML ",
-        "criterion. Option `projpred.mlvl_fixed_basis = FALSE` gives fits of ",
-        "lme4::lmer() instead. Current submodel formula (right-hand side): ",
+        "criterion. Global option `projpred.mlvl_fixed_basis = FALSE` gives ",
+        "fits of lme4::lmer() instead. Current submodel formula (right-hand ",
+        "side): ",
         update(formula(outdmin[[1]]), NULL ~ .)
       )
       return()
@@ -3232,7 +3232,8 @@ subprd_fitted <- function(fits, nobs) {
 }
 
 subprd <- function(fits, newdata) {
-  # Fits of projpred's Laplace fitter (see mlvl_laplace()): all draws at once:
+  # Fits of class `projpred_mlvl` (see mlvl_laplace() and
+  # divmin_mlvl_fixed()): all draws at once:
   if (length(fits) &&
       all(vapply(fits, inherits, logical(1), "projpred_mlvl"))) {
     return(subprd_mlvl(fits, newdata))

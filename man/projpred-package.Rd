@@ -86,11 +86,14 @@ summed over the draws. With one draw and without the ridge of argument
 deviation of a draw (for new group levels and for
 \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
 effects plus their mean conditional variance. \pkg{projpred} uses
-\code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has \code{mo()} terms, an offset, a
-rank-deficient model matrix or more than 500 group levels in total, if
-\code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
-or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE}. Exception
-also for the
+\code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has \code{mo()} terms or an \code{offset()}
+term, a grouping that is not a variable name (for example \code{(1 | a:b)}),
+missing values, a rank-deficient model matrix, more than 500 group
+levels in total or a grouping variable with a level for each
+observation, if \code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul}
+is below \code{1e-6}, or if global option \code{projpred.mlvl_fixed_basis} is
+\code{FALSE} (or global option \code{projpred.PQL} is \code{TRUE}). Exception also for
+the
 \code{\link[=binomial]{binomial()}} family with the logit link and the \code{\link[=poisson]{poisson()}} family with
 the log link, if all group-level terms are random intercepts
 \verb{(1 | <group>)}, \pkg{projpred} uses its own fit (the returned object

@@ -21,6 +21,8 @@
 #   sqrt(mean(u_ks^2) + sigma_s^2 * mean(diag((X'WX + R + P)^(-1))[term k])),
 # the root mean square of the effects plus their mean conditional variance.
 # Each draw gets an object of class `projpred_mlvl` (see mlvl_laplace()).
+# If the data give a group-level variance near 0, lambda is large and the fit
+# ends without a warning (lme4::lmer() reports a singular fit there).
 
 # The arguments of lme4::lmer() in the `...` of divmin() that
 # divmin_mlvl_fixed() accepts (other arguments of lmer(), for example
@@ -59,13 +61,24 @@ mlvl_fixed_ok <- function(formula, dot_args) {
 # arguments in `...` of the calling function are not checked here.
 mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fml <- make_formula(predictor_terms)
-  return(!getOption("projpred.mlvl_fixed_basis", TRUE) ||
-           getOption("projpred.PQL", FALSE) ||
-           !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
-           !uses_divmin(refmodel) ||
-           formula_contains_additive_terms(fml) ||
-           is.null(mlvl_laplace_grps(fml)) ||
-           has_mo_term(predictor_terms))
+  fam <- refmodel$family
+  grps <- mlvl_laplace_grps(fml)
+  if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
+      getOption("projpred.PQL", FALSE) ||
+      !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
+      !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
+      isTRUE(fam$for_augdat) || formula_contains_additive_terms(fml) ||
+      is.null(grps) || has_mo_term(predictor_terms)) {
+    return(TRUE)
+  }
+  # The limits of divmin_mlvl_fixed() on the group levels:
+  data <- refmodel$fetch_data()
+  if (!all(grps %in% names(data))) {
+    return(TRUE)
+  }
+  nlev <- vapply(grps, function(g) nlevels(droplevels(as.factor(data[[g]]))),
+                 integer(1))
+  return(sum(nlev) > mlvl_laplace_max_levels || any(nlev >= nrow(data)))
 }
 
 # The penalized least-squares fits of all draws, or `NULL` if
@@ -89,7 +102,11 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
   grps <- mlvl_laplace_grps(formulas[[1]])
   des <- mlvl_laplace_design(formulas[[1]], data, dot_args$weights, grps,
                              fam = 2L)
-  if (is.null(des) || any(des$w <= 0)) {
+  # Without degrees of freedom for the residual variance, or with a grouping
+  # variable that has a level for each observation, lme4::lmer() stops or
+  # warns; leave these cases to lmer():
+  if (is.null(des) || any(des$w <= 0) || nrow(des$x) - ncol(des$x) < 1 ||
+      any(des$nlev >= nrow(des$x))) {
     return(NULL)
   }
   fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4),
@@ -145,11 +162,12 @@ mlvl_fixed_pls <- function(des, y, regul) {
   yc <- sweep(y, 2, y_means)
   g_mat <- crossprod(xc, xc * w)
   sd2 <- diag(g_mat) / sum_w
-  # Population-level columns without variance get the coefficient 0. Each
-  # group level has a row with a positive weight (see the caller), so the
-  # group-level columns have a variance unless a factor has one level:
-  keep <- sd2 > 1e-12 * max(sd2, 1e-300)
-  if (!all(keep[unlist(blocks)])) {
+  # mlvl_laplace_design() rejects a rank-deficient population-level model
+  # matrix, so all columns are kept. Each group level has a row with a positive
+  # weight (see the caller), so the group-level columns have a variance unless
+  # a factor has one level:
+  keep <- rep(TRUE, ncol(xz))
+  if (any(sd2[unlist(blocks)] <= 0)) {
     stop("A grouping variable has only one level.")
   }
   g_k <- g_mat[keep, keep, drop = FALSE]
@@ -213,9 +231,9 @@ mlvl_fixed_pls <- function(des, y, regul) {
   }
   f <- solve_rho(best$par, with_inv = TRUE)
   # Convergence: no log(lambda) at a bound, and no step of 0.5 in one
-  # log(lambda) (within the bounds) lowers the REML deviance of a draw by more
-  # than 0.01. nlminb() reports "false convergence" also in flat parts of the
-  # criterion:
+  # log(lambda) (within the bounds) lowers the mean REML deviance of the draws
+  # by more than 0.01. nlminb() reports "false convergence" also in flat parts
+  # of the criterion:
   at_bound <- any(abs(best$par - off) > 25 - 1e-6)
   steps <- unlist(lapply(seq_along(off), function(k) {
     lapply(c(-0.5, 0.5), function(d) {

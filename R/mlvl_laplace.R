@@ -570,7 +570,12 @@ predict.projpred_mlvl <- function(object, newdata, ...) {
 #' @noRd
 #' @export
 print.projpred_mlvl <- function(x, ...) {
-  cat("Multilevel submodel fit (projpred's Laplace fit)\n")
+  if (identical(x$family, "gaussian")) {
+    cat("Multilevel submodel fit (projpred's penalized least-squares fit on a ",
+        "fixed basis)\n", sep = "")
+  } else {
+    cat("Multilevel submodel fit (projpred's Laplace fit)\n")
+  }
   cat("Family: ", x$family, " (link: ", x$link, ")\n", sep = "")
   cat("Formula: ", paste(deparse(x$formula), collapse = " "), "\n", sep = "")
   cat("Fixed effects:\n")
