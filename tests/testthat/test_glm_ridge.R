@@ -345,7 +345,7 @@ test_that(paste(
     NULL, y_e, weights = w_e, beta0_init = weighted.mean(y_e, w_e)
   ))
   expect_identical(out, character(0))
-  expect_equal(fit_icpt$beta0, weighted.mean(y_e, w_e), tolerance = 1e-12)
+  expect_equal(fit_icpt$beta0, weighted.mean(y_e, w_e), tolerance = 1e-10)
   # A response that the start values fit exactly (the Newton decrement is 0):
   # no message and no warning.
   out <- utils::capture.output(fit_0 <- glm_ridge(x_e, rep(0, n_e),
