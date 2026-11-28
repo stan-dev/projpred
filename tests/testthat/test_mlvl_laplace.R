@@ -115,7 +115,7 @@ test_that(paste(
   eta <- log(y) + rnorm(n, sd = 0.02)
   expect_equal(dev_c(y, eta, 1L),
                sum(poisson()$dev.resids(y, exp(eta), rep(1, n))),
-               tolerance = 1e-10)
+               tolerance = 1e-12)
   eta <- rnorm(n, sd = 2)
   y <- plogis(eta + rnorm(n, sd = 0.01))
   expect_equal(dev_c(y, eta, 0L),
