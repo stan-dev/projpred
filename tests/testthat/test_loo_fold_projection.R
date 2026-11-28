@@ -24,6 +24,9 @@ test_that(paste(
   "left-out observation in the projections of its fold"
 ), {
   skip_on_cran()
+  # The default option `projpred.full_size_ref` avoids the projection onto
+  # the full model (see test_full_size_ref.R):
+  withr::local_options(projpred.full_size_ref = FALSE)
   r <- cre_ref_interp()
   cvvs <- suppressWarnings(cv_varsel(
     r$ref, cv_method = "LOO", validate_search = TRUE, method = "forward",
@@ -47,20 +50,26 @@ test_that(paste(
 ), {
   skip_if_not(run_prj)
   # Changes the reference target of observation `i` in a way that changes the
-  # projection if the observation has a positive weight:
+  # projection if the observation has a positive weight. The target is
+  # `p_ref$mu` or, if the fits use the offsets (see proj_offs_fit()),
+  # `p_ref$mu_offs`; both are changed:
   change_target <- function(p_ref, refm, i) {
     fam <- refm$family
-    if (fam$for_augdat) {
-      # Reverse the order of the category probabilities of observation `i`:
-      n <- refm$nobs
-      idx <- i + n * (seq_len(nrow(p_ref$mu) / n) - 1L)
-      p_ref$mu[idx, ] <- p_ref$mu[rev(idx), ]
-    } else if (fam$for_latent || fam$family %in% c("gaussian", "Student_t")) {
-      p_ref$mu[i, ] <- p_ref$mu[i, ] + 5
-    } else if (fam$family == "binomial") {
-      p_ref$mu[i, ] <- 1 - p_ref$mu[i, ]
-    } else {
-      p_ref$mu[i, ] <- 3 * p_ref$mu[i, ] + 1
+    for (el in c("mu", "mu_offs")) {
+      mu <- p_ref[[el]]
+      if (fam$for_augdat) {
+        # Reverse the order of the category probabilities of observation `i`:
+        n <- refm$nobs
+        idx <- i + n * (seq_len(nrow(mu) / n) - 1L)
+        mu[idx, ] <- mu[rev(idx), ]
+      } else if (fam$for_latent || fam$family %in% c("gaussian", "Student_t")) {
+        mu[i, ] <- mu[i, ] + 5
+      } else if (fam$family == "binomial") {
+        mu[i, ] <- 1 - mu[i, ]
+      } else {
+        mu[i, ] <- 3 * mu[i, ] + 1
+      }
+      p_ref[[el]] <- mu
     }
     p_ref
   }
@@ -78,23 +87,23 @@ test_that(paste(
   # One test setup per combination of model type, family, projection type and
   # observation weights:
   case_key <- function(tstsetup) {
-    refm <- refmods[[tstsetup]]
+    refm <- get_ref(tstsetup)
     mod_nm <- sub("^[^.]+\\.([^.]+)\\..*$", "\\1", tstsetup)
     paste(mod_nm, refm$family$family, refm$family$for_latent,
           refm$family$for_augdat, any(refm$wobs != 1))
   }
   # The augmented-data projection supports only these families:
   is_projectable <- function(tstsetup) {
-    fam <- refmods[[tstsetup]]$family
+    fam <- get_ref(tstsetup)$family
     !fam$for_augdat ||
       fam$family %in% c("cumulative", "cumulative_rstanarm", "categorical")
   }
-  keys <- vapply(names(refmods), case_key, character(1))
-  tstsetups <- names(refmods)[!duplicated(keys)]
+  keys <- vapply(names(args_ref), case_key, character(1))
+  tstsetups <- names(args_ref)[!duplicated(keys)]
   tstsetups <- Filter(is_projectable, tstsetups)
   expect_gt(length(tstsetups), 5)
-  for (tstsetup in tstsetups) {
-    refm <- refmods[[tstsetup]]
+  for (tstsetup in kept_tst("ref", tstsetups)) {
+    refm <- get_ref(tstsetup)
     trms <- terms_case(refm)
     p_ref <- get_refdist(refm, ndraws = 3)
     p_ref_chg <- change_target(p_ref, refm, i = 1)

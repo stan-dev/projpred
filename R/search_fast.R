@@ -6,20 +6,21 @@
 # `search_screen` is `NULL` or no screen applies; then search_forward()
 # continues with its own search (with a message in verbose mode).
 search_forward_fast <- function(p_ref, refmodel, nterms_max, verbose,
-                                search_terms, search_screen = NULL, ...) {
+                                search_terms, search_screen = NULL,
+                                skip_full = FALSE, ...) {
   if (is.null(search_screen)) {
     return(NULL)
   }
   out <- search_forward_screen(
     p_ref = p_ref, refmodel = refmodel, nterms_max = nterms_max,
     verbose = verbose, search_terms = search_terms,
-    screen_m = as.integer(search_screen), ...
+    screen_m = as.integer(search_screen), skip_full = skip_full, ...
   )
   if (is.null(out)) {
     out <- search_forward_latent(
       p_ref = p_ref, refmodel = refmodel, nterms_max = nterms_max,
       verbose = verbose, search_terms = search_terms,
-      screen_m = as.integer(search_screen), ...
+      screen_m = as.integer(search_screen), skip_full = skip_full, ...
     )
   }
   if (is.null(out)) {
@@ -41,17 +42,24 @@ search_forward_fast <- function(p_ref, refmodel, nterms_max, verbose,
 # averaged over the draws with `wdraws_prj` and divided by sum(w) (the scale of
 # the cross-entropy `ce`; only the order of the gains matters). The ridge
 # penalty of the projection is ignored. The gains only select the candidates
-# to project; the exact projections choose the term. The submodels are fitted
-# to the reference means without the offsets, so `mu_ref` and `mu_A` are the
-# means without the offsets, too.
+# to project; the exact projections choose the term. With offsets (see
+# proj_offs_fit()), the submodels are fitted with the offsets to the reference
+# means with the offsets, so `mu_ref` and `mu_A` are the means with the offsets;
+# otherwise, both are the means without the offsets.
 search_forward_screen <- function(p_ref, refmodel, nterms_max, verbose,
-                                  search_terms, screen_m, ...) {
+                                  search_terms, screen_m, skip_full = FALSE,
+                                  ...) {
   fam <- refmodel$family
   canon <- c(binomial = "logit", poisson = "log")
   if (!fam$family %in% names(canon) || fam$link != canon[[fam$family]] ||
       isTRUE(fam$for_augdat) || isTRUE(fam$for_latent) ||
-      !identical(refmodel$div_minimizer, divmin) || anyNA(p_ref$mu) ||
-      !isTRUE(screen_m >= 1L)) {
+      !uses_divmin(refmodel) || !isTRUE(screen_m >= 1L)) {
+    return(NULL)
+  }
+  offs_fit <- proj_offs_fit(refmodel)
+  offs_sub <- if (offs_fit) refmodel$offset
+  mu_ref <- unclass(if (offs_fit) p_ref$mu_offs else p_ref$mu)
+  if (anyNA(mu_ref)) {
     return(NULL)
   }
   # The model matrix of all search terms (centered columns; the centering does
@@ -63,14 +71,13 @@ search_forward_screen <- function(p_ref, refmodel, nterms_max, verbose,
   }
   x_c <- des$x_c
   wobs <- des$wobs
-  mu_ref <- unclass(p_ref$mu)
   wdraws <- p_ref$wdraws_prj
   step_cands <- fast_step_cands(search_terms, des$cols_by_term)
 
   # The approximate gains of the candidates with the new columns `cols_cands`
   # at the submodel fit `outdmin` with the columns `cols_chosen`:
   score_gains <- function(outdmin, cols_cands, cols_chosen) {
-    mu_a <- refmodel$mu_fun(outdmin)
+    mu_a <- refmodel$mu_fun(outdmin, offset = offs_sub)
     if (!identical(dim(mu_a), dim(mu_ref)) || anyNA(mu_a)) {
       return(NULL)
     }
@@ -93,6 +100,14 @@ search_forward_screen <- function(p_ref, refmodel, nterms_max, verbose,
     cands <- st$cands
     if (is.null(cands)) {
       next
+    }
+    if (skip_full && size == nterms_max + 1L) {
+      # The submodel with all search terms is not projected (see
+      # search_forward()):
+      chosen <- c(chosen, cands[1])
+      outdmins <- c(outdmins, list(NULL))
+      latent_verb_progress(chosen, iq, verbose)
+      break
     }
     gain <- NULL
     if (!is.null(cur) && length(cands) > 1L) {

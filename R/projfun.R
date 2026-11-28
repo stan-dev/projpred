@@ -24,28 +24,31 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
   # The negative binomial projection alternates with the projection of the
   # shapes (see nb_alternate()):
   nb_alt <- nb_alternates(refmodel)
-  # The response of the submodel fits: the reference means without offsets,
-  # for NB the means with offsets (the fit then uses the offsets, see
-  # nb_alternate()):
-  y_fit <- if (nb_alt) p_ref$mu_offs else p_ref$mu
+  # With offsets (see proj_offs_fit()), the submodel fits use the offsets, and
+  # their response is the reference means with offsets (for the augmented-data
+  # projection, the weights). Otherwise, the response is the reference means
+  # without offsets:
+  offs_fit <- proj_offs_fit(refmodel)
+  mu_fit <- if (offs_fit) p_ref$mu_offs else p_ref$mu
+  y_fit <- if (is.null(y_unqs_aug)) mu_fit else p_ref$mu
   # divmin_multi() has no sign constraints, so the monotonic projection of mo()
   # terms uses divmin():
   mo_cons <- mo_monotone() && has_mo_term(terms_)
   use_fast <- !mo_cons && is.null(y_unqs_aug) && !nb_alt &&
-    identical(refmodel$div_minimizer, divmin) &&
+    uses_divmin(refmodel) &&
     proj_fast_ok(dot_args_divmin) &&
-    !anyNA(p_ref$mu)
+    !anyNA(y_fit)
   store <- if (use_fast) proj_cache_store(refmodel) else NULL
   ent <- NULL
   if (!is.null(store)) {
-    cache_key <- paste(c(terms_, NCOL(p_ref$mu)), collapse = "\r")
+    cache_key <- paste(c(terms_, NCOL(y_fit)), collapse = "\r")
     ent <- proj_cache_get(store, cache_key)
   }
   subset <- NULL
   if (is.null(ent)) {
     prep <- NULL
     if (!is.null(store)) {
-      ent_design <- proj_prepare_design(store, refmodel, terms_, p_ref$mu)
+      ent_design <- proj_prepare_design(store, refmodel, terms_, y_fit)
       if (!is.null(ent_design)) {
         fml_divmin <- ent_design$fml_divmin
         prep <- ent_design$prep
@@ -79,13 +82,18 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
 
   outdmin <- NULL
   if (use_fast && !is.null(prep)) {
+    dot_args_multi <- c(list(family = refmodel$family,
+                             weights = refmodel$wobs),
+                        dot_args_divmin)
+    if (offs_fit) {
+      dot_args_multi$offset <- refmodel$offset
+    }
     outdmin <- divmin_multi(
       prep$formulas, shared_x = prep$shared_x,
-      dot_args = c(list(family = refmodel$family, weights = refmodel$wobs),
-                   dot_args_divmin),
+      dot_args = dot_args_multi,
       throw_warn_sdivmin = getOption("projpred.warn_proj_drawwise", TRUE),
       do_check_conv = getOption("projpred.check_convergence", TRUE),
-      y = unclass(p_ref$mu)
+      y = unclass(y_fit)
     )
   }
   if (is.null(outdmin)) {
@@ -96,7 +104,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
       )
       subset$data <- set_contrasts(subset$data, refmodel$contrasts)
     }
-    projpred_ws_aug <- p_ref$mu
+    projpred_ws_aug <- mu_fit
     if (refmodel$family$for_augdat && any(refmodel$wobs != 1)) {
       # The augmented-data submodel fitters use the probabilities of the
       # response categories as weights and ignore `weights`, so apply the
@@ -115,9 +123,11 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
                           projpred_ws_aug = projpred_ws_aug,
                           verbose_divmin = verbose >= 3L),
                      dot_args_divmin)
+    if (offs_fit) {
+      args_divmin$offset <- refmodel$offset
+    }
     if (mo_cons) {
-      if (refmodel$family$for_augdat ||
-          !identical(refmodel$div_minimizer, divmin)) {
+      if (refmodel$family$for_augdat || !uses_divmin(refmodel)) {
         stop_mo_unsupported(paste(
           "the augmented-data projection (the latent projection is supported)",
           "and custom divergence minimizers"
@@ -272,10 +282,52 @@ proj_fast_ok <- function(dot_args) {
                                      "verbose_divmin")))
 }
 
+# Whether the projection onto the submodels of `family` uses the offsets: the
+# fits get the offsets, and their response is the reference means with
+# offsets. This is the KL projection. Not for the Gaussian family with the
+# identity link and not for the latent projection: there, the fits without
+# offsets to the reference means without offsets give the same coefficients.
+offs_fit_family <- function(family) {
+  return(!isTRUE(family$for_latent) &&
+           !(identical(family$family, "gaussian") &&
+               identical(family$link, "identity")))
+}
+
+# Whether proj_to_submodl() and the searches use the offsets of `refmodel` in
+# the submodel fits (see offs_fit_family()). Only for projpred's own divergence
+# minimizers; a custom `div_minimizer` gets the arguments as before.
+proj_offs_fit <- function(refmodel) {
+  return(isTRUE(any(refmodel$offset != 0)) &&
+           offs_fit_family(refmodel$family) &&
+           uses_divmin(refmodel, c("divmin", "divmin_augdat")))
+}
+
+# Whether the divergence minimizer of `refmodel` is one of projpred's
+# divmin() and divmin_augdat() named in `which`. init_refmodel() gives its
+# default minimizer attribute "projpred_default" with the name: in parallel
+# workers that load projpred with pkgload::load_all(), identical() of the
+# minimizer and divmin() was `FALSE`. A replaced minimizer has no such
+# attribute; then identical() decides.
+uses_divmin <- function(refmodel, which = "divmin") {
+  dflt <- attr(refmodel$div_minimizer, "projpred_default")
+  if (is.character(dflt) && length(dflt) == 1) {
+    return(dflt %in% which)
+  }
+  funs <- list(divmin = divmin, divmin_augdat = divmin_augdat)[which]
+  return(any(vapply(funs, identical, logical(1), refmodel$div_minimizer)))
+}
+
 # Function to prepare the performance evaluation. For each submodel size along
 # the predictor ranking, it first fetches the init_submodl() output (of class
 # `submodl`) and then calculates the submodel "summary" (precursor quantities)
 # for the actual performance evaluation performed by summary.vsel() later.
+# `full_ref = TRUE` means that the last element of the predictor ranking gives
+# the submodel with all search terms and that this submodel gets the results of
+# the reference model (see full_size_ref_ok()). Then this size is not projected:
+# its elements `sub_summary`, `mu_j`, `lppd_j` and `dis_sub` are `NULL` (the
+# caller sets the results of the reference model), and its `ce` is that of the
+# projected reference draws (see ce_ref_self()), or `NA` with `ce_full = FALSE`
+# (for the CV folds, which do not use `ce`).
 perf_eval <- function(search_path,
                       nterms = c(0, seq_along(search_path$predictor_ranking)),
                       refmodel, refit_prj = FALSE, ndraws, nclusters,
@@ -288,7 +340,12 @@ perf_eval <- function(search_path,
                       y_test = refmodel_fulldata$y[indices_test],
                       y_oscale_test = refmodel_fulldata$y_oscale[indices_test],
                       verbose = FALSE, verbose_line_length = 5,
-                      verbose_txt_add = "", ...) {
+                      verbose_txt_add = "", full_ref = FALSE, ce_full = TRUE,
+                      ...) {
+  stopifnot(!(full_ref && return_submodls))
+  is_full <- full_ref & nterms == length(search_path$predictor_ranking)
+  nterms_in <- nterms
+  nterms <- nterms[!is_full]
   # Whether to try perf_eval_gauss() (see below):
   use_gauss_crossprod <- refit_prj && !is.null(reweighting_args) &&
     !return_submodls && !return_preds &&
@@ -298,12 +355,21 @@ perf_eval <- function(search_path,
     # In this case, simply fetch the already computed projections, so don't
     # project again.
     fetch_submodl <- function(size_j, ...) {
+      prd_trms_j <- utils::head(search_path$predictor_ranking, size_j)
+      outdmin_j <- search_path$outdmins[[size_j + 1]]
+      if (is.null(outdmin_j)) {
+        # The search did not project onto the submodel with all search terms
+        # (argument `skip_full` of .select()), so project now (with the
+        # arguments `...` of the evaluation, as for `refit_prj = TRUE`):
+        return(proj_to_submodl(predictor_terms = prd_trms_j, p_ref = p_ref,
+                               refmodel = refmodel, verbose = verbose, ...))
+      }
       return(init_submodl(
         # Re-use the submodel fits from the search:
-        outdmin = search_path$outdmins[[size_j + 1]],
+        outdmin = outdmin_j,
         p_ref = p_ref,
         refmodel = refmodel,
-        predictor_terms = utils::head(search_path$predictor_ranking, size_j),
+        predictor_terms = prd_trms_j,
         wobs = refmodel$wobs
       ))
     }
@@ -416,6 +482,20 @@ perf_eval <- function(search_path,
     }
     return(out_j)
   })
+  if (any(is_full)) {
+    # The submodel with all search terms is not projected (see above). A
+    # `p_ref` without the draw matrices (see perf_eval_gauss()) gives no `ce`;
+    # that case (LOO CV with validated search) does not use `ce`:
+    out_full <- list(ce = if (!ce_full || isTRUE(p_ref$moments_only)) {
+      NA_real_
+    } else {
+      ce_ref_self(p_ref, refmodel)
+    })
+    out_all <- vector("list", length(nterms_in))
+    out_all[!is_full] <- out_by_size
+    out_all[is_full] <- list(out_full)
+    out_by_size <- out_all
+  }
   verb_out(rep("-", verbose_line_length), verbose = verbose && !return_submodls)
   if (return_submodls) {
     # Currently only called in project().
@@ -444,8 +524,7 @@ perf_eval <- function(search_path,
 # Does the projection for `refmodel` use nb_alternate() (negative binomial
 # family and the default divergence minimizer)?
 nb_alternates <- function(refmodel) {
-  identical(refmodel$family$family, "negbinomial") &&
-    identical(refmodel$div_minimizer, divmin)
+  identical(refmodel$family$family, "negbinomial") && uses_divmin(refmodel)
 }
 
 # The projection onto a negative binomial submodel: the coefficients depend on
@@ -454,22 +533,14 @@ nb_alternates <- function(refmodel) {
 # the shapes (`family$dis_fun()`, as in init_submodl()) alternate. The start is
 # the shape of the reference model (`p_ref$dis`). The loop stops when the
 # largest change of log(shape) is below `tol`; attribute `nb_iter` of the
-# result is the number of iterations. This is the KL projection also with
-# offsets: the response in `args_divmin$data` is the reference means with
-# offsets (see proj_to_submodl()), the fit of the coefficients gets the
-# offsets, and the shape step uses the means with offsets.
+# result is the number of iterations. With offsets, the fit of the coefficients
+# gets the offsets in `args_divmin` (see proj_to_submodl()), and the shape step
+# uses the means with offsets.
 nb_alternate <- function(args_divmin, p_ref, refmodel, tol = 1e-5,
                          maxit = 50L, tol_cycle = 1e-3) {
-  if (any(refmodel$offset != 0)) {
-    # The predictions of a stats::glm() fit with argument `offset` would add
-    # the offsets a second time:
-    if (!identical(getOption("projpred.glm_fitter", "fit_glm_ridge_callback"),
-                   "fit_glm_ridge_callback")) {
-      stop("For the negative binomial family with offsets, global option ",
-           "`projpred.glm_fitter` must be \"fit_glm_ridge_callback\".",
-           call. = FALSE)
-    }
-    args_divmin$offset <- refmodel$offset
+  if (proj_offs_fit(refmodel) && is.null(args_divmin[["offset"]])) {
+    stop("Internal error: nb_alternate() did not get the offsets. Please ",
+         "notify the package maintainer.")
   }
   p_ref_offs <- p_ref
   p_ref_offs$mu <- p_ref$mu_offs

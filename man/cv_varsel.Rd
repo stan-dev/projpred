@@ -146,7 +146,11 @@ which the search is continued. If \code{NULL}, then \code{min(19, D)} is used wh
 \code{D} is the number of terms in the reference model (or in \code{search_terms}, if
 supplied). Note that \code{nterms_max} does not count the intercept, so use
 \code{nterms_max = 0} for the intercept-only model. (Correspondingly, \code{D} above
-does not count the intercept.)}
+does not count the intercept.) If the search reaches the submodel with all
+search terms and these are all terms of the reference model, this submodel
+gets the predictive performance of the reference model, without a
+projection (see section "Submodel with all terms of the reference model" in
+\link{projpred-package}).}
 
 \item{penalty}{Only relevant for L1 search. A numeric vector determining the
 relative penalties or costs for the predictors. A value of \code{0} means that
@@ -236,9 +240,8 @@ interactions with a factor: the score statistic of each candidate at the
 current submodel, which approximates the reduction of the KL divergence.
 The model matrix of the search terms must be possible to build (for
 example, no missing values and no zero-variance columns). With offsets,
-the score statistic approximates the reduction of the objective that the
-submodels are fitted to, which has no offsets; the exact projections still
-choose the term. We recommend m = 3.
+the score statistic uses the reference and submodel means with offsets.
+We recommend m = 3.
 \item Augmented-data projection with the \code{\link[brms:cumulative]{brms::cumulative()}} family (logit
 or probit link), without offsets, multilevel terms and additive terms,
 and with one model-matrix column per search term (for example, no

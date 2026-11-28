@@ -81,8 +81,9 @@ the log link, if all group-level terms are random intercepts
 inherits from class \code{projpred_mlvl}). This fit minimizes the Laplace
 approximation of \code{\link[lme4:glmer]{lme4::glmer()}} (with \code{nAGQ = 1}), without rounding
 non-integer responses. \pkg{projpred} uses \code{\link[lme4:glmer]{lme4::glmer()}} instead if
-the fit does not converge, if the submodel has an offset, a
-rank-deficient model matrix or more than 500 group levels in total, if
+the fit does not converge, if the submodel formula has an offset term,
+if the submodel has a rank-deficient model matrix or more than 500
+group levels in total, if
 \code{...} contains arguments of
 \code{\link[lme4:glmer]{lme4::glmer()}} (for example \code{control} or \code{nAGQ}), or if global option
 \code{projpred.mlvl_laplace} is \code{FALSE}. After a fit that does not converge,
@@ -113,7 +114,8 @@ This fit minimizes the Laplace approximation that \code{\link[ordinal:clmm]{ordi
 uses, for the links of \code{\link[brms:cumulative]{brms::cumulative()}} (\code{logit}, \code{probit},
 \code{probit_approx}, \code{cloglog}, \code{cauchit}). \pkg{projpred} uses
 \code{\link[ordinal:clmm]{ordinal::clmm()}} instead if the fit does not converge, if the submodel
-has an offset or a rank-deficient model matrix, if \code{...} contains
+formula has an offset term, if the submodel has a rank-deficient model
+matrix, if \code{...} contains
 arguments of \code{\link[ordinal:clmm]{ordinal::clmm()}} or of its optimizers (for example
 \code{method} or \code{control}), or if global option \code{projpred.mlvl_laplace} is
 \code{FALSE}. After a fit that does not converge, the \code{\link[ordinal:clmm]{ordinal::clmm()}} fit
@@ -149,6 +151,13 @@ global option \code{mgcv.gam.method}.
 \pkg{projpred}, the returned object inherits from class \code{gamm4}). For the
 \code{\link[=binomial]{binomial()}} and the \code{\link[=poisson]{poisson()}} family, \pkg{projpred} passes the same
 family as to \code{\link[lme4:glmer]{lme4::glmer()}} (see above).
+\item Offsets: the submodels are fitted with the offsets of the reference model
+to its predicted means with offsets (for the augmented-data projection, to
+its predicted probabilities with offsets). This minimizes the
+Kullback-Leibler divergence from the reference model. For the
+\code{\link[=gaussian]{gaussian()}} family with the identity link and for the latent projection,
+the fit without offsets gives the same coefficients, so \pkg{projpred} omits
+the offsets there. All offsets must be finite.
 }
 }
 
@@ -282,6 +291,32 @@ of \code{FALSE} for \code{projpred.mlvl_proj_ref_new} ensures that at projection
 the submodels fit to the best possible fitted values from the reference
 model, and setting \code{projpred.mlvl_proj_ref_new} to \code{TRUE} would make sense if
 the group-level effects should be integrated out completely.
+}
+
+\section{Submodel with all terms of the reference model}{
+If the submodel has all terms of the reference model, the projection
+is replaced with the reference model results: Its
+predictive performance is that of the reference model, and its value \code{ce}
+is the cross-entropy of the projected reference draws with themselves. In
+\code{\link[=summary.vsel]{summary.vsel()}}, a line below the table names this size, and in
+\code{\link[=plot.vsel]{plot.vsel()}}, its point is open. For this size of a \code{\link[=varsel]{varsel()}} or
+\code{\link[=cv_varsel]{cv_varsel()}} output, \code{\link[=project]{project()}} returns thinned draws of the reference
+model, not a projection, and gives a warning. \code{\link[=proj_linpred]{proj_linpred()}},
+\code{\link[=proj_predict]{proj_predict()}} and \code{\link[=proj_epred]{proj_epred()}} then give the predictions of these
+draws. \code{\link[=as.matrix.projection]{as.matrix.projection()}}, \code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}} and
+\code{\link[=mo_effects]{mo_effects()}} stop for this output: use the parameter draws of the
+reference model fit. \code{\link[=project]{project()}} with argument \code{predictor_terms} always
+projects.
+
+This does not apply to a reference model of class \code{datafit}, to custom
+\code{search_terms} that do not give all terms of the reference model, and with
+global option \code{projpred.mlvl_proj_ref_new} set to \code{TRUE} (for a multilevel
+reference model). For a custom reference model (see \code{\link[=init_refmodel]{init_refmodel()}}),
+\pkg{projpred} cannot check whether the reference model predictions come
+from the terms of the reference model formula. In that case, or to get the
+projection onto the submodel with all search terms, set global option
+\code{projpred.full_size_ref} to \code{FALSE} (default \code{TRUE}) before \code{\link[=varsel]{varsel()}} or
+\code{\link[=cv_varsel]{cv_varsel()}}. The \code{vsel} object keeps the setting.
 }
 
 \section{Memory usage}{
