@@ -1546,7 +1546,7 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
                      family = family_gamm)
   # Call the submodel fitter:
   fit <- tryCatch({
-    gamm_check_conv(do.call(gamm4::gamm4, c(
+    gamm_check_conv(do.call(gamm4_fun(projpred_formula_no_random), c(
       list(formula = projpred_formula_no_random, random = projpred_random,
            data = data, family = family_gamm, control = control_gamm),
       dot_args
@@ -1612,6 +1612,21 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
   fit <- gamm4_small_envs(fit)
   class(fit) <- c("gamm4")
   return(fit)
+}
+
+# gamm4::gamm4() for the population-level formula `formula`. gamm4() builds the
+# formula of its model frame (with the grouping variables) from text, so this
+# formula has the environment of the gamm4() call and finds `mo` on the search
+# path, where it can be brms::mo() (which returns a list). For a formula with
+# mo() calls, the function is a copy of gamm4() whose enclosing environment
+# binds projpred's mo().
+gamm4_fun <- function(formula) {
+  fun <- gamm4::gamm4
+  if (!has_mo_call(formula[[length(formula)]])) {
+    return(fun)
+  }
+  environment(fun) <- list2env(list(mo = mo), parent = environment(fun))
+  return(fun)
 }
 
 # `fit` (a gamm4::gamm4() fit) with the environment of `fit$gam$formula` (the

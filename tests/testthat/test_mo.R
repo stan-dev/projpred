@@ -194,6 +194,35 @@ test_that(paste(
 })
 
 test_that(paste(
+  "additive multilevel submodels use projpred's mo() also if another mo()",
+  "comes first on the search path (as brms::mo() after library(brms))"
+), {
+  skip_if_not_installed("gamm4")
+  opts_old <- options(projpred.warn_additive_experimental = FALSE,
+                      projpred.warn_instable_projections = FALSE,
+                      projpred.check_convergence = FALSE,
+                      projpred.mo_monotone = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  nm_env <- "projpred_test_brms_mo"
+  attach(list(mo = mo_brms_like), name = nm_env, pos = 2L,
+         warn.conflicts = FALSE)
+  on.exit(detach(nm_env, character.only = TRUE), add = TRUE)
+  sim <- mo_sim(n = 120, S = 20)
+  nd <- mo_newdata(sim)
+  refm <- mo_refm(sim, y_gauss ~ mo(x) + z + s(w) + (1 | g))
+  prj <- muffle_warning(
+    project(refm, predictor_terms = c("mo(x)", "z", "s(w)", "(1 | g)"),
+            ndraws = 4, seed = 3906, verbose = FALSE),
+    "CHOLMOD warning"
+  )
+  expect_s3_class(prj$outdmin[[1]], "gamm4")
+  pred_train <- proj_linpred(prj, .seed = 1)$pred
+  pred_new <- proj_linpred(prj, newdata = nd, .seed = 1)$pred
+  expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
+               tolerance = 1e-8)
+})
+
+test_that(paste(
   "collapse_ranked_predictors() does not change mo() terms by the",
   "replacements for factor terms"
 ), {
