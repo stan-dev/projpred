@@ -262,7 +262,11 @@ to those of the next value). Argument \code{id} of \code{\link[brms:mo]{brms::mo
 the training data (in \eqn{K}-fold CV, the training data of a fold). An
 ordered factor \code{x} must be a factor or a character vector in new data, and an
 integer \code{x} must be an integer. Monotonic terms are not supported in
-group-level terms.
+group-level terms. A group-level slope of \code{x} (for example \code{(x | g)}) is
+supported: in the default search terms, its population-level part is
+\code{mo(x)}. The intercept and the indicators of \code{mo(x)} contain the linear term
+\code{x}, so the forward search does not add \code{x} after \code{mo(x)}, and \code{\link[=project]{project()}}
+drops \code{x} from a submodel with \code{mo(x)} (with a message).
 
 If no observation has a value inside the range of an integer \code{x}, the
 indicator of this value equals the indicator of the next value. In LOO CV

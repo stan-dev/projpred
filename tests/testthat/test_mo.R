@@ -1583,6 +1583,72 @@ test_that(paste(
 })
 
 test_that(paste(
+  "a linear term next to a mo() term of the same variable is covered by the",
+  "mo() term, as next to a smooth term"
+), {
+  opts_old <- options(projpred.warn_additive_experimental = FALSE,
+                      projpred.warn_instable_projections = FALSE,
+                      projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  # The intercept and the columns of mo(x) span the linear `x`:
+  expect_identical(mo_term_vars(c("mo(x)", "z", "mo(f):z", "brms::mo(w)")),
+                   c("x", "w"))
+  expect_identical(smooth_covered_terms(y ~ mo(x) + x + z), "x")
+  expect_identical(smooth_covered_terms(y ~ mo(x) + z), character(0))
+  # The search terms of a group-level slope of `x` use mo(x):
+  dat <- data.frame(y = 1, x = 0:3, z = 1, g = 1)
+  expect_setequal(
+    split_formula(y ~ mo(x) + z + (x + z | g), data = dat),
+    c("1", "(1 | g)", "mo(x) + (x | g)", "z + (z | g)", "mo(x) + (1 | g)",
+      "z + (1 | g)", "mo(x)", "z")
+  )
+  # The fast paths of the search do not cover the rule below:
+  expect_null(search_term_info(c("1", "mo(x)", "x", "z")))
+  expect_false(is.null(search_term_info(c("1", "mo(x)", "z"))))
+
+  # project() drops the linear term with a message, and the fit equals the
+  # one without the linear term:
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + x)
+  opts_old2 <- options(projpred.mssg_smooth_linear = TRUE)
+  expect_message(
+    prj <- project(refm, predictor_terms = c("mo(x)", "x"), ndraws = 4,
+                   verbose = FALSE),
+    paste0("drops the linear term(s) `x` from a submodel that also has the ",
+           "smooth or mo() term(s) `mo(x)`"),
+    fixed = TRUE
+  )
+  options(opts_old2)
+  expect_false("x" %in% colnames(prj_coefs(prj)))
+  prj_mo <- project(refm, predictor_terms = "mo(x)", ndraws = 4,
+                    verbose = FALSE)
+  expect_equal(prj_coefs(prj), prj_coefs(prj_mo), tolerance = 1e-10)
+
+  # The search adds the linear term only before the mo() term (Gaussian
+  # search with cross-products, and the draw-wise binomial search):
+  for (fam in list(gaussian(), binomial())) {
+    refm_f <- mo_nonmono_refm(fam, fml = y ~ mo(x) + z + x)
+    vs <- varsel(refm_f, search_terms = c("mo(x)", "x", "z"),
+                 nclusters = 2, nclusters_pred = 2, refit_prj = FALSE,
+                 seed = 3906, verbose = FALSE)
+    rk <- ranking(vs)$fulldata
+    pos_x <- match("x", rk)
+    expect_true(is.na(pos_x) || pos_x < match("mo(x)", rk),
+                info = fam$family)
+  }
+
+  # An additive multilevel reference model with a group-level slope of `x`
+  # (the search terms with both mo(x) and the linear `x` made gamm4() stop):
+  sim <- mo_sim(n = 120, S = 20)
+  refm_m <- mo_refm(sim, y_gauss ~ mo(x) + s(w) + (x | g))
+  vs_m <- muffle_warning(suppressMessages(
+    varsel(refm_m, nclusters = 2, nclusters_pred = 2, refit_prj = FALSE,
+           seed = 3906, verbose = FALSE)
+  ), "CHOLMOD warning")
+  expect_false("x" %in% ranking(vs_m)$fulldata)
+  expect_true(any(grepl("mo(x)", ranking(vs_m)$fulldata, fixed = TRUE)))
+})
+
+test_that(paste(
   "the checks in proj_to_submodl() stop unsupported monotonic projections",
   "also without the early checks"
 ), {

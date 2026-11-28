@@ -69,14 +69,16 @@ smooth_args <- function(smooth) {
 }
 
 # Returns the linear terms of `formula` that are also an argument of a smooth
-# term, for example `x` next to `s(x)`. With the default bases of mgcv, the smooth term
-# contains the linear term, so the coefficient of the linear term is not
-# identifiable. Interaction terms (such as `x:z` next to `t2(x, z)`) are not
-# checked.
+# term or the variable of a mo() term, for example `x` next to `s(x)` or
+# `mo(x)`. With the default bases of mgcv, the smooth term contains the linear
+# term, and the intercept and the columns of `mo(x)` span the linear term, so
+# the coefficient of the linear term is not identifiable. Interaction terms
+# (such as `x:z` next to `t2(x, z)`) are not checked.
 smooth_covered_terms <- function(formula) {
   terms <- extract_terms_response(formula)
   linear <- terms$individual_terms
-  covered <- unique(unlist(lapply(terms$additive_terms, smooth_args)))
+  covered <- unique(c(unlist(lapply(terms$additive_terms, smooth_args)),
+                      mo_term_vars(linear)))
   return(linear[linear %in% covered])
 }
 
@@ -441,6 +443,22 @@ split_formula <- function(formula, data = NULL, add_lower_terms = TRUE) {
     to_replace, perl = TRUE
   )
   group_split <- c(not_replace, replacement)
+  # For a group-level slope of the variable of a mo() term, the population-level
+  # part of the search term is the mo() term (for example `mo(x) + (x | g)`),
+  # as for a smooth term above:
+  mo_trms <- individual_terms[vapply(individual_terms, function(trm) {
+    is_mo_call(str2lang(trm))
+  }, logical(1))]
+  mo_map <- stats::setNames(mo_trms, vapply(mo_trms, mo_term_vars,
+                                            character(1)))
+  if (length(mo_map) > 0) {
+    group_split <- vapply(group_split, function(trm) {
+      parts <- split_plus(trm)
+      hit <- !grepl("|", parts, fixed = TRUE) & parts %in% names(mo_map)
+      parts[hit] <- mo_map[parts[hit]]
+      paste(parts, collapse = " + ")
+    }, character(1), USE.NAMES = FALSE)
+  }
   nodups <- unique(c(individual_terms, additive))
   allterms_ <- c(allterms_, group_split, nodups)
 
@@ -869,6 +887,13 @@ search_term_info_uncached <- function(search_terms) {
   if (any(vapply(info, is.null, logical(1)))) {
     return(NULL)
   }
+  # A linear term next to a mo() term of the same variable does not enter the
+  # search after the mo() term (see select_possible_terms_size()); the fast
+  # path does not cover this rule:
+  lbls_all <- unlist(lapply(info, "[[", "labels"))
+  if (any(mo_term_vars(lbls_all) %in% lbls_all)) {
+    return(NULL)
+  }
   return(setNames(info, search_terms))
 }
 
@@ -938,12 +963,16 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     return(select_possible_terms_size_simple(chosen, terms, size, term_info,
                                              terms_chosen))
   }
+  # The variables of the chosen mo() terms: their linear terms are covered, as
+  # those of the chosen smooth terms (see smooth_covered_terms()):
+  mo_vars_chosen <- mo_term_vars(terms_chosen$individual_terms)
   additive <- unlist(regmatches(
     terms_chosen$additive_terms,
     gregexpr("(?<=\\().*?(?=\\))",
              terms_chosen$additive_terms,
              perl = TRUE)
   ))
+  additive <- c(additive, mo_vars_chosen)
   # A smooth term can enter only after the linear terms of its variables if
   # these linear terms are search terms (without a smooth term). With the
   # default bases of mgcv, a smooth term contains the linear term, so the smooth

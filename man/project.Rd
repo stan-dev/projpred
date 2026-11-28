@@ -38,9 +38,10 @@ instead.}
 vector of predictor terms for the submodel onto which the projection will
 be performed. Argument \code{nterms} is ignored in that case. For an \code{object}
 which is not of class \code{vsel}, \code{predictor_terms} must not be \code{NULL}. If a
-submodel has a linear term and a smooth term of the same variable (for
-example, \code{x} and \code{s(x)}), the projection drops the linear term and gives a
-message. The coefficient of this linear term is not identifiable.}
+submodel has a linear term and a smooth term or a \code{mo()} term of the same
+variable (for example, \code{x} and \code{s(x)}, or \code{x} and \code{mo(x)}), the projection
+drops the linear term and gives a message. The coefficient of this linear
+term is not identifiable.}
 
 \item{refit_prj}{A single logical value indicating whether to fit the
 submodels (again) (\code{TRUE}) or---if \code{object} is of class \code{vsel}---to re-use

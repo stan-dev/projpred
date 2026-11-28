@@ -22,9 +22,10 @@
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
 #'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. If a
-#'   submodel has a linear term and a smooth term of the same variable (for
-#'   example, `x` and `s(x)`), the projection drops the linear term and gives a
-#'   message. The coefficient of this linear term is not identifiable.
+#'   submodel has a linear term and a smooth term or a `mo()` term of the same
+#'   variable (for example, `x` and `s(x)`, or `x` and `mo(x)`), the projection
+#'   drops the linear term and gives a message. The coefficient of this linear
+#'   term is not identifiable.
 #' @param refit_prj A single logical value indicating whether to fit the
 #'   submodels (again) (`TRUE`) or---if `object` is of class `vsel`---to re-use
 #'   the submodel fits from the full-data search that was run when creating
@@ -325,20 +326,25 @@ project <- function(
   if (length(nterms_prj) > 0) {
     nterms_max <- max(nterms_prj)
     # Message about the linear terms that proj_to_submodl() drops (a linear
-    # term next to a smooth term of the same variable).
+    # term next to a smooth term or a mo() term of the same variable).
     fml_max <- make_formula(predictor_terms[seq_len(nterms_max)])
     dups_smooth <- smooth_covered_terms(fml_max)
     if (length(dups_smooth) > 0 &&
         getOption("projpred.mssg_smooth_linear", TRUE)) {
-      smooths <- extract_terms_response(fml_max)$additive_terms
+      tt_max <- extract_terms_response(fml_max)
+      smooths <- tt_max$additive_terms
       smooths <- smooths[vapply(smooths, function(smooth) {
         any(smooth_args(smooth) %in% dups_smooth)
       }, logical(1))]
+      mos <- tt_max$individual_terms
+      mos <- mos[vapply(mos, function(trm) {
+        any(mo_term_vars(trm) %in% dups_smooth)
+      }, logical(1))]
       message("The projection drops the linear term(s) `",
               paste(dups_smooth, collapse = "`, `"), "` from a submodel that ",
-              "also has the smooth term(s) `",
-              paste(smooths, collapse = "`, `"), "`. The coefficient of such ",
-              "a linear term is not identifiable.")
+              "also has the smooth or mo() term(s) `",
+              paste(c(smooths, mos), collapse = "`, `"), "`. The coefficient ",
+              "of such a linear term is not identifiable.")
     }
     prd_trms_max <- predictor_terms[seq_len(nterms_max)]
     if (getOption("projpred.warn_instable_projections", TRUE) &&

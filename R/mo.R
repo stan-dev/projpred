@@ -376,6 +376,17 @@ mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
   return(!formula_contains_additive_terms(refmodel$formula))
 }
 
+# The variables of the terms among the term labels `trms` that are a mo() call
+# (for example "x" for "mo(x)"). For such a variable, the linear term lies in
+# the span of the intercept and the columns of the mo() term.
+mo_term_vars <- function(trms) {
+  out <- lapply(trms, function(trm) {
+    e <- str2lang(trm)
+    if (is_mo_call(e) && length(e) >= 2L) deparse_combine(e[[2L]])
+  })
+  return(unique(unlist(out)))
+}
+
 # Does one of the predictor terms `terms_` (character) contain a mo() call?
 has_mo_term <- function(terms_) {
   return(any(vapply(terms_, function(trm) {

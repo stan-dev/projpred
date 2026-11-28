@@ -191,7 +191,11 @@
 #' the training data (in \eqn{K}-fold CV, the training data of a fold). An
 #' ordered factor `x` must be a factor or a character vector in new data, and an
 #' integer `x` must be an integer. Monotonic terms are not supported in
-#' group-level terms.
+#' group-level terms. A group-level slope of `x` (for example `(x | g)`) is
+#' supported: in the default search terms, its population-level part is
+#' `mo(x)`. The intercept and the indicators of `mo(x)` contain the linear term
+#' `x`, so the forward search does not add `x` after `mo(x)`, and [project()]
+#' drops `x` from a submodel with `mo(x)` (with a message).
 #'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV
