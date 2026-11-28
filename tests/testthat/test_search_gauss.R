@@ -987,6 +987,22 @@ test_that(paste(
                                    verbose = FALSE)$outdmin
     expect_equal(lapply(out$outdmins[[length(out$outdmins)]], coef),
                  lapply(outdmin_all, coef))
+    # With `skip_full`, the submodel with all search terms is not projected,
+    # and the ranking and the other submodel fits do not change:
+    out_skip <- search_forward_gauss(
+      p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+      verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE,
+      skip_full = TRUE
+    )
+    expect_identical(out_skip$predictor_ranking, chosen)
+    n_out <- length(out$outdmins)
+    expect_length(out_skip$outdmins, n_out)
+    expect_null(out_skip$outdmins[[n_out]])
+    coefs <- function(outdmins) {
+      lapply(outdmins, function(fits) lapply(fits, coef))
+    }
+    expect_equal(coefs(out_skip$outdmins[-n_out]), coefs(out$outdmins[-n_out]))
+    expect_s3_class(out_skip$outdmins[[n_out - 1]][[1]], "subfit_smooth")
     # Without the fixed basis, search_forward() runs its own search:
     opts_old <- options(projpred.smooth_fixed_basis = FALSE)
     on.exit(options(opts_old), add = TRUE)
@@ -1054,4 +1070,27 @@ test_that(paste(
   expect_true(all(apply(rk_fw, 1, function(rk_k) {
     setequal(rk_k, terms_all) && smooth_after_linear(rk_k, needs)
   })))
+})
+
+test_that(paste(
+  "varsel() with `refit_prj = FALSE` and smooth terms does not project onto",
+  "the submodel with all terms in the cross-product search"
+), {
+  withr::local_options(projpred.full_size_ref = NULL)
+  refm <- refm_search_smooth(n = 40)
+  res <- with_gauss_search_count(suppressWarnings(
+    varsel(refm, refit_prj = FALSE, nclusters = 3, seed = 3317,
+           verbose = FALSE)
+  ))
+  expect_identical(res$n, 1L)
+  vs <- res$value
+  expect_true(vs$full_ref)
+  outdmins <- vs$search_path$outdmins
+  n_out <- length(outdmins)
+  expect_identical(n_out, length(vs$predictor_ranking) + 1L)
+  expect_null(outdmins[[n_out]])
+  expect_s3_class(outdmins[[n_out - 1]][[1]], "subfit_smooth")
+  expect_true(all(is.finite(
+    performances(vs, deltas = FALSE)$submodels$elpd
+  )))
 })
