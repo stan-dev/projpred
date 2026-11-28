@@ -984,8 +984,9 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   # variables if these linear terms are search terms (without a smooth term).
   # With the default bases of mgcv, a smooth term contains the linear term (and
   # with the intercept, a mo() term does), so the term then adds the nonlinear
-  # part, and a submodel has the same size on all search paths. Names are
-  # compared without backticks, as smooth_args() gives them:
+  # part, and a submodel has the same size on all search paths. (The order
+  # also applies without an intercept; it does not change the sizes there.)
+  # Names are compared without backticks, as smooth_args() gives them:
   unquote <- function(nms) gsub("`", "", nms, fixed = TRUE)
   linear_search <- unique(unquote(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))

@@ -1621,11 +1621,20 @@ test_that(paste(
            "mo() term(s) `mo(x)`"),
     fixed = TRUE
   )
-  options(opts_old2)
   expect_false("x" %in% colnames(prj_coefs(prj)))
-  # (The default monotonic projection, with the signs from the full model
-  # without `x`.)
-  expect_all_true_tst(is_mono(prj_coefs(prj)[, paste0("mo(x)", 1:4)]))
+  # The default monotonic projection takes the signs from the projection onto
+  # the full model without `x`, so it equals the projection for a reference
+  # model whose formula has no `x` (same data and draws; with `w`, the signs
+  # of some draws differ if the full model keeps `x`):
+  cols_x <- paste0("mo(x)", 1:4)
+  coefs_mo <- function(fml, trms) {
+    refm_s <- mo_nonmono_refm(fml = fml, c_w = 1, dip_sd = 0.5)
+    prj_coefs(suppressMessages(project(
+      refm_s, predictor_terms = trms, ndraws = 20, verbose = FALSE
+    )))[, cols_x]
+  }
+  expect_equal(coefs_mo(y ~ mo(x) + z + x + w, c("mo(x)", "x")),
+               coefs_mo(y ~ mo(x) + z + w, "mo(x)"), tolerance = 1e-8)
   prj_mo <- project(refm, predictor_terms = "mo(x)", ndraws = 4,
                     verbose = FALSE)
   expect_equal(prj_coefs(prj), prj_coefs(prj_mo), tolerance = 1e-10)
@@ -1642,9 +1651,13 @@ test_that(paste(
     expect_setequal(rk, trms_s)
     expect_lt(match("x", rk), match("mo(x)", rk))
   }
-  # The Gaussian search gives the same submodel fits with and without the
-  # cross-products (the projections drop `x` next to mo(x)):
+  # The Gaussian search does not score the candidates from cross-products that
+  # keep `x` next to mo(x) (the projections drop `x`), so it gives the results
+  # of the search without the cross-products:
   refm_g <- mo_nonmono_refm(fml = y ~ mo(x) + z + x)
+  expect_null(gauss_crossprod_design(refm_g, trms_s, regul = 1e-4))
+  expect_false(is.null(gauss_crossprod_design(refm_g, c("mo(x)", "z"),
+                                              regul = 1e-4)))
   vs_g <- function() {
     varsel(refm_g, search_terms = trms_s, nclusters = 2, nclusters_pred = 2,
            refit_prj = FALSE, seed = 3906, verbose = FALSE)

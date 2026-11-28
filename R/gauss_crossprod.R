@@ -70,7 +70,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   }
   # The projections drop a linear term next to a mo() term of the same
   # variable (see smooth_covered_terms()); the columns of the cross-products
-  # would keep it:
+  # would keep it. Then the whole search (also a screened one) is draw-wise:
   if (length(smooth_covered_terms(make_formula(terms_all))) > 0) {
     return(NULL)
   }
