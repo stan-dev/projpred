@@ -207,6 +207,13 @@ test_that(paste(
                                 refmodel = refm, verbose = FALSE,
                                 regul = 1e-8)$outdmin
   expect_s3_class(fits_regul[[1]], "gam")
+  # Arguments that mgcv::gam() does not take (for example those of
+  # proj_linpred() that reach divmin() through project()) keep the fits on the
+  # fixed basis:
+  fits_other <- proj_to_submodl(predictor_terms = trms, p_ref = p_ref,
+                                refmodel = refm, verbose = FALSE,
+                                transform = TRUE, offsetnew = NULL)$outdmin
+  expect_s3_class(fits_other[[1]], "subfit_smooth")
 })
 
 test_that(paste(

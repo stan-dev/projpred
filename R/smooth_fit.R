@@ -16,11 +16,12 @@
 # clustered draws), so that one Cholesky factor gives the coefficients of all
 # draws. Each draw gets a `subfit_smooth` object.
 
-# The arguments in the `...` of divmin() that divmin_smooth() accepts (other
-# arguments, for example of mgcv::gam(), give the fits of mgcv::gam()).
-# `thresh` (of glm_ridge()) has no role here:
-smooth_fit_args <- c("data", "family", "weights", "regul", "thresh",
-                     "offset")
+# The arguments of mgcv::gam() in the `...` of divmin() that divmin_smooth()
+# accepts (other arguments of gam(), for example `method`, give the fits of
+# gam()). Arguments that gam() does not take (for example `regul`, or the
+# arguments of proj_linpred() that reach divmin() through project()) do not
+# matter:
+smooth_fit_gam_args <- c("data", "family", "weights", "offset")
 
 # Whether divmin_smooth() applies to the arguments `dot_args` of divmin().
 smooth_fit_ok <- function(dot_args) {
@@ -29,7 +30,8 @@ smooth_fit_ok <- function(dot_args) {
   getOption("projpred.smooth_fixed_basis", TRUE) &&
     !is.null(fam) && identical(fam$family, "gaussian") &&
     identical(fam$link, "identity") && !isTRUE(fam$for_augdat) &&
-    all(names(dot_args) %in% smooth_fit_args) &&
+    all(intersect(names(dot_args), methods::formalArgs(mgcv::gam)) %in%
+          smooth_fit_gam_args) &&
     is.data.frame(dot_args$data) &&
     (is.null(offs) || all(offs == 0)) &&
     (is.null(dot_args$weights) ||
