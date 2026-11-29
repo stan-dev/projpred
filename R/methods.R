@@ -3089,7 +3089,14 @@ predictor_terms.projection <- function(object, ...) {
 #'   predictions. If you fit the submodel in another package, add the offsets
 #'   there.
 #'
-#'   The environment of the formula is that of the reference model formula.
+#'   The environment of the formula is that of the reference model formula,
+#'   with one exception. For `mo()` terms, \pkg{projpred} gives the reference
+#'   model formula an additional environment that holds only \pkg{projpred}'s
+#'   `mo()`. Its parent is the original environment (the global environment if
+#'   the formula had none). The formula gets the original environment, so `mo`
+#'   in the formula is the `mo()` that this environment finds (for example,
+#'   `brms::mo()`), or none. Thus \pkg{brms} can use the formula, but
+#'   [stats::model.frame()] cannot evaluate its `mo()` terms.
 #'
 #'   For a `vsel` object, the formula is that of `project(x, nterms = nterms)`,
 #'   for both values of argument `refit_prj` of [project()].
@@ -3151,10 +3158,12 @@ formula.vsel <- function(x, nterms = NULL, ...) {
 
 # The formula of the submodel with the predictor terms `prd_trms`, in the form
 # of the submodel fits (see formula.projection()), with the left-hand side and
-# the environment of the reference model formula `fml_ref`.
+# the environment of the reference model formula `fml_ref` (without the
+# environment of mo_formula_env()).
 submodl_formula <- function(prd_trms, fml_ref) {
-  return(flatten_formula(make_formula(prd_trms, formula = fml_ref),
-                         duplicates = FALSE))
+  return(mo_formula_env_drop(flatten_formula(
+    make_formula(prd_trms, formula = fml_ref), duplicates = FALSE
+  )))
 }
 
 #' Predictor ranking(s)
