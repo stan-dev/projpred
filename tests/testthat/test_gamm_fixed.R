@@ -57,11 +57,13 @@ test_that("identical draws get the fit of one draw", {
   fit_1 <- divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g), data = dat)[[1]]
   fits <- divmin_gamm_tst(cbind(.y.1, .y.2, .y.3) ~ x1 + s(x2) + (1 | g),
                           data = dat)
+  # The smoothing parameters come from a numerical optimization, so they agree
+  # only to the convergence tolerance of the optimizer:
   expect_equal(fits[[1]]$optinfo$lambda, fit_1$optinfo$lambda,
-               tolerance = 1e-6)
+               tolerance = 1e-4)
   for (fit in fits) {
-    expect_equal(fit$coefficients, fit_1$coefficients, tolerance = 1e-6)
-    expect_equal(fit$ranef, fit_1$ranef, tolerance = 1e-6)
+    expect_equal(fit$coefficients, fit_1$coefficients, tolerance = 1e-5)
+    expect_equal(fit$ranef, fit_1$ranef, tolerance = 1e-5)
   }
 })
 
