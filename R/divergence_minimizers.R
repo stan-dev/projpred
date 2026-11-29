@@ -84,6 +84,15 @@ divmin <- function(
     ))
   }
   formulas <- validate_response_formula(formula)
+  # Gaussian additive submodels without group-level terms: all draws on a
+  # fixed basis (see divmin_smooth()):
+  if (has_add && !has_grp && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_smooth(formulas, dot_args = list(...),
+                             do_check_conv = do_check_conv)
+    if (!is.null(outdmin)) {
+      return(outdmin)
+    }
+  }
   if (!is.null(projpred_mo_signs) &&
       NROW(projpred_mo_signs) != length(formulas)) {
     stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
@@ -3078,6 +3087,19 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
       cls <- class(outdmin[[1]])
     }
     cls <- paste0("c(", paste(paste0("\"", cls, "\""), collapse = ", "), ")")
+    if (inherits(outdmin[[1]], "subfit_smooth")) {
+      # Other arguments in `...` give the fits of mgcv::gam() (see
+      # smooth_fit_ok()):
+      warning(
+        "The smoothing parameters of the additive submodel fits on the fixed ",
+        "basis (shared by the ", length(is_conv), " projected draws) might ",
+        "not be at the minimum of the GCV score. Option ",
+        "`projpred.smooth_fixed_basis = FALSE` gives fits of mgcv::gam() ",
+        "instead. Current submodel formula (right-hand side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
     if (inherits(outdmin[[1]], "projpred_mlvl") &&
         identical(outdmin[[1]]$family, "gaussian")) {
       # The fits of divmin_mlvl_fixed() (other arguments in `...` give the
@@ -3113,7 +3135,10 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
 # Helper function for checking the convergence of a single submodel fit (not of
 # a whole `outdmin` object):
 check_conv_s <- function(fit_s) {
-  if (inherits(fit_s, "projpred_mlvl")) {
+  if (inherits(fit_s, "subfit_smooth")) {
+    # The optimization of the smoothing parameters (see smooth_pls()):
+    return(isTRUE(fit_s$converged))
+  } else if (inherits(fit_s, "projpred_mlvl")) {
     return(isTRUE(fit_s$convergence == 0))
   } else if (inherits(fit_s, "mmblogit")) {
     return(fit_s$converged)
@@ -3243,6 +3268,14 @@ subprd <- function(fits, newdata) {
   prd_direct <- subprd_mer_direct(fits, newdata)
   if (!is.null(prd_direct)) {
     return(prd_direct)
+  }
+  # Fits on a fixed basis (see divmin_smooth()): all draws at once:
+  if (!is.null(newdata) && length(fits) > 0 &&
+      all(vapply(fits, inherits, logical(1), "subfit_smooth"))) {
+    prd <- subprd_smooth(fits, newdata)
+    if (!is.null(prd)) {
+      return(prd)
+    }
   }
   # mgcv fits of one submodel: all draws at once (see subprd_gam_direct()):
   if (!is.null(newdata) && length(fits) > 1 && inherits(fits[[1]], "gam")) {

@@ -2619,7 +2619,8 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   reference model fit (see section "Augmented-data projection" in
 #'   [extend_family()]'s documentation).
 #'
-#'   For a submodel with smooth terms (fitted with [mgcv::gam()]), the columns
+#'   For a submodel with smooth terms (fitted on the fixed basis of global
+#'   option `projpred.smooth_fixed_basis` or with [mgcv::gam()]), the columns
 #'   of the smooth terms use the basis and the parameter names of the
 #'   reference model fit if the fit gives them: a \pkg{brms} fit with
 #'   `nm_scheme = "brms"` (columns `bs_<label>_<k>`, `sds_<label>_<k>` and
@@ -2630,8 +2631,13 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   and the scale of each `gam()` fit (by default, `gam()` estimates the
 #'   smoothing parameters with GCV, or with UBRE for a known scale), as in the
 #'   mixed-model form of the smooth term, so they are point estimates for each
-#'   projected draw. Otherwise, the columns of the smooth terms are the
-#'   coefficients in the basis of `gam()`.
+#'   projected draw. For the fits on the fixed basis, one smoothing parameter
+#'   serves all projected draws, so the SD of a block of coefficients is the
+#'   root mean square of the coefficients of the block in each projected draw
+#'   (in the basis of the reference model fit, where the coefficients of a
+#'   block have the prior N(0, SD^2)); these fits also give the SDs of the
+#'   null spaces of [rstanarm::stan_gamm4()]. Otherwise, the columns of the
+#'   smooth terms are the coefficients in the basis of the submodel fit.
 #'
 #'   For a submodel with smooth and group-level terms (fitted with
 #'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
@@ -2723,7 +2729,9 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     gam_fits <- lapply(x$outdmin, function(fit_s) {
       structure(fit_s$gam, projpred_sp_zero = 1e10)
     })
-  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam"))) {
+  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "subfit_smooth"))) {
     gam_fits <- x$outdmin
   } else {
     gam_fits <- NULL
