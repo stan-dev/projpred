@@ -1744,11 +1744,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   model_data <- extract_model_data(object, newdata = NULL, extract_y = TRUE)
   weights <- model_data$weights
   offset <- model_data$offset
+  # The linear predictors with offsets of the latent projection (kept for
+  # `eta` below, which is the same matrix if there are no offsets):
+  eta_lat_offs <- NULL
   if (family$for_latent) {
-    y <- rowMeans(ref_predfun(
+    eta_lat_offs <- ref_predfun(
       object, excl_offs = FALSE,
       mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
-    ))
+    )
+    y <- rowMeans(eta_lat_offs)
     y_oscale <- model_data$y
     if (is.null(family$cats) &&
         (is.factor(y_oscale) || is.character(y_oscale) ||
@@ -1888,9 +1892,17 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   # augmented-rows matrix containing the probabilities for each of the response
   # categories (at each observation and each posterior draw).
   if (proper_model) {
-    eta <- ref_predfun(
-      object, mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
-    )
+    if (!is.null(eta_lat_offs) && all(offset == 0) &&
+        !getOption("projpred.mlvl_proj_ref_new", FALSE)) {
+      # Without offsets, the linear predictors without offsets are those with
+      # offsets, so do not call ref_predfun() again:
+      eta <- eta_lat_offs
+    } else {
+      eta <- ref_predfun(
+        object, mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
+      )
+    }
+    rm(eta_lat_offs)
     mu <- family$linkinv(eta)
   } else {
     if (family$family != "binomial") {

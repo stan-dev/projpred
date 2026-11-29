@@ -466,7 +466,9 @@ test_that(paste(
 
 # A log-normal latent reference model with fixed draws. The output of
 # `latent_ilink` is `meanlog`, and `latent_epred` (if used) gives the mean.
-cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL) {
+# With an environment `count_env`, `count_env$n` counts the calls of
+# `ref_predfun` for the training data.
+cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL, count_env = NULL) {
   withr::local_seed(5302)
   n <- 40
   S <- 30
@@ -477,6 +479,9 @@ cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL) {
               data = dat)
   sigma <- rgamma(S, shape = 50, rate = 100)
   ref_predfun <- function(fit, newdata = NULL) {
+    if (is.null(newdata) && !is.null(count_env)) {
+      count_env$n <- count_env$n + 1L
+    }
     nd <- if (is.null(newdata)) fit$data else newdata
     model.matrix(~ x1 + x2, nd) %*% fit$beta
   }
@@ -519,6 +524,37 @@ muffle_pareto <- function(expr) {
     }
   })
 }
+
+test_that(paste(
+  "without offsets, init_refmodel() and the LOO CV of the latent projection",
+  "reuse the latent linear predictors instead of calling ref_predfun() again"
+), {
+  # Global option `projpred.mlvl_proj_ref_new` turns the reuse off. Without
+  # group-level terms, it does not change the predictions, so it gives the
+  # results without the reuse:
+  run_case <- function(ref_new) {
+    withr::local_options(projpred.mlvl_proj_ref_new = ref_new)
+    cnt <- new.env()
+    cnt$n <- 0L
+    ref <- cre_ref_lnorm(count_env = cnt)$ref
+    n_init <- cnt$n
+    cvvs <- muffle_pareto(cv_varsel(
+      ref, cv_method = "LOO", validate_search = FALSE, nclusters_pred = 5,
+      method = "forward", verbose = FALSE, seed = 42
+    ))
+    list(ref = ref, cvvs = cvvs, n_init = n_init, n_cv = cnt$n - n_init)
+  }
+  res_new <- run_case(FALSE)
+  res_old <- run_case(TRUE)
+  expect_identical(res_new$n_init, res_old$n_init - 1L)
+  expect_identical(res_new$n_cv, res_old$n_cv - 1L)
+  expect_equal(res_new$ref$eta, res_old$ref$eta, tolerance = 0)
+  expect_equal(res_new$ref$y, res_old$ref$y, tolerance = 0)
+  expect_equal(res_new$cvvs$summaries, res_old$cvvs$summaries,
+               tolerance = 1e-14)
+  expect_identical(ranking(res_new$cvvs)$fulldata,
+                   ranking(res_old$cvvs)$fulldata)
+})
 
 test_that(paste(
   "`latent_epred` gives the response-scale predictions of predict.refmodel(),",

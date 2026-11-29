@@ -823,11 +823,21 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     # `colMeans(posterior_linpred())` to the original (full-data) reference
     # model fit, so using `refmodel$y` would induce a dependency between
     # training and test data:
-    y_lat_E <- loo::E_loo(
-      t(refmodel$ref_predfun(
+    # The latent linear predictors with offsets. Without offsets, these are
+    # `mu_offs` (the latent projection has the identity link), so
+    # ref_predfun() does not run again:
+    if (all(refmodel$offset == 0) &&
+        identical(refmodel$family$link, "identity") &&
+        !getOption("projpred.mlvl_proj_ref_new", FALSE)) {
+      eta_lat_offs <- refmodel$mu_offs
+    } else {
+      eta_lat_offs <- refmodel$ref_predfun(
         refmodel$fit, excl_offs = FALSE,
         mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
-      )),
+      )
+    }
+    y_lat_E <- loo::E_loo(
+      t(eta_lat_offs),
       psis_object = psisloo,
       log_ratios = -loglik_forPSIS
     )
