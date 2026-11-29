@@ -176,7 +176,20 @@
 #' * Submodel with multilevel and additive terms: [gamm4::gamm4()] (within
 #' \pkg{projpred}, the returned object inherits from class `gamm4`). For the
 #' [binomial()] and the [poisson()] family, \pkg{projpred} passes the same
-#' family as to [lme4::glmer()] (see above).
+#' family as to [lme4::glmer()] (see above). Exception: for the [gaussian()]
+#' family with the identity link (also in the latent projection), if all
+#' group-level terms are random intercepts `(1 | <group>)` and each smooth
+#' term has one penalty matrix (for example `s()`, not `t2()`),
+#' \pkg{projpred} fits all projected draws at once by penalized least squares
+#' on the smooth bases of the fixed-basis fits above and the indicators of the
+#' group levels (the returned objects inherit from class
+#' `projpred_gamm_fixed`). One penalty for each smooth term and each grouping
+#' variable serves all draws; it minimizes the REML criterion summed over the
+#' draws. With one draw and without the ridge of argument `regul`, the fit is
+#' the REML fit of [gamm4::gamm4()]. \pkg{projpred} uses [gamm4::gamm4()]
+#' instead in the cases listed above for [lme4::lmer()], if a grouping
+#' variable has fewer than two levels, or if global option
+#' `projpred.mlvl_fixed_basis` or `projpred.smooth_fixed_basis` is `FALSE`.
 #' * Offsets: the submodels are fitted with the offsets of the reference model
 #' to its predicted means with offsets (for the augmented-data projection, to
 #' its predicted probabilities with offsets). This minimizes the

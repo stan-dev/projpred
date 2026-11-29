@@ -276,6 +276,16 @@ divmin <- function(
       return(outdmin)
     }
   }
+  # Gaussian additive submodels with random intercepts: all draws on a fixed
+  # basis (see divmin_gamm_fixed()):
+  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
+  }
   # The backend of the parallel case (`NULL` without parallel workers):
   backend <- if (length(draws_todo) >= prll_prj_trigger) {
     par_backend(warn_once = TRUE)
@@ -3138,7 +3148,8 @@ check_conv_s <- function(fit_s) {
   if (inherits(fit_s, "subfit_smooth")) {
     # The optimization of the smoothing parameters (see smooth_pls()):
     return(isTRUE(fit_s$converged))
-  } else if (inherits(fit_s, "projpred_mlvl")) {
+  } else if (inherits(fit_s, "projpred_mlvl") ||
+             inherits(fit_s, "projpred_gamm_fixed")) {
     return(isTRUE(fit_s$convergence == 0))
   } else if (inherits(fit_s, "mmblogit")) {
     return(fit_s$converged)
@@ -3257,6 +3268,12 @@ subprd_fitted <- function(fits, nobs) {
 }
 
 subprd <- function(fits, newdata) {
+  # Fits of class `projpred_gamm_fixed` (see divmin_gamm_fixed()): all draws
+  # at once:
+  if (length(fits) &&
+      all(vapply(fits, inherits, logical(1), "projpred_gamm_fixed"))) {
+    return(subprd_gamm_fixed(fits, newdata))
+  }
   # Fits of class `projpred_mlvl` (see mlvl_laplace() and
   # divmin_mlvl_fixed()): all draws at once:
   if (length(fits) &&
