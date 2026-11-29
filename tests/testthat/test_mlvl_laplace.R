@@ -554,23 +554,24 @@ test_that(paste(
   # Counts the model matrices:
   n_mm <- 0L
   subprd_mlvl_x_orig <- subprd_mlvl_x
-  testthat::local_mocked_bindings(
+  local_mocked_bindings(
     subprd_mlvl_x = function(...) {
       n_mm <<- n_mm + 1L
       subprd_mlvl_x_orig(...)
     }
   )
-  for (fits_case in list(same = fits, mixed = c(fits[1:2], list(fit_other)))) {
+  cases <- list(same = fits, mixed = c(fits[1:2], list(fit_other)))
+  n_mm_expected <- c(same = 1L, mixed = 3L)
+  for (nm in names(cases)) {
     n_mm <- 0L
-    prd <- withr::with_seed(7, subprd_mlvl(fits_case, nd))
+    prd <- withr::with_seed(7, subprd_mlvl(cases[[nm]], nd))
     n_mm_joint <- n_mm
     prd_single <- withr::with_seed(7, do.call(cbind, lapply(
-      fits_case, function(fit) subprd_mlvl(list(fit), nd)
+      cases[[nm]], function(fit) subprd_mlvl(list(fit), nd)
     )))
     dimnames(prd_single) <- dimnames(prd)
-    expect_equal(prd, prd_single, tolerance = 1e-12)
-    expect_identical(n_mm_joint,
-                     if (identical(fits_case, fits)) 1L else 3L)
+    expect_equal(prd, prd_single, tolerance = 1e-12, info = nm)
+    expect_identical(n_mm_joint, n_mm_expected[[nm]], info = nm)
   }
 })
 

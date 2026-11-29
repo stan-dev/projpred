@@ -77,6 +77,74 @@ test_that(paste(
 })
 
 test_that(paste(
+  "with one grouping variable, the criterion from the eigendecomposition",
+  "gives the fits of the criterion from the Cholesky factors"
+), {
+  dat <- dat_mlvl_fixed()
+  dat$w_ <- runif(nrow(dat), 0.2, 3)
+  # Nearly collinear population-level columns:
+  dat$x3 <- dat$x1 + 1e-4 * rnorm(nrow(dat))
+  fmls <- list(
+    xs = cbind(.y.1, .y.2, .y.3, .y.4) ~ x1 + x2 + (1 | g),
+    icpt = cbind(.y.1, .y.2, .y.3, .y.4) ~ 1 + (1 | g),
+    collin = cbind(.y.1, .y.2) ~ x1 + x3 + (1 | g)
+  )
+  crit_eig_orig <- mlvl_fixed_crit_eig
+  fit_case <- function(fml, use_eig) {
+    n_eig <- 0L
+    local_mocked_bindings(mlvl_fixed_crit_eig = function(...) {
+      if (!use_eig) {
+        return(NULL)
+      }
+      out <- crit_eig_orig(...)
+      n_eig <<- n_eig + !is.null(out)
+      out
+    })
+    fits <- divmin_mlvl(fml, data = dat, weights = dat$w_, regul = 1e-6)
+    list(fits = fits, n_eig = n_eig)
+  }
+  for (nm in names(fmls)) {
+    res_eig <- fit_case(fmls[[nm]], use_eig = TRUE)
+    res_chol <- fit_case(fmls[[nm]], use_eig = FALSE)
+    expect_true(all(vapply(res_eig$fits, inherits, logical(1),
+                           "projpred_mlvl")), info = nm)
+    # The eigendecomposition gives the criterion, except for the nearly
+    # collinear columns, where its accuracy check can fall back:
+    if (nm != "collin") {
+      expect_identical(res_eig$n_eig, 1L, info = nm)
+    }
+    expect_equal(res_eig$fits[[1]]$optinfo$lambda,
+                 res_chol$fits[[1]]$optinfo$lambda, tolerance = 1e-6,
+                 info = nm)
+    for (s in seq_along(res_eig$fits)) {
+      expect_equal(res_eig$fits[[s]]$coefficients,
+                   res_chol$fits[[s]]$coefficients, tolerance = 1e-6,
+                   info = paste(nm, s))
+      expect_equal(res_eig$fits[[s]]$ranef, res_chol$fits[[s]]$ranef,
+                   tolerance = 1e-6, info = paste(nm, s))
+    }
+  }
+})
+
+test_that(paste(
+  "the predictions of the fits of all draws of a submodel use one model",
+  "matrix"
+), {
+  dat <- dat_mlvl_fixed()
+  fits <- divmin_mlvl(cbind(.y.1, .y.2, .y.3, .y.4) ~ x1 + (1 | g) + (1 | h),
+                      data = dat)
+  n_mm <- 0L
+  subprd_mlvl_x_orig <- subprd_mlvl_x
+  local_mocked_bindings(subprd_mlvl_x = function(...) {
+    n_mm <<- n_mm + 1L
+    subprd_mlvl_x_orig(...)
+  })
+  prd <- subprd(fits, dat)
+  expect_identical(dim(prd), c(nrow(dat), 4L))
+  expect_identical(n_mm, 1L)
+})
+
+test_that(paste(
   "the draws share one penalty, and their coefficients are the penalized",
   "least-squares solutions"
 ), {

@@ -822,12 +822,15 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     # incorporating the PSIS weights because `refmodel$y` resulted from applying
     # `colMeans(posterior_linpred())` to the original (full-data) reference
     # model fit, so using `refmodel$y` would induce a dependency between
-    # training and test data:
-    # The latent linear predictors with offsets. Without offsets, these are
-    # `mu_offs` (the latent projection has the identity link), so
-    # ref_predfun() does not run again:
+    # training and test data. Without offsets, the latent linear predictors
+    # with offsets are `mu_offs` (the latent projection has the identity
+    # link), so ref_predfun() does not run again. Global option
+    # `projpred.mlvl_proj_ref_new` (now and when `mu_offs` was computed, see
+    # init_refmodel()) turns this off, because then each ref_predfun() call
+    # draws new group-level effects:
     if (all(refmodel$offset == 0) &&
         identical(refmodel$family$link, "identity") &&
+        isFALSE(attr(refmodel, "projpred_mlvl_proj_ref_new")) &&
         !getOption("projpred.mlvl_proj_ref_new", FALSE)) {
       eta_lat_offs <- refmodel$mu_offs
     } else {

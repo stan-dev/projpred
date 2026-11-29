@@ -1896,7 +1896,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     if (!is.null(eta_lat_offs) && all(offset == 0) &&
         !getOption("projpred.mlvl_proj_ref_new", FALSE)) {
       # Without offsets, the linear predictors without offsets are those with
-      # offsets, so do not call ref_predfun() again:
+      # offsets, so do not call ref_predfun() again. (With global option
+      # `projpred.mlvl_proj_ref_new`, each call draws new group-level
+      # effects, so the calls differ.)
       eta <- eta_lat_offs
     } else {
       eta <- ref_predfun(
@@ -2007,6 +2009,13 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     class(refmodel) <- "refmodel"
   } else {
     class(refmodel) <- c("datafit", "refmodel")
+  }
+  if (family$for_latent) {
+    # The value of global option `projpred.mlvl_proj_ref_new` for `mu_offs`.
+    # loo_varsel() reuses `mu_offs` only if this value is `FALSE`: with
+    # `TRUE`, each ref_predfun() call draws new group-level effects.
+    attr(refmodel, "projpred_mlvl_proj_ref_new") <-
+      getOption("projpred.mlvl_proj_ref_new", FALSE)
   }
 
   return(refmodel)
