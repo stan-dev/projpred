@@ -94,6 +94,29 @@ test_that(paste(
                unname(fits[[1]]$ranef$g[paste0("g", 1:5)]))
 })
 
+test_that(paste(
+  "a smooth term that is linear in the projected draws counts as converged,",
+  "and a fit that does not converge gives its own warning"
+), {
+  dat <- dat_gamm_fixed(n_draws = 1)
+  dat$.y.1 <- 0.4 * dat$x1 + 0.8 * dat$x2 +
+    withr::with_seed(9, rnorm(10))[dat$g]
+  fit <- divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g), data = dat)[[1]]
+  expect_s3_class(fit, "projpred_gamm_fixed")
+  expect_identical(fit$convergence, 0L)
+  pls_orig <- gamm_fixed_pls
+  local_mocked_bindings(gamm_fixed_pls = function(...) {
+    out <- pls_orig(...)
+    out$convergence <- 1L
+    out
+  })
+  expect_warning(
+    divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g), data = dat,
+                    do_check_conv = TRUE),
+    "additive multilevel submodel fits on the fixed basis"
+  )
+})
+
 test_that("the other cases keep the fits of gamm4::gamm4()", {
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed(n_draws = 1)

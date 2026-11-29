@@ -1139,8 +1139,16 @@ outdmin_tester_trad <- function(
     }
     # TODO (GAMs): Add more expectations for GAMs.
   } else if (has_grp && has_add) {
+    # Gaussian submodels (also latent): fits on the fixed basis (see
+    # divmin_gamm_fixed()) or, in its fallback cases, gamm4::gamm4() fits;
+    # other families: gamm4::gamm4() fits.
+    cls_gamm <- if (sub_fam == "gaussian") {
+      c("projpred_gamm_fixed", "gamm4")
+    } else {
+      "gamm4"
+    }
     for (j in seq_along(outdmin_totest)) {
-      expect_s3_class(outdmin_totest[[!!j]], "gamm4")
+      expect_s3_class(outdmin_totest[[!!j]], cls_gamm)
     }
     # TODO (GAMMs): Add more expectations for GAMMs.
   }

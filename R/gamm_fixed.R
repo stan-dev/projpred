@@ -94,8 +94,11 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
   x_unpen <- cbind(dsg$x[, setdiff(seq_len(ncol(dsg$x)), sm_cols),
                          drop = FALSE],
                    do.call(cbind, Map(function(sm, idx) {
+                     # The null space as in the ranks below: the
+                     # eigenvectors of the smallest eigenvalues:
                      ev <- eigen(sm$S[[1]], symmetric = TRUE)
-                     nul <- ev$values <= 1e-10 * max(ev$values)
+                     rk <- sm$rank %||% qr(sm$S[[1]])$rank
+                     nul <- seq_len(ncol(sm$S[[1]])) > rk
                      dsg$x[, idx, drop = FALSE] %*%
                        ev$vectors[, nul, drop = FALSE]
                    }, dsg$des$smooths, dsg$des$idxs)))
@@ -185,7 +188,9 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul) {
   yc <- sweep(y, 2, y_means)
   g_mat <- crossprod(xc, xc * w)
   sd2 <- diag(g_mat) / sum_w
-  if (any(sd2 <= 1e-12 * max(sd2))) {
+  # (Relative to the mean square of each column, so that the scale of the
+  # other columns does not matter.)
+  if (any(sd2 <= 1e-12 * colSums(x_noi^2 * w) / sum_w)) {
     stop("A column of the model matrix has no variance.")
   }
   c_mat <- crossprod(xc * w, yc)
