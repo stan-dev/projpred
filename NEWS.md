@@ -13,7 +13,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* Smooth terms `s()` and `t2()` can have the arguments `k` (basis dimension), `bs` (basis type; `"tp"`, `"cr"` or `"ps"`, and `"fs"` for factor smooths in `s()`) and a factor `by` variable, for example `s(x, k = 5)`, `t2(x, z, k = c(4, 6))`, `s(x, by = f)` or `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub: #N)
+* Smooth terms `s()` and `t2()` can have the arguments `k`, `bs` (`"tp"`, `"cr"`, `"ps"`, and `"fs"` for a factor smooth in `s()`) and a factor `by` variable, for example `s(x, k = 5)`, `s(x, by = f)` or `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub: #N)
 * For submodels with smooth terms, `as.matrix()` and `as_draws_matrix()` give the smooth terms in the basis and with the parameter names of a **brms** or `rstanarm::stan_gamm4()` reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: #131, #151, #152, #676)
 * New `formula()` method for `projection` objects. It gives the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. (GitHub: #678)
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)
