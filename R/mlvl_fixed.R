@@ -133,6 +133,60 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
   return(outdmin)
 }
 
+# The REML criterion of mlvl_fixed_pls() for one grouping variable (columns
+# `bz` of `base`) as a function of rho = log(lambda), from one
+# eigendecomposition, so that one evaluation needs no Cholesky factor. With
+# the population-level columns f and the group-level columns z of `base` (B,
+# with the ridge), let S = B_zz - B_zf B_ff^-1 B_fz with eigenvalues `ev`, and
+# let `rt2` hold the squares of the right-hand sides c_z - B_zf B_ff^-1 c_f in
+# the eigenbasis. For lambda = exp(rho),
+#   c' A^-1 c = c_f' B_ff^-1 c_f + sum_i rt2_i / (ev_i + lambda),
+#   log det A = log det B_ff + sum_i log(ev_i + lambda).
+# Returns `NULL` (then mlvl_fixed_pls() uses one Cholesky factor per
+# evaluation) if a factorization fails or if the smallest eigenvalue is so
+# small relative to the largest one that the subtraction above makes it
+# inaccurate (nearly collinear columns).
+mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0) {
+  n_s <- ncol(c_mat)
+  q <- length(bz)
+  bf <- setdiff(seq_len(ncol(base)), bz)
+  s_mat <- base[bz, bz, drop = FALSE]
+  rhs <- c_mat[bz, , drop = FALSE]
+  quad0 <- rep(0, n_s)
+  ld0 <- 0
+  if (length(bf)) {
+    r_ff <- tryCatch(chol(base[bf, bf, drop = FALSE]),
+                     error = function(e) NULL)
+    if (is.null(r_ff)) {
+      return(NULL)
+    }
+    h_fz <- forwardsolve(t(r_ff), base[bf, bz, drop = FALSE])
+    h_fc <- forwardsolve(t(r_ff), c_mat[bf, , drop = FALSE])
+    s_mat <- s_mat - crossprod(h_fz)
+    rhs <- rhs - crossprod(h_fz, h_fc)
+    quad0 <- colSums(h_fc^2)
+    ld0 <- 2 * sum(log(diag(r_ff)))
+  }
+  eig <- tryCatch(eigen(s_mat, symmetric = TRUE), error = function(e) NULL)
+  if (is.null(eig) || !all(is.finite(eig$values))) {
+    return(NULL)
+  }
+  ev <- eig$values
+  if (min(ev) < 1e3 * .Machine$double.eps * max(abs(ev))) {
+    return(NULL)
+  }
+  rt2 <- crossprod(eig$vectors, rhs)^2
+  return(function(rho) {
+    d <- ev + exp(rho)
+    if (!isTRUE(all(d > 0))) {
+      return(Inf)
+    }
+    dpen <- pmax(yy - quad0 - colSums(rt2 / d), 1e-10 * yy, 1e-300)
+    ((n - p0) * sum(log(dpen)) + n_s * (ld0 + sum(log(d)) - q * rho)) /
+      (n_s * n)
+  })
+}
+
 # The fits (see the top of this file) of the draws `y` (one column per draw)
 # for the design `des` of mlvl_laplace_design(). Returns the population-level
 # coefficients `beta` (with the intercept; one column per draw), the
@@ -196,46 +250,12 @@ mlvl_fixed_pls <- function(des, y, regul) {
            vapply(blocks_k, function(bk) mean(d_inv[bk]), numeric(1))
          })
   }
-  # One grouping variable: the criterion (see crit() below) from an
-  # eigendecomposition, so that one evaluation needs no Cholesky factor. With
-  # the population-level columns f and the group-level columns z of `base`
-  # (B), let S = B_zz - B_zf B_ff^-1 B_fz with eigenvalues `ev`, and let `rt2`
-  # hold the squares of the right-hand sides c_z - B_zf B_ff^-1 c_f in the
-  # eigenbasis. For lambda = exp(rho),
-  #   c' A^-1 c = c_f' B_ff^-1 c_f + sum_i rt2_i / (ev_i + lambda),
-  #   log det A = log det B_ff + sum_i log(ev_i + lambda).
-  # `NULL` with several grouping variables or if a factorization fails:
+  # One grouping variable: the criterion (see crit() below) from one
+  # eigendecomposition (see mlvl_fixed_crit_eig()):
   crit_eig <- NULL
   if (length(blocks_k) == 1L) {
-    crit_eig <- tryCatch({
-      bz <- blocks_k[[1]]
-      bf <- setdiff(seq_len(ncol(base)), bz)
-      s_mat <- base[bz, bz, drop = FALSE]
-      rhs <- c_mat[bz, , drop = FALSE]
-      quad0 <- rep(0, n_s)
-      ld0 <- 0
-      if (length(bf)) {
-        r_ff <- chol(base[bf, bf, drop = FALSE])
-        h_fz <- forwardsolve(t(r_ff), base[bf, bz, drop = FALSE])
-        h_fc <- forwardsolve(t(r_ff), c_mat[bf, , drop = FALSE])
-        s_mat <- s_mat - crossprod(h_fz)
-        rhs <- rhs - crossprod(h_fz, h_fc)
-        quad0 <- colSums(h_fc^2)
-        ld0 <- 2 * sum(log(diag(r_ff)))
-      }
-      eig <- eigen(s_mat, symmetric = TRUE)
-      rt2 <- crossprod(eig$vectors, rhs)^2
-      ev <- eig$values
-      function(rho) {
-        d <- ev + exp(rho)
-        if (!all(d > 0)) {
-          return(Inf)
-        }
-        dpen <- pmax(yy - quad0 - colSums(rt2 / d), 1e-10 * yy, 1e-300)
-        ((n - p0) * sum(log(dpen)) +
-           n_s * (ld0 + sum(log(d)) - sum(q_k * rho))) / (n_s * n)
-      }
-    }, error = function(e) NULL)
+    crit_eig <- mlvl_fixed_crit_eig(base, c_mat, yy, bz = blocks_k[[1]],
+                                    n = n, p0 = p0)
   }
   # The REML criterion summed over the draws, divided by the number of draws
   # and the number of observations (better scaled for the optimizer):

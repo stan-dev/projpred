@@ -532,12 +532,13 @@ test_that(paste(
   # Global option `projpred.mlvl_proj_ref_new` turns the reuse off. Without
   # group-level terms, it does not change the predictions, so it gives the
   # results without the reuse:
-  run_case <- function(ref_new) {
+  run_case <- function(ref_new, ref_new_cv = ref_new) {
     withr::local_options(projpred.mlvl_proj_ref_new = ref_new)
     cnt <- new.env()
     cnt$n <- 0L
     ref <- cre_ref_lnorm(count_env = cnt)$ref
     n_init <- cnt$n
+    withr::local_options(projpred.mlvl_proj_ref_new = ref_new_cv)
     cvvs <- muffle_pareto(cv_varsel(
       ref, cv_method = "LOO", validate_search = FALSE, nclusters_pred = 5,
       method = "forward", verbose = FALSE, seed = 42
@@ -548,6 +549,12 @@ test_that(paste(
   res_old <- run_case(TRUE)
   expect_identical(res_new$n_init, res_old$n_init - 1L)
   expect_identical(res_new$n_cv, res_old$n_cv - 1L)
+  # A reference model built with the option is not reused also if the option
+  # is unset later (the draws of `mu_offs` can come from new group levels):
+  res_mixed <- run_case(TRUE, ref_new_cv = FALSE)
+  expect_identical(res_mixed$n_cv, res_old$n_cv)
+  expect_equal(res_mixed$cvvs$summaries, res_old$cvvs$summaries,
+               tolerance = 1e-14)
   expect_equal(res_new$ref$eta, res_old$ref$eta, tolerance = 0)
   expect_equal(res_new$ref$y, res_old$ref$y, tolerance = 0)
   expect_equal(res_new$cvvs$summaries, res_old$cvvs$summaries,
