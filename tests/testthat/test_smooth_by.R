@@ -239,6 +239,9 @@ test_that(paste(
 
 test_that("GAMM submodels take smooth terms with a `by` variable", {
   skip_if_not_installed("gamm4")
+  # The fits of gamm4::gamm4(), not the fits on the fixed basis:
+  opts_old <- options(projpred.mlvl_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
   refm <- refm_sb(y ~ id + s(x, by = id) + z + (1 | g),
                   eta_draws = eta_draws_g_sb)
   # The known warnings of the multilevel projections and of lme4:
@@ -265,6 +268,69 @@ test_that("GAMM submodels take smooth terms with a `by` variable", {
       lme4::ranef(fit_s$mer)$g[as.character(dat_new_sb$g), 1]
   }, numeric(nrow(dat_new_sb))))
   expect_equal(lp_new_sb(prj), lp_ref, tolerance = 1e-10)
+})
+
+test_that("GAMM submodels fit `by` smooths on the fixed basis", {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(y ~ id + s(x, by = id) + z + (1 | g),
+                  eta_draws = eta_draws_g_sb)
+  prj_of <- function(fixed) {
+    opts_old <- options(projpred.mlvl_fixed_basis = fixed)
+    on.exit(options(opts_old))
+    suppressWarnings(project(refm, predictor_terms = c(trms_sb, "(1 | g)"),
+                             ndraws = 1, verbose = FALSE))
+  }
+  prj_fx <- prj_of(TRUE)
+  prj_g4 <- prj_of(FALSE)
+  fit_fx <- prj_fx$outdmin[[1]]
+  expect_s3_class(fit_fx, "projpred_gamm_fixed")
+  expect_s3_class(prj_g4$outdmin[[1]], "gamm4")
+  expect_identical(vapply(fit_fx$design$smooths, "[[", character(1), "label"),
+                   paste0("s(x):id", c("a", "b", "c")))
+  # One smoothing parameter for each level and one for `g`:
+  expect_named(fit_fx$optinfo$lambda,
+               c(paste0("s(x):id", c("a", "b", "c")), "g"))
+  # The REML fit of gamm4::gamm4() for the same draw:
+  expect_equal(lp_new_sb(prj_fx), lp_new_sb(prj_g4), tolerance = 1e-3)
+})
+
+test_that(paste(
+  "GAMM submodels on the fixed basis and of gamm4::gamm4() recode a level of",
+  "the `by` variable that only observations with weight 0 have"
+), {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(y ~ id + s(x, by = id) + z + (1 | g),
+                  eta_draws = eta_draws_g_sb)
+  refm$wobs[dat_sb$id == "c"] <- 0
+  p_ref <- get_refdist(refm, ndraws = 1)
+  # (Level `c` has all rows of the groups `g2` and `g5`. The new data have
+  # only groups of the fits, so the predictions have no draws for new groups.)
+  nd <- dat_new_sb
+  nd$g[3] <- "g4"
+  nd_ref <- nd
+  nd_ref$id[nd$id == "c"] <- "a"
+  mu_of <- function(fixed) {
+    opts_old <- options(projpred.mlvl_fixed_basis = fixed)
+    on.exit(options(opts_old))
+    info <- paste("projpred.mlvl_fixed_basis:", fixed)
+    submodl <- suppressWarnings(proj_to_submodl(
+      predictor_terms = c(trms_sb, "(1 | g)"), p_ref = p_ref, refmodel = refm,
+      verbose = FALSE
+    ))
+    fit <- submodl$outdmin[[1]]
+    expect_s3_class(fit, if (fixed) "projpred_gamm_fixed" else "gamm4")
+    smooths <- if (fixed) fit$design$smooths else fit$gam$smooth
+    expect_identical(vapply(smooths, "[[", character(1), "label"),
+                     paste0("s(x):id", c("a", "b")), info = info)
+    expect_identical(attr(submodl$outdmin, "projpred_lost_lvls"),
+                     list(id = list(lost = "c", ref = "a")), info = info)
+    mu <- unname(drop(refm$mu_fun(submodl$outdmin, newdata = nd)))
+    expect_equal(mu, unname(drop(refm$mu_fun(submodl$outdmin,
+                                             newdata = nd_ref))),
+                 tolerance = 1e-12, info = info)
+    return(mu)
+  }
+  expect_equal(mu_of(TRUE), mu_of(FALSE), tolerance = 1e-3)
 })
 
 test_that(paste(
@@ -726,6 +792,8 @@ test_that("GAMM submodels take factor smooths, also with new levels", {
     }
   )
   fit_1 <- prj$outdmin[[1]]
+  # A factor smooth has several penalty matrices, so the fits stay those of
+  # gamm4::gamm4() (not the fits on the fixed basis):
   expect_s3_class(fit_1, "gamm4")
   nd <- dat_new_sb
   nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))

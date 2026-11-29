@@ -179,11 +179,13 @@ term has one penalty matrix (for example \code{s()}, not \code{t2()}),
 on the smooth bases of \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} (for the data of the fit, without
 the observations with weight 0) and the indicators of the group levels (the
 returned objects inherit from class \code{projpred_gamm_fixed}). One penalty for
-each smooth term and each grouping variable serves all draws; it minimizes
+each smooth (for a factor \code{by} variable, for each level) and each grouping
+variable serves all draws; it minimizes
 the REML criterion summed over the draws. With one draw and without the
 ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 \pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the submodel has \code{mo()}
-terms, offsets or no intercept, missing values, a rank-deficient
+terms, factor smooths (\code{bs = "fs"}), offsets or no intercept, missing
+values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
 terms), more than 500 group levels in total, a grouping variable with
 fewer than two levels or a level for each observation, if \code{...} contains

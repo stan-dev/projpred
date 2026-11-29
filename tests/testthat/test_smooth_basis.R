@@ -955,3 +955,67 @@ test_that(paste(
                  tolerance = 1e-6, info = paste("draw", s))
   }
 })
+
+test_that(paste(
+  "as.matrix.projection() gives smooth terms with a factor `by` variable of",
+  "the Gaussian GAMM submodel fits on the fixed basis in the brms and the",
+  "rstanarm basis"
+), {
+  fml <- update(fml_by_sb, . ~ . + (1 | g))
+  trms <- c(trms_by_sb, "(1 | g)")
+  prj_gamm_fx <- function(fit) {
+    prj <- withCallingHandlers(
+      prj_sb(fit, fml, trms, eta_draws = eta_draws_g_sb, ndraws = 3,
+             fixed_basis = TRUE),
+      warning = function(w) {
+        if (grepl("issue #323", conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+    expect_s3_class(prj$outdmin[[1]], "projpred_gamm_fixed")
+    return(prj)
+  }
+  mm <- model.matrix(~ id + v, dat_sb)
+  Z_g <- outer(as.integer(dat_sb$g), seq_len(nlevels(dat_sb$g)), "==") * 1
+
+  if (requireNamespace("brms", quietly = TRUE)) {
+    fit <- brmsfit_sb(fml)
+    X_sm <- brms_basis_sb(fit)
+    r_nms <- paste0("r_g[", levels(dat_sb$g), ",Intercept]")
+    colnames(Z_g) <- r_nms
+    X_par <- cbind(b_Intercept = 1, b_idb = mm[, "idb"], b_idc = mm[, "idc"],
+                   b_v = dat_sb$v, Z_g)
+    sd_nms <- paste0("sds_sx:id", lvls_by_sb, "_1")
+    blocks <- brms_blocks_sb(X_sm)
+    expect_setequal(names(blocks), sd_nms)
+    prj <- prj_gamm_fx(fit)
+    expect_warning(m <- as.matrix(prj), NA)
+    expect_setequal(colnames(m),
+                    c(setdiff(colnames(X_par), r_nms), colnames(X_sm), sd_nms,
+                      "sd_g__Intercept", r_nms, "sigma"))
+    expect_lp_rebuilt(m, prj, X_par, X_sm, info = "brms")
+    expect_sds_coef(m, blocks, info = "brms")
+    expect_equal(unname(m[, "sd_g__Intercept"]),
+                 unname(vapply(prj$outdmin, function(f) f$sd[["g"]],
+                               numeric(1))),
+                 tolerance = 1e-12)
+  }
+
+  fit_r <- stanreg_sb(fml_by_sb)
+  X_r <- fit_r$x
+  par_r <- c("(Intercept)", "idb", "idc", "v")
+  blocks_r <- stanreg_blocks_sb(fit_r)
+  expect_true(all(paste0("smooth_sd[s(x):id", lvls_by_sb, "1]") %in%
+                    names(blocks_r)))
+  b_nms <- paste0("b[(Intercept) g:", levels(dat_sb$g), "]")
+  colnames(Z_g) <- b_nms
+  prj_r <- prj_gamm_fx(fit_r)
+  expect_warning(m_r <- as.matrix(prj_r), NA)
+  expect_setequal(colnames(m_r),
+                  c(colnames(X_r), names(blocks_r),
+                    "Sigma[g:(Intercept),(Intercept)]", b_nms, "sigma"))
+  expect_lp_rebuilt(m_r, prj_r, cbind(X_r[, par_r], Z_g),
+                    X_r[, setdiff(colnames(X_r), par_r)], info = "rstanarm")
+  expect_sds_coef(m_r, blocks_r, info = "rstanarm")
+})

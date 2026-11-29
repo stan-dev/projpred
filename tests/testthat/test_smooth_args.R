@@ -142,16 +142,34 @@ test_that("GAMM submodels take smooth terms with `k` and `bs`", {
   refm <- refm_sa(y ~ s(x, k = 4) + s(z, bs = "cr", k = 5) + (1 | g),
                   eta_draws = eta_draws_g_sa)
   # The known warnings of the multilevel projections and of lme4:
-  prj <- withCallingHandlers(
-    project(refm, predictor_terms = trms, ndraws = ndr_sa, verbose = FALSE),
-    warning = function(w) {
-      if (grepl(paste("issue #323|can be near zero|might not have converged",
-                      "failed to converge", sep = "|"),
-                conditionMessage(w))) {
-        invokeRestart("muffleWarning")
+  prj_of <- function(fixed, ndraws) {
+    opts_old <- options(projpred.mlvl_fixed_basis = fixed)
+    on.exit(options(opts_old))
+    withCallingHandlers(
+      project(refm, predictor_terms = trms, ndraws = ndraws, verbose = FALSE),
+      warning = function(w) {
+        if (grepl(paste("issue #323|can be near zero|might not have converged",
+                        "failed to converge", sep = "|"),
+                  conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
       }
-    }
-  )
+    )
+  }
+
+  # The fits on the fixed basis:
+  fit_fx <- prj_of(TRUE, ndraws = 2)$outdmin[[1]]
+  expect_s3_class(fit_fx, "projpred_gamm_fixed")
+  sm_fx <- fit_fx$design$smooths
+  expect_identical(vapply(sm_fx, "[[", character(1), "label"),
+                   c("s(x)", "s(z)"))
+  expect_s3_class(sm_fx[[1]], bs_class_sa[["tp"]])
+  expect_s3_class(sm_fx[[2]], bs_class_sa[["cr"]])
+  # The basis columns: `k` minus the sum-to-zero constraint:
+  expect_equal(unname(lengths(fit_fx$design$idxs)), c(3, 4))
+
+  # The fits of gamm4::gamm4():
+  prj <- prj_of(FALSE, ndraws = ndr_sa)
   for (s in seq_len(ndr_sa)) {
     fit_s <- prj$outdmin[[s]]
     info <- paste("draw", s)

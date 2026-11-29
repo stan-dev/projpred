@@ -184,11 +184,13 @@
 #' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
 #' the observations with weight 0) and the indicators of the group levels (the
 #' returned objects inherit from class `projpred_gamm_fixed`). One penalty for
-#' each smooth term and each grouping variable serves all draws; it minimizes
+#' each smooth (for a factor `by` variable, for each level) and each grouping
+#' variable serves all draws; it minimizes
 #' the REML criterion summed over the draws. With one draw and without the
 #' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
 #' \pkg{projpred} uses [gamm4::gamm4()] instead if the submodel has `mo()`
-#' terms, offsets or no intercept, missing values, a rank-deficient
+#' terms, factor smooths (`bs = "fs"`), offsets or no intercept, missing
+#' values, a rank-deficient
 #' unpenalized part (the parametric terms and the null spaces of the smooth
 #' terms), more than 500 group levels in total, a grouping variable with
 #' fewer than two levels or a level for each observation, if `...` contains
@@ -481,9 +483,10 @@
 #' least-squares fits on this basis, with the penalties of
 #' [mgcv::smoothCon()] and one smoothing parameter for each penalty and all
 #' projected draws, chosen by the generalized cross-validation (GCV) score
-#' summed over the draws. A smooth term with a factor `by` variable has one
-#' smooth (with its own smoothing parameters) for each level of the factor.
-#' With `FALSE`, \pkg{projpred} fits each candidate
+#' summed over the draws (in submodels without group-level terms; the GAMM
+#' submodels use the REML criterion, see below). A smooth term with a factor
+#' `by` variable has one smooth (with its own smoothing parameters) for each
+#' level of the factor. With `FALSE`, \pkg{projpred} fits each candidate
 #' submodel and each projected draw with [mgcv::gam()]. `FALSE` also turns off
 #' the fits on a fixed basis of the submodels with smooth terms and random
 #' intercepts (see section "Draw-wise divergence minimizers" of
