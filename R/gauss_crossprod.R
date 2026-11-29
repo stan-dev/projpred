@@ -184,7 +184,9 @@ smooth_search_basis <- function(refmodel, search_terms) {
   }
   sm_labs <- vapply(trms[is_sm], `[[`, character(1), "additive_terms")
   sm_bys <- lapply(sm_labs, smooth_by)
-  sm_vars <- lapply(sm_labs, function(lab) unquote_names(smooth_args(lab)))
+  sm_vars <- lapply(sm_labs, function(lab) {
+    unquote_names(smooth_lin_preds(lab))
+  })
   # A search term with several terms can give a step without candidates.
   # After such a step, the size of a candidate does not show that the linear
   # terms of a smooth term are chosen:

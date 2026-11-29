@@ -157,7 +157,7 @@ test_that(paste(
   expect_error(refm_sb(y ~ s(x, by = idl), data = dat_l),
                "(convert it with factor() in the data)", fixed = TRUE)
   expect_error(refm_sb(y ~ s(x, by = z)),
-               "(a numeric `by` variable is not supported)", fixed = TRUE)
+               "(a numeric variable is not supported)", fixed = TRUE)
   expect_error(refm_sb(y ~ s(x, by = one)),
                "must have at least two levels in the data", fixed = TRUE)
   expect_error(check_smooth_by_data("s(x, by = nope)", dat_sb),
@@ -536,13 +536,14 @@ test_that(paste(
   eta_l <- eta_draws_sb[1:45, ]
   refm <- refm_sb(y ~ x + id + s(x, by = id) + z, data = dat_l,
                   eta_draws = eta_l)
+  opts_keep <- options("projpred.smooth_fixed_basis")
+  on.exit(options(opts_keep), add = TRUE)
   for (fixed in c(TRUE, FALSE)) {
-    opts_old <- options(projpred.smooth_fixed_basis = fixed)
+    options(projpred.smooth_fixed_basis = fixed)
     cvvs <- suppressWarnings(cv_varsel(
       refm, cv_method = "LOO", validate_search = TRUE, nclusters = 2,
       nclusters_pred = 2, seed = 1, verbose = FALSE
     ))
-    options(opts_old)
     info <- paste("projpred.smooth_fixed_basis:", fixed)
     rk_fw <- ranking(cvvs)$foldwise
     expect_identical(nrow(rk_fw), 45L, info = info)
@@ -551,4 +552,194 @@ test_that(paste(
       performances(cvvs, deltas = FALSE)$submodels$elpd
     )), info = info)
   }
+})
+
+# Factor smooths (`s(x, id, bs = "fs")`) ---------------------------------------
+
+fs_sb <- "s(x, id, bs = \"fs\")"
+fml_fs_sb <- as.formula(paste("y ~ s(x) +", fs_sb, "+ z"))
+trms_fs_sb <- c("s(x)", fs_sb, "z")
+
+test_that(paste(
+  "parse_additive_terms() accepts factor smooths with the factor as the last",
+  "predictor, and split_formula() does not give the factor as a search term"
+), {
+  for (st in c(fs_sb, "s(x, id, bs = \"fs\", k = 5)",
+               "s(x, z, id, bs = \"fs\")")) {
+    expect_identical(parse_additive_terms(c("z", st)), st, info = st)
+  }
+  expect_true(smooth_is_fs(fs_sb))
+  expect_false(smooth_is_fs("s(x, id)"))
+  expect_false(smooth_is_fs("t2(x, id)"))
+  expect_identical(smooth_fs_factor(fs_sb), "id")
+  expect_null(smooth_fs_factor("s(x)"))
+  expect_identical(smooth_lin_preds(fs_sb), "x")
+  expect_identical(smooth_lin_preds("s(x, z)"), c("x", "z"))
+  expect_error(parse_additive_terms("s(x, id, bs = \"fs\", by = g)"),
+               "the basis \"fs\" does not allow argument `by`", fixed = TRUE)
+  expect_error(parse_additive_terms("s(id, bs = \"fs\")"),
+               "needs a numeric predictor and a factor as the last",
+               fixed = TRUE)
+  expect_error(parse_additive_terms("t2(x, id, bs = \"fs\")"),
+               "argument `bs` must be one of the strings", fixed = TRUE)
+  expect_error(parse_additive_terms("s(x, id, bs = \"fs\", k = 2)"),
+               "argument `k` must be a whole number of at least 3",
+               fixed = TRUE)
+  # A smooth of the predictor and the factor smooth are allowed together:
+  expect_identical(parse_additive_terms(c("s(x)", fs_sb)), c("s(x)", fs_sb))
+
+  st <- split_formula(fml_fs_sb)
+  expect_setequal(st, c("1", "s(x)", fs_sb, "x", "z"))
+  # The factor smooth covers the main effect of its factor, but not the linear
+  # term of its numeric predictor (its slopes are penalized):
+  expect_identical(
+    smooth_covered_terms(as.formula(paste("y ~ x + id +", fs_sb))), "id"
+  )
+  # The factor smooth enters after the linear term of its numeric predictor:
+  expect_setequal(select_possible_terms_size("1", st, size = 2), c("x", "z"))
+  expect_setequal(select_possible_terms_size(c("1", "x"), st, size = 3),
+                  c("s(x)", fs_sb, "z"))
+})
+
+test_that(paste(
+  "init_refmodel() requires an unordered factor as the last predictor of a",
+  "factor smooth and numeric other predictors"
+), {
+  expect_s3_class(refm_sb(fml_fs_sb), "refmodel")
+  expect_error(refm_sb(y ~ s(z, x, bs = "fs")),
+               "The factor (the last predictor) `x` of the smooth term",
+               fixed = TRUE)
+  expect_error(refm_sb(y ~ s(id, g, bs = "fs")),
+               "only the last predictor can be a factor", fixed = TRUE)
+  refm_c <- refm_sb(y ~ s(x, idc, bs = "fs"))
+  expect_identical(refm_c$fetch_data()$idc, factor(dat_sb$idc))
+  # The factor must not be in other terms (the predictions for a new level
+  # set the level to a known one), apart from its main effect and group-level
+  # terms:
+  for (fml in list(y ~ s(z, by = id) + s(x, id, bs = "fs"),
+                   y ~ z:id + z + s(x, id, bs = "fs"))) {
+    expect_error(refm_sb(fml),
+                 "must not be a `by` variable or a variable of a",
+                 fixed = TRUE, info = paste(deparse(fml), collapse = ""))
+  }
+  expect_s3_class(refm_sb(y ~ id + z + s(x, id, bs = "fs")), "refmodel")
+  expect_s3_class(refm_sb(y ~ z + s(x, id, bs = "fs") + (1 | id)),
+                  "refmodel")
+})
+
+# The linear predictors of the projection `prj` for `newdata` (one row per
+# projected draw):
+lp_nd_sb <- function(prj, newdata) {
+  lp <- proj_linpred(prj, newdata = newdata, transform = FALSE,
+                     integrated = FALSE)$pred
+  matrix(lp, nrow(lp))
+}
+
+# The linear predictors of the submodel fit `fit` (a `gam` fit or a fit on the
+# fixed basis) for `newdata` without the factor smooth:
+lp_no_fs_sb <- function(fit, newdata) {
+  if (inherits(fit, "gam")) {
+    # (The column of the factor smooth is not used, so a known level avoids
+    # the warning of predict.gam() about a new level.)
+    newdata$id <- factor("a", levels = levels(dat_sb$id))
+    tt <- predict(fit, newdata = newdata, type = "terms")
+    return(unname(rowSums(tt[, colnames(tt) != "s(x,id)", drop = FALSE]) +
+                    attr(tt, "constant")))
+  }
+  x <- smooth_design_x(fit$design, newdata)
+  labs <- vapply(fit$design$smooths, `[[`, character(1), "label")
+  cols <- fit$design$idxs[[which(labs == "s(x,id)")]]
+  return(unname(drop(x[, -cols, drop = FALSE] %*% coef(fit)[-cols])))
+}
+
+test_that(paste(
+  "the fits of submodels with a factor smooth give a level that the fit does",
+  "not know the contribution 0 of the factor smooth, also in a LOO fold"
+), {
+  nd <- dat_new_sb
+  nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))
+  dat_l <- dat_sb
+  dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
+  dat_l$id[1] <- "d"
+  opts_keep <- options("projpred.smooth_fixed_basis")
+  on.exit(options(opts_keep), add = TRUE)
+  for (fixed in c(FALSE, TRUE)) {
+    options(projpred.smooth_fixed_basis = fixed)
+    info <- paste("projpred.smooth_fixed_basis:", fixed)
+    refm <- refm_sb(fml_fs_sb)
+    prj <- suppressWarnings(project(refm, predictor_terms = trms_fs_sb,
+                                    ndraws = ndr_sb, verbose = FALSE))
+    fit_1 <- prj$outdmin[[1]]
+    expect_s3_class(fit_1, if (fixed) "subfit_smooth" else "gam")
+    lp <- lp_nd_sb(prj, nd)
+    known <- nd$id != "zz"
+    expect_true(all(is.finite(lp)), info = info)
+    expect_equal(lp[1, !known], lp_no_fs_sb(fit_1, nd[!known, ]),
+                 tolerance = 1e-10, info = info)
+    # Known levels keep the factor smooth:
+    expect_gt(max(abs(lp[1, known] - lp_no_fs_sb(fit_1, nd[known, ]))), 1e-3,
+              label = info)
+    # The same with one fit (for the mgcv::gam() fits, the draw-wise path of
+    # subprd(), because subprd_gam_direct() needs at least two fits):
+    expect_equal(unname(drop(subprd(list(fit_1), nd))), lp[1, ],
+                 tolerance = 1e-10, info = info)
+    if (!fixed) {
+      # The gam() fit with the response of the draw, for the known levels:
+      expect_equal(lp[1, known],
+                   as.vector(predict(fit_1, newdata = nd[known, ])),
+                   tolerance = 1e-10, info = info)
+    }
+
+    # The observation with weight 0 has the only row of level `d`; its level
+    # is not recoded, so it gets the contribution 0 of the factor smooth:
+    refm_l <- refm_sb(fml_fs_sb, data = dat_l)
+    refm_l$wobs[1] <- 0
+    submodl <- suppressWarnings(proj_to_submodl(
+      predictor_terms = trms_fs_sb, p_ref = get_refdist(refm_l, ndraws = 2),
+      refmodel = refm_l, verbose = FALSE
+    ))
+    expect_null(attr(submodl$outdmin, "projpred_lost_lvls"))
+    nd_new <- dat_l[1, ]
+    nd_new$id <- factor("zz")
+    expect_true(all(is.finite(refm_l$mu_fun(submodl$outdmin, obs = 1))),
+                info = info)
+    expect_equal(refm_l$mu_fun(submodl$outdmin, obs = 1),
+                 refm_l$mu_fun(submodl$outdmin, newdata = nd_new),
+                 tolerance = 1e-10, info = info)
+  }
+})
+
+test_that("GAMM submodels take factor smooths, also with new levels", {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(update(fml_fs_sb, . ~ . + (1 | g)),
+                  eta_draws = eta_draws_g_sb)
+  prj <- withCallingHandlers(
+    project(refm, predictor_terms = c(trms_fs_sb, "(1 | g)"), ndraws = 2,
+            verbose = FALSE),
+    warning = function(w) {
+      if (grepl(paste("issue #323|can be near zero|might not have converged",
+                      "failed to converge|repeated 1-d smooths",
+                      "thrown by the current submodel fitter", sep = "|"),
+                conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  fit_1 <- prj$outdmin[[1]]
+  expect_s3_class(fit_1, "gamm4")
+  nd <- dat_new_sb
+  nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))
+  lp <- lp_nd_sb(prj, nd)
+  re_g <- lme4::ranef(fit_1$mer)$g[as.character(nd$g), 1]
+  known <- nd$id != "zz"
+  expect_equal(lp[1, !known], lp_no_fs_sb(fit_1$gam, nd[!known, ]) +
+                 re_g[!known], tolerance = 1e-10)
+  expect_equal(lp[1, known],
+               as.vector(predict(fit_1$gam, newdata = nd[known, ])) +
+                 re_g[known], tolerance = 1e-10)
+  # The same from predict.gamm4() (the draw-wise path):
+  expect_equal(
+    drop(predict(fit_1, newdata = cbind(`(Intercept)` = 1, nd))), lp[1, ],
+    tolerance = 1e-10
+  )
 })

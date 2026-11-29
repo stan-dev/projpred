@@ -76,8 +76,13 @@ smooth_design <- function(formula, data) {
   # One smooth for each term, or (for a factor `by` variable) one smooth for
   # each level of the factor, each with its own penalties. A level without
   # rows would give a smooth with columns of 0, so unused levels are dropped
-  # (a new level gives `NA` predictions, see smooth_design_x()):
-  for (by in unique(unlist(lapply(trms$additive_terms, smooth_by)))) {
+  # (a new level gives `NA` predictions, see smooth_design_x()). Unused levels
+  # of the factor of a factor smooth are dropped, too; a new level gives the
+  # contribution 0 there (mgcv::PredictMat()).
+  fac_nms <- unlist(lapply(trms$additive_terms, function(lab) {
+    c(smooth_by(lab), smooth_fs_factor(lab))
+  }))
+  for (by in unique(fac_nms)) {
     by <- unquote_names(by)
     if (is.factor(data[[by]])) {
       data[[by]] <- droplevels(data[[by]])

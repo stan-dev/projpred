@@ -73,7 +73,9 @@ expand_formula <- function(formula, data) {
 # the predictors, and the allowed values of argument `bs`. The span of each of
 # these bases contains the linear functions of the predictors (see
 # smooth_covered_terms()), and brms gives each of them unpenalized columns
-# (see smooth_targets_brms()).
+# (see smooth_targets_brms()). The basis "fs" (a factor smooth) is allowed in
+# s() apart from these (see check_smooth_call()); it penalizes the effects of
+# each level, also the linear ones.
 smooth_funs <- c("s", "t2")
 # The smooth functions of mgcv that projpred does not support:
 smooth_funs_excluded <- c("te", "ti")
@@ -140,6 +142,35 @@ smooth_by <- function(smooth) {
     return(NULL)
   }
   return(paste(deparse(by, backtick = TRUE), collapse = " "))
+}
+
+# Whether `smooth` (a string or a call) is a factor smooth, an s() term with
+# `bs = "fs"` (for example "s(x, id, bs = \"fs\")").
+smooth_is_fs <- function(smooth) {
+  info <- smooth_term_info(smooth)
+  return(info$fun == "s" && identical(info$args[["bs"]], "fs"))
+}
+
+# The factor of the factor smooth `smooth` (its last predictor, with backticks
+# for a non-syntactic name), or `NULL` if `smooth` is not a factor smooth.
+smooth_fs_factor <- function(smooth) {
+  if (!smooth_is_fs(smooth)) {
+    return(NULL)
+  }
+  preds <- smooth_term_info(smooth)$preds
+  return(paste(deparse(preds[[length(preds)]], backtick = TRUE),
+               collapse = " "))
+}
+
+# The predictors of a smooth term that are also linear search terms (see
+# split_formula()): all predictors, except the factor of a factor smooth (the
+# smooth has penalized effects for the levels, as a group-level term).
+smooth_lin_preds <- function(smooth) {
+  preds <- smooth_args(smooth)
+  if (smooth_is_fs(smooth)) {
+    preds <- preds[-length(preds)]
+  }
+  return(preds)
 }
 
 # The smallest value of argument `k` that mgcv does not change, for basis `bs`
@@ -223,12 +254,27 @@ check_smooth_call <- function(cl) {
     ""
   }
   bs <- if (is_t2) "cr" else "tp"
-  if (!is.null(info$args[["bs"]])) {
+  if (smooth_is_fs(cl)) {
+    # A factor smooth: the factor is the last predictor (see
+    # check_smooth_by_data()); the smooth of each level has the default basis
+    # "tp" of the other predictors.
+    if (n_preds < 2) {
+      stop("In the term ", trm, ", the basis \"fs\" needs a numeric ",
+           "predictor and a factor as the last predictor.")
+    }
+    if (!is.null(by)) {
+      stop("In the term ", trm, ", the basis \"fs\" does not allow argument ",
+           "`by`.")
+    }
+    n_preds <- n_preds - 1L
+    bs <- "tp"
+  } else if (!is.null(info$args[["bs"]])) {
     bs <- smooth_arg_literal(info$args[["bs"]], is.character, allow_c = is_t2)
     if (is.null(bs) || !length(bs) %in% n_ok ||
         !all(bs %in% smooth_bs_allowed)) {
       stop("In the term ", trm, ", argument `bs` must be one of the strings ",
-           paste0("\"", smooth_bs_allowed, "\"", collapse = ", "), n_hint,
+           paste0("\"", smooth_bs_allowed, "\"", collapse = ", "),
+           if (!is_t2) " (or \"fs\" for a factor smooth)", n_hint,
            ", not a variable or another expression.")
     }
     if (!is_t2 && bs != "tp" && n_preds > 1) {
@@ -260,13 +306,27 @@ unquote_names <- function(nms) {
 # Returns the linear terms of `formula` that are also a predictor of a smooth
 # term, for example `x` next to `s(x)` or `s(x, k = 5)`. With the bases that
 # projpred allows (`smooth_bs_allowed`), the smooth term contains the linear
-# term, so the coefficient of the linear term is not identifiable. Interaction
-# terms (such as `x:z` next to `t2(x, z)`) are not checked.
+# term, so the coefficient of the linear term is not identifiable. A factor
+# smooth covers only the main effect of its factor (see
+# smooth_covered_preds()). Interaction terms (such as `x:z` next to
+# `t2(x, z)`) are not checked.
 smooth_covered_terms <- function(formula) {
   terms <- extract_terms_response(formula)
   linear <- terms$individual_terms
-  covered <- unique(unlist(lapply(terms$additive_terms, smooth_args)))
+  covered <- unique(unlist(lapply(terms$additive_terms, smooth_covered_preds)))
   return(linear[linear %in% covered])
+}
+
+# The predictors of the smooth term `smooth` whose linear terms the smooth term
+# contains (see smooth_covered_terms()). A factor smooth contains the main
+# effect of its factor, but its slopes are penalized for each level, so the
+# linear terms of its other predictors stay.
+smooth_covered_preds <- function(smooth) {
+  if (smooth_is_fs(smooth)) {
+    preds <- smooth_args(smooth)
+    return(preds[length(preds)])
+  }
+  return(smooth_args(smooth))
 }
 
 remove_duplicates <- function(formula) {
@@ -638,8 +698,9 @@ split_formula <- function(formula, data = NULL, add_lower_terms = TRUE) {
   additive_terms <- terms_$additive_terms
   global_intercept <- terms_$global_intercept
 
-  # The predictors of the smooth terms:
-  additive <- unique(unlist(lapply(additive_terms, smooth_args)))
+  # The predictors of the smooth terms (without the factors of the factor
+  # smooths):
+  additive <- unique(unlist(lapply(additive_terms, smooth_lin_preds)))
   if (is.null(additive)) {
     additive <- character()
   }
@@ -730,40 +791,73 @@ split_additive_term <- function(term, add_lower_terms = TRUE) {
   return(c(main, if (add_lower_terms) paste(main, "+", term) else term))
 }
 
-# Checks the `by` variables of the smooth terms `smooth_terms` (strings) in
-# `data`: each must be an unordered factor with at least two levels. An
+# Checks the `by` variables and the factors of the factor smooths
+# (`bs = "fs"`) of the smooth terms `smooth_terms` (strings) in `data`: each
+# must be an unordered factor with at least two levels. The other predictors
+# of a factor smooth must not be factors. An
 # ordered factor gives no smooth for its first level, and a numeric variable
 # gives a varying-coefficient term; projpred does not support these. A
 # character variable becomes a factor (mgcv::smoothCon() needs a factor).
+# `pop_terms` are the labels of the population-level terms of the formula.
 # Returns `data`.
-check_smooth_by_data <- function(smooth_terms, data) {
+check_smooth_by_data <- function(smooth_terms, data,
+                                 pop_terms = character()) {
   for (trm in smooth_terms) {
-    by <- smooth_by(trm)
+    is_fs <- smooth_is_fs(trm)
+    by <- if (is_fs) smooth_fs_factor(trm) else smooth_by(trm)
     if (is.null(by) || !is.data.frame(data)) {
       next
     }
     by <- unquote_names(by)
+    role <- if (is_fs) {
+      "The factor (the last predictor)"
+    } else {
+      "The `by` variable"
+    }
     if (!by %in% names(data)) {
-      stop("The `by` variable `", by, "` of the smooth term `", trm, "` is ",
-           "not a column of the data.")
+      stop(role, " `", by, "` of the smooth term `", trm, "` is not a ",
+           "column of the data.")
     }
     if (is.character(data[[by]])) {
       data[[by]] <- factor(data[[by]])
     }
     x <- data[[by]]
     if (!is.factor(x) || is.ordered(x)) {
-      stop("The `by` variable `", by, "` of the smooth term `", trm, "` must ",
-           "be an unordered factor (", if (is.ordered(x)) {
+      stop(role, " `", by, "` of the smooth term `", trm, "` must be an ",
+           "unordered factor (", if (is.ordered(x)) {
              "ordered factors are not supported"
            } else if (is.numeric(x)) {
-             "a numeric `by` variable is not supported"
+             "a numeric variable is not supported"
            } else {
              "convert it with factor() in the data"
            }, ").")
     }
     if (nlevels(droplevels(x)) < 2) {
-      stop("The `by` variable `", by, "` of the smooth term `", trm, "` must ",
-           "have at least two levels in the data.")
+      stop(role, " `", by, "` of the smooth term `", trm, "` must have at ",
+           "least two levels in the data.")
+    }
+    if (is_fs) {
+      # The other predictors give the smooth of each level:
+      others <- intersect(unquote_names(smooth_lin_preds(trm)), names(data))
+      if (any(vapply(data[others], function(v) {
+        is.factor(v) || is.character(v)
+      }, logical(1)))) {
+        stop("In the factor smooth `", trm, "`, only the last predictor can ",
+             "be a factor.")
+      }
+      # The predictions for a level that the fit does not know set this level
+      # to a known one and drop the factor smooth (see gam_fs_newdata()), so
+      # the factor must not be in other terms (apart from its main effect,
+      # which the factor smooth covers, and group-level terms):
+      bys <- unquote_names(unlist(lapply(smooth_terms, smooth_by)))
+      pop_vars <- unlist(lapply(setdiff(pop_terms, by), function(pt) {
+        all.vars(str2lang(pt))
+      }))
+      if (by %in% c(bys, pop_vars)) {
+        stop("The factor `", by, "` of the factor smooth `", trm, "` must ",
+             "not be a `by` variable or a variable of a population-level ",
+             "term other than its main effect.")
+      }
     }
   }
   return(invisible(data))
@@ -1209,13 +1303,13 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
                                              terms_chosen))
   }
   # The predictors of the chosen smooth terms:
-  additive <- unlist(lapply(terms_chosen$additive_terms, smooth_args))
+  additive <- unlist(lapply(terms_chosen$additive_terms, smooth_covered_preds))
   # A smooth term can enter only after the linear terms of its variables if
   # these linear terms are search terms (without a smooth term). With the bases
   # that projpred allows, a smooth term contains the linear term, so the smooth
-  # term then adds the nonlinear part, and a submodel has the same size on all
-  # search paths. Names are compared without backticks, as smooth_args() gives
-  # them:
+  # term then adds the nonlinear part (a factor smooth adds penalized effects
+  # of the levels), and a submodel has the same size on all search paths.
+  # Names are compared without backticks, as smooth_args() gives them:
   linear_search <- unique(unquote_names(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
     if (length(tt$additive_terms) > 0) {
@@ -1230,7 +1324,7 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     linear <- terms_new$individual_terms
     smooth_vars <- unquote_names(unlist(lapply(
       terms_new$additive_terms,
-      function(trm) c(smooth_args(trm), smooth_by(trm))
+      function(trm) c(smooth_lin_preds(trm), smooth_by(trm))
     )))
     if (!all(intersect(smooth_vars, linear_search) %in%
                unquote_names(c(terms_chosen$individual_terms,

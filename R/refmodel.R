@@ -190,7 +190,18 @@
 #' smooth term of the same predictors without `by` (for example `s(x)` and
 #' `s(x, by = id)`) are not allowed in one formula. A character `by` variable
 #' becomes a factor. Numeric and ordered-factor `by` variables are not
-#' supported. Note
+#' supported. In [mgcv::s()], `bs = "fs"` gives a factor smooth (a smooth
+#' with penalized effects for each level of a factor, as a group-level term),
+#' for example `s(x, id, bs = "fs")`. The factor must be the last predictor
+#' and an unordered factor (a character variable becomes a factor), and
+#' argument `by` is not allowed with it. The search adds a factor smooth after
+#' the linear terms of its other predictors, without the main effect of the
+#' factor. For a level of the factor that the submodel fit does not know (for
+#' example in new data or in a LOO CV fold), the factor smooth contributes 0
+#' (the prediction for an average level). The factor must not be a `by`
+#' variable or a variable of a population-level term other than its main
+#' effect. A group-level term of the same factor (for example `(1 | id)`)
+#' overlaps the penalized level effects of the factor smooth. Note
 #' that all smooth terms need to be included in `formula` (there is no `random`
 #' argument as in [rstanarm::stan_gamm4()], for example).
 #'
@@ -1376,7 +1387,10 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- update(formula, paste(response_name[1], "~ ."))
   add_trms <- fml_extractions$additive_terms
   grp_trms <- fml_extractions$group_terms
-  data <- check_smooth_by_data(add_trms, data)
+  data <- check_smooth_by_data(
+    add_trms, data, pop_terms = c(fml_extractions$individual_terms,
+                                  fml_extractions$interaction_terms)
+  )
   if (length(add_trms) > 0) {
     if (family$for_augdat) {
       stop("Currently, the augmented-data projection may not be combined with ",

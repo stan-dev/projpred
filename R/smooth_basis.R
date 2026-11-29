@@ -17,7 +17,9 @@
 #    blocks that have one SD parameter each.
 # 2. The linear predictor of the smooth term in each draw (from
 #    predict.gam(type = "lpmatrix")) is regressed on [1, B]. This gives the
-#    coefficients in the target basis and a shift of the intercept.
+#    coefficients in the target basis and a shift of the intercept. (A basis
+#    that contains the constant, as that of a factor smooth, is regressed on B
+#    alone, without a shift.)
 # 3. The penalties hold in the basis of the setup of mgcv::gam() (`fit =
 #    FALSE`), which can differ from the basis of predict.gam() (t2() terms).
 #    With [1, B] T = X_setup, the penalty k in the target basis is
@@ -71,9 +73,8 @@ smooth_targets <- function(fit, nm_scheme) {
 }
 
 # Only the smooth terms of the linear predictor `mu` of a univariate model
-# (Stan data `Xs`, `Zs_<j>_<k>`). A smooth term without `Xs` columns (a basis
-# whose null space is only the constant) is not mapped; projpred does not
-# accept the arguments of s() that give such a basis.
+# (Stan data `Xs`, `Zs_<j>_<k>`). A smooth without `Xs` columns (a factor
+# smooth, `bs = "fs"`) gets its label from brms_smooth_labels().
 smooth_targets_brms <- function(fit) {
   sdata <- tryCatch(brms::standata(fit), error = function(e) NULL)
   Xs <- sdata[["Xs"]]
@@ -82,13 +83,24 @@ smooth_targets_brms <- function(fit) {
     return(NULL)
   }
   out <- list()
+  labs_no_xs <- NULL
   for (j in seq_along(smcols)) {
     nb <- sdata[[paste0("nb_", j)]]
-    if (!length(smcols[[j]]) || is.null(nb)) {
+    if (is.null(nb)) {
       next
     }
     Xs_nms <- colnames(Xs)[smcols[[j]]]
-    lab <- sub("_1$", "", Xs_nms[1])
+    if (length(smcols[[j]])) {
+      lab <- sub("_1$", "", Xs_nms[1])
+    } else {
+      # A smooth without unpenalized columns (a factor smooth, `bs = "fs"`):
+      # the label from mgcv (see brms_smooth_labels()).
+      labs_no_xs <- labs_no_xs %||% brms_smooth_labels(fit, Xs, smcols)
+      if (!length(labs_no_xs)) {
+        next
+      }
+      lab <- labs_no_xs[j]
+    }
     Zs <- lapply(seq_len(nb), function(k) sdata[[paste0("Zs_", j, "_", k)]])
     if (any(vapply(Zs, is.null, logical(1)))) {
       next
@@ -101,11 +113,46 @@ smooth_targets_brms <- function(fit) {
       B = unname(cbind(Xs[, smcols[[j]], drop = FALSE],
                        do.call(cbind, Zs))),
       blk = c(rep(0L, length(Xs_nms)), rep(seq_len(nb), nZs)),
-      coef_nms = c(paste0("bs_", Xs_nms), s_nms),
+      coef_nms = c(if (length(Xs_nms)) paste0("bs_", Xs_nms), s_nms),
       sd_nms = paste0("sds_", lab, "_", seq_len(nb))
     )
   }
   return(out)
+}
+
+# The labels (renamed as brms does) of the smooths of the brms fit `fit`, one
+# for each element of `smcols` (attribute "smcols" of the Stan data `Xs`):
+# brms builds the smooths of the smooth terms of its formula in their order,
+# with mgcv::smoothCon() (one smooth for each level of a factor `by`
+# variable). Returns `character(0)` if these labels do not match the labels
+# of the smooths with `Xs` columns.
+brms_smooth_labels <- function(fit, Xs, smcols) {
+  fml <- tryCatch(fit$formula$formula, error = function(e) NULL)
+  if (!inherits(fml, "formula")) {
+    return(character(0))
+  }
+  trms <- tryCatch(labels(stats::terms(fml)), error = function(e) NULL)
+  trms <- trms[vapply(trms, function(trm) {
+    is_smooth_call(tryCatch(str2lang(trm), error = function(e) NULL))
+  }, logical(1))]
+  labs <- tryCatch(unlist(lapply(trms, function(trm) {
+    spec <- eval(str2lang(trm), list(s = mgcv::s, t2 = mgcv::t2), baseenv())
+    sms <- mgcv::smoothCon(spec, data = fit$data, absorb.cons = TRUE,
+                           modCon = 3)
+    vapply(sms, `[[`, character(1), "label")
+  })), error = function(e) NULL)
+  if (length(labs) != length(smcols)) {
+    return(character(0))
+  }
+  labs <- brms_rename(labs)
+  has_xs <- lengths(smcols) > 0
+  labs_xs <- vapply(smcols[has_xs], function(cols) {
+    sub("_1$", "", colnames(Xs)[cols[1]])
+  }, character(1))
+  if (!identical(unname(labs[has_xs]), unname(labs_xs))) {
+    return(character(0))
+  }
+  return(labs)
 }
 
 smooth_targets_rstanarm <- function(fit) {
@@ -374,12 +421,23 @@ smooth_map <- function(lp_j, tgt, sd_fun, tol = 1e-8) {
   B1 <- cbind(1, tgt$B)
   qr_B1 <- qr(B1)
   if (qr_B1$rank < ncol(B1)) {
-    return(NULL)
+    # A basis that contains the constant (a factor smooth, `bs = "fs"`, has
+    # an effect for each level): no intercept shift.
+    qr_B1 <- qr(tgt$B)
+    if (qr_B1$rank < ncol(tgt$B) ||
+        max(abs(qr.resid(qr_B1, rep(1, nrow(tgt$B))))) > tol) {
+      return(NULL)
+    }
+    attr(qr_B1, "projpred_icpt") <- FALSE
   }
   if (max(abs(qr.resid(qr_B1, lp_j))) > tol * max(abs(lp_j), 1)) {
     return(NULL)
   }
   theta <- qr.coef(qr_B1, lp_j)
+  has_icpt <- !isFALSE(attr(qr_B1, "projpred_icpt"))
+  if (!has_icpt) {
+    theta <- rbind(0, theta)
+  }
   cols <- t(theta[-1, , drop = FALSE])
   colnames(cols) <- tgt$coef_nms
   sd_out <- sd_fun(cols = cols, qr_B1 = qr_B1, tgt = tgt, tol = tol)
@@ -414,7 +472,10 @@ smooth_sds <- function(setup, j, fits, qr_B1, tgt, tol) {
       "term that overlaps another one). Its SD columns are missing."
     )))
   }
-  T_j <- qr.coef(qr_B1, X_j)[-1, , drop = FALSE]
+  T_j <- qr.coef(qr_B1, X_j)
+  if (!isFALSE(attr(qr_B1, "projpred_icpt"))) {
+    T_j <- T_j[-1, , drop = FALSE]
+  }
   T_inv <- tryCatch(solve(T_j), error = function(e) NULL)
   if (is.null(T_inv) || is.null(sm$first.sp) || is.null(sm$last.sp) ||
       sm$last.sp < sm$first.sp) {

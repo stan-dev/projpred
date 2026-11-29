@@ -261,7 +261,18 @@ effect is also a search term of its own. A smooth term with \code{by} and a
 smooth term of the same predictors without \code{by} (for example \code{s(x)} and
 \code{s(x, by = id)}) are not allowed in one formula. A character \code{by} variable
 becomes a factor. Numeric and ordered-factor \code{by} variables are not
-supported. Note
+supported. In \code{\link[mgcv:s]{mgcv::s()}}, \code{bs = "fs"} gives a factor smooth (a smooth
+with penalized effects for each level of a factor, as a group-level term),
+for example \code{s(x, id, bs = "fs")}. The factor must be the last predictor
+and an unordered factor (a character variable becomes a factor), and
+argument \code{by} is not allowed with it. The search adds a factor smooth after
+the linear terms of its other predictors, without the main effect of the
+factor. For a level of the factor that the submodel fit does not know (for
+example in new data or in a LOO CV fold), the factor smooth contributes 0
+(the prediction for an average level). The factor must not be a \code{by}
+variable or a variable of a population-level term other than its main
+effect. A group-level term of the same factor (for example \code{(1 | id)})
+overlaps the penalized level effects of the factor smooth. Note
 that all smooth terms need to be included in \code{formula} (there is no \code{random}
 argument as in \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}, for example).
 }
