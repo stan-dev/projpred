@@ -52,6 +52,31 @@ test_that(paste(
 })
 
 test_that(paste(
+  "with one grouping variable (REML criterion from the eigendecomposition)",
+  "and one draw, the fit is the REML fit of lme4::lmer()"
+), {
+  dat <- dat_mlvl_fixed()
+  for (wcase in c("unit", "random")) {
+    dat$w_ <- if (wcase == "unit") rep(1, nrow(dat)) else
+      runif(nrow(dat), 0.2, 3)
+    fit <- divmin_mlvl(.y.1 ~ x1 + x2 + (1 | g), data = dat,
+                       weights = dat$w_, regul = 1e-6)[[1]]
+    expect_identical(fit$convergence, 0L)
+    fit_lmer <- lme4::lmer(.y.1 ~ x1 + x2 + (1 | g), data = dat,
+                           weights = w_, REML = TRUE)
+    expect_equal(fit$coefficients, lme4::fixef(fit_lmer), tolerance = 1e-5,
+                 info = wcase)
+    expect_equal(unname(fit$ranef$g),
+                 lme4::ranef(fit_lmer)$g[names(fit$ranef$g), "(Intercept)"],
+                 tolerance = 1e-5, info = wcase)
+    vc <- as.data.frame(lme4::VarCorr(fit_lmer))
+    lam <- stats::sigma(fit_lmer)^2 / vc$vcov[vc$grp == "g"]
+    expect_equal(unname(fit$optinfo$lambda[["g"]]), lam, tolerance = 1e-4,
+                 info = wcase)
+  }
+})
+
+test_that(paste(
   "the draws share one penalty, and their coefficients are the penalized",
   "least-squares solutions"
 ), {

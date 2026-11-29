@@ -196,9 +196,53 @@ mlvl_fixed_pls <- function(des, y, regul) {
            vapply(blocks_k, function(bk) mean(d_inv[bk]), numeric(1))
          })
   }
+  # One grouping variable: the criterion (see crit() below) from an
+  # eigendecomposition, so that one evaluation needs no Cholesky factor. With
+  # the population-level columns f and the group-level columns z of `base`
+  # (B), let S = B_zz - B_zf B_ff^-1 B_fz with eigenvalues `ev`, and let `rt2`
+  # hold the squares of the right-hand sides c_z - B_zf B_ff^-1 c_f in the
+  # eigenbasis. For lambda = exp(rho),
+  #   c' A^-1 c = c_f' B_ff^-1 c_f + sum_i rt2_i / (ev_i + lambda),
+  #   log det A = log det B_ff + sum_i log(ev_i + lambda).
+  # `NULL` with several grouping variables or if a factorization fails:
+  crit_eig <- NULL
+  if (length(blocks_k) == 1L) {
+    crit_eig <- tryCatch({
+      bz <- blocks_k[[1]]
+      bf <- setdiff(seq_len(ncol(base)), bz)
+      s_mat <- base[bz, bz, drop = FALSE]
+      rhs <- c_mat[bz, , drop = FALSE]
+      quad0 <- rep(0, n_s)
+      ld0 <- 0
+      if (length(bf)) {
+        r_ff <- chol(base[bf, bf, drop = FALSE])
+        h_fz <- forwardsolve(t(r_ff), base[bf, bz, drop = FALSE])
+        h_fc <- forwardsolve(t(r_ff), c_mat[bf, , drop = FALSE])
+        s_mat <- s_mat - crossprod(h_fz)
+        rhs <- rhs - crossprod(h_fz, h_fc)
+        quad0 <- colSums(h_fc^2)
+        ld0 <- 2 * sum(log(diag(r_ff)))
+      }
+      eig <- eigen(s_mat, symmetric = TRUE)
+      rt2 <- crossprod(eig$vectors, rhs)^2
+      ev <- eig$values
+      function(rho) {
+        d <- ev + exp(rho)
+        if (!all(d > 0)) {
+          return(Inf)
+        }
+        dpen <- pmax(yy - quad0 - colSums(rt2 / d), 1e-10 * yy, 1e-300)
+        ((n - p0) * sum(log(dpen)) +
+           n_s * (ld0 + sum(log(d)) - sum(q_k * rho))) / (n_s * n)
+      }
+    }, error = function(e) NULL)
+  }
   # The REML criterion summed over the draws, divided by the number of draws
   # and the number of observations (better scaled for the optimizer):
   crit <- function(rho) {
+    if (!is.null(crit_eig)) {
+      return(crit_eig(rho))
+    }
     f <- tryCatch(solve_rho(rho), error = function(e) NULL)
     if (is.null(f)) {
       return(Inf)
