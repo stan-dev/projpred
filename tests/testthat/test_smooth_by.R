@@ -558,13 +558,56 @@ test_that(paste(
   expect_s3_class(fit, "subfit_smooth")
   nd <- dat_new_sb[1:3, ]
   nd$id <- factor(c("a", "d", NA), levels = c("a", "b", "c", "d"))
-  prd <- unname(drop(predict(fit, newdata = nd)))
+  # (The warning names the new level, not the missing value.)
+  expect_warning(prd <- unname(drop(predict(fit, newdata = nd))),
+                 "know the level(s) `d` of the `by` variable `id`.",
+                 fixed = TRUE)
   expect_true(is.finite(prd[1]))
   expect_identical(is.na(prd[2:3]), c(TRUE, TRUE))
   expect_equal(prd[1], unname(drop(predict(fit, newdata = dat_new_sb[1, ]))))
   nd$id <- NULL
   expect_error(predict(fit, newdata = nd),
                "is not a column of `newdata`", fixed = TRUE)
+})
+
+test_that(paste(
+  "proj_linpred() warns once for a level of the `by` variable that the fits",
+  "on the fixed basis (also of GAMM submodels) do not know"
+), {
+  nd <- dat_new_sb
+  nd$id <- factor(c("a", "d", "b", "d"))
+  # Without the factor `id` in the submodel (else model.frame() stops for the
+  # new level):
+  cases <- list(
+    list(fml = y ~ id + s(x, by = id) + z, trms = c("s(x, by = id)", "z"),
+         cls = "subfit_smooth"),
+    list(fml = y ~ id + s(x, by = id) + z + (1 | g),
+         trms = c("s(x, by = id)", "z", "(1 | g)"),
+         cls = "projpred_gamm_fixed")
+  )
+  for (case in cases) {
+    info <- case$cls
+    refm <- refm_sb(case$fml, eta_draws = eta_draws_g_sb)
+    prj <- suppressWarnings(project(refm, predictor_terms = case$trms,
+                                    ndraws = 2, verbose = FALSE))
+    expect_s3_class(prj$outdmin[[1]], case$cls)
+    msgs <- character()
+    lp <- withCallingHandlers(
+      proj_linpred(prj, newdata = nd, integrated = FALSE)$pred,
+      warning = function(w) {
+        msgs <<- c(msgs, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    expect_identical(
+      msgs,
+      paste("The submodel fit does not know the level(s) `d` of the `by`",
+            "variable `id`. The predictions for these observations are `NA`."),
+      info = info
+    )
+    expect_true(all(is.finite(lp[, c(1, 3)])), info = info)
+    expect_true(all(is.na(lp[, c(2, 4)])), info = info)
+  }
 })
 
 test_that(paste(

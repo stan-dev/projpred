@@ -169,6 +169,22 @@ smooth_design_x <- function(des, newdata) {
     }
     x_j
   }, des$smooths, des$idxs)
+  # One warning for all levels of the `by` variables that the fit does not
+  # know (predict.gam() also warns):
+  lvls_new <- lapply(setNames(nm = names(by_lvls)), function(by) {
+    lv <- as.character(newdata[[by]])
+    setdiff(unique(lv[!is.na(lv)]), by_lvls[[by]])
+  })
+  lvls_new <- lvls_new[lengths(lvls_new) > 0]
+  if (length(lvls_new)) {
+    warning("The submodel fit does not know the level(s) ",
+            paste(vapply(names(lvls_new), function(by) {
+              paste0(paste0("`", lvls_new[[by]], "`", collapse = ", "),
+                     " of the `by` variable `", by, "`")
+            }, character(1)), collapse = "; "),
+            ". The predictions for these observations are `NA`.",
+            call. = FALSE)
+  }
   x <- cbind(x_par, do.call(cbind, x_sm))
   colnames(x) <- des$coef_nms
   return(x)
