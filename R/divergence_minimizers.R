@@ -3110,6 +3110,20 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
       )
       return()
     }
+    if (inherits(outdmin[[1]], "projpred_gamm_fixed")) {
+      # Other arguments in `...` give the fits of gamm4::gamm4() (see
+      # gamm_fixed_ok()):
+      warning(
+        "The penalties of the smooth and the group-level terms in the ",
+        "additive multilevel submodel fits on the fixed basis (shared by the ",
+        length(is_conv), " projected draws) might not be at the minimum of ",
+        "the REML criterion. Global option `projpred.mlvl_fixed_basis = ",
+        "FALSE` gives fits of gamm4::gamm4() instead. Current submodel ",
+        "formula (right-hand side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
     if (inherits(outdmin[[1]], "projpred_mlvl") &&
         identical(outdmin[[1]]$family, "gaussian")) {
       # The fits of divmin_mlvl_fixed() (other arguments in `...` give the

@@ -181,15 +181,22 @@
 #' group-level terms are random intercepts `(1 | <group>)` and each smooth
 #' term has one penalty matrix (for example `s()`, not `t2()`),
 #' \pkg{projpred} fits all projected draws at once by penalized least squares
-#' on the smooth bases of the fixed-basis fits above and the indicators of the
-#' group levels (the returned objects inherit from class
-#' `projpred_gamm_fixed`). One penalty for each smooth term and each grouping
-#' variable serves all draws; it minimizes the REML criterion summed over the
-#' draws. With one draw and without the ridge of argument `regul`, the fit is
-#' the REML fit of [gamm4::gamm4()]. \pkg{projpred} uses [gamm4::gamm4()]
-#' instead in the cases listed above for [lme4::lmer()], if a grouping
-#' variable has fewer than two levels, or if global option
-#' `projpred.mlvl_fixed_basis` or `projpred.smooth_fixed_basis` is `FALSE`.
+#' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
+#' the observations with weight 0) and the indicators of the group levels (the
+#' returned objects inherit from class `projpred_gamm_fixed`). One penalty for
+#' each smooth term and each grouping variable serves all draws; it minimizes
+#' the REML criterion summed over the draws. With one draw and without the
+#' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
+#' \pkg{projpred} uses [gamm4::gamm4()] instead if the submodel has `mo()`
+#' terms, offsets or no intercept, missing values, a rank-deficient
+#' unpenalized part (the parametric terms and the null spaces of the smooth
+#' terms), more than 500 group levels in total, a grouping variable with
+#' fewer than two levels or a level for each observation, if `...` contains
+#' arguments of [gamm4::gamm4()] or [lme4::lmer()], if `regul` is below
+#' `1e-6`, if the optimization of the penalties fails, or if global option
+#' `projpred.mlvl_fixed_basis` or `projpred.smooth_fixed_basis` is `FALSE`
+#' (or global option `projpred.PQL` is `TRUE` or global option
+#' `projpred.gaussian_not_as_generalized` is `FALSE`).
 #' * Offsets: the submodels are fitted with the offsets of the reference model
 #' to its predicted means with offsets (for the augmented-data projection, to
 #' its predicted probabilities with offsets). This minimizes the
@@ -475,7 +482,11 @@
 #' [mgcv::smoothCon()] and one smoothing parameter for each penalty and all
 #' projected draws, chosen by the generalized cross-validation (GCV) score
 #' summed over the draws. With `FALSE`, \pkg{projpred} fits each candidate
-#' submodel and each projected draw with [mgcv::gam()].
+#' submodel and each projected draw with [mgcv::gam()]. `FALSE` also turns off
+#' the fits on a fixed basis of the submodels with smooth terms and random
+#' intercepts (see section "Draw-wise divergence minimizers" of
+#' [projpred-package]); then
+#' \pkg{projpred} uses [gamm4::gamm4()].
 #' * `projpred.categ_mlvl_mblogit`: A single logical value indicating whether to
 #' fit the multilevel submodels of the augmented-data projection for the
 #' [brms::categorical()] family with [mclogit::mblogit()] (`TRUE`) or with

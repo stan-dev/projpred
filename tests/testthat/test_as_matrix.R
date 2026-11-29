@@ -1,7 +1,10 @@
 test_that("as.matrix.projection() works", {
   skip_if_not(run_prj)
   for (tstsetup in kept_tst("prj", names(args_prj))) {
-    is_gamm4 <- inherits(get_prj(tstsetup)$outdmin[[1]], "gamm4")
+    # GAMM submodel fits: gamm4 fits or the fits on the fixed basis (see
+    # divmin_gamm_fixed()):
+    is_gamm4 <- inherits(get_prj(tstsetup)$outdmin[[1]], "gamm4") ||
+      inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")
     if (args_prj[[tstsetup]]$mod_nm == "gam" ||
         (args_prj[[tstsetup]]$mod_nm == "gamm" &&
          (is_gamm4 || inherits(get_prj(tstsetup)$outdmin[[1]], "gam")))) {
@@ -31,7 +34,8 @@ test_that("as.matrix.projection() works", {
           length(sm$rank)
         }, integer(1)))
         null_sd_nms <- paste0("smooth_sd[", sp_nms[sp_ends], "]")
-        if (inherits(get_prj(tstsetup)$outdmin[[1]], "subfit_smooth")) {
+        if (inherits(get_prj(tstsetup)$outdmin[[1]], "subfit_smooth") ||
+            inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")) {
           null_sd_nms <- character()
         }
       }

@@ -28,17 +28,40 @@ test_that(paste(
 ), {
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed()
-  for (rnd in list(~ (1 | g), ~ (1 | g) + (1 | h))) {
-    fml <- as.formula(paste(".y.1 ~ x1 + s(x2) +",
-                            deparse(rnd[[2]])))
-    fit <- divmin_gamm_tst(fml, data = dat, regul = 1e-6)[[1]]
-    expect_s3_class(fit, "projpred_gamm_fixed")
-    expect_identical(fit$convergence, 0L)
-    fit_g <- gamm4::gamm4(.y.1 ~ x1 + s(x2), random = rnd, data = dat,
-                          REML = TRUE)
-    prd_g <- unname(stats::fitted(fit_g$mer))
-    prd <- unname(drop(predict(fit, newdata = dat)))
-    expect_equal(prd, prd_g, tolerance = 1e-4, info = deparse(rnd))
+  rnds <- list(~ (1 | g), ~ (1 | g) + (1 | h))
+  for (wcase in c("unit", "random")) {
+    dat$w_ <- if (wcase == "unit") rep(1, nrow(dat)) else
+      withr::with_seed(5, runif(nrow(dat), 0.2, 3))
+    for (rnd in rnds) {
+      info <- paste(wcase, deparse(rnd))
+      fml <- as.formula(paste(".y.1 ~ x1 + s(x2) +", deparse(rnd[[2]])))
+      fit <- divmin_gamm_tst(fml, data = dat, weights = dat$w_,
+                             regul = 1e-6)[[1]]
+      expect_s3_class(fit, "projpred_gamm_fixed")
+      expect_identical(fit$convergence, 0L)
+      fit_g <- gamm4::gamm4(.y.1 ~ x1 + s(x2), random = rnd, data = dat,
+                            weights = w_, REML = TRUE)
+      prd_g <- unname(stats::fitted(fit_g$mer))
+      prd <- unname(drop(predict(fit, newdata = dat)))
+      expect_equal(prd, prd_g, tolerance = 1e-4, info = info)
+      expect_equal(unname(fit$optinfo$sigma2), stats::sigma(fit_g$mer)^2,
+                   tolerance = 1e-4, info = info)
+    }
+  }
+})
+
+test_that("identical draws get the fit of one draw", {
+  dat <- dat_gamm_fixed(n_draws = 1)
+  dat$.y.2 <- dat$.y.1
+  dat$.y.3 <- dat$.y.1
+  fit_1 <- divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g), data = dat)[[1]]
+  fits <- divmin_gamm_tst(cbind(.y.1, .y.2, .y.3) ~ x1 + s(x2) + (1 | g),
+                          data = dat)
+  expect_equal(fits[[1]]$optinfo$lambda, fit_1$optinfo$lambda,
+               tolerance = 1e-6)
+  for (fit in fits) {
+    expect_equal(fit$coefficients, fit_1$coefficients, tolerance = 1e-6)
+    expect_equal(fit$ranef, fit_1$ranef, tolerance = 1e-6)
   }
 })
 
@@ -74,13 +97,34 @@ test_that(paste(
 test_that("the other cases keep the fits of gamm4::gamm4()", {
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed(n_draws = 1)
-  # A group-level slope:
-  fits <- suppressWarnings(divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (x1 | g),
-                                           data = dat))
-  expect_s3_class(fits[[1]], "gamm4")
-  withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
-    fits <- suppressWarnings(divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g),
-                                             data = dat))
-  })
-  expect_s3_class(fits[[1]], "gamm4")
+  dat$x3 <- runif(nrow(dat))
+  gamm4_case <- function(fml, ...) {
+    fits <- suppressMessages(suppressWarnings(
+      divmin_gamm_tst(fml, data = dat, ...)
+    ))
+    fits[[1]]
+  }
+  # A group-level slope, a t2() term, an argument of gamm4::gamm4(), a small
+  # ridge:
+  expect_s3_class(gamm4_case(.y.1 ~ x1 + s(x2) + (x1 | g)), "gamm4")
+  expect_s3_class(gamm4_case(.y.1 ~ x1 + t2(x2, x3) + (1 | g)), "gamm4")
+  expect_s3_class(gamm4_case(.y.1 ~ x1 + s(x2) + (1 | g), REML = FALSE),
+                  "gamm4")
+  expect_s3_class(gamm4_case(.y.1 ~ x1 + s(x2) + (1 | g), regul = 1e-8),
+                  "gamm4")
+  for (opt in c("projpred.mlvl_fixed_basis", "projpred.smooth_fixed_basis")) {
+    withr::with_options(setNames(list(FALSE), opt), {
+      expect_true(inherits(gamm4_case(.y.1 ~ x1 + s(x2) + (1 | g)), "gamm4"),
+                  info = opt)
+    })
+  }
+  # A rank-deficient unpenalized part (here, a parametric column that equals
+  # the linear part of the smooth term):
+  dat$x2_copy <- dat$x2
+  fml_rd <- .y.1 ~ x2_copy + s(x2) + (1 | g)
+  expect_null(divmin_gamm_fixed(
+    validate_response_formula(fml_rd),
+    dot_args = list(data = dat, family = extend_family(gaussian()),
+                    weights = rep(1, nrow(dat)))
+  ))
 })

@@ -176,15 +176,22 @@ family with the identity link (also in the latent projection), if all
 group-level terms are random intercepts \verb{(1 | <group>)} and each smooth
 term has one penalty matrix (for example \code{s()}, not \code{t2()}),
 \pkg{projpred} fits all projected draws at once by penalized least squares
-on the smooth bases of the fixed-basis fits above and the indicators of the
-group levels (the returned objects inherit from class
-\code{projpred_gamm_fixed}). One penalty for each smooth term and each grouping
-variable serves all draws; it minimizes the REML criterion summed over the
-draws. With one draw and without the ridge of argument \code{regul}, the fit is
-the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}. \pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}}
-instead in the cases listed above for \code{\link[lme4:lmer]{lme4::lmer()}}, if a grouping
-variable has fewer than two levels, or if global option
-\code{projpred.mlvl_fixed_basis} or \code{projpred.smooth_fixed_basis} is \code{FALSE}.
+on the smooth bases of \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} (for the data of the fit, without
+the observations with weight 0) and the indicators of the group levels (the
+returned objects inherit from class \code{projpred_gamm_fixed}). One penalty for
+each smooth term and each grouping variable serves all draws; it minimizes
+the REML criterion summed over the draws. With one draw and without the
+ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
+\pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the submodel has \code{mo()}
+terms, offsets or no intercept, missing values, a rank-deficient
+unpenalized part (the parametric terms and the null spaces of the smooth
+terms), more than 500 group levels in total, a grouping variable with
+fewer than two levels or a level for each observation, if \code{...} contains
+arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below
+\code{1e-6}, if the optimization of the penalties fails, or if global option
+\code{projpred.mlvl_fixed_basis} or \code{projpred.smooth_fixed_basis} is \code{FALSE}
+(or global option \code{projpred.PQL} is \code{TRUE} or global option
+\code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
 \item Offsets: the submodels are fitted with the offsets of the reference model
 to its predicted means with offsets (for the augmented-data projection, to
 its predicted probabilities with offsets). This minimizes the

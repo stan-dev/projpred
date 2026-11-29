@@ -60,7 +60,11 @@ least-squares fits on this basis, with the penalties of
 \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} and one smoothing parameter for each penalty and all
 projected draws, chosen by the generalized cross-validation (GCV) score
 summed over the draws. With \code{FALSE}, \pkg{projpred} fits each candidate
-submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}.
+submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}. \code{FALSE} also turns off
+the fits on a fixed basis of the submodels with smooth terms and random
+intercepts (see section "Draw-wise divergence minimizers" of
+\link{projpred-package}); then
+\pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
 \code{\link[brms:categorical]{brms::categorical()}} family with \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{TRUE}) or with

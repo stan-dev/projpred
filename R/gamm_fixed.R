@@ -12,8 +12,9 @@
 # where P_k is the penalty matrix of smooth term k or the identity on the
 # columns of grouping variable k, and R the ridge `regul * diag(sd^2)` of
 # glm_ridge(). One vector `lambda` serves all draws: it minimizes the REML
-# criterion summed over the draws (the residual variance of each draw is
-# profiled out), as in mlvl_fixed_pls(). A smooth term of rank r adds
+# criterion summed over the draws (with equal weights, also for clustered
+# draws; the residual variance of each draw is profiled out), as in
+# mlvl_fixed_pls(). A smooth term of rank r adds
 # r * log(lambda_k) to the log determinant of the penalty, and its null space
 # counts as unpenalized. Only smooth terms with one penalty matrix (for
 # example s(), not t2()) are covered. Each draw gets an object of class
@@ -86,6 +87,21 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
       sum(nlev) > mlvl_laplace_max_levels) {
     return(NULL)
   }
+  # The unpenalized part (the intercept, the parametric columns and the null
+  # spaces of the smooth terms) must have full rank: otherwise the REML
+  # criterion counts dimensions that the data do not identify.
+  sm_cols <- unlist(dsg$des$idxs)
+  x_unpen <- cbind(dsg$x[, setdiff(seq_len(ncol(dsg$x)), sm_cols),
+                         drop = FALSE],
+                   do.call(cbind, Map(function(sm, idx) {
+                     ev <- eigen(sm$S[[1]], symmetric = TRUE)
+                     nul <- ev$values <= 1e-10 * max(ev$values)
+                     dsg$x[, idx, drop = FALSE] %*%
+                       ev$vectors[, nul, drop = FALSE]
+                   }, dsg$des$smooths, dsg$des$idxs)))
+  if (qr(x_unpen)$rank < ncol(x_unpen)) {
+    return(NULL)
+  }
   z <- do.call(cbind, lapply(fac, function(f) {
     zf <- matrix(0, nrow(data), nlevels(f))
     zf[cbind(seq_len(nrow(data)), as.integer(f))] <- 1
@@ -125,7 +141,6 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
   if (is.null(fit)) {
     return(NULL)
   }
-  n_sm <- length(dsg$des$smooths)
   grp_idxs <- lapply(seq_along(fac), function(k) {
     end <- ncol(dsg$x) + sum(nlev[seq_len(k)])
     end - nlev[k] + seq_len(nlev[k])
@@ -144,7 +159,7 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
       }), grps),
       convergence = fit$convergence,
       optinfo = list(lambda = lambda, sigma2 = fit$sigma2[s],
-                     message = fit$message, n_smooth_pens = n_sm)
+                     message = fit$message)
     ), class = "projpred_gamm_fixed")
   })
   check_conv(outdmin, rep(0L, length(outdmin)), do_check = do_check_conv)
@@ -170,7 +185,7 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul) {
   yc <- sweep(y, 2, y_means)
   g_mat <- crossprod(xc, xc * w)
   sd2 <- diag(g_mat) / sum_w
-  if (any(sd2 <= 0)) {
+  if (any(sd2 <= 1e-12 * max(sd2))) {
     stop("A column of the model matrix has no variance.")
   }
   c_mat <- crossprod(xc * w, yc)
@@ -231,8 +246,12 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul) {
     stop("The REML criterion is not finite.")
   }
   f <- solve_rho(best$par, with_inv = TRUE)
-  # Convergence as in mlvl_fixed_pls():
-  at_bound <- any(abs(best$par - off) > 25 - 1e-6)
+  # Convergence as in mlvl_fixed_pls(), except that a smooth term may have its
+  # penalty at the upper bound (a smooth term that is linear in the projected
+  # draws), as in smooth_pls():
+  is_grp <- seq_along(pens) > length(pens) - n_grp_pens
+  at_bound <- any(best$par < off - 25 + 1e-6) ||
+    any((best$par > off + 25 - 1e-6)[is_grp])
   steps <- unlist(lapply(seq_along(off), function(k) {
     lapply(c(-0.5, 0.5), function(d) {
       rho <- best$par

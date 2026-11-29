@@ -2731,7 +2731,9 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     })
   } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
              all(vapply(x$outdmin, inherits, logical(1),
-                        what = "subfit_smooth"))) {
+                        what = "subfit_smooth")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "projpred_gamm_fixed"))) {
     gam_fits <- x$outdmin
   } else {
     gam_fits <- NULL
