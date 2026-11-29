@@ -791,6 +791,20 @@ split_additive_term <- function(term, add_lower_terms = TRUE) {
   return(c(main, if (add_lower_terms) paste(main, "+", term) else term))
 }
 
+# The variables of the grouping factor (the right-hand side of the last `|` or
+# `||`) of the group-level term `term` (a string such as "x | g" or
+# "(1 | g:h)"). Without a bar, all variables of `term`.
+grp_term_factors <- function(term) {
+  e <- str2lang(term)
+  while (is.call(e) && identical(e[[1]], as.name("("))) {
+    e <- e[[2]]
+  }
+  if (is.call(e) && as.character(e[[1]]) %in% c("|", "||")) {
+    return(all.vars(e[[3]]))
+  }
+  return(all.vars(e))
+}
+
 # Checks the `by` variables and the factors of the factor smooths
 # (`bs = "fs"`) of the smooth terms `smooth_terms` (strings) in `data`: each
 # must be an unordered factor with at least two levels. The other predictors
@@ -799,16 +813,18 @@ split_additive_term <- function(term, add_lower_terms = TRUE) {
 # gives a varying-coefficient term; projpred does not support these. A
 # character variable becomes a factor (mgcv::smoothCon() needs a factor).
 # `pop_terms` are the labels of the population-level terms of the formula.
-# A `by` variable must not be a variable of the group-level terms
+# A `by` variable must not be a grouping factor of the group-level terms
 # `grp_terms` (strings such as "x | g"): the smooth of each level has an
 # unpenalized null space, so a level that the fit does not know has no
-# prediction. Returns `data`.
+# prediction. (lost_levels() recodes the variables on the left-hand side of
+# the bar, and a new level of such a variable stops in the predictions.)
+# init_refmodel() checks the reference model formula, and parse_args_varsel()
+# the search terms. With `data = NULL`, only the terms are checked. Returns
+# `data`.
 check_smooth_by_data <- function(smooth_terms, data,
                                  pop_terms = character(),
                                  grp_terms = character()) {
-  grp_vars <- unique(unlist(lapply(grp_terms, function(gt) {
-    all.vars(str2lang(gt))
-  })))
+  grp_vars <- unique(unlist(lapply(grp_terms, grp_term_factors)))
   for (trm in smooth_terms) {
     is_fs <- smooth_is_fs(trm)
     by <- if (is_fs) smooth_fs_factor(trm) else smooth_by(trm)
@@ -819,9 +835,9 @@ check_smooth_by_data <- function(smooth_terms, data,
     by <- unquote_names(by)
     if (!is_fs && by %in% grp_vars) {
       stop("The `by` variable `", by, "` of the smooth term `", trm, "` ",
-           "must not be a variable of a group-level term (a level that the ",
-           "fit does not know would have no prediction). Use a factor ",
-           "smooth instead, for example `s(",
+           "must not be a grouping factor of a group-level term (a level ",
+           "that the fit does not know would have no prediction). Use a ",
+           "factor smooth instead, for example `s(",
            paste(c(smooth_args(trm), by_raw), collapse = ", "),
            ", bs = \"fs\")`.")
     }

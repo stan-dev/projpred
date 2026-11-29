@@ -718,6 +718,19 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   # Unsupported cases of monotonic projections of mo() terms, before the
   # search starts:
   check_mo_monotone(refmodel, terms_ = search_terms, method = method)
+  # User search terms can combine a smooth term with a `by` variable and a
+  # group-level term that the reference model formula does not have together
+  # (see check_smooth_by_data()). The submodels consist of search terms only:
+  if (method == "forward" && !search_terms_was_null) {
+    trms_s <- setdiff(search_terms, "1")
+    if (length(trms_s)) {
+      trms_s <- extract_terms_response(
+        as.formula(paste("~", paste(trms_s, collapse = " + ")))
+      )
+      check_smooth_by_data(trms_s$additive_terms, data = NULL,
+                           grp_terms = trms_s$group_terms)
+    }
+  }
 
   if (!is.null(search_screen)) {
     if (!is.numeric(search_screen) || length(search_screen) != 1 ||

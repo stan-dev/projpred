@@ -169,16 +169,16 @@ test_that(paste(
 })
 
 test_that(paste(
-  "init_refmodel() rejects a `by` variable that is also a variable of a",
-  "group-level term"
+  "init_refmodel() rejects a `by` variable that is also a grouping factor of",
+  "a group-level term"
 ), {
-  # As the grouping factor and on the left-hand side of the bar:
+  # Alone and in an interaction as the grouping factor:
   cases <- list(
     list(fml = y ~ s(x, by = g) + z + (1 | g), by = "g",
          trm = "s(x, by = g)", fs = "s(x, g, bs = \"fs\")"),
     list(fml = y ~ s(x, by = id) + z + (z | id), by = "id",
          trm = "s(x, by = id)", fs = "s(x, id, bs = \"fs\")"),
-    list(fml = y ~ t2(x, z, by = id) + (id | g), by = "id",
+    list(fml = y ~ t2(x, z, by = id) + (z | g:id), by = "id",
          trm = "t2(x, z, by = id)", fs = "s(x, z, id, bs = \"fs\")")
   )
   for (case in cases) {
@@ -186,17 +186,51 @@ test_that(paste(
     expect_error(
       refm_sb(case$fml),
       paste0("The `by` variable `", case$by, "` of the smooth term `",
-             case$trm, "` must not be a variable of a group-level term"),
+             case$trm, "` must not be a grouping factor of a group-level ",
+             "term"),
       fixed = TRUE, info = info
     )
     expect_error(refm_sb(case$fml),
                  paste0("for example `", case$fs, "`."), fixed = TRUE,
                  info = info)
   }
-  # A `by` variable that is not in the group-level terms, and a factor smooth
-  # of the grouping factor:
+  # A `by` variable that is not a grouping factor (also on the left-hand side
+  # of the bar, and as the name of a correlation ID of brms), and a factor
+  # smooth of the grouping factor:
   expect_s3_class(refm_sb(y ~ id + s(x, by = id) + z + (1 | g)), "refmodel")
+  expect_s3_class(refm_sb(y ~ t2(x, z, by = id) + (id | g)), "refmodel")
+  expect_s3_class(
+    suppressMessages(refm_sb(y ~ id + s(x, by = id) + z + (1 | id | g))),
+    "refmodel"
+  )
   expect_s3_class(refm_sb(y ~ z + s(x, g, bs = "fs") + (1 | g)), "refmodel")
+})
+
+test_that(paste(
+  "varsel() and cv_varsel() reject search terms with a `by` variable that is",
+  "also a grouping factor of a group-level term"
+), {
+  msg <- paste("The `by` variable `id` of the smooth term `s(x, by = id)`",
+               "must not be a grouping factor of a group-level term")
+  # The smooth term in the reference model formula and the group-level term
+  # only in the search terms, and the other way round:
+  refm_sm <- refm_sb(y ~ id + s(x, by = id) + z)
+  refm_grp <- refm_sb(y ~ z + (1 | id))
+  for (case in list(list(refm = refm_sm, st = c("s(x, by = id)", "(1 | id)")),
+                    list(refm = refm_grp,
+                         st = c("id + s(x, by = id)", "z", "(1 | id)")))) {
+    expect_error(varsel(case$refm, search_terms = case$st, verbose = FALSE),
+                 msg, fixed = TRUE)
+    expect_error(cv_varsel(case$refm, search_terms = case$st,
+                           verbose = FALSE),
+                 msg, fixed = TRUE)
+  }
+  # Search terms without the smooth term are allowed (the submodels consist
+  # of search terms only):
+  vs <- suppressWarnings(varsel(refm_sm, search_terms = c("z", "(1 | id)"),
+                                nclusters = 1, nclusters_pred = 2,
+                                verbose = FALSE))
+  expect_setequal(ranking(vs)$fulldata, c("z", "(1 | id)"))
 })
 
 # The predictor terms and the linear predictors for `dat_new_sb` (one row per

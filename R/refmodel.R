@@ -190,9 +190,11 @@
 #' smooth term of the same predictors without `by` (for example `s(x)` and
 #' `s(x, by = id)`) are not allowed in one formula. A character `by` variable
 #' becomes a factor. Numeric and ordered-factor `by` variables are not
-#' supported. A `by` variable must not occur in a group-level term (for example
-#' `s(x, by = g) + (1 | g)`), because a level that the fit does not know has no
-#' prediction; use a factor smooth `s(x, g, bs = "fs")` instead. In
+#' supported. A `by` variable must not be a grouping factor of a group-level
+#' term (for example `s(x, by = g) + (1 | g)`), also not in argument
+#' `search_terms` of [varsel()] and [cv_varsel()], because a level that the fit
+#' does not know has no prediction; use a factor smooth `s(x, g, bs = "fs")`
+#' instead. In
 #' [mgcv::s()], `bs = "fs"` gives a factor smooth (a smooth
 #' with penalized effects for each level of a factor, as a group-level term),
 #' for example `s(x, id, bs = "fs")`. The factor must be the last predictor
