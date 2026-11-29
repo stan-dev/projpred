@@ -47,7 +47,11 @@ package: With \code{nm_scheme = "rstanarm"}, the columns
 group-level variances and covariances (per group, the lower triangle of
 the covariance matrix in column-major order). With \code{nm_scheme = "brms"},
 the columns \verb{sd_<group>__<a>} and \verb{cor_<group>__<a>__<b>} contain the
-group-level standard deviations and correlations.
+group-level standard deviations and correlations. For the fits of
+Gaussian submodels with random intercepts on a fixed basis (see section
+"Draw-wise divergence minimizers" of \link{projpred-package}), the standard
+deviation of a projected draw is the root mean square of its group-level
+effects plus their mean conditional variance.
 
 In case of the augmented-data projection for a multilevel submodel
 of a \code{\link[brms:categorical]{brms::categorical()}} reference model, the multilevel parameters (and

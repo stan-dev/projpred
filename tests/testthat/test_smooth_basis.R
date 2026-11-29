@@ -697,6 +697,39 @@ test_that(paste(
 })
 
 test_that(paste(
+  "as.matrix.projection() gives the smooth and the group-level terms of the",
+  "Gaussian GAMM submodel fits on the fixed basis in the brms basis"
+), {
+  skip_if_not_installed("brms")
+  fml <- y ~ s(x) + v + (1 | g)
+  fit <- brmsfit_sb(fml)
+  X_sm <- brms_basis_sb(fit)
+  r_nms <- paste0("r_g[", levels(dat_sb$g), ",Intercept]")
+  Z_g <- outer(as.integer(dat_sb$g), seq_len(nlevels(dat_sb$g)), "==") * 1
+  colnames(Z_g) <- r_nms
+  X_par <- cbind(b_Intercept = 1, b_v = dat_sb$v, Z_g)
+  prj <- withCallingHandlers(
+    prj_sb(fit, fml, c("s(x)", "v", "(1 | g)"), eta_draws = eta_draws_g_sb,
+           ndraws = ndr_sb, fixed_basis = TRUE),
+    warning = function(w) {
+      if (grepl("issue #323", conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  expect_s3_class(prj$outdmin[[1]], "projpred_gamm_fixed")
+  expect_warning(m <- as.matrix(prj), NA)
+  expect_setequal(colnames(m),
+                  c("b_Intercept", "b_v", colnames(X_sm), "sds_sx_1",
+                    "sd_g__Intercept", r_nms, "sigma"))
+  expect_lp_rebuilt(m, prj, X_par, X_sm, info = "gamm_fixed")
+  expect_equal(unname(m[, "sd_g__Intercept"]),
+               unname(vapply(prj$outdmin, function(f) f$sd[["g"]],
+                             numeric(1))),
+               tolerance = 1e-12)
+})
+
+test_that(paste(
   "as.matrix.projection() maps the smooth terms if the reference model data",
   "is a model frame"
 ), {

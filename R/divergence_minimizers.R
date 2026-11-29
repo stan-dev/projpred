@@ -255,7 +255,6 @@ divmin <- function(
     }
     projpred_var <- projpred_var[keep, , drop = FALSE]
   }
-
   if (is.null(getOption("projpred.parallel_proj_trigger")) &&
       !is.null(getOption("projpred.prll_prj_trigger"))) {
     warning(
@@ -266,6 +265,26 @@ divmin <- function(
     prll_prj_trigger <- getOption("projpred.prll_prj_trigger")
   } else {
     prll_prj_trigger <- getOption("projpred.parallel_proj_trigger", Inf)
+  }
+  # Gaussian submodels with random intercepts only: all draws on a fixed basis
+  # (see divmin_mlvl_fixed()):
+  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
+  }
+  # Gaussian additive submodels with random intercepts: all draws on a fixed
+  # basis (see divmin_gamm_fixed()):
+  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
   }
   # The backend of the parallel case (`NULL` without parallel workers):
   backend <- if (length(draws_todo) >= prll_prj_trigger) {
@@ -3153,6 +3172,35 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
       )
       return()
     }
+    if (inherits(outdmin[[1]], "projpred_gamm_fixed")) {
+      # Other arguments in `...` give the fits of gamm4::gamm4() (see
+      # gamm_fixed_ok()):
+      warning(
+        "The penalties of the smooth and the group-level terms in the ",
+        "additive multilevel submodel fits on the fixed basis (shared by the ",
+        length(is_conv), " projected draws) might not be at the minimum of ",
+        "the REML criterion. Global option `projpred.mlvl_fixed_basis = ",
+        "FALSE` gives fits of gamm4::gamm4() instead. Current submodel ",
+        "formula (right-hand side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
+    if (inherits(outdmin[[1]], "projpred_mlvl") &&
+        identical(outdmin[[1]]$family, "gaussian")) {
+      # The fits of divmin_mlvl_fixed() (other arguments in `...` give the
+      # fits of lme4::lmer(); see mlvl_fixed_ok()):
+      warning(
+        "The penalties of the group-level effects in the multilevel submodel ",
+        "fits on the fixed basis (shared by the ", length(is_conv),
+        " projected draws) might not be at the minimum of the REML ",
+        "criterion. Global option `projpred.mlvl_fixed_basis = FALSE` gives ",
+        "fits of lme4::lmer() instead. Current submodel formula (right-hand ",
+        "side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
     warning(
       not_conv, " out of ", length(is_conv), " submodel fits (there is one ",
       "submodel fit per projected draw) might not have converged ",
@@ -3176,7 +3224,8 @@ check_conv_s <- function(fit_s) {
   if (inherits(fit_s, "subfit_smooth")) {
     # The optimization of the smoothing parameters (see smooth_pls()):
     return(isTRUE(fit_s$converged))
-  } else if (inherits(fit_s, "projpred_mlvl")) {
+  } else if (inherits(fit_s, "projpred_mlvl") ||
+             inherits(fit_s, "projpred_gamm_fixed")) {
     return(isTRUE(fit_s$convergence == 0))
   } else if (inherits(fit_s, "mmblogit")) {
     return(fit_s$converged)
@@ -3295,7 +3344,14 @@ subprd_fitted <- function(fits, nobs) {
 }
 
 subprd <- function(fits, newdata) {
-  # Fits of projpred's Laplace fitter (see mlvl_laplace()): all draws at once:
+  # Fits of class `projpred_gamm_fixed` (see divmin_gamm_fixed()): all draws
+  # at once:
+  if (length(fits) &&
+      all(vapply(fits, inherits, logical(1), "projpred_gamm_fixed"))) {
+    return(subprd_gamm_fixed(fits, newdata))
+  }
+  # Fits of class `projpred_mlvl` (see mlvl_laplace() and
+  # divmin_mlvl_fixed()): all draws at once:
   if (length(fits) &&
       all(vapply(fits, inherits, logical(1), "projpred_mlvl"))) {
     return(subprd_mlvl(fits, newdata))

@@ -81,6 +81,27 @@
 #'     [lme4::lmer()] (the returned object inherits from class `lmerMod`) for
 #'     the [gaussian()] family, [lme4::glmer()] (the returned object inherits
 #'     from class `glmerMod`) for all other families. Exception: for the
+#'     [gaussian()] family with the identity link (also in the latent
+#'     projection), if all group-level terms are random intercepts
+#'     `(1 | <group>)`, \pkg{projpred} fits all projected draws at once by
+#'     penalized least squares (the returned objects inherit from class
+#'     `projpred_mlvl`). One penalty for each grouping variable serves all
+#'     draws; it minimizes the restricted maximum likelihood (REML) criterion
+#'     summed over the draws. With one draw and without the ridge of argument
+#'     `regul`, the fit is that of [lme4::lmer()]. The group-level standard
+#'     deviation of a draw (for new group levels and for
+#'     [as.matrix.projection()]) is the root mean square of its group-level
+#'     effects plus their mean conditional variance. \pkg{projpred} uses
+#'     [lme4::lmer()] instead if the submodel has `mo()` terms, offsets or no
+#'     intercept, a grouping that is not a variable name (for example
+#'     `(1 | a:b)`), missing values, a rank-deficient model matrix, more than
+#'     500 group levels in total, a grouping variable with a level for each
+#'     observation or no degrees of freedom for the residual variance, if
+#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
+#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE` (or global
+#'     option `projpred.PQL` is `TRUE` or global option
+#'     `projpred.gaussian_not_as_generalized` is `FALSE`). Exception also for
+#'     the
 #'     [binomial()] family with the logit link and the [poisson()] family with
 #'     the log link, if all group-level terms are random intercepts
 #'     `(1 | <group>)`, \pkg{projpred} uses its own fit (the returned object
@@ -155,7 +176,27 @@
 #' * Submodel with multilevel and additive terms: [gamm4::gamm4()] (within
 #' \pkg{projpred}, the returned object inherits from class `gamm4`). For the
 #' [binomial()] and the [poisson()] family, \pkg{projpred} passes the same
-#' family as to [lme4::glmer()] (see above).
+#' family as to [lme4::glmer()] (see above). Exception: for the [gaussian()]
+#' family with the identity link (also in the latent projection), if all
+#' group-level terms are random intercepts `(1 | <group>)` and each smooth
+#' term has one penalty matrix (for example `s()`, not `t2()`),
+#' \pkg{projpred} fits all projected draws at once by penalized least squares
+#' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
+#' the observations with weight 0) and the indicators of the group levels (the
+#' returned objects inherit from class `projpred_gamm_fixed`). One penalty for
+#' each smooth term and each grouping variable serves all draws; it minimizes
+#' the REML criterion summed over the draws. With one draw and without the
+#' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
+#' \pkg{projpred} uses [gamm4::gamm4()] instead if the submodel has `mo()`
+#' terms, offsets or no intercept, missing values, a rank-deficient
+#' unpenalized part (the parametric terms and the null spaces of the smooth
+#' terms), more than 500 group levels in total, a grouping variable with
+#' fewer than two levels or a level for each observation, if `...` contains
+#' arguments of [gamm4::gamm4()] or [lme4::lmer()], if `regul` is below
+#' `1e-6`, if the optimization of the penalties fails, or if global option
+#' `projpred.mlvl_fixed_basis` or `projpred.smooth_fixed_basis` is `FALSE`
+#' (or global option `projpred.PQL` is `TRUE` or global option
+#' `projpred.gaussian_not_as_generalized` is `FALSE`).
 #' * Offsets: the submodels are fitted with the offsets of the reference model
 #' to its predicted means with offsets (for the augmented-data projection, to
 #' its predicted probabilities with offsets). This minimizes the
@@ -443,7 +484,11 @@
 #' summed over the draws. A smooth term with a factor `by` variable has one
 #' smooth (with its own smoothing parameters) for each level of the factor.
 #' With `FALSE`, \pkg{projpred} fits each candidate
-#' submodel and each projected draw with [mgcv::gam()].
+#' submodel and each projected draw with [mgcv::gam()]. `FALSE` also turns off
+#' the fits on a fixed basis of the submodels with smooth terms and random
+#' intercepts (see section "Draw-wise divergence minimizers" of
+#' [projpred-package]); then
+#' \pkg{projpred} uses [gamm4::gamm4()].
 #' * `projpred.categ_mlvl_mblogit`: A single logical value indicating whether to
 #' fit the multilevel submodels of the augmented-data projection for the
 #' [brms::categorical()] family with [mclogit::mblogit()] (`TRUE`) or with

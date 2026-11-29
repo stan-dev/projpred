@@ -196,7 +196,9 @@ smooth_key <- function(sm, nm_scheme) {
 # the reference model object. `warn_no_basis`: give a warning if the
 # reference model fit does not give the bases.
 smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
-  is_fixed <- inherits(fits[[1]], "subfit_smooth")
+  # The fits on the fixed bases of divmin_smooth() and divmin_gamm_fixed():
+  is_fixed <- inherits(fits[[1]], "subfit_smooth") ||
+    inherits(fits[[1]], "projpred_gamm_fixed")
   basis_txt <- if (is_fixed) "the fixed basis of projpred" else "mgcv::gam()"
   warn_sub_basis <- function(reason) {
     warning(reason, " The columns of the smooth terms are the coefficients ",

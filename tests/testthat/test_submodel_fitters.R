@@ -710,6 +710,14 @@ test_that(paste(
   d$y_gauss <- d$eta
   fit_gam <- mgcv::gam(y_gauss ~ s(z) + x + s(g, bs = "re"), data = d,
                        method = "REML")
+  # The fit on the fixed basis (see divmin_gamm_fixed()) is also the REML
+  # fit (up to its ridge):
+  fit_fixed <- divmin_tst("s(z) + x + (1 | g)", d, extend_family(gaussian()),
+                          d$eta, regul = 1e-6)[[1]]
+  expect_s3_class(fit_fixed, "projpred_gamm_fixed")
+  expect_equal(unname(drop(predict(fit_fixed, newdata = d))),
+               unname(fitted(fit_gam)), tolerance = 1e-4)
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   fit_gamm <- divmin_tst("s(z) + x + (1 | g)", d, extend_family(gaussian()),
                          d$eta)[[1]]
   expect_s3_class(fit_gamm, "gamm4")
@@ -725,6 +733,7 @@ test_that(paste(
   "part and the group-level parameters without the smooth variance components"
 ), {
   d <- dat_fitters()
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   fit_gamm <- divmin_tst("s(z) + x + (1 | g)", d, extend_family(gaussian()),
                          d$eta)[[1]]
   sp <- get_subparams(fit_gamm, nm_scheme = "rstanarm")
@@ -970,6 +979,8 @@ test_that(paste(
   "the shared lmer() and gam() setups give the warnings and fits of the",
   "draw-wise fits"
 ), {
+  # The lmer() path (not the fits on the fixed basis):
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   cases <- list(
     lmer = list(opt_nm = "projpred.lmer_shared", count_fun = "lmer_shared_fit",
                 rhs = "x + (1 | g)"),
