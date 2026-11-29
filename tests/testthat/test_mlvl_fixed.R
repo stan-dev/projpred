@@ -108,11 +108,10 @@ test_that(paste(
     res_chol <- fit_case(fmls[[nm]], use_eig = FALSE)
     expect_true(all(vapply(res_eig$fits, inherits, logical(1),
                            "projpred_mlvl")), info = nm)
-    # The eigendecomposition gives the criterion, except for the nearly
-    # collinear columns, where its accuracy check can fall back:
-    if (nm != "collin") {
-      expect_identical(res_eig$n_eig, 1L, info = nm)
-    }
+    # (Nearly collinear population-level columns make B_ff ill-conditioned,
+    # not the group block S of mlvl_fixed_crit_eig(), so the eigendecomposition
+    # gives the criterion in all three cases.)
+    expect_identical(res_eig$n_eig, 1L, info = nm)
     expect_equal(res_eig$fits[[1]]$optinfo$lambda,
                  res_chol$fits[[1]]$optinfo$lambda, tolerance = 1e-6,
                  info = nm)
@@ -124,6 +123,50 @@ test_that(paste(
                    tolerance = 1e-6, info = paste(nm, s))
     }
   }
+})
+
+test_that(paste(
+  "mlvl_fixed_crit_eig() gives the REML criterion of the Cholesky factors,",
+  "and NULL for a group block that is nearly singular"
+), {
+  withr::local_seed(4)
+  n <- 60
+  n_s <- 3
+  q <- 6
+  grp <- sample(q, n, replace = TRUE)
+  z <- outer(grp, seq_len(q), "==") * 1
+  x <- cbind(rnorm(n), rnorm(n))
+  xc <- scale(cbind(x, z), scale = FALSE)
+  y <- matrix(rnorm(n * n_s), n, n_s)
+  yc <- scale(y, scale = FALSE)
+  crit_chol <- function(base, c_mat, yy, bz, p0, rho) {
+    a_mat <- base
+    diag(a_mat)[bz] <- diag(a_mat)[bz] + exp(rho)
+    r <- chol(a_mat)
+    b <- backsolve(r, forwardsolve(t(r), c_mat))
+    dpen <- pmax(yy - colSums(b * c_mat), 1e-10 * yy, 1e-300)
+    ((n - p0) * sum(log(dpen)) +
+       n_s * (2 * sum(log(diag(r))) - length(bz) * rho)) / (n_s * n)
+  }
+  base <- crossprod(xc)
+  diag(base) <- diag(base) + 1e-4 * diag(base) / n
+  c_mat <- crossprod(xc, yc)
+  yy <- colSums(yc^2)
+  bz <- 2 + seq_len(q)
+  crit <- mlvl_fixed_crit_eig(base, c_mat, yy, bz = bz, n = n, p0 = 3)
+  expect_true(is.function(crit))
+  for (rho in c(-12, -4, 0, 3, 10)) {
+    # (For small penalties, both lose a few digits in the subtractions.)
+    expect_equal(crit(rho), crit_chol(base, c_mat, yy, bz, 3, rho),
+                 tolerance = 1e-10, info = paste("rho", rho))
+  }
+  # A group column that is nearly a population-level column (S nearly
+  # singular), without a ridge:
+  xc_sing <- xc
+  xc_sing[, bz[1]] <- xc_sing[, 1] + 1e-9 * rnorm(n)
+  base_sing <- crossprod(xc_sing)
+  expect_null(mlvl_fixed_crit_eig(base_sing, crossprod(xc_sing, yc), yy,
+                                  bz = bz, n = n, p0 = 3))
 })
 
 test_that(paste(

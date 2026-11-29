@@ -824,10 +824,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     # model fit, so using `refmodel$y` would induce a dependency between
     # training and test data. Without offsets, the latent linear predictors
     # with offsets are `mu_offs` (the latent projection has the identity
-    # link), so ref_predfun() does not run again. Global option
-    # `projpred.mlvl_proj_ref_new` (now and when `mu_offs` was computed, see
-    # init_refmodel()) turns this off, because then each ref_predfun() call
-    # draws new group-level effects:
+    # link), so ref_predfun() does not run again, except with global option
+    # `projpred.mlvl_proj_ref_new` (see init_refmodel()):
     if (all(refmodel$offset == 0) &&
         identical(refmodel$family$link, "identity") &&
         isFALSE(attr(refmodel, "projpred_mlvl_proj_ref_new")) &&
