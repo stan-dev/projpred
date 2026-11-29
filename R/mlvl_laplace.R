@@ -280,6 +280,15 @@ mlvl_from_merMod <- function(fit, formula, failed) {
   ))
 }
 
+# The population-level model matrix of the `projpred_mlvl` fit `fit` for
+# `newdata`, with the columns of the coefficients of the fit:
+subprd_mlvl_x <- function(fit, newdata) {
+  mfr <- model.frame(fit$terms, newdata, na.action = na.pass,
+                     xlev = fit$xlevels)
+  x <- model.matrix(fit$terms, mfr, contrasts.arg = fit$contrasts)
+  x[, names(fit$coefficients), drop = FALSE]
+}
+
 # Linear predictors of `projpred_mlvl` fits (the draws of one submodel) for
 # `newdata`: X beta_s plus the random intercepts of the existing group levels;
 # for new group levels (and for all levels if global option
@@ -314,14 +323,29 @@ subprd_mlvl <- function(fits, newdata) {
     stop("Currently, projpred requires all variables with group-level effects ",
          "to have disjoint level sets.")
   }
+  # The draws of one submodel usually have the same population-level design
+  # (terms, factor levels, contrasts, coefficient names). Then one model
+  # matrix serves all draws. The terms of each fit have their own environment,
+  # so the comparison leaves it out (the variables come from `newdata`):
+  fit1 <- fits[[1]]
+  trms_noenv <- function(trms) {
+    attr(trms, ".Environment") <- NULL
+    trms
+  }
+  trms1 <- trms_noenv(fit1$terms)
+  same_design <- all(vapply(fits[-1], function(fit) {
+    identical(trms_noenv(fit$terms), trms1) &&
+      identical(fit$xlevels, fit1$xlevels) &&
+      identical(fit$contrasts, fit1$contrasts) &&
+      identical(names(fit$coefficients), names(fit1$coefficients))
+  }, logical(1)))
+  x_shared <- if (same_design) subprd_mlvl_x(fit1, newdata)
+  lv_grps <- lapply(setNames(nm = grps), function(g) as.character(newdata[[g]]))
   prd_list <- lapply(fits, function(fit) {
-    mfr <- model.frame(fit$terms, newdata, na.action = na.pass,
-                       xlev = fit$xlevels)
-    x <- model.matrix(fit$terms, mfr, contrasts.arg = fit$contrasts)
-    eta <- drop(x[, names(fit$coefficients), drop = FALSE] %*%
-                  fit$coefficients)
+    x <- x_shared %||% subprd_mlvl_x(fit, newdata)
+    eta <- drop(x %*% fit$coefficients)
     for (g in names(fit$sd)) {
-      lv <- as.character(newdata[[g]])
+      lv <- lv_grps[[g]] %||% as.character(newdata[[g]])
       b <- fit$ranef[[g]]
       lv_new <- if (pred_new) lvls_new[[g]] else setdiff(lvls_new[[g]], names(b))
       b_lv <- if (pred_new) rep(0, length(lv)) else unname(b[lv])
