@@ -1,0 +1,554 @@
+# Smooth terms with a factor `by` variable (`s(x, by = id)`). The reference
+# models are custom reference models without Stan.
+
+n_sb <- 90L
+idx_sb <- seq_len(n_sb)
+dat_sb <- data.frame(x = (sin(1.7 * idx_sb) + 1) / 2,
+                     z = cos(2.3 * idx_sb),
+                     id = factor(c("a", "b", "c")[idx_sb %% 3 + 1]))
+dat_sb$oid <- factor(dat_sb$id, ordered = TRUE)
+dat_sb$idc <- as.character(dat_sb$id)
+dat_sb$one <- factor(rep("a", n_sb))
+eta_sb <- sin(2 * pi * dat_sb$x) * as.integer(dat_sb$id) + 0.5 * dat_sb$z
+dat_sb$y <- eta_sb + 0.3 * sin(5.1 * idx_sb)
+dat_sb$g <- factor(paste0("g", idx_sb %% 6))
+ndr_sb <- 4L
+eta_draws_sb <- sapply(seq_len(ndr_sb), function(s) {
+  eta_sb + 0.05 * sin(s * idx_sb + s)
+})
+# With group effects (for the GAMM submodels):
+eta_draws_g_sb <- eta_draws_sb +
+  c(-0.4, -0.2, 0, 0.1, 0.2, 0.3)[as.integer(dat_sb$g)]
+dat_new_sb <- data.frame(x = c(0.2, 0.7, 0.4, 0.9), z = c(0, 1, -1, 0.5),
+                         id = factor(c("a", "c", "b", "a"),
+                                     levels = levels(dat_sb$id)),
+                         g = factor(c("g0", "g3", "g5", "g1"),
+                                    levels = levels(dat_sb$g)),
+                         y = 0)
+
+refm_sb <- function(fml, data = dat_sb, eta_draws = eta_draws_sb) {
+  withCallingHandlers(init_refmodel(
+    structure(list(), class = "custom_fit_sb"), data = data, formula = fml,
+    family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      if (!is.null(newdata)) stop("Unexpected `newdata`.")
+      eta_draws
+    },
+    extract_model_data = function(object, newdata, wrhs = NULL, orhs = NULL,
+                                  extract_y = TRUE) {
+      list(y = newdata$y, weights = rep(1, nrow(newdata)),
+           offset = rep(0, nrow(newdata)))
+    },
+    dis = rep(0.3, ncol(eta_draws_sb))
+  ), warning = function(w) {
+    if (grepl("cvrefbuilder", conditionMessage(w))) {
+      invokeRestart("muffleWarning")
+    }
+  })
+}
+
+test_that(paste(
+  "parse_additive_terms() accepts a variable name as argument `by` of s() and",
+  "t2() and fails for other values"
+), {
+  for (st in c("s(x, by = id)", "s(by = id, x)", "s(x, by = id, k = 5)",
+               "s(x, z, by = id)", "s(x, bs = \"cr\", by = id)",
+               "t2(x, z, by = id)", "t2(x, z, by = id, k = c(4, 5))",
+               "s(x, by = `my id`)")) {
+    expect_identical(parse_additive_terms(c("z", st)), st, info = st)
+  }
+  expect_identical(smooth_by("s(x, k = 5, by = id)"), "id")
+  expect_null(smooth_by("s(x, k = 5)"))
+  expect_identical(smooth_args("s(x, z, by = id)"), c("x", "z"))
+  for (st in c("s(x, by = factor(g))", "s(x, by = 1)", "s(x, by = \"id\")",
+               "s(x, by = g:h)")) {
+    expect_error(parse_additive_terms(st),
+                 "argument `by` must be the name of a factor variable",
+                 fixed = TRUE, info = st)
+  }
+  for (st in c("s(x, by = x)", "t2(x, z, by = z)", "s(`my x`, by = `my x`)")) {
+    expect_error(parse_additive_terms(st),
+                 "the `by` variable must not be a predictor of the term",
+                 fixed = TRUE, info = st)
+  }
+})
+
+test_that(paste(
+  "parse_additive_terms() fails for a smooth term with a `by` variable next to",
+  "the smooth term of the same predictors with the same or without `by`"
+), {
+  expect_error(parse_additive_terms(c("s(x)", "s(x, by = id)")),
+               paste("The smooth terms `s(x)`, `s(x, by = id)` have the same",
+                     "predictors, with and without argument `by`."),
+               fixed = TRUE)
+  expect_error(parse_additive_terms(c("t2(x, z, by = id)", "t2(x, z, k = 4)")),
+               "with and without argument `by`", fixed = TRUE)
+  expect_error(parse_additive_terms(c("s(x, by = id)", "s(x, by = id, k = 5)")),
+               "have the same predictors. Smooth terms that differ only",
+               fixed = TRUE)
+  # Not the same term for mgcv:
+  for (sts in list(c("s(x, by = id)", "s(x, by = g)"),
+                   c("s(x, by = id)", "s(z)"),
+                   c("s(x, by = id)", "t2(x)"))) {
+    expect_identical(parse_additive_terms(sts), sts,
+                     info = paste(sts, collapse = " + "))
+  }
+})
+
+test_that(paste(
+  "split_formula() gives the factor of a `by` variable as a search term and",
+  "together with the smooth term"
+), {
+  for (fml in list(y ~ x + id + s(x, by = id) + z, y ~ s(x, by = id) + z)) {
+    expect_setequal(split_formula(fml),
+                    c("1", "id", "id + s(x, by = id)", "x", "z"))
+  }
+  expect_setequal(split_formula(y ~ t2(x, z, by = id, k = 4)),
+                  c("1", "id", "id + t2(x, z, by = id, k = 4)", "x", "z"))
+  expect_identical(split_additive_term("s(x)"), "s(x)")
+  expect_identical(split_additive_term("s(x, by = id)"),
+                   c("id", "id + s(x, by = id)"))
+  # The table of possible predictor terms of project() has the smooth term
+  # alone:
+  expect_identical(
+    split_additive_term("s(x, by = id)", add_lower_terms = FALSE),
+    c("id", "s(x, by = id)")
+  )
+  expect_setequal(split_formula(y ~ s(x, by = id) + z, add_lower_terms = FALSE),
+                  c("1", "id", "s(x, by = id)", "x", "z"))
+  # The linear term of the predictor is covered by the smooth term (together
+  # with the main effect of the factor):
+  expect_identical(smooth_covered_terms(y ~ x + id + s(x, by = id)), "x")
+})
+
+test_that(paste(
+  "select_possible_terms_size() adds a smooth term with a `by` variable only",
+  "after the linear terms of its predictors, together with the factor"
+), {
+  st <- split_formula(y ~ x + id + s(x, by = id) + z)
+  expect_setequal(select_possible_terms_size("1", st, size = 2),
+                  c("id", "x", "z"))
+  # The smooth term needs `x` first:
+  expect_null(select_possible_terms_size("1", st, size = 3))
+  expect_setequal(select_possible_terms_size(c("1", "id"), st, size = 3),
+                  c("x", "z"))
+  # After `x`, the smooth term comes with the factor (two terms):
+  expect_identical(select_possible_terms_size(c("1", "x"), st, size = 4),
+                   "id + s(x, by = id)")
+  expect_setequal(select_possible_terms_size(c("1", "x", "id"), st, size = 4),
+                  c("s(x, by = id)", "z"))
+})
+
+test_that(paste(
+  "init_refmodel() requires an unordered factor with at least two levels as",
+  "the `by` variable"
+), {
+  expect_no_error(check_smooth_by_data("s(x, by = id)", dat_sb))
+  expect_no_error(check_smooth_by_data(c("s(x)", "s(z)"), dat_sb))
+  expect_error(refm_sb(y ~ s(x, by = oid)),
+               "must be an unordered factor (ordered factors are not",
+               fixed = TRUE)
+  # A character variable becomes a factor (as in brms, which keeps the
+  # character column in its data):
+  refm_c <- refm_sb(y ~ s(x, by = idc))
+  expect_identical(refm_c$fetch_data()$idc, factor(dat_sb$idc))
+  dat_l <- dat_sb
+  dat_l$idl <- dat_sb$x > 0.5
+  expect_error(refm_sb(y ~ s(x, by = idl), data = dat_l),
+               "(convert it with factor() in the data)", fixed = TRUE)
+  expect_error(refm_sb(y ~ s(x, by = z)),
+               "(a numeric `by` variable is not supported)", fixed = TRUE)
+  expect_error(refm_sb(y ~ s(x, by = one)),
+               "must have at least two levels in the data", fixed = TRUE)
+  expect_error(check_smooth_by_data("s(x, by = nope)", dat_sb),
+               "is not a column of the data", fixed = TRUE)
+  expect_error(refm_sb(y ~ s(x) + s(x, by = id)),
+               "with and without argument `by`", fixed = TRUE)
+  expect_s3_class(refm_sb(y ~ id + s(x, by = id) + z), "refmodel")
+  expect_s3_class(refm_sb(y ~ s(x, by = id) + z), "refmodel")
+})
+
+# The predictor terms and the linear predictors for `dat_new_sb` (one row per
+# projected draw) of the projection `prj`:
+trms_sb <- c("id", "s(x, by = id)", "z")
+lp_new_sb <- function(prj) {
+  lp <- proj_linpred(prj, newdata = dat_new_sb, transform = FALSE,
+                     integrated = FALSE)$pred
+  matrix(lp, nrow(lp))
+}
+
+test_that(paste(
+  "project() gives mgcv::gam() fits with one smooth for each level of the",
+  "`by` variable, also without the factor in the reference model formula"
+), {
+  # The mgcv::gam() fits, not the fits on the fixed basis:
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  fml_gam <- y ~ id + s(x, by = id) + z
+  for (fml in list(y ~ x + id + s(x, by = id) + z, y ~ s(x, by = id) + z)) {
+    info_fml <- paste(deparse(fml), collapse = "")
+    refm <- refm_sb(fml)
+    prj <- expect_no_warning(
+      project(refm, predictor_terms = trms_sb, ndraws = ndr_sb,
+              verbose = FALSE)
+    )
+    expect_length(prj$outdmin, ndr_sb)
+    for (s in seq_len(ndr_sb)) {
+      fit_s <- prj$outdmin[[s]]
+      info <- paste(info_fml, "draw", s)
+      expect_s3_class(fit_s, "gam")
+      expect_identical(vapply(fit_s$smooth, "[[", character(1), "label"),
+                       paste0("s(x):id", c("a", "b", "c")), info = info)
+      # The same fit as from mgcv::gam() for the response of the draw:
+      dat_s <- dat_sb
+      dat_s$y_s <- as.vector(fit_s$y)
+      fit_ref <- mgcv::gam(update(fml_gam, y_s ~ .), data = dat_s)
+      expect_equal(unname(coef(fit_s)), unname(coef(fit_ref)),
+                   tolerance = 1e-6, info = info)
+      expect_identical(names(coef(fit_s)), names(coef(fit_ref)), info = info)
+    }
+    lp_ref <- t(vapply(prj$outdmin, function(fit_s) {
+      as.vector(predict(fit_s, newdata = dat_new_sb))
+    }, numeric(nrow(dat_new_sb))))
+    expect_equal(lp_new_sb(prj), lp_ref, tolerance = 1e-10, info = info_fml)
+  }
+})
+
+test_that(paste(
+  "the shared setup of mgcv::gam() for all draws takes smooth terms with a",
+  "`by` variable"
+), {
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+  coefs_of <- function(prj) do.call(cbind, lapply(prj$outdmin, coef))
+  opts_old <- options(projpred.gam_shared = TRUE,
+                      projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  # The shared fits must not fall back to draw-wise fits:
+  prj_shared <- with_mocked_bindings(
+    project(refm, predictor_terms = trms_sb, ndraws = ndr_sb,
+            verbose = FALSE),
+    fit_gam_callback = function(...) stop("draw-wise fallback")
+  )
+  options(projpred.gam_shared = FALSE)
+  prj_drawwise <- project(refm, predictor_terms = trms_sb, ndraws = ndr_sb,
+                          verbose = FALSE)
+  # 1 intercept, 2 for `id`, 1 for `z` and 3 times 9 for the smooths:
+  expect_identical(dim(coefs_of(prj_shared)), c(31L, ndr_sb))
+  expect_equal(coefs_of(prj_shared), coefs_of(prj_drawwise), tolerance = 1e-8)
+})
+
+test_that("GAMM submodels take smooth terms with a `by` variable", {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(y ~ id + s(x, by = id) + z + (1 | g),
+                  eta_draws = eta_draws_g_sb)
+  # The known warnings of the multilevel projections and of lme4:
+  prj <- withCallingHandlers(
+    project(refm, predictor_terms = c(trms_sb, "(1 | g)"), ndraws = ndr_sb,
+            verbose = FALSE),
+    warning = function(w) {
+      if (grepl(paste("issue #323|can be near zero|might not have converged",
+                      "failed to converge", sep = "|"),
+                conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
+  for (s in seq_len(ndr_sb)) {
+    fit_s <- prj$outdmin[[s]]
+    expect_s3_class(fit_s, "gamm4")
+    expect_identical(vapply(fit_s$gam$smooth, "[[", character(1), "label"),
+                     paste0("s(x):id", c("a", "b", "c")),
+                     info = paste("draw", s))
+  }
+  lp_ref <- t(vapply(prj$outdmin, function(fit_s) {
+    as.vector(predict(fit_s$gam, newdata = dat_new_sb)) +
+      lme4::ranef(fit_s$mer)$g[as.character(dat_new_sb$g), 1]
+  }, numeric(nrow(dat_new_sb))))
+  expect_equal(lp_new_sb(prj), lp_ref, tolerance = 1e-10)
+})
+
+test_that(paste(
+  "the mgcv::gam() fits recode a level of the `by` variable that only the",
+  "observation with weight 0 has"
+), {
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  dat_l <- dat_sb
+  dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
+  dat_l$id[1] <- "d"
+  dat_l$id <- droplevels(dat_l$id)
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z, data = dat_l)
+  refm$wobs[1] <- 0
+  submodl <- proj_to_submodl(
+    predictor_terms = c("x", "id", "s(x, by = id)", "z"),
+    p_ref = get_refdist(refm, ndraws = 2), refmodel = refm, verbose = FALSE
+  )
+  expect_s3_class(submodl$outdmin[[1]], "gam")
+  expect_identical(attr(submodl$outdmin, "projpred_lost_lvls"),
+                   list(id = list(lost = "d", ref = "a")))
+  dat_ref <- dat_l
+  dat_ref$id[1] <- "a"
+  expect_equal(refm$mu_fun(submodl$outdmin, obs = 1),
+               refm$mu_fun(submodl$outdmin, newdata = dat_ref[1, ]))
+})
+
+test_that(paste(
+  "varsel() and cv_varsel() rank a smooth term with a `by` variable after the",
+  "linear term of its predictor and with or after the factor"
+), {
+  opts_keep <- options("projpred.smooth_fixed_basis", "projpred.full_size_ref")
+  on.exit(options(opts_keep), add = TRUE)
+  for (fixed in c(TRUE, FALSE)) {
+    # (The submodel with all terms is a projection, so that its fits exist.)
+    opts_old <- options(projpred.smooth_fixed_basis = fixed,
+                        projpred.full_size_ref = FALSE)
+    info <- paste("projpred.smooth_fixed_basis:", fixed)
+    refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+    vs <- varsel(refm, nclusters = 2, nclusters_pred = 2, seed = 1,
+                 verbose = FALSE)
+    rk <- ranking(vs)$fulldata
+    expect_setequal(rk, c("x", "id", "s(x, by = id)", "z"))
+    expect_lt(match("x", rk), match("s(x, by = id)", rk))
+    expect_lt(match("id", rk), match("s(x, by = id)", rk))
+    # The submodel with the smooth term has the smooths of the levels:
+    fits <- vs$search_path$outdmins[[match("s(x, by = id)", rk) + 1]]
+    expect_s3_class(fits[[1]], if (fixed) "subfit_smooth" else "gam")
+    sms <- if (fixed) fits[[1]]$design$smooths else fits[[1]]$smooth
+    expect_identical(vapply(sms, "[[", character(1), "label"),
+                     paste0("s(x):id", c("a", "b", "c")), info = info)
+    cvvs <- suppressWarnings(cv_varsel(
+      refm, cv_method = "LOO", validate_search = TRUE, nloo = 3,
+      nclusters = 2, nclusters_pred = 2, seed = 1, verbose = FALSE
+    ))
+    expect_identical(ranking(cvvs)$fulldata, rk, info = info)
+    rk_fw <- ranking(cvvs)$foldwise
+    rk_fw <- rk_fw[rowSums(is.na(rk_fw)) == 0, , drop = FALSE]
+    expect_true(all(apply(rk_fw, 1, function(rk_k) {
+      match("x", rk_k) < match("s(x, by = id)", rk_k) &&
+        match("id", rk_k) < match("s(x, by = id)", rk_k)
+    })), info = info)
+    options(opts_old)
+  }
+})
+
+test_that(paste(
+  "project() drops the linear term of the predictor of a smooth term with a",
+  "`by` variable"
+), {
+  # (setup.R turns the message off.)
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE,
+                      projpred.mssg_smooth_linear = TRUE)
+  on.exit(options(opts_old), add = TRUE)
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+  # (`x` is in the span of the intercept and the smooths of the levels, also
+  # without the factor `id`.)
+  for (trms in list(c("x", trms_sb), c("x", "s(x, by = id)"))) {
+    info <- paste(trms, collapse = " + ")
+    expect_message(
+      prj <- project(refm, predictor_terms = trms, ndraws = 2,
+                     verbose = FALSE),
+      "The projection drops the linear term(s) `x`", fixed = TRUE
+    )
+    expect_false("x" %in% names(coef(prj$outdmin[[1]])), info = info)
+  }
+})
+
+# Penalized weighted least squares of one draw `y` on the model matrix `x`
+# (with intercept column) with the penalty `pen` (for the columns without the
+# intercept) and the ridge of glm_ridge(), solved directly (as in
+# test_smooth_fit.R).
+pls_direct_sb <- function(x, y, w, pen, regul = 1e-4) {
+  x_noi <- x[, -1, drop = FALSE]
+  xc <- sweep(x_noi, 2, colSums(x_noi * w) / sum(w))
+  sd2 <- nrow(x) / (nrow(x) - 1) * colSums(xc^2 * w) / sum(w)
+  a <- crossprod(x, x * w)
+  a[-1, -1] <- a[-1, -1] + pen + diag(regul * sd2, length(sd2))
+  drop(solve(a, crossprod(x, y * w)))
+}
+
+test_that(paste(
+  "divmin() fits submodels with a smooth term with a `by` variable on the",
+  "fixed basis, with one smoothing parameter for each level"
+), {
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+  for (weighted in c(FALSE, TRUE)) {
+    info <- paste("weighted:", weighted)
+    if (weighted) {
+      set.seed(9203)
+      refm$wobs <- runif(length(refm$wobs), 0.5, 2)
+    }
+    p_ref <- get_refdist(refm, ndraws = 3)
+    prj <- proj_to_submodl(predictor_terms = c("1", trms_sb), p_ref = p_ref,
+                           refmodel = refm, verbose = FALSE)
+    fits <- prj$outdmin
+    for (fit in fits) {
+      expect_s3_class(fit, "subfit_smooth")
+    }
+    des <- fits[[1]]$design
+    expect_identical(vapply(des$smooths, "[[", character(1), "label"),
+                     paste0("s(x):id", c("a", "b", "c")), info = info)
+    expect_length(fits[[1]]$sp, 3)
+    expect_identical(fits[[2]]$sp, fits[[1]]$sp)
+    # The coefficient names of mgcv::gam():
+    fit_gam <- mgcv::gam(y ~ id + s(x, by = id) + z, data = dat_sb)
+    expect_identical(names(coef(fits[[1]])), names(coef(fit_gam)))
+    # The coefficients solve the penalized least-squares problem of each draw:
+    x <- smooth_design_x(des, dat_sb)
+    pen <- matrix(0, ncol(x) - 1, ncol(x) - 1)
+    for (j in seq_along(des$smooths)) {
+      idx <- des$idxs[[j]] - 1L
+      pen[idx, idx] <- fits[[1]]$sp[j] * des$smooths[[j]]$S[[1]]
+    }
+    for (s in seq_along(fits)) {
+      expect_equal(unname(coef(fits[[s]])),
+                   unname(pls_direct_sb(x, p_ref$mu[, s], refm$wobs, pen)),
+                   tolerance = 1e-6, info = info)
+    }
+    expect_equal(subprd(fits, dat_new_sb),
+                 do.call(cbind, lapply(fits, predict, newdata = dat_new_sb)),
+                 tolerance = 1e-10)
+  }
+})
+
+test_that(paste(
+  "the fits on the fixed basis predict `NA` for a missing value or a level of",
+  "the `by` variable that the fit does not know"
+), {
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+  # Without the factor `id` in the submodel (else model.frame() stops for the
+  # new level):
+  submodl <- proj_to_submodl(
+    predictor_terms = c("1", "s(x, by = id)", "z"),
+    p_ref = get_refdist(refm, ndraws = 2), refmodel = refm, verbose = FALSE
+  )
+  fit <- submodl$outdmin[[1]]
+  expect_s3_class(fit, "subfit_smooth")
+  nd <- dat_new_sb[1:3, ]
+  nd$id <- factor(c("a", "d", NA), levels = c("a", "b", "c", "d"))
+  prd <- unname(drop(predict(fit, newdata = nd)))
+  expect_true(is.finite(prd[1]))
+  expect_identical(is.na(prd[2:3]), c(TRUE, TRUE))
+  expect_equal(prd[1], unname(drop(predict(fit, newdata = dat_new_sb[1, ]))))
+  nd$id <- NULL
+  expect_error(predict(fit, newdata = nd),
+               "is not a column of `newdata`", fixed = TRUE)
+})
+
+test_that(paste(
+  "the fits on the fixed basis recode a level of the `by` variable that only",
+  "the observation with weight 0 has"
+), {
+  dat_l <- dat_sb
+  dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
+  dat_l$id[1] <- "d"
+  dat_l$id <- droplevels(dat_l$id)
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z, data = dat_l)
+  refm$wobs[1] <- 0
+  submodl <- proj_to_submodl(
+    predictor_terms = c("x", "id", "s(x, by = id)", "z"),
+    p_ref = get_refdist(refm, ndraws = 2), refmodel = refm, verbose = FALSE
+  )
+  fit <- submodl$outdmin[[1]]
+  expect_s3_class(fit, "subfit_smooth")
+  # One smooth for each of the levels a, b and c:
+  expect_length(fit$design$smooths, 3)
+  expect_identical(attr(submodl$outdmin, "projpred_lost_lvls"),
+                   list(id = list(lost = "d", ref = "a")))
+  dat_ref <- dat_l
+  dat_ref$id[1] <- "a"
+  expect_equal(refm$mu_fun(submodl$outdmin, obs = 1),
+               refm$mu_fun(submodl$outdmin, newdata = dat_ref[1, ]))
+  # The response of the observation with weight 0 does not change the fit:
+  p_ref <- get_refdist(refm, ndraws = 2)
+  p_ref2 <- p_ref
+  p_ref2$mu[1, ] <- p_ref2$mu[1, ] + 5
+  trms <- c("x", "id", "s(x, by = id)", "z")
+  fit1 <- proj_to_submodl(predictor_terms = trms, p_ref = p_ref,
+                          refmodel = refm, verbose = FALSE)$outdmin
+  fit2 <- proj_to_submodl(predictor_terms = trms, p_ref = p_ref2,
+                          refmodel = refm, verbose = FALSE)$outdmin
+  expect_equal(coef(fit1[[1]]), coef(fit2[[1]]), tolerance = 1e-10)
+})
+
+test_that(paste(
+  "the fits on the fixed basis take a character `by` variable in `newdata`",
+  "and other orders of its levels, and drop unused levels of the data"
+), {
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z)
+  submodl <- proj_to_submodl(
+    predictor_terms = c("1", trms_sb), p_ref = get_refdist(refm, ndraws = 2),
+    refmodel = refm, verbose = FALSE
+  )
+  fits <- submodl$outdmin
+  prd_ref <- subprd(fits, dat_new_sb)
+  nd_chr <- dat_new_sb
+  nd_chr$id <- as.character(nd_chr$id)
+  expect_equal(subprd(fits, nd_chr), prd_ref, tolerance = 1e-12)
+  nd_rev <- dat_new_sb
+  nd_rev$id <- factor(as.character(nd_rev$id), levels = c("c", "b", "a"))
+  expect_equal(subprd(fits, nd_rev), prd_ref, tolerance = 1e-12)
+
+  # An unused level of the factor in the data (for example in a K-fold
+  # training set) does not turn the fixed basis off:
+  dat_u <- dat_sb
+  dat_u$id <- factor(as.character(dat_u$id), levels = c("a", "b", "c", "d"))
+  refm_u <- refm_sb(y ~ x + id + s(x, by = id) + z, data = dat_u)
+  fits_u <- proj_to_submodl(
+    predictor_terms = c("1", trms_sb), p_ref = get_refdist(refm_u, ndraws = 2),
+    refmodel = refm_u, verbose = FALSE
+  )$outdmin
+  expect_s3_class(fits_u[[1]], "subfit_smooth")
+  expect_length(fits_u[[1]]$design$smooths, 3)
+  expect_equal(subprd(fits_u, dat_new_sb), prd_ref, tolerance = 1e-8)
+})
+
+test_that(paste(
+  "a `by` variable with a non-syntactic name gives search terms that parse,",
+  "also with the fixed basis of the search"
+), {
+  # (Only the search terms: the draw-wise projections of projpred do not
+  # support non-syntactic variable names in general.)
+  dat_bt <- dat_sb
+  names(dat_bt)[names(dat_bt) == "id"] <- "my id"
+  fml <- y ~ x + `my id` + s(x, by = `my id`) + z
+  st <- split_formula(fml)
+  expect_setequal(st, c("1", "`my id`", "`my id` + s(x, by = `my id`)", "x",
+                        "z"))
+  for (trm in st) {
+    expect_no_error(make_formula(trm))
+  }
+  refm <- refm_sb(fml, data = dat_bt)
+  sb <- smooth_search_basis(refm, st)
+  expect_false(is.null(sb))
+  st_sb <- sb$search_terms[st == "`my id` + s(x, by = `my id`)"]
+  expect_identical(st_sb, "x + `my id` + projpred_smooth_basis_1")
+  expect_no_error(make_formula(st_sb))
+  expect_identical(unname(sb$map), "s(x, by = `my id`)")
+})
+
+test_that(paste(
+  "cv_varsel() with LOO CV and validated search handles a level of the `by`",
+  "variable that only one observation has"
+), {
+  dat_l <- dat_sb[1:45, ]
+  dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
+  dat_l$id[1] <- "d"
+  eta_l <- eta_draws_sb[1:45, ]
+  refm <- refm_sb(y ~ x + id + s(x, by = id) + z, data = dat_l,
+                  eta_draws = eta_l)
+  for (fixed in c(TRUE, FALSE)) {
+    opts_old <- options(projpred.smooth_fixed_basis = fixed)
+    cvvs <- suppressWarnings(cv_varsel(
+      refm, cv_method = "LOO", validate_search = TRUE, nclusters = 2,
+      nclusters_pred = 2, seed = 1, verbose = FALSE
+    ))
+    options(opts_old)
+    info <- paste("projpred.smooth_fixed_basis:", fixed)
+    rk_fw <- ranking(cvvs)$foldwise
+    expect_identical(nrow(rk_fw), 45L, info = info)
+    expect_setequal(rk_fw[1, ], c("x", "id", "s(x, by = id)", "z"))
+    expect_true(all(is.finite(
+      performances(cvvs, deltas = FALSE)$submodels$elpd
+    )), info = info)
+  }
+})

@@ -6,7 +6,9 @@
 # all projected draws at once with divmin_smooth(). The basis of each smooth
 # term comes from mgcv::smoothCon(absorb.cons = TRUE, modCon = 3) for the data
 # of the reference model, including rows with weight 0, so the basis is the
-# same in all submodels and in all folds of a LOO CV. The fit of draw s solves
+# same in all submodels and in all folds of a LOO CV (except a fold whose
+# left-out row has the only row of a level of a factor `by` variable: the
+# basis of that fold has no smooth for this level). The fit of draw s solves
 # the weighted penalized least-squares problem
 #   min_b ||W^(1/2) (y_s - 1 a - X b)||^2 + b' (R + sum_k sp_k S_k) b,
 # where X holds the centered columns of the parametric terms and the smooth
@@ -44,7 +46,8 @@ smooth_fit_ok <- function(dot_args) {
 # parametric part (with the factor levels and contrasts of `data`) and the
 # smooth objects of mgcv::smoothCon() (without their model matrices). Returns
 # `NULL` if a term is not covered (group-level or offset terms, a smooth term
-# that mgcv::smoothCon() cannot build as one smooth).
+# that mgcv::smoothCon() cannot build as one smooth or, with a factor `by`
+# variable, as one smooth for each level).
 smooth_design <- function(formula, data) {
   trms <- extract_terms_response(formula)
   if (length(trms$group_terms) > 0 || length(trms$offset_terms) > 0 ||
@@ -70,6 +73,16 @@ smooth_design <- function(formula, data) {
   # of the training data (attribute "predvars", for example of scale() or
   # poly()):
   tt_pred <- attr(mf, "terms")
+  # One smooth for each term, or (for a factor `by` variable) one smooth for
+  # each level of the factor, each with its own penalties. A level without
+  # rows would give a smooth with columns of 0, so unused levels are dropped
+  # (a new level gives `NA` predictions, see smooth_design_x()):
+  for (by in unique(unlist(lapply(trms$additive_terms, smooth_by)))) {
+    by <- unquote_names(by)
+    if (is.factor(data[[by]])) {
+      data[[by]] <- droplevels(data[[by]])
+    }
+  }
   smooths <- lapply(trms$additive_terms, function(lab) {
     spec <- eval(str2lang(lab), list(s = mgcv::s, t2 = mgcv::t2), baseenv())
     # With `modCon = 3` (as in brms), mgcv::PredictMat() gives the same basis
@@ -77,15 +90,19 @@ smooth_design <- function(formula, data) {
     sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE,
                                    modCon = 3),
                    error = function(e) NULL)
-    if (length(sm) != 1 || !is.matrix(sm[[1]]$X) ||
-        nrow(sm[[1]]$X) != nrow(data) || !all(is.finite(sm[[1]]$X))) {
+    n_sm <- if (is.null(smooth_by(lab))) 1L else nlevels(data[[spec$by]])
+    if (length(sm) != n_sm || !all(vapply(sm, function(sm_j) {
+      is.matrix(sm_j$X) && nrow(sm_j$X) == nrow(data) &&
+        all(is.finite(sm_j$X))
+    }, logical(1)))) {
       return(NULL)
     }
-    sm[[1]]
+    sm
   })
   if (any(vapply(smooths, is.null, logical(1)))) {
     return(NULL)
   }
+  smooths <- unlist(smooths, recursive = FALSE)
   x_sm <- lapply(smooths, `[[`, "X")
   # Positions of the smooth coefficients (after the parametric ones):
   ends <- ncol(x_par) + cumsum(vapply(x_sm, ncol, integer(1)))
@@ -119,9 +136,29 @@ smooth_design_x <- function(des, newdata) {
     stop("Internal error: the model matrix of the submodel has other rows ",
          "than the data. Please notify the package maintainer.")
   }
+  # The levels of the factor `by` variables (one smooth for each level):
+  by_lvls <- list()
+  for (sm in des$smooths) {
+    if (!identical(sm$by, "NA") && !is.null(sm$by.level)) {
+      by_lvls[[sm$by]] <- c(by_lvls[[sm$by]], sm$by.level)
+    }
+  }
   x_sm <- Map(function(sm, idx) {
     x_j <- matrix(NA_real_, nrow(newdata), length(idx))
     ok <- stats::complete.cases(newdata[sm$term])
+    # A level of the `by` variable that the fit does not know gives `NA` (as
+    # predict.gam(), which warns):
+    if (!is.null(by_lvls[[sm$by]])) {
+      if (is.null(newdata[[sm$by]])) {
+        stop("Variable `", sm$by, "` (the `by` variable of a smooth term) ",
+             "is not a column of `newdata`.")
+      }
+      ok <- ok & as.character(newdata[[sm$by]]) %in% by_lvls[[sm$by]]
+      # mgcv::PredictMat() needs a factor (a character column, as from
+      # predict.gam(), is converted):
+      newdata[[sm$by]] <- factor(as.character(newdata[[sm$by]]),
+                                 levels = by_lvls[[sm$by]])
+    }
     if (any(ok)) {
       x_j[ok, ] <- mgcv::PredictMat(sm, data = newdata[ok, , drop = FALSE])
     }
@@ -151,8 +188,8 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE) {
   # observation): as in the fits of mgcv::gam() (see data_without_weight0()),
   # these rows get a level of the other rows, and the predictions recode the
   # lost levels (see recode_lost_levels()). The rows stay in the data, so that
-  # the smooth bases are those of all rows (a factor inside a smooth term,
-  # which projpred does not accept, would lose a basis column).
+  # the smooth bases are those of all rows. A recoded row of a factor `by`
+  # variable goes into the smooth of its new level.
   lost_lvls <- NULL
   if (any(w == 0)) {
     lost_lvls <- lost_levels(data, keep = w != 0, formula = formulas[[1]])

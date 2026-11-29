@@ -16,6 +16,8 @@ eta_sb <- sin(2 * pi * dat_sb$x) + dat_sb$z * dat_sb$w + 0.5 * dat_sb$v
 dat_sb$y <- eta_sb + 0.3 * sin(5.1 * idx_sb)
 dat_sb$yb <- round(dat_sb$tr * plogis(eta_sb))
 dat_sb$g <- factor(paste0("g", idx_sb %% 6))
+# A factor for the smooth terms with a `by` variable:
+dat_sb$id <- factor(c("a", "b", "c")[idx_sb %% 3 + 1])
 ndr_sb <- 25L
 eta_draws_sb <- sapply(seq_len(ndr_sb), function(s) {
   eta_sb + 0.05 * sin(s * idx_sb + s)
@@ -715,4 +717,70 @@ test_that(paste(
 test_that("brms_rename() renames as brms does", {
   expect_identical(brms_rename(c("s(x)", "t2(x,z)", "s(x.1)", "I(x^2)")),
                    c("sx", "t2xz", "sx.1", "IxE2"))
+})
+
+# The formula, the predictor terms and the levels of the tests of smooth terms
+# with a factor `by` variable:
+fml_by_sb <- y ~ id + s(x, by = id) + v
+trms_by_sb <- c("id", "s(x, by = id)", "v")
+lvls_by_sb <- c("a", "b", "c")
+
+test_that(paste(
+  "as.matrix.projection() gives smooth terms with a factor `by` variable in",
+  "the brms basis, one smooth for each level"
+), {
+  skip_if_not_installed("brms")
+  mm <- model.matrix(~ id + v, dat_sb)
+  fit <- brmsfit_sb(fml_by_sb)
+  X_sm <- brms_basis_sb(fit)
+  X_par <- cbind(b_Intercept = 1, b_idb = mm[, "idb"], b_idc = mm[, "idc"],
+                 b_v = dat_sb$v)
+  sd_nms <- paste0("sds_sx:id", lvls_by_sb, "_1")
+  blocks <- brms_blocks_sb(X_sm)
+  expect_setequal(names(blocks), sd_nms)
+  for (fixed in c(FALSE, TRUE)) {
+    info <- paste("brms, fixed basis:", fixed)
+    prj <- prj_sb(fit, fml_by_sb, trms_by_sb, ndraws = ndr_sb,
+                  fixed_basis = fixed)
+    expect_s3_class(prj$outdmin[[1]], if (fixed) "subfit_smooth" else "gam")
+    expect_warning(m <- as.matrix(prj), NA)
+    expect_setequal(colnames(m), c(colnames(X_par), colnames(X_sm), sd_nms,
+                                   "sigma"))
+    expect_lp_rebuilt(m, prj, X_par, X_sm, info = info)
+    if (fixed) {
+      expect_sds_coef(m, blocks, info = info)
+    } else {
+      expect_sds_reproduce_fit(m, prj, X_par, X_sm, blocks, info = info)
+    }
+  }
+})
+
+test_that(paste(
+  "as.matrix.projection() gives smooth terms with a factor `by` variable in",
+  "the rstanarm basis, one smooth for each level"
+), {
+  fit_r <- stanreg_sb(fml_by_sb)
+  X_r <- fit_r$x
+  par_r <- c("(Intercept)", "idb", "idc", "v")
+  blocks_r <- stanreg_blocks_sb(fit_r)
+  for (fixed in c(FALSE, TRUE)) {
+    info <- paste("rstanarm, fixed basis:", fixed)
+    prj_r <- prj_sb(fit_r, fml_by_sb, trms_by_sb, ndraws = ndr_sb,
+                    fixed_basis = fixed)
+    expect_s3_class(prj_r$outdmin[[1]],
+                    if (fixed) "subfit_smooth" else "gam")
+    expect_warning(m_r <- as.matrix(prj_r), NA)
+    expect_true(all(setdiff(colnames(X_r), par_r) %in% colnames(m_r)),
+                info = info)
+    expect_true(all(paste0("smooth_sd[s(x):id", lvls_by_sb, "1]") %in%
+                      colnames(m_r)), info = info)
+    expect_lp_rebuilt(m_r, prj_r, X_r[, par_r],
+                      X_r[, setdiff(colnames(X_r), par_r)], info = info)
+    if (fixed) {
+      # All blocks get an SD column, also the null spaces:
+      expect_setequal(intersect(names(blocks_r), colnames(m_r)),
+                      names(blocks_r))
+      expect_sds_coef(m_r, blocks_r, info = info)
+    }
+  }
 })

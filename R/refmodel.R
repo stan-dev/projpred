@@ -182,7 +182,15 @@
 #' higher-order joint effects, e.g., of three predictors). A value of `k` below
 #' the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
 #' error, and so do two smooth terms of the same predictors that differ only in
-#' `k` or `bs`. Note
+#' `k` or `bs`. A smooth term can also have the argument `by` with the name of
+#' an unordered factor with at least two levels, for example `s(x, by = id)`
+#' (one smooth for each level of `id`). The search adds such a term together
+#' with the main effect of the factor (here `id + s(x, by = id)`), and the main
+#' effect is also a search term of its own. A smooth term with `by` and a
+#' smooth term of the same predictors without `by` (for example `s(x)` and
+#' `s(x, by = id)`) are not allowed in one formula. A character `by` variable
+#' becomes a factor. Numeric and ordered-factor `by` variables are not
+#' supported. Note
 #' that all smooth terms need to be included in `formula` (there is no `random`
 #' argument as in [rstanarm::stan_gamm4()], for example).
 #'
@@ -1368,6 +1376,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- update(formula, paste(response_name[1], "~ ."))
   add_trms <- fml_extractions$additive_terms
   grp_trms <- fml_extractions$group_terms
+  data <- check_smooth_by_data(add_trms, data)
   if (length(add_trms) > 0) {
     if (family$for_augdat) {
       stop("Currently, the augmented-data projection may not be combined with ",

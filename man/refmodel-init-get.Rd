@@ -253,7 +253,15 @@ smoothing the joint effect of two predictors \code{x} and \code{z}, \code{s(x, z
 higher-order joint effects, e.g., of three predictors). A value of \code{k} below
 the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
 error, and so do two smooth terms of the same predictors that differ only in
-\code{k} or \code{bs}. Note
+\code{k} or \code{bs}. A smooth term can also have the argument \code{by} with the name of
+an unordered factor with at least two levels, for example \code{s(x, by = id)}
+(one smooth for each level of \code{id}). The search adds such a term together
+with the main effect of the factor (here \code{id + s(x, by = id)}), and the main
+effect is also a search term of its own. A smooth term with \code{by} and a
+smooth term of the same predictors without \code{by} (for example \code{s(x)} and
+\code{s(x, by = id)}) are not allowed in one formula. A character \code{by} variable
+becomes a factor. Numeric and ordered-factor \code{by} variables are not
+supported. Note
 that all smooth terms need to be included in \code{formula} (there is no \code{random}
 argument as in \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}, for example).
 }

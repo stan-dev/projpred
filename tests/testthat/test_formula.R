@@ -707,19 +707,21 @@ test_that(paste(
     }
   }
   # Other arguments:
-  for (arg in c("by = g", "id = 1", "sp = 1", "fx = TRUE", "m = 2",
+  for (arg in c("id = 1", "sp = 1", "fx = TRUE", "m = 2",
                 "xt = NULL", "pc = 0", "d = 1", "x = x1")) {
     arg_nm <- sub(" =.*$", "", arg)
     expect_parse_error(
       c(paste0("s(x, ", arg, ")"), paste0("t2(", arg, ", x, z)")),
-      paste0("only the arguments `k` and `bs` are allowed apart from the ",
-             "predictors. The term `")
+      paste0("only the arguments `k`, `bs` and `by` are allowed apart from ",
+             "the predictors. The term `")
     )
     expect_parse_error(paste0("s(x, k = 5, ", arg, ")"),
                        paste0("has the argument(s) `", arg_nm, "`."))
   }
-  expect_error(extract_terms_response(y ~ x + g + s(by = g, x)),
-               "has the argument(s) `by`", fixed = TRUE)
+  expect_identical(
+    extract_terms_response(y ~ x + g + s(by = g, x))$additive_terms,
+    "s(by = g, x)"
+  )
   # A smooth term inside another call, and a named argument in a predictor:
   expect_parse_error(c("log(s(x, k = 5))", "log(s(x))", "I(2 * t2(x, z))"),
                      "A call to s() or t2() inside another call is not")

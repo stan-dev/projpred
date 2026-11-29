@@ -352,7 +352,7 @@ test_that(paste(
   for (trm_new in c("s(s.1, m = 2)", "t2(s.1, m = 2)")) {
     expect_error(
       get_refmodel(fit_with(trm_new)),
-      "only the arguments `k` and `bs` are allowed apart from the predictors",
+      "only the arguments `k`, `bs` and `by` are allowed apart from the",
       fixed = TRUE, info = trm_new
     )
   }

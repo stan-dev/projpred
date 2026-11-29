@@ -59,7 +59,9 @@ fits (in the performance evaluation and in \code{\link[=project]{project()}}) ar
 least-squares fits on this basis, with the penalties of
 \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} and one smoothing parameter for each penalty and all
 projected draws, chosen by the generalized cross-validation (GCV) score
-summed over the draws. With \code{FALSE}, \pkg{projpred} fits each candidate
+summed over the draws. A smooth term with a factor \code{by} variable has one
+smooth (with its own smoothing parameters) for each level of the factor.
+With \code{FALSE}, \pkg{projpred} fits each candidate
 submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
