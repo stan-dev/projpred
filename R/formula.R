@@ -229,6 +229,11 @@ check_smooth_call <- function(cl) {
   return(invisible(TRUE))
 }
 
+# Names without backticks, as smooth_args() gives them.
+unquote_names <- function(nms) {
+  gsub("`", "", nms, fixed = TRUE)
+}
+
 # Returns the linear terms of `formula` that are also a predictor of a smooth
 # term, for example `x` next to `s(x)` or `s(x, k = 5)`. With the bases that
 # projpred allows (`smooth_bs_allowed`), the smooth term contains the linear
@@ -1136,8 +1141,7 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   # term then adds the nonlinear part, and a submodel has the same size on all
   # search paths. Names are compared without backticks, as smooth_args() gives
   # them:
-  unquote <- function(nms) gsub("`", "", nms, fixed = TRUE)
-  linear_search <- unique(unquote(unlist(lapply(terms, function(x) {
+  linear_search <- unique(unquote_names(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
     if (length(tt$additive_terms) > 0) {
       return(NULL)
@@ -1149,10 +1153,11 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     ## included, we reject it
     terms_new <- extract_terms_response(make_formula(x))
     linear <- terms_new$individual_terms
-    smooth_vars <- unquote(unlist(lapply(terms_new$additive_terms,
-                                         smooth_args)))
+    smooth_vars <- unquote_names(unlist(lapply(terms_new$additive_terms,
+                                               smooth_args)))
     if (!all(intersect(smooth_vars, linear_search) %in%
-               unquote(c(terms_chosen$individual_terms, linear)))) {
+               unquote_names(c(terms_chosen$individual_terms,
+                               linear)))) {
       return(NA)
     }
     dups <- setdiff(linear[!is.na(match(linear, additive))], chosen)

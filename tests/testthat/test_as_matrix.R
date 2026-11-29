@@ -24,12 +24,16 @@ test_that("as.matrix.projection() works", {
         par_nms <- colnames(as.matrix(fit_ref))
         sm_rgx <- "^(s\\(|smooth_sd\\[)"
         # The SD of the null space (the last penalty of an s() term in
-        # mgcv::jagam()) has no projected value:
+        # mgcv::jagam()) has no projected value for the fits of mgcv::gam()
+        # (the fits on the fixed basis give the SDs of all blocks):
         sp_nms <- names(fit_ref$jam$sp)
         sp_ends <- cumsum(vapply(fit_ref$jam$smooth, function(sm) {
           length(sm$rank)
         }, integer(1)))
         null_sd_nms <- paste0("smooth_sd[", sp_nms[sp_ends], "]")
+        if (inherits(get_prj(tstsetup)$outdmin[[1]], "subfit_smooth")) {
+          null_sd_nms <- character()
+        }
       }
       sm_nms <- grep(sm_rgx, colnames(m), value = TRUE)
       # The reference models of the GAM setups have one smooth term:

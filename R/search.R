@@ -266,8 +266,14 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   }
   # Custom search terms are possible, because the candidates come from
   # select_possible_terms_size() (or cands_single_label(), which gives the same
-  # result), as in search_forward():
-  des <- gauss_crossprod_design(refmodel, search_terms, regul)
+  # result), as in search_forward(). Smooth terms are ranked on a fixed basis
+  # (see smooth_search_basis()):
+  smooth_basis <- smooth_search_basis(refmodel, search_terms)
+  if (!is.null(smooth_basis)) {
+    search_terms <- smooth_basis$search_terms
+  }
+  des <- gauss_crossprod_design(refmodel, search_terms, regul,
+                                data = smooth_basis$data)
   if (is.null(des)) {
     return(NULL)
   }
@@ -479,9 +485,19 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
     }
   }
 
+  if (!is.null(smooth_basis)) {
+    # The smooth terms of the basis terms:
+    is_basis <- chosen %in% names(smooth_basis$map)
+    chosen[is_basis] <- unname(smooth_basis$map[chosen[is_basis]])
+    if (any(grepl(smooth_basis_prefix, chosen, fixed = TRUE))) {
+      return(NULL)
+    }
+  }
+
   # The submodel fits along the ranking (as stored by search_forward()), if the
-  # caller uses them. With `skip_full`, the submodel with all search terms
-  # (size `nterms_max`) is not projected:
+  # caller uses them (for smooth terms: the fits of the submodel fitter). With
+  # `skip_full`, the submodel with all search terms (size `nterms_max`) is not
+  # projected:
   outdmins <- NULL
   if (return_outdmins) {
     j_skip <- if (skip_full &&

@@ -976,6 +976,9 @@ test_that(paste(
     gam = list(opt_nm = "projpred.gam_shared",
                count_fun = "gam_shared_callback", rhs = "s(z) + x")
   )
+  # The gam() fits (not the fits on the fixed basis of divmin_smooth()):
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
   # Without group-level variation, the lmer() fits are singular and lme4 gives
   # a message for each draw:
   for (sd_grp in c(0.8, 0)) {

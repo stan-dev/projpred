@@ -167,8 +167,8 @@
 #' correlations (here `(x | g)`), and [init_refmodel()] gives a warning (no
 #' warning if all these terms have the same \pkg{brms} correlation ID).
 #'
-#' For additive models (still an experimental feature), only [mgcv::s()] and
-#' [mgcv::t2()] are currently supported as smooth terms, written without a
+#' For additive models, only [mgcv::s()] and [mgcv::t2()] are currently
+#' supported as smooth terms, written without a
 #' namespace (`s(x)`, not `mgcv::s(x)`). Apart from the
 #' predictors, these can have only the arguments `k` (the basis dimension) and
 #' `bs` (the basis type; one of `"tp"`, `"cr"`, and `"ps"`). The value of `k`
@@ -298,7 +298,11 @@
 #'     numeric vector) or `NULL` (for using a vector of ones as weights). In
 #'     LOO CV with `validate_search = TRUE`, the left-out observation gets
 #'     weight 0. `div_minimizer` must then give the fit without this
-#'     observation.
+#'     observation. The default `div_minimizer` gives this fit without the
+#'     response of this observation. For Gaussian additive submodels without
+#'     group-level terms, its fixed basis of the smooth terms uses the predictor
+#'     values of this observation (see option `projpred.smooth_fixed_basis` in
+#'     [internal-global-options]).
 #'     + `projpred_var` accepts an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj}
 #'     matrix of predictive variances (necessary for \pkg{projpred}'s internal
 #'     GLM fitter) in case of the traditional or the latent projection and an
@@ -1368,9 +1372,6 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     if (family$for_augdat) {
       stop("Currently, the augmented-data projection may not be combined with ",
            "additive models.")
-    } else if (getOption("projpred.warn_additive_experimental", TRUE) &&
-               !called_from_cvrefbuilder) {
-      warning("Support for additive models is still experimental.")
     }
   }
   # Terms of one grouping factor with the same brms ID are one correlated block

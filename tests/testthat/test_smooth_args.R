@@ -64,6 +64,9 @@ test_that(paste(
   "project() gives mgcv::gam() fits with the basis dimension and the basis",
   "type from `k` and `bs`"
 ), {
+  # The mgcv::gam() fits, not the fits on the fixed basis:
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
   refm <- refm_sa(fml_gam_sa)
   prj <- project(refm, predictor_terms = trms_gam_sa, ndraws = ndr_sa,
                  verbose = FALSE)
@@ -115,7 +118,9 @@ test_that(paste(
 ), {
   refm <- refm_sa(fml_gam_sa)
   coefs_of <- function(prj) do.call(cbind, lapply(prj$outdmin, coef))
-  opts_old <- options(projpred.gam_shared = TRUE)
+  # (The mgcv::gam() fits, not the fits on the fixed basis.)
+  opts_old <- options(projpred.gam_shared = TRUE,
+                      projpred.smooth_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
   # The shared fits must not fall back to draw-wise fits:
   prj_shared <- with_mocked_bindings(

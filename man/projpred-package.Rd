@@ -132,13 +132,21 @@ uses the other of these two links. For the \code{\link[brms:categorical]{brms::c
 \pkg{projpred} only supports \code{catCov = "free"} (see
 \code{\link[mclogit:mblogit]{mclogit::mblogit()}}).
 }
-\item Submodel without multilevel but additive terms: \code{\link[mgcv:gam]{mgcv::gam()}} (the returned
-object inherits from class \code{gam}). \pkg{projpred} uses the default \code{method}
-of \code{\link[mgcv:gam]{mgcv::gam()}}. For the \code{\link[=poisson]{poisson()}} family, the responses of the
-traditional projection are not integers. Then \code{\link[mgcv:gam]{mgcv::gam()}} with
-\code{method = "REML"} or \code{method = "ML"} stops with an error. Such a \code{method}
-can come from \code{...} or (\pkg{mgcv} >= 1.9-5) from global option
-\code{mgcv.gam.method}.
+\item Submodel without multilevel but additive terms, with the \code{\link[=gaussian]{gaussian()}}
+family and the identity link (also in the latent projection), without
+\code{mo()} terms, offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
+\pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
+global option \code{projpred.smooth_fixed_basis} in section "Global options"),
+for all projected draws at once (class \code{subfit_smooth}; argument \code{regul}
+as for the GLM submodels). A \code{regul} below \code{1e-6} or a missing value in
+the projected responses gives fits of \code{\link[mgcv:gam]{mgcv::gam()}} instead.
+\item Other submodels without multilevel but additive terms: \code{\link[mgcv:gam]{mgcv::gam()}} (the
+returned object inherits from class \code{gam}). \pkg{projpred} uses the
+default \code{method} of \code{\link[mgcv:gam]{mgcv::gam()}}. For the \code{\link[=poisson]{poisson()}} family, the
+responses of the traditional projection are not integers. Then
+\code{\link[mgcv:gam]{mgcv::gam()}} with \code{method = "REML"} or \code{method = "ML"} stops with an
+error. Such a \code{method} can come from \code{...} or (\pkg{mgcv} >= 1.9-5) from
+global option \code{mgcv.gam.method}.
 \item Submodel with multilevel and additive terms: \code{\link[gamm4:gamm4]{gamm4::gamm4()}} (within
 \pkg{projpred}, the returned object inherits from class \code{gamm4}). For the
 \code{\link[=binomial]{binomial()}} and the \code{\link[=poisson]{poisson()}} family, \pkg{projpred} passes the same
