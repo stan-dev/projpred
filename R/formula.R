@@ -799,16 +799,35 @@ split_additive_term <- function(term, add_lower_terms = TRUE) {
 # gives a varying-coefficient term; projpred does not support these. A
 # character variable becomes a factor (mgcv::smoothCon() needs a factor).
 # `pop_terms` are the labels of the population-level terms of the formula.
-# Returns `data`.
+# A `by` variable must not be a variable of the group-level terms
+# `grp_terms` (strings such as "x | g"): the smooth of each level has an
+# unpenalized null space, so a level that the fit does not know has no
+# prediction. Returns `data`.
 check_smooth_by_data <- function(smooth_terms, data,
-                                 pop_terms = character()) {
+                                 pop_terms = character(),
+                                 grp_terms = character()) {
+  grp_vars <- unique(unlist(lapply(grp_terms, function(gt) {
+    all.vars(str2lang(gt))
+  })))
   for (trm in smooth_terms) {
     is_fs <- smooth_is_fs(trm)
     by <- if (is_fs) smooth_fs_factor(trm) else smooth_by(trm)
-    if (is.null(by) || !is.data.frame(data)) {
+    if (is.null(by)) {
       next
     }
+    by_raw <- by
     by <- unquote_names(by)
+    if (!is_fs && by %in% grp_vars) {
+      stop("The `by` variable `", by, "` of the smooth term `", trm, "` ",
+           "must not be a variable of a group-level term (a level that the ",
+           "fit does not know would have no prediction). Use a factor ",
+           "smooth instead, for example `s(",
+           paste(c(smooth_args(trm), by_raw), collapse = ", "),
+           ", bs = \"fs\")`.")
+    }
+    if (!is.data.frame(data)) {
+      next
+    }
     role <- if (is_fs) {
       "The factor (the last predictor)"
     } else {

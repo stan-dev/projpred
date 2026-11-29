@@ -50,6 +50,39 @@ test_that(paste(
   }
 })
 
+test_that(paste(
+  "with one draw, the fit on the fixed basis gives the predictions of the",
+  "REML fit of gamm4::gamm4() for a smooth term with a factor `by` variable",
+  "(one penalty for each level) and for a `cr` basis"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_gamm_fixed()
+  dat$f <- factor(withr::with_seed(3, sample(c("a", "b", "c"), nrow(dat),
+                                             TRUE)))
+  dat$.y.1 <- dat$.y.1 + c(a = 0, b = 0.5, c = -0.3)[dat$f] * dat$x2^2 +
+    (dat$f == "c") * 0.8
+  cases <- list(
+    by = list(fml = .y.1 ~ x1 + f + s(x2, by = f),
+              lambda_nms = c(paste0("s(x2):f", c("a", "b", "c")), "g")),
+    cr = list(fml = .y.1 ~ x1 + s(x2, bs = "cr", k = 5),
+              lambda_nms = c("s(x2)", "g"))
+  )
+  for (case in names(cases)) {
+    fml_g <- cases[[case]]$fml
+    fit <- divmin_gamm_tst(update(fml_g, . ~ . + (1 | g)), data = dat,
+                           regul = 1e-6)[[1]]
+    expect_s3_class(fit, "projpred_gamm_fixed")
+    expect_identical(fit$convergence, 0L, info = case)
+    expect_named(fit$optinfo$lambda, cases[[case]]$lambda_nms)
+    fit_g <- gamm4::gamm4(fml_g, random = ~ (1 | g), data = dat, REML = TRUE)
+    expect_equal(unname(drop(predict(fit, newdata = dat))),
+                 unname(stats::fitted(fit_g$mer)), tolerance = 1e-4,
+                 info = case)
+    expect_equal(unname(fit$optinfo$sigma2), stats::sigma(fit_g$mer)^2,
+                 tolerance = 1e-4, info = case)
+  }
+})
+
 test_that("identical draws get the fit of one draw", {
   dat <- dat_gamm_fixed(n_draws = 1)
   dat$.y.2 <- dat$.y.1

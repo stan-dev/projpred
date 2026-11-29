@@ -168,6 +168,37 @@ test_that(paste(
   expect_s3_class(refm_sb(y ~ s(x, by = id) + z), "refmodel")
 })
 
+test_that(paste(
+  "init_refmodel() rejects a `by` variable that is also a variable of a",
+  "group-level term"
+), {
+  # As the grouping factor and on the left-hand side of the bar:
+  cases <- list(
+    list(fml = y ~ s(x, by = g) + z + (1 | g), by = "g",
+         trm = "s(x, by = g)", fs = "s(x, g, bs = \"fs\")"),
+    list(fml = y ~ s(x, by = id) + z + (z | id), by = "id",
+         trm = "s(x, by = id)", fs = "s(x, id, bs = \"fs\")"),
+    list(fml = y ~ t2(x, z, by = id) + (id | g), by = "id",
+         trm = "t2(x, z, by = id)", fs = "s(x, z, id, bs = \"fs\")")
+  )
+  for (case in cases) {
+    info <- paste(deparse(case$fml), collapse = "")
+    expect_error(
+      refm_sb(case$fml),
+      paste0("The `by` variable `", case$by, "` of the smooth term `",
+             case$trm, "` must not be a variable of a group-level term"),
+      fixed = TRUE, info = info
+    )
+    expect_error(refm_sb(case$fml),
+                 paste0("for example `", case$fs, "`."), fixed = TRUE,
+                 info = info)
+  }
+  # A `by` variable that is not in the group-level terms, and a factor smooth
+  # of the grouping factor:
+  expect_s3_class(refm_sb(y ~ id + s(x, by = id) + z + (1 | g)), "refmodel")
+  expect_s3_class(refm_sb(y ~ z + s(x, g, bs = "fs") + (1 | g)), "refmodel")
+})
+
 # The predictor terms and the linear predictors for `dat_new_sb` (one row per
 # projected draw) of the projection `prj`:
 trms_sb <- c("id", "s(x, by = id)", "z")
@@ -284,6 +315,8 @@ test_that("GAMM submodels fit `by` smooths on the fixed basis", {
   prj_g4 <- prj_of(FALSE)
   fit_fx <- prj_fx$outdmin[[1]]
   expect_s3_class(fit_fx, "projpred_gamm_fixed")
+  # (suppressWarnings() above also hides a convergence warning.)
+  expect_identical(fit_fx$convergence, 0L)
   expect_s3_class(prj_g4$outdmin[[1]], "gamm4")
   expect_identical(vapply(fit_fx$design$smooths, "[[", character(1), "label"),
                    paste0("s(x):id", c("a", "b", "c")))

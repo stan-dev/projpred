@@ -1002,6 +1002,10 @@ test_that(paste(
                  tolerance = 1e-12)
   }
 
+  # (mgcv::jagam() fails for a formula with `(1 | g)`, and stan_gamm4() takes
+  # the group-level terms in argument `random`. So the group-level term is only
+  # in the reference model formula of the projection, and the columns `Z_g` of
+  # the group levels are added to `X_r` below.)
   fit_r <- stanreg_sb(fml_by_sb)
   X_r <- fit_r$x
   par_r <- c("(Intercept)", "idb", "idc", "v")
