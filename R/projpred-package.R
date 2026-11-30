@@ -206,8 +206,8 @@
 #' family as to [lme4::glmer()] (see above). Exception: for the [gaussian()]
 #' family with the identity link (also in the latent projection), if all
 #' group-level terms are random intercepts `(1 | <group>)` and each smooth
-#' term has one penalty matrix (for example `s()` with one penalty matrix,
-#' not `t2()`),
+#' term has one penalty matrix (for example `s()` with one penalty matrix;
+#' not `t2()` or `bs = "fs"`),
 #' \pkg{projpred} fits all projected draws at once by penalized least squares
 #' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
 #' the observations with weight 0) and the indicators of the group levels (the

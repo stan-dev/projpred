@@ -201,8 +201,8 @@ global option \code{mgcv.gam.method}.
 family as to \code{\link[lme4:glmer]{lme4::glmer()}} (see above). Exception: for the \code{\link[=gaussian]{gaussian()}}
 family with the identity link (also in the latent projection), if all
 group-level terms are random intercepts \verb{(1 | <group>)} and each smooth
-term has one penalty matrix (for example \code{s()} with one penalty matrix,
-not \code{t2()}),
+term has one penalty matrix (for example \code{s()} with one penalty matrix;
+not \code{t2()} or \code{bs = "fs"}),
 \pkg{projpred} fits all projected draws at once by penalized least squares
 on the smooth bases of \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} (for the data of the fit, without
 the observations with weight 0) and the indicators of the group levels (the

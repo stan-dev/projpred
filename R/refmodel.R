@@ -206,7 +206,10 @@
 #' (the prediction for an average level). The factor must not be a `by`
 #' variable or a variable of a population-level term other than its main
 #' effect. A group-level term of the same factor (for example `(1 | id)`)
-#' overlaps the penalized level effects of the factor smooth. Note
+#' overlaps the penalized level effects of the factor smooth. With
+#' `s(x, g, bs = "fs") + (1 | g)`, the factor smooth takes the intercepts of
+#' the levels, so the projected SD of `(1 | g)` can be 0, and new levels of `g`
+#' then get no variation between the groups. Note
 #' that all smooth terms need to be included in `formula` (there is no `random`
 #' argument as in [rstanarm::stan_gamm4()], for example).
 #'

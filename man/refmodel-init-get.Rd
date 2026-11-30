@@ -277,7 +277,10 @@ example in new data or in a LOO CV fold), the factor smooth contributes 0
 (the prediction for an average level). The factor must not be a \code{by}
 variable or a variable of a population-level term other than its main
 effect. A group-level term of the same factor (for example \code{(1 | id)})
-overlaps the penalized level effects of the factor smooth. Note
+overlaps the penalized level effects of the factor smooth. With
+\code{s(x, g, bs = "fs") + (1 | g)}, the factor smooth takes the intercepts of
+the levels, so the projected SD of \code{(1 | g)} can be 0, and new levels of \code{g}
+then get no variation between the groups. Note
 that all smooth terms need to be included in \code{formula} (there is no \code{random}
 argument as in \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}, for example).
 }
