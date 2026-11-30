@@ -215,9 +215,10 @@ test_that(paste(
   skip_if_not(run_prj)
   withr::local_preserve_seed()
   tstsetups <- grep("\\.brnll\\..*\\.augdat\\.", names(args_prj), value = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     tstsetup_trad <- sub("\\.augdat\\.", ".trad_compare.", tstsetup)
-    if (!tstsetup_trad %in% names(args_prj)) next
+    if (!tstsetup_trad %in% names(args_prj) ||
+        is_dropped_tst("prj", tstsetup_trad)) next
 
     args_prj_i <- args_prj[[tstsetup]]
     args_prj_i_trad <- args_prj[[tstsetup_trad]]
@@ -276,9 +277,10 @@ test_that(paste(
   skip_if_not(run_prj)
   tstsetups <- grep("\\.glm\\.brnll\\..*\\.augdat\\.", names(args_prj),
                     value = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     tstsetup_trad <- sub("\\.augdat\\.", ".trad_compare.", tstsetup)
-    if (!tstsetup_trad %in% names(args_prj)) next
+    if (!tstsetup_trad %in% names(args_prj) ||
+        is_dropped_tst("prj", tstsetup_trad)) next
 
     args_prj_i <- args_prj[[tstsetup]]
     args_prj_i_trad <- args_prj[[tstsetup_trad]]

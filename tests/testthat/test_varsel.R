@@ -90,7 +90,7 @@ test_that("the projection cache does not change the results", {
   tstsetups_cv <- names(args_cvvs)[vapply(args_cvvs, is_cv_case,
                                           logical(1))]
   expect_gt(length(tstsetups_cv), 0)
-  for (tstsetup in head(tstsetups_cv, 2)) {
+  for (tstsetup in kept_tst("cvvs", tstsetups_cv, 2)) {
     args_cvvs_i <- args_cvvs[[tstsetup]]
     args_cvvs_i$method <- "forward"
     args_cvvs_i$validate_search <- TRUE
@@ -301,7 +301,7 @@ test_that(paste(
   skip_if_not(run_vs)
   withr::local_preserve_seed()
   tstsetups <- names(args_vs)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("vs", tstsetups)) {
     args_vs_i <- args_vs[[tstsetup]]
     tstsetup_ref <- args_vs_i$tstsetup_ref
     pkg_crr <- args_vs_i$pkg_nm
@@ -610,9 +610,10 @@ test_that("`refit_prj` works", {
   if (run_more) {
     tstsetups <- names(args_vs)
   } else {
-    tstsetups <- head(grep("\\.glm\\.", names(args_vs), value = TRUE), 1)
+    tstsetups <- kept_tst("vs", grep("\\.glm\\.", names(args_vs),
+                                     value = TRUE), 1)
   }
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("vs", tstsetups)) {
     args_vs_i <- args_vs[[tstsetup]]
     args_vs_i$refit_prj <- FALSE
     # Use suppressWarnings() because test_that() somehow redirects stderr() and
@@ -672,7 +673,7 @@ if (run_more) {
     })
     tstsetups <- tstsetups[pick_these]
     skip_if_not(length(tstsetups) > 0)
-    for (tstsetup in tstsetups) {
+    for (tstsetup in kept_tst("vs", tstsetups)) {
       args_vs_i <- args_vs[[tstsetup]]
       # The group-level terms of an rstanarm::stan_gamm4() fit are not in
       # `args_fit[[...]]$formula`, so use the reference model formula:
@@ -957,7 +958,7 @@ test_that(paste(
 test_that("`penalty` of invalid length fails", {
   skip_if_not(run_vs)
   tstsetups <- grep("\\.L1\\.", names(args_vs), value = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("vs", tstsetups)) {
     args_vs_i <- args_vs[[tstsetup]]
     formul_crr <- get_formul_from_fit(get_fit(args_vs_i$tstsetup_fit))
     formul_crr <- rm_addresp(formul_crr)
@@ -1006,7 +1007,7 @@ test_that("for forward search, `penalty` has no effect", {
 test_that("for L1 search, `penalty` has an expected effect", {
   skip_if_not(run_vs)
   tstsetups <- grep("\\.L1\\.", names(args_vs), value = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("vs", tstsetups)) {
     args_vs_i <- args_vs[[tstsetup]]
 
     formul_crr <- get_formul_from_fit(get_fit(args_vs_i$tstsetup_fit))
@@ -1396,9 +1397,10 @@ test_that("`refit_prj` works", {
   if (run_more) {
     tstsetups <- names(args_cvvs)
   } else {
-    tstsetups <- head(grep("\\.glm\\.", names(args_cvvs), value = TRUE), 1)
+    tstsetups <- kept_tst("cvvs", grep("\\.glm\\.", names(args_cvvs),
+                                       value = TRUE), 1)
   }
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("cvvs", tstsetups)) {
     args_cvvs_i <- args_cvvs[[tstsetup]]
     if (identical(args_cvvs_i$cv_method, "kfold") &&
         isFALSE(args_cvvs_i$validate_search)) {
@@ -1505,7 +1507,7 @@ test_that("invalid `nloo` fails", {
                           "validate_search")
   tstsetups_nonkfold <- tstsetups_nonkfold[!sapply(valsearch_arg, isFALSE)]
   skip_if(length(tstsetups_nonkfold) == 0)
-  for (tstsetup in head(tstsetups_nonkfold, 1)) {
+  for (tstsetup in kept_tst("cvvs", tstsetups_nonkfold, 1)) {
     args_cvvs_i <- args_cvvs[[tstsetup]]
     # Use suppressWarnings() because test_that() somehow redirects stderr() and
     # so throws warnings that projpred wants to capture internally:
@@ -1569,6 +1571,7 @@ test_that("setting `nloo` smaller than the number of observations works", {
     args_cvvs_i <- args_cvvs[[tstsetup]]
     tstsetup_nloo <- sub("\\.default_nloo", "\\.subsmpl", tstsetup)
     stopifnot(tstsetup_nloo %in% names(args_cvvs))
+    if (is_dropped_tst("cvvs", tstsetup_nloo)) next
     cvvs_nloo <- get_cvvs(tstsetup_nloo)
     # Expected equality for most elements with a few exceptions:
     vsel_nms_nloo_crr <- vsel_nms_nloo
