@@ -238,16 +238,32 @@ slopes_fixed_sdivmin_lmer <- function(theta, ctrl, lmod0, data, lmer_dot_args,
 # The draw-wise divergence minimizer of slopes_fixed_setup() with smooth terms:
 # the fit of gamm4::gamm4() at `theta` (control `ctrl`) through
 # fit_gamm_callback(). After an error, the draw-wise fit of
-# fit_gamm_callback().
+# fit_gamm_callback(). If theta has a zero element (a group-level variance at
+# its lower bound 0, often the optimum), gamm4's getVb() tries the Cholesky
+# factor of a singular matrix inside try(): CHOLMOD warns, and getVb() then
+# computes the covariance matrix `Vp` of the `gam` part in another way. This
+# warning (one per draw) is muffled; projpred does not use `Vp`.
 slopes_fixed_sdivmin_gamm <- function(theta, ctrl) {
   force(theta)
   force(ctrl)
   return(function(formula, projpred_formula_no_random, projpred_random, ...) {
     tryCatch(
-      fit_gamm_callback(
-        formula = formula,
-        projpred_formula_no_random = projpred_formula_no_random,
-        projpred_random = projpred_random, control = ctrl, start = theta, ...
+      withCallingHandlers(
+        fit_gamm_callback(
+          formula = formula,
+          projpred_formula_no_random = projpred_formula_no_random,
+          projpred_random = projpred_random, control = ctrl, start = theta,
+          ...
+        ),
+        warning = function(w) {
+          if (grepl("CHOLMOD warning 'not positive definite'",
+                    conditionMessage(w), fixed = TRUE) &&
+              any(vapply(sys.calls(), function(cl) {
+                grepl("(^|:)getVb$", deparse(cl[[1]])[1])
+              }, logical(1)))) {
+            invokeRestart("muffleWarning")
+          }
+        }
       ),
       error = function(e) {
         fit_gamm_callback(

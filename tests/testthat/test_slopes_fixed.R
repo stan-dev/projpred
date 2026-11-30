@@ -715,3 +715,36 @@ test_that(paste(
   expect_false(isTRUE(all.equal(lme4::getME(fits[[2]], "theta"),
                                 lme4::getME(fits[[1]], "theta"))))
 })
+
+test_that(paste(
+  "a GAMM submodel whose shared theta has a zero element gives no CHOLMOD",
+  "warning of gamm4's getVb()"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_slopes()
+  # The variance of the slope effects at its lower bound 0 (a common optimum),
+  # with a nonzero covariance element: then the Cholesky factor in gamm4's
+  # getVb() fails inside try(), and CHOLMOD warns for each draw.
+  theta_orig <- slopes_fixed_theta
+  local_mocked_bindings(slopes_fixed_theta = function(des, ...) {
+    out <- theta_orig(des, ...)
+    k <- match("g", names(des$cnms))
+    n_before <- sum(vapply(des$cnms[seq_len(k - 1L)], function(cn) {
+      length(cn) * (length(cn) + 1) / 2
+    }, numeric(1)))
+    # Elements of the term (x1 | g): (1, 1), (2, 1), (2, 2):
+    out$theta[n_before + 3L] <- 0
+    out
+  })
+  cnt <- local_slopes_count()
+  expect_no_warning(
+    fits <- divmin_slp(cbind(.y.1, .y.2) ~ x1 + s(x2) + (x1 | g), data = dat),
+    message = "CHOLMOD"
+  )
+  expect_identical(cnt$n, 1L)
+  for (f in fits) {
+    expect_s3_class(f, "gamm4")
+    expect_true(any(lme4::getME(f$mer, "theta") == 0))
+    expect_false(is.null(f$projpred_vc))
+  }
+})
