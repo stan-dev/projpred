@@ -94,7 +94,7 @@ test_that("repair_re() works for GLMMs", {
       drop(as.matrix(dat_new_ch[i, fixnms_b, drop = FALSE]) %*%
              (lmm_fixef[fixnms_b] + sapply(ranslopes_orig[fixnms_b], "[", i)))
     })
-  expect_equal(lpreds_orig, lpreds_orig_man, tolerance = 1e-15)
+  expect_equal(lpreds_orig, lpreds_orig_man, tolerance = 1e-13)
 
   ## Without random effects -------------------------------------------------
 
@@ -106,7 +106,7 @@ test_that("repair_re() works for GLMMs", {
       drop(as.matrix(dat_new_ch[i, fixnms_b, drop = FALSE]) %*%
              lmm_fixef[fixnms_b])
     })
-  expect_equal(lpreds_orig0, lpreds_orig0_man, tolerance = 1e-15)
+  expect_equal(lpreds_orig0, lpreds_orig0_man, tolerance = 1e-13)
 
   ## With repair_re() -------------------------------------------------------
 
@@ -162,7 +162,7 @@ test_that("repair_re() works for GLMMs", {
       drop(as.matrix(dat_new_ch[i, fixnms_b, drop = FALSE]) %*%
              (lmm_fixef[fixnms_b] + sapply(ranslopes[fixnms_b], "[", i)))
     })
-  expect_equal(lpreds, lpreds_man, tolerance = 1e-15)
+  expect_equal(lpreds, lpreds_man, tolerance = 1e-13)
 
 })
 

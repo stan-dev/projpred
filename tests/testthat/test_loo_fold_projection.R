@@ -24,6 +24,9 @@ test_that(paste(
   "left-out observation in the projections of its fold"
 ), {
   skip_on_cran()
+  # The default option `projpred.full_size_ref` avoids the projection onto
+  # the full model (see test_full_size_ref.R):
+  withr::local_options(projpred.full_size_ref = FALSE)
   r <- cre_ref_interp()
   cvvs <- suppressWarnings(cv_varsel(
     r$ref, cv_method = "LOO", validate_search = TRUE, method = "forward",
@@ -84,23 +87,24 @@ test_that(paste(
   # One test setup per combination of model type, family, projection type and
   # observation weights:
   case_key <- function(tstsetup) {
-    refm <- refmods[[tstsetup]]
+    refm <- get_ref(tstsetup)
     mod_nm <- sub("^[^.]+\\.([^.]+)\\..*$", "\\1", tstsetup)
     paste(mod_nm, refm$family$family, refm$family$for_latent,
           refm$family$for_augdat, any(refm$wobs != 1))
   }
   # The augmented-data projection supports only these families:
   is_projectable <- function(tstsetup) {
-    fam <- refmods[[tstsetup]]$family
+    fam <- get_ref(tstsetup)$family
     !fam$for_augdat ||
       fam$family %in% c("cumulative", "cumulative_rstanarm", "categorical")
   }
-  keys <- vapply(names(refmods), case_key, character(1))
-  tstsetups <- names(refmods)[!duplicated(keys)]
+  tstsetups <- kept_tst("ref", names(args_ref))
+  keys <- vapply(tstsetups, case_key, character(1))
+  tstsetups <- tstsetups[!duplicated(keys)]
   tstsetups <- Filter(is_projectable, tstsetups)
   expect_gt(length(tstsetups), 5)
   for (tstsetup in tstsetups) {
-    refm <- refmods[[tstsetup]]
+    refm <- get_ref(tstsetup)
     trms <- terms_case(refm)
     p_ref <- get_refdist(refm, ndraws = 3)
     p_ref_chg <- change_target(p_ref, refm, i = 1)
