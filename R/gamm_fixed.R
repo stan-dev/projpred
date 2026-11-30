@@ -17,7 +17,7 @@
 # mlvl_fixed_pls(). A smooth term of rank r adds
 # r * log(lambda_k) to the log determinant of the penalty, and its null space
 # counts as unpenalized. Only smooth terms with one penalty matrix (for
-# example s(), not t2()) are covered. Each draw gets an object of class
+# example s() with one penalty matrix, not t2()) are covered. Each draw gets an object of class
 # `projpred_gamm_fixed`.
 
 # Whether divmin_gamm_fixed() applies to the formula `formula` (of one draw)
