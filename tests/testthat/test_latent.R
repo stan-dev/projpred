@@ -412,29 +412,44 @@ test_that(paste(
   expect_true(check_wobs_aug_lat(fam_trad_binom, wobs))
 })
 
+# The brms families with `trials()` other than binomial(), and a family object
+# with such a name. The object is sufficient, because extend_family() reads
+# only `family$family` (and the link of binomial()):
+fams_trials_tst <- c("beta_binomial", "zero_inflated_binomial",
+                     "zero_inflated_beta_binomial")
+fam_trials_tst <- function(fam_nm) {
+  fam <- binomial()
+  fam$family <- fam_nm
+  fam
+}
+
 test_that(paste(
   "extend_family() stops for the brms families with `trials()` other than",
-  "binomial() in the traditional projection, but not in the latent projection"
+  "binomial() in the traditional projection"
 ), {
-  for (fam_nm in c("beta_binomial", "zero_inflated_binomial",
-                   "zero_inflated_beta_binomial")) {
-    # A family object with the brms family name is sufficient, because the
-    # check reads only `family$family`:
-    fam <- binomial()
-    fam$family <- fam_nm
+  for (fam_nm in fams_trials_tst) {
     expect_error(
-      extend_family(fam, latent = FALSE),
+      extend_family(fam_trials_tst(fam_nm), latent = FALSE),
       paste0("Currently, projpred does not support the brms family `",
              fam_nm, "()` in the traditional projection. Use ",
-             "`latent = TRUE` instead."),
+             "`latent = TRUE` (with observation weights of 1) instead."),
       fixed = TRUE, info = fam_nm
     )
+  }
+})
+
+test_that(paste(
+  "extend_family() accepts the brms families with `trials()` other than",
+  "binomial() in the latent projection"
+), {
+  for (fam_nm in fams_trials_tst) {
+    fam <- fam_trials_tst(fam_nm)
     # Without response-scale functions, projpred uses functions that return
     # `NA`s and says so in messages:
     suppressMessages(expect_message(
       fam_lat <- extend_family(fam, latent = TRUE),
       "the expected values of the response depend on the numbers of trials",
-      fixed = TRUE
+      fixed = TRUE, info = fam_nm
     ))
     expect_identical(fam_lat$family, "gaussian", info = fam_nm)
     expect_identical(fam_lat$family_oscale, fam_nm, info = fam_nm)
@@ -449,6 +464,28 @@ test_that(paste(
     expect_true(all(is.na(fam_lat$latent_ppd_oscale(
       lpreds, cl_ref = 1:2, idxs_prjdraws = 1:2
     ))), info = fam_nm)
+    # The `NA` function keeps the dimnames:
+    lpreds_nms <- lpreds
+    dimnames(lpreds_nms) <- list(c("a", "b"), c("c", "d"))
+    expect_identical(dimnames(fam_lat$latent_ilink(lpreds_nms, cl_ref = 1:2)),
+                     dimnames(lpreds_nms), info = fam_nm)
+    # Observation weights other than 1 (the numbers of trials) give an error
+    # that names them:
+    expect_error(check_wobs_aug_lat(fam_lat, c(20, 20)),
+                 "probably the numbers of trials", info = fam_nm)
+    expect_true(check_wobs_aug_lat(fam_lat, c(1, 1)), info = fam_nm)
+    # A user-supplied `latent_ilink` is used, without the message:
+    ilink_user <- function(lpreds, cl_ref,
+                           wdraws_ref = rep(1, length(cl_ref))) {
+      20 * plogis(lpreds)
+    }
+    suppressMessages(expect_no_message(
+      fam_usr <- extend_family(fam_trials_tst(fam_nm), latent = TRUE,
+                               latent_ilink = ilink_user),
+      message = "numbers of trials"
+    ))
+    expect_identical(fam_usr$latent_ilink(lpreds, cl_ref = 1:2),
+                     20 * plogis(lpreds), info = fam_nm)
   }
 })
 

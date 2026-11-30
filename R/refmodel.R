@@ -2038,6 +2038,13 @@ check_wobs_aug_lat <- function(family, weights) {
                 "combined with observation weights (other than 1).")
   if (identical(family_resp(family), "binomial")) {
     msg <- paste(msg, binom_trials_hint(family, "weights"))
+  } else if (isTRUE(family_resp(family) %in% fams_trials_brms())) {
+    msg <- paste0(
+      msg, " For the brms family `", family_resp(family), "()`, these ",
+      "weights are probably the numbers of trials. The latent projection ",
+      "needs a reference model that gives observation weights of 1 and ",
+      "response-scale functions that use the numbers of trials."
+    )
   }
   stop(msg, call. = FALSE)
 }

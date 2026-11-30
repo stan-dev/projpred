@@ -326,12 +326,11 @@ extend_family <- function(family,
   #   projection. projpred cannot use more than one trial per observation for
   #   them, and with one trial they reduce to the Bernoulli family. The latent
   #   projection does not use the trials; only the response-scale functions
-  #   (`latent_ll_oscale` etc.) need them;
+  #   (`latent_ilink`, `latent_ll_oscale`, `latent_ppd_oscale`) need them;
   # * families with one linear predictor per non-reference response category,
   #   other than categorical().
   # Check them before `latent = TRUE` replaces the family with gaussian():
-  fams_trials <- c("beta_binomial", "zero_inflated_binomial",
-                   "zero_inflated_beta_binomial")
+  fams_trials <- fams_trials_brms()
   fams_multi <- c("multinomial", "dirichlet", "dirichlet2",
                   "dirichlet_multinomial", "logistic_normal")
   if (isTRUE(family$family %in% fams_multi) ||
@@ -339,7 +338,8 @@ extend_family <- function(family,
     stop("Currently, projpred does not support the brms family `",
          family$family, "()`",
          if (family$family %in% fams_trials) {
-           " in the traditional projection. Use `latent = TRUE` instead"
+           paste0(" in the traditional projection. Use `latent = TRUE` ",
+                  "(with observation weights of 1) instead")
          },
          ".", call. = FALSE)
   }
@@ -395,13 +395,17 @@ extend_family <- function(family,
           # value, which depends on the numbers of trials:
           latent_ilink <- function(lpreds, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref))) {
-            return(array(NA_real_, dim = dim(lpreds)))
+            lpreds[] <- NA_real_
+            return(lpreds)
           }
           message("`latent_ilink` was `NULL`, and for the brms family `",
                   family$family_oscale, "()`, the expected values of the ",
                   "response depend on the numbers of trials. Thus, ",
                   "`latent_ilink` is a function returning only `NA`s, and ",
-                  "the response-scale results are `NA`.")
+                  "the response-scale results are `NA`. For response-scale ",
+                  "results, supply `latent_ilink`, `latent_ll_oscale` and ",
+                  "`latent_ppd_oscale` functions that use the numbers of ",
+                  "trials.")
         } else {
           if (!family$family_oscale %in% fams_linkinv_mean()) {
             message("Defining `latent_ilink` as a function which calls ",
@@ -1011,4 +1015,11 @@ fams_linkinv_mean <- function() {
            "geometric", "Gamma", "gamma", "inverse.gaussian", "Beta",
            "weibull", "exponential", "frechet", "skew_normal", "exgaussian",
            "student"))
+}
+
+# Names of the brms families with `trials()` other than binomial(). projpred
+# supports them only in the latent projection (see extend_family()):
+fams_trials_brms <- function() {
+  return(c("beta_binomial", "zero_inflated_binomial",
+           "zero_inflated_beta_binomial"))
 }
