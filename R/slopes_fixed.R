@@ -193,7 +193,7 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
   }
   return(list(sdivmin = sdivmin, theta = fit$theta, cov_rel = fit$cov_rel,
               cnms = des$cnms, Gp = des$Gp, is_grp = des$is_grp,
-              do_check_conv = do_check_conv))
+              do_check_conv = do_check_conv, formula = formulas[[1]]))
 }
 
 # The draw-wise divergence minimizer of slopes_fixed_setup() without smooth
@@ -358,7 +358,17 @@ slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
   solve_theta <- function(theta, full = FALSE) {
     lt@x <- theta[des$Lind]
     lz <- lt %*% ztw
-    l_fac <- Matrix::update(l_sym, lz, mult = 1)
+    # At extreme values of theta, CHOLMOD can warn that the matrix is not
+    # positive definite (in rounding); the factor is then not valid, and the
+    # criterion is infinite (see crit()):
+    l_fac <- withCallingHandlers(
+      Matrix::update(l_sym, lz, mult = 1),
+      warning = function(w) {
+        if (grepl("CHOLMOD", conditionMessage(w), fixed = TRUE)) {
+          stop("The sparse Cholesky factor is not valid.")
+        }
+      }
+    )
     solve_l <- function(b) {
       as.matrix(Matrix::solve(l_fac, Matrix::solve(l_fac, b, system = "P"),
                               system = "L"))
@@ -518,7 +528,7 @@ slopes_fixed_attach <- function(outdmin, setup) {
       " projected draws failed at the relative covariance factor that the ",
       "draws share, so these draws have draw-wise fits (with the group-level ",
       "covariance matrices of lme4). Current submodel formula (right-hand ",
-      "side): ", deparse_combine(update(formula(out[[1]]), NULL ~ .))
+      "side): ", deparse_combine(update(setup$formula, NULL ~ .))
     )
   }
   return(out)
