@@ -129,22 +129,35 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
   }
   ctrl <- slopes_fixed_control(gamm = has_add)
   lmer_dot_args <- dot_args[intersect(names(dot_args), c("data", "weights"))]
-  # The design of the first draw (lme4 messages and warnings, for example about
-  # a rank-deficient model matrix, also come from the fits of the draws):
-  des <- tryCatch(suppressMessages(suppressWarnings({
+  # The design of the first draw. Without smooth terms, the messages and
+  # warnings of lme4::lFormula() (for example about a rank-deficient model
+  # matrix) go to the fit of the first draw (see slopes_fixed_sdivmin_lmer()).
+  # With smooth terms, the design is a gamm4::gamm4() fit of the first draw at
+  # the start value of theta, and the gamm4::gamm4() fit of each draw gives
+  # these messages again. The number of group-level coefficients is known only
+  # after this fit. The first draw is fitted again at the shared theta (its
+  # design fit is at the start value).
+  des <- tryCatch({
     if (has_add) {
-      slopes_fixed_design_gamm(
+      suppressMessages(suppressWarnings(slopes_fixed_design_gamm(
         formula = formulas[[1]],
         projpred_formula_no_random = projpred_formulas_no_random[[1]],
         projpred_random = projpred_random, dot_args = dot_args, ctrl = ctrl
-      )
+      )))
     } else {
       slopes_fixed_design_lmer(formulas[[1]], lmer_dot_args = lmer_dot_args,
                                ctrl = ctrl)
     }
-  })), error = function(e) NULL)
+  }, error = function(e) NULL)
   if (is.null(des) || nrow(des$X) != n || ncol(des$Zt) != n ||
       nrow(des$Zt) > slopes_fixed_max_q) {
+    return(NULL)
+  }
+  # With smooth terms, a rank-deficient population-level model matrix (for
+  # example a parametric column that equals the linear part of a smooth term)
+  # gives the draw-wise fits: lme4::lFormula() in gamm4::gamm4() drops columns,
+  # and then the coefficients of the `gam` part do not match.
+  if (has_add && !isTRUE(des$full_rank)) {
     return(NULL)
   }
   fit <- tryCatch(slopes_fixed_theta(des, y = y, w = w,
@@ -164,56 +177,112 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
       deparse_combine(update(formulas[[1]], NULL ~ .))
     )
   }
-  theta <- fit$theta
-  if (has_add) {
-    sdivmin <- function(formula, projpred_formula_no_random, projpred_random,
-                        ...) {
-      tryCatch(
+  # The draw-wise divergence minimizer comes from a function of its own, so
+  # that its environment (which the parallel case sends to the workers) holds
+  # only the objects that it uses:
+  sdivmin <- if (has_add) {
+    slopes_fixed_sdivmin_gamm(theta = fit$theta, ctrl = ctrl)
+  } else {
+    slopes_fixed_sdivmin_lmer(
+      theta = fit$theta, ctrl = ctrl, lmod0 = des$lmod, data = data,
+      lmer_dot_args = lmer_dot_args[setdiff(names(lmer_dot_args), "data")],
+      use_shared = getOption("projpred.lmer_shared", TRUE) &&
+        lmer_shared_ok(),
+      conds_first = des$conds, resp_first = formulas[[1]][[2]]
+    )
+  }
+  return(list(sdivmin = sdivmin, theta = fit$theta, cov_rel = fit$cov_rel,
+              cnms = des$cnms, Gp = des$Gp, is_grp = des$is_grp,
+              do_check_conv = do_check_conv))
+}
+
+# The draw-wise divergence minimizer of slopes_fixed_setup() without smooth
+# terms: the fit of lme4::lmer() at `theta` (control `ctrl`), from the
+# lme4::lFormula() result `lmod0` of the first draw (see lmer_shared_fit()) if
+# `use_shared`, else from lme4::lmer() with the data `data` and the other
+# arguments `lmer_dot_args` (for example `weights`). The messages and warnings
+# `conds_first` of lme4::lFormula() for the design go to the draw with response
+# `resp_first` (with `use_shared`; lme4::lmer() gives them for each draw), as
+# from lme4::lmer(). After an error, the draw-wise fit of
+# fit_glmer_callback().
+slopes_fixed_sdivmin_lmer <- function(theta, ctrl, lmod0, data, lmer_dot_args,
+                                      use_shared, conds_first, resp_first) {
+  force(theta)
+  force(ctrl)
+  force(lmod0)
+  force(data)
+  force(lmer_dot_args)
+  force(use_shared)
+  force(conds_first)
+  force(resp_first)
+  return(function(formula, ...) {
+    if (use_shared && identical(formula[[2]], resp_first)) {
+      for (cnd in conds_first) {
+        if (inherits(cnd, "warning")) warning(cnd) else message(cnd)
+      }
+    }
+    # (The call stored in the fit has the same arguments in both cases.)
+    lmer_args <- c(list(formula = formula, control = ctrl, data = data),
+                   lmer_dot_args, list(start = theta))
+    tryCatch({
+      if (use_shared) {
+        lmer_shared_fit(lmod0, formula = formula, data = data, control = ctrl,
+                        lmer_args = lmer_args, start = theta)
+      } else {
+        do.call(lme4::lmer, lmer_args)
+      }
+    }, error = function(e) fit_glmer_callback(formula = formula, ...))
+  })
+}
+
+# The draw-wise divergence minimizer of slopes_fixed_setup() with smooth terms:
+# the fit of gamm4::gamm4() at `theta` (control `ctrl`) through
+# fit_gamm_callback(). After an error, the draw-wise fit of
+# fit_gamm_callback().
+slopes_fixed_sdivmin_gamm <- function(theta, ctrl) {
+  force(theta)
+  force(ctrl)
+  return(function(formula, projpred_formula_no_random, projpred_random, ...) {
+    tryCatch(
+      fit_gamm_callback(
+        formula = formula,
+        projpred_formula_no_random = projpred_formula_no_random,
+        projpred_random = projpred_random, control = ctrl, start = theta, ...
+      ),
+      error = function(e) {
         fit_gamm_callback(
           formula = formula,
           projpred_formula_no_random = projpred_formula_no_random,
-          projpred_random = projpred_random, control = ctrl, start = theta,
-          ...
-        ),
-        error = function(e) {
-          fit_gamm_callback(
-            formula = formula,
-            projpred_formula_no_random = projpred_formula_no_random,
-            projpred_random = projpred_random, ...
-          )
-        }
-      )
-    }
-  } else {
-    lmod0 <- des$lmod
-    use_shared <- lmer_shared_ok()
-    sdivmin <- function(formula, ...) {
-      lmer_args <- c(list(formula = formula, control = ctrl), lmer_dot_args)
-      tryCatch({
-        if (use_shared) {
-          lmer_shared_fit(lmod0, formula = formula, data = data,
-                          control = ctrl, lmer_args = lmer_args,
-                          start = theta)
-        } else {
-          do.call(lme4::lmer, c(lmer_args, list(start = theta)))
-        }
-      }, error = function(e) fit_glmer_callback(formula = formula, ...))
-    }
-  }
-  return(list(sdivmin = sdivmin, theta = theta, cov_rel = fit$cov_rel,
-              cnms = des$cnms, Gp = des$Gp, is_grp = des$is_grp))
+          projpred_random = projpred_random, ...
+        )
+      }
+    )
+  })
 }
 
 # The design of slopes_fixed_theta() from lme4::lFormula() for the formula
-# `formula` of the first draw.
+# `formula` of the first draw. Element `conds` holds the messages and warnings
+# of lme4::lFormula().
 slopes_fixed_design_lmer <- function(formula, lmer_dot_args, ctrl) {
-  lmod <- do.call(lme4::lFormula, c(list(formula = formula, control = ctrl),
-                                    lmer_dot_args))
+  conds <- list()
+  lmod <- withCallingHandlers(
+    do.call(lme4::lFormula, c(list(formula = formula, control = ctrl),
+                              lmer_dot_args)),
+    message = function(m) {
+      conds[[length(conds) + 1L]] <<- m
+      invokeRestart("muffleMessage")
+    },
+    warning = function(w) {
+      conds[[length(conds) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
   rt <- lmod$reTrms
   lambdat <- methods::as(rt$Lambdat, "dgCMatrix")
   # lFormula() gives the indices of theta in the x slot:
   lambdat@x <- rt$theta[rt$Lind]
-  return(list(lmod = lmod, X = lmod$X, Zt = methods::as(rt$Zt, "dgCMatrix"),
+  return(list(lmod = lmod, conds = conds, X = lmod$X,
+              Zt = methods::as(rt$Zt, "dgCMatrix"),
               Lambdat = lambdat, Lind = rt$Lind, theta = rt$theta,
               lower = rt$lower, cnms = rt$cnms, Gp = rt$Gp,
               is_grp = rep(TRUE, length(rt$cnms))))
@@ -237,7 +306,15 @@ slopes_fixed_design_gamm <- function(formula, projpred_formula_no_random,
   lambdat@x <- theta[lind]
   cnms <- mer@cnms
   sm_nms <- unlist(lapply(fit$gam$smooth, "[[", "lmer.name"))
-  return(list(X = lme4::getME(mer, "X"),
+  gp <- lme4::getME(mer, "Gp")
+  x <- lme4::getME(mer, "X")
+  # The coefficients of the `gam` part are the population-level coefficients
+  # of `mer` and the coefficients of the random columns of the smooth terms
+  # (a dropped column of a rank-deficient model matrix is missing in `mer`):
+  n_sm_rnd <- sum(diff(gp)[names(cnms) %in% sm_nms])
+  full_rank <- ncol(x) == length(fit$gam$coefficients) - n_sm_rnd &&
+    qr(x)$rank == ncol(x)
+  return(list(X = x, full_rank = full_rank,
               Zt = methods::as(lme4::getME(mer, "Zt"), "dgCMatrix"),
               Lambdat = lambdat, Lind = lind, theta = theta,
               lower = lme4::getME(mer, "lower"), cnms = cnms,
@@ -400,18 +477,22 @@ slopes_fixed_cov_rel <- function(des, f) {
 # minimizer of slopes_fixed_setup(), whose output is `setup`): attribute
 # `projpred_vc` of an `lmerMod` fit, element `projpred_vc` of a `gamm4` fit. A
 # fit at another theta (after an error, the draw-wise fit of lme4::lmer() or
-# gamm4::gamm4()) keeps the covariance matrices of lme4.
+# gamm4::gamm4()) keeps the covariance matrices of lme4; with
+# `setup$do_check_conv`, a warning gives the number of such fits.
 slopes_fixed_attach <- function(outdmin, setup) {
-  lapply(outdmin, function(fit) {
+  n_own <- 0L
+  out <- lapply(outdmin, function(fit) {
     is_gamm <- inherits(fit, "gamm4")
     mer <- if (is_gamm) fit$mer else fit
     if (!inherits(mer, "merMod") || !identical(mer@cnms, setup$cnms)) {
+      n_own <<- n_own + 1L
       return(fit)
     }
     theta <- lme4::getME(mer, "theta")
     if (length(theta) != length(setup$theta) ||
         any(abs(theta - setup$theta) >
               1e-10 * pmax(abs(setup$theta), 1))) {
+      n_own <<- n_own + 1L
       return(fit)
     }
     b <- as.vector(lme4::getME(mer, "b"))
@@ -431,6 +512,16 @@ slopes_fixed_attach <- function(outdmin, setup) {
     }
     return(fit)
   })
+  if (n_own > 0 && isTRUE(setup$do_check_conv)) {
+    warning(
+      "The multilevel submodel fits of ", n_own, " out of ", length(out),
+      " projected draws failed at the relative covariance factor that the ",
+      "draws share, so these draws have draw-wise fits (with the group-level ",
+      "covariance matrices of lme4). Current submodel formula (right-hand ",
+      "side): ", deparse_combine(update(formula(out[[1]]), NULL ~ .))
+    )
+  }
+  return(out)
 }
 
 # lme4::VarCorr() of the lme4 fit `mer`, with the covariance matrices of
