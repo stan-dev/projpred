@@ -207,6 +207,41 @@ test_that(paste(
 })
 
 test_that(paste(
+  "the Gaussian fits of all draws at once predict for grouping variables",
+  "that share level names"
+), {
+  skip_if_not_installed("gamm4")
+  divmin_shared <- function(formula, cls) {
+    function(d) {
+      fits <- suppressWarnings(suppressMessages(divmin(
+        formula = formula, data = d, family = extend_family(gaussian()),
+        weights = rep(1, nrow(d)), projpred_var = matrix(1, nrow(d), 2),
+        projpred_ws_aug = matrix(NA, nrow(d), 2), verbose_divmin = FALSE
+      )))
+      # (lme4 fits are S4 objects)
+      expect_true(inherits(fits[[1]], cls), info = cls)
+      fits
+    }
+  }
+  # Random intercepts (fixed basis), smooth terms with random intercepts
+  # (fixed basis) and group-level slopes (fits at one theta):
+  expect_shared_invariant(
+    divmin_shared(cbind(y1, y2) ~ x + (1 | g) + (1 | h), "projpred_mlvl"),
+    info = "mlvl fixed", versions = c("shared", "int")
+  )
+  expect_shared_invariant(
+    divmin_shared(cbind(y1, y2) ~ s(x) + (1 | g) + (1 | h),
+                  "projpred_gamm_fixed"),
+    info = "gamm fixed", versions = c("shared", "int")
+  )
+  fits_slp <- expect_shared_invariant(
+    divmin_shared(cbind(y1, y2) ~ x + (1 | g) + (1 + x | h), "merMod"),
+    info = "one theta", versions = c("shared", "int")
+  )
+  expect_false(is.null(attr(fits_slp$shared[[1]], "projpred_vc")))
+})
+
+test_that(paste(
   "clmm() submodels predict for grouping variables that share level names"
 ), {
   skip_if_not_installed("ordinal")
