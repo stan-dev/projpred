@@ -221,9 +221,10 @@ covariance matrices of the group-level effects are those above).
 submodel has \code{mo()} terms, offsets, missing values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
 terms) or more than 3000 group-level coefficients (including the random
-columns of the smooth terms), if \code{...} contains arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}},
-if \pkg{gamm4} or \pkg{lme4} stops for the design of the submodel, if the
-shared fit fails, or if global option \code{projpred.mlvl_fixed_basis} or
+columns of the smooth terms), if \code{...} contains arguments of
+\code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{gamm4} or \pkg{lme4} stops for
+the design of the submodel, if the shared fit fails, or if global option
+\code{projpred.mlvl_fixed_basis} or
 \code{projpred.smooth_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
 is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
 \code{FALSE}).

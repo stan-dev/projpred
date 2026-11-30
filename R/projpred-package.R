@@ -226,9 +226,10 @@
 #' submodel has `mo()` terms, offsets, missing values, a rank-deficient
 #' unpenalized part (the parametric terms and the null spaces of the smooth
 #' terms) or more than 3000 group-level coefficients (including the random
-#' columns of the smooth terms), if `...` contains arguments of [gamm4::gamm4()] or [lme4::lmer()],
-#' if \pkg{gamm4} or \pkg{lme4} stops for the design of the submodel, if the
-#' shared fit fails, or if global option `projpred.mlvl_fixed_basis` or
+#' columns of the smooth terms), if `...` contains arguments of
+#' [gamm4::gamm4()] or [lme4::lmer()], if \pkg{gamm4} or \pkg{lme4} stops for
+#' the design of the submodel, if the shared fit fails, or if global option
+#' `projpred.mlvl_fixed_basis` or
 #' `projpred.smooth_fixed_basis` is `FALSE` (or global option `projpred.PQL`
 #' is `TRUE` or global option `projpred.gaussian_not_as_generalized` is
 #' `FALSE`).
