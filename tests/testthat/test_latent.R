@@ -413,8 +413,8 @@ test_that(paste(
 })
 
 # The brms families with `trials()` other than binomial(), and a family object
-# with such a name. The object is sufficient, because extend_family() reads
-# only `family$family` (and the link of binomial()):
+# with such a name. The object is sufficient: extend_family() reads the name
+# from `family$family`, and the link from binomial():
 fams_trials_tst <- c("beta_binomial", "zero_inflated_binomial",
                      "zero_inflated_beta_binomial")
 fam_trials_tst <- function(fam_nm) {
@@ -427,6 +427,7 @@ test_that(paste(
   "extend_family() stops for the brms families with `trials()` other than",
   "binomial() in the traditional projection"
 ), {
+  expect_setequal(fams_trials_brms(), fams_trials_tst)
   for (fam_nm in fams_trials_tst) {
     expect_error(
       extend_family(fam_trials_tst(fam_nm), latent = FALSE),

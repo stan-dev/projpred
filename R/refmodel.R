@@ -2042,8 +2042,11 @@ check_wobs_aug_lat <- function(family, weights) {
     msg <- paste0(
       msg, " For the brms family `", family_resp(family), "()`, these ",
       "weights are probably the numbers of trials. The latent projection ",
-      "needs a reference model that gives observation weights of 1 and ",
-      "response-scale functions that use the numbers of trials."
+      "needs observation weights of 1 and response-scale functions that use ",
+      "the numbers of trials. Supply them via init_refmodel() (an ",
+      "`extract_model_data` function that returns weights of 1, and ",
+      "`latent_ilink`, `latent_ll_oscale` and `latent_ppd_oscale`), or use a ",
+      "version of the fitting package that gives them."
     )
   }
   stop(msg, call. = FALSE)
