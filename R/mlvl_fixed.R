@@ -61,7 +61,11 @@ mlvl_fixed_ok <- function(formula, dot_args) {
 # theta for all draws (slopes_fixed_setup(), which covers the cases of the
 # fits on a fixed basis) have a finite optimum and a stable group-level SD also
 # for the submodel with all terms of the reference model. The arguments in
-# `...` of the calling function are not checked here.
+# `...` of the calling function are not checked here. The check is that of
+# slopes_fixed_ok() and of the size limit of slopes_fixed_setup(), with these
+# simplifications: the random columns of smooth terms do not count against
+# `slopes_fixed_max_q`, and the availability of gamm4, the observation weights
+# and a failure of the shared fit (which give draw-wise fits) are not checked.
 mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fml <- make_formula(predictor_terms)
   fam <- refmodel$family
@@ -348,12 +352,15 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
 # basis sum over the draws (see mlvl_fixed_pls(), gamm_fixed_pls(),
 # smooth_pls() and slopes_fixed_theta()): `wdraws` (for clustered draws, the
 # cluster weights `p_ref$wdraws_prj`), normalized to mean 1. The weighted sum
-# approximates the sum over all draws of the reference model. Equal weights
-# (and `wdraws = NULL` or unusable weights) give weights of exactly 1, so the
-# criteria are those of equal weights. `n_s` is the number of draws.
+# approximates the sum over all draws of the reference model. A draw with
+# weight 0 (for example a cluster whose draws all have PSIS weight 0, see
+# get_p_clust()) does not count in the criterion. Equal weights (and
+# `wdraws = NULL` or unusable weights: negative, not finite or all 0) give
+# weights of exactly 1, so the criteria are those of equal weights. `n_s` is
+# the number of draws.
 draw_wts <- function(wdraws, n_s) {
   if (is.null(wdraws) || length(wdraws) != n_s ||
-      !all(is.finite(wdraws)) || any(wdraws <= 0) ||
+      !all(is.finite(wdraws)) || any(wdraws < 0) || sum(wdraws) <= 0 ||
       max(wdraws) - min(wdraws) <= 1e-12 * max(wdraws)) {
     return(rep(1, n_s))
   }
