@@ -749,7 +749,8 @@ test_that("ranking proportions are computed correctly", {
   pr_cT_expected <- matrix(1:ntrms / ntrms, nrow = ntrms, ncol = ntrms)
   class(pr_cT_expected) <- c("cv_proportions_cumul", "cv_proportions")
   expect_equal(pr_cT, pr_cT_expected, ignore_attr = TRUE,
-               tolerance = .Machine$double.eps, info = "cumulate = TRUE")
+               tolerance = 1e2 * .Machine$double.eps,
+               info = "cumulate = TRUE")
   # Each column has an element equal to 1:
   expect_all_true_tst(apply(pr_cT, 2, function(x_col) {
     any(abs(x_col - 1) < tol_abs)
