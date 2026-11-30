@@ -348,7 +348,7 @@ test_that(paste(
   tstsetups <- grep("^rstanarm\\.gam\\..*\\.trad$", names(args_ref),
                     value = TRUE)
   expect_gt(length(tstsetups), 0)
-  refmod <- get_ref(tstsetups[1])
+  refmod <- get_ref(kept_tst("ref", tstsetups, 1))
   expect_message(
     prj_dup <- project(refmod, predictor_terms = c("s.1", "s(s.1)"),
                        ndraws = 3, seed = seed_tst, verbose = 0),

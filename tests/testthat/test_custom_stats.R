@@ -47,11 +47,12 @@ expect_acc_interval <- function(value, se, lower, upper, alpha, info) {
 vsel_objs_all <- function() {
   objs <- list()
   if (run_vs) {
-    objs <- c(objs, lapply(setNames(nm = names(args_vs)), get_vs))
+    objs <- c(objs, lapply(setNames(nm = kept_tst("vs", names(args_vs))),
+                           get_vs))
   }
   if (run_cvvs) {
-    objs <- c(objs,
-              lapply(setNames(nm = names(args_cvvs)), get_cvvs))
+    objs <- c(objs, lapply(setNames(nm = kept_tst("cvvs", names(args_cvvs))),
+                           get_cvvs))
   }
   return(objs)
 }
