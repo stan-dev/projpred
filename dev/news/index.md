@@ -61,6 +61,11 @@
   that projpred fits, for example to set up the submodel in another
   package. (GitHub:
   [\#678](https://github.com/stan-dev/projpred/issues/678))
+- Tests: The tests build the shared test objects (reference model fits,
+  `refmodel`, `vsel` and projection objects) when a test first needs
+  them. A run of one test file no longer fits all reference models.
+  (GitHub: [\#565](https://github.com/stan-dev/projpred/issues/565),
+  [\#688](https://github.com/stan-dev/projpred/issues/688))
 - Tests: The test setup stops on an unexpected error, also when the
   error is known for another model type. A skipped test lists each
   dropped test setup. (GitHub:
