@@ -360,8 +360,9 @@ test_that(paste(
     cs <- cases[[nm]]
     fits_none <- divmin_slp(cs$fml, data = dat)
     expect_s3_class(fits_none[[1]], cs$cls)
-    # (The optimizers can differ in the last digits between platforms.)
-    expect_equal(unname(cs$pen(fits_none[[1]])), cs$ref, tolerance = 1e-8,
+    # (The optimizer results differ between platforms at about 1e-7
+    # relative; the weights change these penalties by much more.)
+    expect_equal(unname(cs$pen(fits_none[[1]])), cs$ref, tolerance = 1e-5,
                  info = nm)
     fits_eq <- divmin_slp(cs$fml, data = dat,
                           projpred_wdraws = rep(1 / 3, 3))
