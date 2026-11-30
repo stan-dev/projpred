@@ -885,39 +885,214 @@ test_that(paste(
   }
 })
 
+# The known warnings of the multilevel projections and of lme4 (for
+# withCallingHandlers()):
+muffle_known_sb <- function(w) {
+  if (grepl(paste("issue #323|can be near zero|might not have converged",
+                  "failed to converge|repeated 1-d smooths",
+                  "thrown by the current submodel fitter", sep = "|"),
+            conditionMessage(w))) {
+    invokeRestart("muffleWarning")
+  }
+}
+
 test_that("GAMM submodels take factor smooths, also with new levels", {
   skip_if_not_installed("gamm4")
   refm <- refm_sb(update(fml_fs_sb, . ~ . + (1 | g)),
                   eta_draws = eta_draws_g_sb)
-  prj <- withCallingHandlers(
-    project(refm, predictor_terms = c(trms_fs_sb, "(1 | g)"), ndraws = 2,
-            verbose = FALSE),
-    warning = function(w) {
-      if (grepl(paste("issue #323|can be near zero|might not have converged",
-                      "failed to converge|repeated 1-d smooths",
-                      "thrown by the current submodel fitter", sep = "|"),
-                conditionMessage(w))) {
-        invokeRestart("muffleWarning")
+  opts_keep <- options("projpred.mlvl_fixed_basis")
+  on.exit(options(opts_keep), add = TRUE)
+  for (shared in c(TRUE, FALSE)) {
+    options(projpred.mlvl_fixed_basis = shared)
+    info <- paste("projpred.mlvl_fixed_basis:", shared)
+    prj <- withCallingHandlers(
+      project(refm, predictor_terms = c(trms_fs_sb, "(1 | g)"), ndraws = 2,
+              verbose = FALSE),
+      warning = muffle_known_sb
+    )
+    fit_1 <- prj$outdmin[[1]]
+    # A factor smooth has several penalty matrices, so the fits are those of
+    # gamm4::gamm4() at one theta (see slopes_fixed_setup()):
+    expect_s3_class(fit_1, "gamm4")
+    if (shared) {
+      expect_false(is.null(fit_1$projpred_vc), info = info)
+      theta_1 <- lme4::getME(fit_1$mer, "theta")
+      for (f in prj$outdmin) {
+        expect_identical(lme4::getME(f$mer, "theta"), theta_1, info = info)
       }
+      # No covariance matrix for the random parts of the smooth terms:
+      expect_identical(vapply(fit_1$projpred_vc, is.null, logical(1)),
+                       startsWith(names(fit_1$mer@cnms), "Xr"), info = info)
+    } else {
+      expect_null(fit_1$projpred_vc, info = info)
     }
+    nd <- dat_new_sb
+    nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))
+    lp <- lp_nd_sb(prj, nd)
+    re_g <- lme4::ranef(fit_1$mer)$g[as.character(nd$g), 1]
+    known <- nd$id != "zz"
+    expect_equal(lp[1, !known], lp_no_fs_sb(fit_1$gam, nd[!known, ]) +
+                   re_g[!known], tolerance = 1e-10, info = info)
+    expect_equal(lp[1, known],
+                 as.vector(predict(fit_1$gam, newdata = nd[known, ])) +
+                   re_g[known], tolerance = 1e-10, info = info)
+    # The same from predict.gamm4() (the draw-wise path):
+    expect_equal(
+      drop(predict(fit_1, newdata = cbind(`(Intercept)` = 1, nd))), lp[1, ],
+      tolerance = 1e-10, info = info
+    )
+  }
+})
+
+# Counts the setups of slopes_fixed_setup() in the calling test (the fits at
+# one theta ran):
+local_slopes_count_sb <- function(env = parent.frame()) {
+  cnt <- new.env()
+  cnt$n <- 0L
+  setup_orig <- slopes_fixed_setup
+  local_mocked_bindings(slopes_fixed_setup = function(...) {
+    out <- setup_orig(...)
+    cnt$n <- cnt$n + !is.null(out)
+    out
+  }, .env = env)
+  cnt
+}
+
+# The effects of group `g` (term `(z | g)`) of the gamm4 fit `fit` for
+# `newdata`: the conditional modes for known levels, `b_new` (named by the
+# coefficients) for the other levels.
+re_zg_sb <- function(fit, newdata, b_new) {
+  re <- lme4::ranef(fit$mer)$g
+  lv <- as.character(newdata$g)
+  b <- t(vapply(lv, function(l) {
+    if (l %in% rownames(re)) unlist(re[l, c("(Intercept)", "z")]) else
+      b_new[c("(Intercept)", "z")]
+  }, numeric(2)))
+  unname(b[, 1] + b[, 2] * newdata$z)
+}
+
+test_that(paste(
+  "GAMM submodels with a factor smooth and a group-level slope use the fits",
+  "at one theta, also for new levels of the grouping variable and of the",
+  "factor"
+), {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(update(fml_fs_sb, . ~ . + (z | g)),
+                  eta_draws = eta_draws_g_sb)
+  cnt <- local_slopes_count_sb()
+  prj <- withCallingHandlers(
+    project(refm, predictor_terms = c(trms_fs_sb, "(z | g)"), ndraws = 2,
+            verbose = FALSE),
+    warning = muffle_known_sb
   )
-  fit_1 <- prj$outdmin[[1]]
-  # A factor smooth has several penalty matrices, so the fits stay those of
-  # gamm4::gamm4() (not the fits on the fixed basis):
-  expect_s3_class(fit_1, "gamm4")
+  expect_identical(cnt$n, 1L)
+  fits <- prj$outdmin
+  k_g <- match("g", names(fits[[1]]$mer@cnms))
+  expect_identical(fits[[1]]$mer@cnms[[k_g]], c("(Intercept)", "z"))
   nd <- dat_new_sb
   nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))
-  lp <- lp_nd_sb(prj, nd)
-  re_g <- lme4::ranef(fit_1$mer)$g[as.character(nd$g), 1]
+  nd$g <- factor(c("g0", "gNEW", "g5", "gNEW"),
+                 levels = c(levels(dat_sb$g), "gNEW"))
+  prd <- withr::with_seed(3, subprd(fits, nd))
+  expect_true(all(is.finite(prd)))
+  # One draw for the new level `gNEW` in each fit, from the covariance matrix
+  # of the fit (see projpred_varcorr()):
+  b_new <- withr::with_seed(3, lapply(fits, function(f) {
+    setNames(drop(mvtnorm::rmvnorm(1, sigma = f$projpred_vc[[k_g]],
+                                   checkSymmetry = FALSE)),
+             c("(Intercept)", "z"))
+  }))
   known <- nd$id != "zz"
-  expect_equal(lp[1, !known], lp_no_fs_sb(fit_1$gam, nd[!known, ]) +
-                 re_g[!known], tolerance = 1e-10)
-  expect_equal(lp[1, known],
-               as.vector(predict(fit_1$gam, newdata = nd[known, ])) +
-                 re_g[known], tolerance = 1e-10)
-  # The same from predict.gamm4() (the draw-wise path):
-  expect_equal(
-    drop(predict(fit_1, newdata = cbind(`(Intercept)` = 1, nd))), lp[1, ],
-    tolerance = 1e-10
+  for (s in seq_along(fits)) {
+    f <- fits[[s]]
+    lp_fix <- numeric(nrow(nd))
+    lp_fix[!known] <- lp_no_fs_sb(f$gam, nd[!known, ])
+    lp_fix[known] <- as.vector(predict(f$gam, newdata = nd[known, ]))
+    expect_equal(unname(prd[, s]), lp_fix + re_zg_sb(f, nd, b_new[[s]]),
+                 tolerance = 1e-10, info = paste("draw", s))
+  }
+  # as.matrix(): the covariance of the slope and the intercept of g (from
+  # the covariance matrix of the fit) and the factor smooth:
+  m <- suppressWarnings(as.matrix(prj, nm_scheme = "rstanarm"))
+  expect_equal(unname(m[, "Sigma[g:z,(Intercept)]"]),
+               vapply(fits, function(f) f$projpred_vc[[k_g]][2, 1],
+                      numeric(1)))
+  expect_true(any(grepl("x,id", colnames(m), fixed = TRUE)))
+})
+
+test_that(paste(
+  "GAMM submodels with a `by` smooth and a group-level slope use the fits at",
+  "one theta and predict `NA` for a level of the `by` variable that the fit",
+  "does not know"
+), {
+  skip_if_not_installed("gamm4")
+  refm <- refm_sb(y ~ id + s(x, by = id) + z + (z | g),
+                  eta_draws = eta_draws_g_sb)
+  cnt <- local_slopes_count_sb()
+  # Without the factor `id` in the submodel (else model.frame() stops for the
+  # new level):
+  prj <- withCallingHandlers(
+    project(refm, predictor_terms = c("s(x, by = id)", "z", "(z | g)"),
+            ndraws = 2, verbose = FALSE),
+    warning = muffle_known_sb
   )
+  expect_identical(cnt$n, 1L)
+  fits <- prj$outdmin
+  expect_s3_class(fits[[1]], "gamm4")
+  expect_false(is.null(fits[[1]]$projpred_vc))
+  # Known levels:
+  prd <- subprd(fits, dat_new_sb)
+  for (s in seq_along(fits)) {
+    f <- fits[[s]]
+    expect_equal(unname(prd[, s]),
+                 as.vector(predict(f$gam, newdata = dat_new_sb)) +
+                   re_zg_sb(f, dat_new_sb, NULL),
+                 tolerance = 1e-10, info = paste("draw", s))
+  }
+  # A level of `id` that the fit does not know:
+  nd <- dat_new_sb
+  nd$id <- factor(c("a", "d", "b", "d"))
+  msgs <- character()
+  lp <- withCallingHandlers(
+    proj_linpred(prj, newdata = nd, integrated = FALSE)$pred,
+    warning = function(w) {
+      msgs <<- c(msgs, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  # (For gamm4 fits, the warning of mgcv::predict.gam().)
+  expect_true(any(grepl(paste0("does not know the level\\(s\\) `d` of the|",
+                               "levels? .*d.* not in original fit"), msgs)),
+              info = paste(msgs, collapse = " || "))
+  expect_true(all(is.finite(lp[, c(1, 3)])))
+  expect_true(all(is.na(lp[, c(2, 4)])))
+})
+
+test_that(paste(
+  "in a LOO fold, a GAMM submodel with a factor smooth and a group-level",
+  "slope gives the observation with weight 0 and the only case of a level",
+  "the contribution 0 of the factor smooth"
+), {
+  skip_if_not_installed("gamm4")
+  dat_l <- dat_sb
+  dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
+  dat_l$id[1] <- "d"
+  refm_l <- refm_sb(update(fml_fs_sb, . ~ . + (z | g)), data = dat_l,
+                    eta_draws = eta_draws_g_sb)
+  refm_l$wobs[1] <- 0
+  cnt <- local_slopes_count_sb()
+  submodl <- withCallingHandlers(
+    proj_to_submodl(predictor_terms = c(trms_fs_sb, "(z | g)"),
+                    p_ref = get_refdist(refm_l, ndraws = 2),
+                    refmodel = refm_l, verbose = FALSE),
+    warning = muffle_known_sb
+  )
+  expect_identical(cnt$n, 1L)
+  expect_null(attr(submodl$outdmin, "projpred_lost_lvls"))
+  nd_new <- dat_l[1, ]
+  nd_new$id <- factor("zz")
+  mu_obs <- refm_l$mu_fun(submodl$outdmin, obs = 1)
+  expect_true(all(is.finite(mu_obs)))
+  expect_equal(mu_obs, refm_l$mu_fun(submodl$outdmin, newdata = nd_new),
+               tolerance = 1e-10)
 })
