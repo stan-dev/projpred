@@ -210,18 +210,18 @@ each smooth term and each grouping variable serves all draws; it minimizes
 the REML criterion summed over the draws. With one draw and without the
 ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 For the other submodels of this family and link (for example with
-group-level slopes, \code{t2()} terms, no intercept, a rank-deficient
-unpenalized part (the parametric terms and the null spaces of the smooth
-terms) or more than 500 group levels in total, or if \code{regul} is below
-\code{1e-6} or the optimization of the penalties fails), \pkg{projpred} finds
+group-level slopes, \code{t2()} terms, no intercept or more than 500 group
+levels in total, or if \code{regul} is below \code{1e-6} or the optimization of the
+penalties fails), \pkg{projpred} finds
 one relative covariance factor for all draws, as for the submodels without
 additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} at
 this factor (the returned objects inherit from class \code{gamm4}; the
 covariance matrices of the group-level effects are those above).
 \pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
-submodel has \code{mo()} terms, offsets, missing values or more than 3000
-group-level coefficients (including the random columns of the smooth
-terms), if \code{...} contains arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}},
+submodel has \code{mo()} terms, offsets, missing values, a rank-deficient
+unpenalized part (the parametric terms and the null spaces of the smooth
+terms) or more than 3000 group-level coefficients (including the random
+columns of the smooth terms), if \code{...} contains arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}},
 if \pkg{gamm4} or \pkg{lme4} stops for the design of the submodel, if the
 shared fit fails, or if global option \code{projpred.mlvl_fixed_basis} or
 \code{projpred.smooth_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}

@@ -215,18 +215,18 @@
 #' the REML criterion summed over the draws. With one draw and without the
 #' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
 #' For the other submodels of this family and link (for example with
-#' group-level slopes, `t2()` terms, no intercept, a rank-deficient
-#' unpenalized part (the parametric terms and the null spaces of the smooth
-#' terms) or more than 500 group levels in total, or if `regul` is below
-#' `1e-6` or the optimization of the penalties fails), \pkg{projpred} finds
+#' group-level slopes, `t2()` terms, no intercept or more than 500 group
+#' levels in total, or if `regul` is below `1e-6` or the optimization of the
+#' penalties fails), \pkg{projpred} finds
 #' one relative covariance factor for all draws, as for the submodels without
 #' additive terms above, and each draw gets the fit of [gamm4::gamm4()] at
 #' this factor (the returned objects inherit from class `gamm4`; the
 #' covariance matrices of the group-level effects are those above).
 #' \pkg{projpred} fits each draw with [gamm4::gamm4()] instead if the
-#' submodel has `mo()` terms, offsets, missing values or more than 3000
-#' group-level coefficients (including the random columns of the smooth
-#' terms), if `...` contains arguments of [gamm4::gamm4()] or [lme4::lmer()],
+#' submodel has `mo()` terms, offsets, missing values, a rank-deficient
+#' unpenalized part (the parametric terms and the null spaces of the smooth
+#' terms) or more than 3000 group-level coefficients (including the random
+#' columns of the smooth terms), if `...` contains arguments of [gamm4::gamm4()] or [lme4::lmer()],
 #' if \pkg{gamm4} or \pkg{lme4} stops for the design of the submodel, if the
 #' shared fit fails, or if global option `projpred.mlvl_fixed_basis` or
 #' `projpred.smooth_fixed_basis` is `FALSE` (or global option `projpred.PQL`
