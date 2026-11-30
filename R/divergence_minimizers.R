@@ -3978,6 +3978,13 @@ repair_re.merMod <- function(object, newdata) {
 
   # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
   VarCorr_tmp <- projpred_varcorr(object)
+  flist_new <- ranefs_prep$flist
+  asgn_new <- attr(flist_new, "assign")
+  term_rows <- re_term_rows(
+    term_vnms = names(flist_new)[asgn_new],
+    term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
+    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b)
+  )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -3986,12 +3993,9 @@ repair_re.merMod <- function(object, newdata) {
       ranefs_prep$b[names(ranefs_prep$b) %in% lvls_exist] <- 0
     }
     if (length(lvls_new) > 0) {
-      ranefs_prep$b[names(ranefs_prep$b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
+                                   lvls_new = lvls_new, vc = VarCorr_tmp,
+                                   term_rows = term_rows)
     }
   }
   return(drop(as(ranefs_prep$b %*% ranefs_prep$Zt, "matrix")))
@@ -4184,6 +4188,11 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
 
   # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
   VarCorr_tmp <- projpred_varcorr(object$mer, object$projpred_vc)
+  term_rows <- re_term_rows(
+    term_vnms = names(prep$cnms),
+    term_lvls = unname(prep$new_levels[names(prep$cnms)]),
+    fit_cnms = object$mer@cnms, n_rows = length(b), term_cnms = prep$cnms
+  )
   for (vnm in names(ranef_tmp)) {
     lvls_new <- prep$lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -4191,13 +4200,94 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      b[names(b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      b <- re_draw_new(b, vnm = vnm, lvls_new = lvls_new, vc = VarCorr_tmp,
+                       term_rows = term_rows)
     }
+  }
+  return(b)
+}
+
+# The rows of the group-level effects `b` of new data (in the order of the rows
+# of the `Zt` of lme4::mkNewReTrms() or mkNewReTrms_man()) for each group-level
+# term. `term_vnms` are the grouping variables of the terms in this order and
+# `term_lvls` their levels; `fit_cnms` are the terms of the fit (element `cnms`
+# of an lme4 fit). With the coefficient names `term_cnms` of the terms (as
+# element `cnms` of mkNewReTrms_man()), a term is the term of the fit with the
+# same grouping variable and the same coefficient names. Without them (from
+# lme4::mkNewReTrms(), which uses the same functions as the fit for the same
+# terms), the terms of one grouping variable come in the same order as in the
+# fit. (The fits of gamm4::gamm4() can have another order of the terms of one
+# grouping variable than the group-level formula of mkNewReTrms_man().)
+# Returns one element per term: the index `k` of the term in the fit, its
+# grouping variable `vnm` and the row indices as a matrix with one row per
+# coefficient and one column per level. Returns `NULL` if a term has no match
+# or the rows do not add up to `n_rows`.
+re_term_rows <- function(term_vnms, term_lvls, fit_cnms, n_rows,
+                         term_cnms = NULL) {
+  fit_vnms <- names(fit_cnms)
+  n_seen <- list()
+  start <- 0L
+  out <- vector("list", length(term_vnms))
+  for (t in seq_along(term_vnms)) {
+    vnm <- term_vnms[t]
+    if (is.null(term_cnms)) {
+      i <- (n_seen[[vnm]] %||% 0L) + 1L
+      n_seen[[vnm]] <- i
+      k <- which(fit_vnms == vnm)[i]
+    } else {
+      k <- which(fit_vnms == vnm &
+                   vapply(fit_cnms, identical, logical(1), term_cnms[[t]]))
+      if (length(k) != 1L) {
+        return(NULL)
+      }
+    }
+    if (is.na(k)) {
+      return(NULL)
+    }
+    nc <- length(fit_cnms[[k]])
+    lvls <- term_lvls[[t]]
+    rows <- start + seq_len(nc * length(lvls))
+    out[[t]] <- list(k = k, vnm = vnm,
+                     rows = matrix(rows, nrow = nc,
+                                   dimnames = list(NULL, lvls)))
+    start <- start + length(rows)
+  }
+  if (start != n_rows) {
+    return(NULL)
+  }
+  return(out)
+}
+
+# The group-level effects `b` (see re_term_rows()) with draws from the
+# (multivariate) Gaussian distribution of each term of grouping variable `vnm`
+# (covariance matrix from `vc`, as from lme4::VarCorr(), one element per term
+# of the fit) for the levels `lvls_new`. The draws of a term are independent of
+# those of the other terms of `vnm`. For one term per grouping variable, the
+# draws are those of one rmvnorm() call per grouping variable. Without
+# `term_rows`, all rows of `vnm` get the draws of its first term.
+re_draw_new <- function(b, vnm, lvls_new, vc, term_rows) {
+  if (is.null(term_rows)) {
+    b[names(b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
+      n = length(lvls_new),
+      # Add `[, , drop = FALSE]` to drop attributes:
+      sigma = vc[[vnm]][, , drop = FALSE],
+      checkSymmetry = FALSE
+    ))
+    return(b)
+  }
+  for (tr in term_rows) {
+    if (tr$vnm != vnm) {
+      next
+    }
+    is_new <- colnames(tr$rows) %in% lvls_new
+    if (!any(is_new)) {
+      next
+    }
+    b[tr$rows[, is_new]] <- t(mvtnorm::rmvnorm(
+      n = sum(is_new),
+      sigma = vc[[tr$k]][, , drop = FALSE],
+      checkSymmetry = FALSE
+    ))
   }
   return(b)
 }
