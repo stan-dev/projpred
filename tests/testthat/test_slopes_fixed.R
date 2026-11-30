@@ -564,7 +564,8 @@ test_that(paste(
   expect_setequal(ls(environment(setups[[1]]$sdivmin)),
                   c("theta", "ctrl", "lmod0", "data", "lmer_dot_args",
                     "use_shared", "conds_first", "resp_first"))
-  expect_false("data" %in% names(environment(setups[[1]]$sdivmin)$lmer_dot_args))
+  env_lmer <- environment(setups[[1]]$sdivmin)
+  expect_false("data" %in% names(env_lmer$lmer_dot_args))
   expect_setequal(ls(environment(setups[[3]]$sdivmin)), c("theta", "ctrl"))
 })
 
@@ -705,7 +706,7 @@ test_that(paste(
   expect_warning(
     fits <- divmin_slp(cbind(.y.1, .y.2, .y.3) ~ x1 + (x1 | g), data = dat,
                        do_check_conv = TRUE),
-    "1 out of 3 projected draws failed"
+    "1 out of 3 projected draws failed.*x1 \\+ \\(x1 \\| g\\)"
   )
   expect_s4_class(fits[[2]], "lmerMod")
   expect_null(attr(fits[[2]], "projpred_vc"))
