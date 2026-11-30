@@ -364,7 +364,9 @@ test_that("mo_sign_groups() gives one group per mo() column set", {
   mm <- model.matrix(fml, data = fr)
   grps <- mo_sign_groups(fr, mm)
   expect_identical(attr(grps, "keys"), "mo(x)#")
+  expect_identical(attr(grps, "term_vars"), list("mo(x)"))
   attr(grps, "keys") <- NULL
+  attr(grps, "term_vars") <- NULL
   expect_identical(grps, list("mo(x)" = 3:5))
   # The keys distinguish the codings of a factor in an interaction (the
   # difference to the first level, or the effect within a level), but not of
@@ -382,6 +384,39 @@ test_that("mo_sign_groups() gives one group per mo() column set", {
   expect_identical(keys_of(y ~ z + mo(x):z), "z:mo(x)#")
   # No mo() terms:
   expect_identical(sign_groups_of(y ~ z + f, dat), list())
+})
+
+test_that("mo_brms_order() orders the parts of a group name as brms", {
+  expect_identical(mo_brms_order("z:mo(x)", c("z", "mo(x)"), c("mo(x)", "z")),
+                   "mo(x):z")
+  expect_identical(
+    mo_brms_order("w:z:mo(x)", c("w", "z", "mo(x)"), c("mo(x)", "w", "z")),
+    "mo(x):w:z"
+  )
+  expect_identical(mo_brms_order("mo(x)", "mo(x)", "mo(x)"), "mo(x)")
+  # A `:` inside a level, and a variable that is not in `vars_rank`: the name
+  # stays as it is
+  expect_identical(
+    mo_brms_order("fa:b:mo(x)", c("f", "mo(x)"), c("mo(x)", "f")),
+    "fa:b:mo(x)"
+  )
+  expect_identical(mo_brms_order("z:mo(x)", c("z", "mo(x)"), "mo(x)"),
+                   "z:mo(x)")
+})
+
+test_that("mo_vars_order() gives the order of the variables of brms", {
+  # The term labels are sorted by degree:
+  expect_identical(mo_vars_order(y ~ z:mo(x) + mo(x)), c("mo(x)", "z"))
+  expect_identical(mo_vars_order(y ~ z + z:mo(x)), c("z", "mo(x)"))
+  expect_identical(mo_vars_order(y ~ mo(x):z + z), c("mo(x)", "z"))
+  # Group, smooth and offset terms do not count:
+  expect_identical(mo_vars_order(y ~ mo(x):z + (1 | g)), c("mo(x)", "z"))
+  expect_identical(mo_vars_order(y ~ s(w) + offset(o) + mo(x):f),
+                   c("mo(x)", "f"))
+  expect_null(mo_vars_order(y ~ z))
+  # terms() fails for a `.` without data (mo_effects() then uses the stored
+  # formula, where the variables of `.` come first, as with data):
+  expect_null(mo_vars_order(y ~ . + mo(x):z))
 })
 
 test_that("mo_sign_groups() throws an error for unsupported mo() terms", {
@@ -1818,6 +1853,29 @@ test_that(paste(
   expect_setequal(posterior::variables(eff_o), nms_o)
   expect_equal(posterior::extract_variable(eff_o, "bsp_mox:z"),
                unname(sum_int(prj_coefs(prj_o)) / 4), tolerance = 1e-10)
+  # The same names for the predictor terms in the order of the term labels
+  # (brms names the variables of the interaction in the order of a formula of
+  # the mo() terms only, where `mo(x)` comes first):
+  prj_l <- project(refm_o, predictor_terms = c("z", "mo(x)", "z:mo(x)"),
+                   ndraws = 4, verbose = FALSE)
+  eff_l <- mo_effects(prj_l)
+  expect_setequal(posterior::variables(eff_l), nms_o)
+  expect_equal(posterior::extract_variable(eff_l, "bsp_mox:z"),
+               unname(sum_int(prj_coefs(prj_l)) / 4), tolerance = 1e-10)
+  # The names come from the formula of the reference model as the user gave
+  # it (`mo(x)` first), also if projpred stores the interaction as `z:mo(x)`:
+  refm_r <- mo_nonmono_refm(fml = y ~ mo(x):z + z)
+  expect_identical(refm_r$mo_order, c("mo(x)", "z"))
+  prj_r <- project(refm_r, predictor_terms = c("z", "z:mo(x)"), ndraws = 4,
+                   verbose = FALSE)
+  expect_identical(posterior::variables(mo_effects(prj_r)),
+                   c("bsp_mox:z", paste0("simo_mox:z1[", 1:4, "]")))
+  # A reference model object without the element `mo_order` uses the stored
+  # formula (the documented fallback; brms names this interaction `mox:z`):
+  prj_r_old <- prj_r
+  prj_r_old$refmodel$mo_order <- NULL
+  expect_identical(posterior::variables(mo_effects(prj_r_old)),
+                   c("bsp_z:mox", paste0("simo_z:mox1[", 1:4, "]")))
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.mo_monotone = FALSE)
   on.exit(options(opts_old), add = TRUE)

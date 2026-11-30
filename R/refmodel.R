@@ -1328,6 +1328,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   stopifnot(inherits(formula, "formula"))
   data <- na.fail(data)
   stopifnot(is.data.frame(data))
+  # (Before update() below changes the order of the variables.)
+  mo_order <- mo_vars_order(formula)
   formula <- mo_formula_env(formula)
   fml_ids <- rm_group_ids(formula, verbose = !called_from_cvrefbuilder)
   formula <- expand_formula(fml_ids$formula, data)
@@ -2004,7 +2006,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     fit = object, formula, div_minimizer, family, eta, mu, mu_offs, dis, y,
     fetch_data = fetch_data_wrapper, wobs = weights, wdraws_ref, offset, cvfun,
     cvfits, extract_model_data, ref_predfun, mu_fun, cvrefbuilder,
-    y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs
+    y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs,
+    mo_order
   )
   if (proper_model) {
     class(refmodel) <- "refmodel"

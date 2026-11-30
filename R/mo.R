@@ -131,8 +131,10 @@ is_mo_call <- function(expr) {
 # of `mo(x):f` for one column of `f` (as in brms). Groups with one column are
 # left out. Returns a named list of column indices of `mm`, ordered by level,
 # named like `mo(x)` or `mo(x):fb`. Attribute "keys" adds the coding of the
-# factors of the term, for matching groups between models. Terms with more
-# than one mo() call give an error, or are left out with `skip_multi = TRUE`.
+# factors of the term, for matching groups between models. Attribute
+# "term_vars" gives the variables of the term of each group, in the order of
+# the parts of the group name. Terms with more than one mo() call give an
+# error, or are left out with `skip_multi = TRUE`.
 mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
   trms <- attr(fr, "terms")
   fcts <- attr(trms, "factors")
@@ -166,6 +168,7 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
   cnms <- colnames(mm)
   out <- list()
   keys <- character()
+  term_vars <- list()
   for (t_idx in seq_len(ncol(fcts))) {
     mo_vars <- which(is_mo & fcts[, t_idx] > 0)
     if (length(mo_vars) == 0) {
@@ -231,11 +234,13 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
     }, logical(1))
     term_coding <- paste(fcts[vars_term[is_fac], t_idx], collapse = "")
     keys <- c(keys, rep(term_coding, length(grps)))
+    term_vars <- c(term_vars, rep(list(var_nms[vars_term]), length(grps)))
     out <- c(out, grps)
   }
   if (length(out) > 0) {
     names(out) <- make.unique(names(out))
     attr(out, "keys") <- paste0(names(out), "#", keys)
+    attr(out, "term_vars") <- term_vars
   }
   return(out)
 }
@@ -744,8 +749,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #'
 #' @return For a `projection` object, a [posterior::draws_matrix()] with one
 #'   row per projected draw (weighted by the weights of the projected draws)
-#'   and the columns `bsp_<term>` and `simo_<term>1[k]` (names as in
-#'   \pkg{brms}, for example `bsp_mox` and `simo_mox1[1]` for `mo(x)`). For a
+#'   and the columns `bsp_<term>` and `simo_<term>1[k]` (names as in a
+#'   \pkg{brms} model with the formula of the reference model, for example
+#'   `bsp_mox` and `simo_mox1[1]` for `mo(x)`). For a
 #'   `list` of `projection` objects, a `list` of such matrices.
 #'
 #' @export
@@ -791,6 +797,14 @@ mo_effects <- function(object, ...) {
     b <- mo_fit_coefs(fit)
     b[match(cnms, names(b))]
   }))
+  # The names of the interactions as in the reference model (see
+  # mo_vars_order(); reference model objects without `mo_order` use the
+  # formula as projpred stores it):
+  vars_rank <- refm$mo_order %||% mo_vars_order(refm$formula)
+  names(groups) <- vapply(seq_along(groups), function(i) {
+    mo_brms_order(names(groups)[i], attr(groups, "term_vars")[[i]],
+                  vars_rank)
+  }, character(1))
   out <- do.call(cbind, lapply(seq_along(groups), function(i) {
     g <- groups[[i]]
     beta <- coefs[, g, drop = FALSE]
@@ -810,6 +824,38 @@ mo_effects <- function(object, ...) {
   rownames(out) <- NULL
   attr(out, "wdraws_prj") <- object$wdraws_prj
   return(mat2drmat(out))
+}
+
+# The group name `nm` (parts separated by `:`, one per variable of `vars`)
+# with the parts in the order of the variables in `vars_rank`. If the parts
+# do not match the variables (a `:` inside a level or a call), `nm` stays as
+# it is.
+mo_brms_order <- function(nm, vars, vars_rank) {
+  parts <- strsplit(nm, ":", fixed = TRUE)[[1L]]
+  rank <- match(vars, vars_rank)
+  if (length(parts) < 2L || length(parts) != length(vars) || anyNA(rank)) {
+    return(nm)
+  }
+  return(paste(parts[order(rank)], collapse = ":"))
+}
+
+# The variables of the mo() terms of `formula` in the order in which brms names
+# the interactions: the order of the first appearance in the term labels of
+# the mo() terms, sorted by degree. `NULL` if `formula` has no mo() terms or
+# if terms() fails for it (for example for a `.` in `formula`).
+mo_vars_order <- function(formula) {
+  if (!has_mo_call(formula[[length(formula)]])) {
+    return(NULL)
+  }
+  trms <- tryCatch(stats::terms(reformulas::nobars(formula)),
+                   error = function(e) NULL)
+  if (is.null(trms)) {
+    return(NULL)
+  }
+  lbls <- attr(trms, "term.labels")
+  lbls_mo <- lbls[vapply(lbls, function(l) has_mo_call(str2lang(l)),
+                         logical(1))]
+  return(unique(unlist(strsplit(lbls_mo, ":", fixed = TRUE))))
 }
 
 # The renaming of brms for parameter names (brms:::rename() with its default

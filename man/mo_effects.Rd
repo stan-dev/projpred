@@ -15,8 +15,9 @@ possibly as elements of a \code{list}).}
 \value{
 For a \code{projection} object, a \code{\link[posterior:draws_matrix]{posterior::draws_matrix()}} with one
 row per projected draw (weighted by the weights of the projected draws)
-and the columns \verb{bsp_<term>} and \verb{simo_<term>1[k]} (names as in
-\pkg{brms}, for example \code{bsp_mox} and \code{simo_mox1[1]} for \code{mo(x)}). For a
+and the columns \verb{bsp_<term>} and \verb{simo_<term>1[k]} (names as in a
+\pkg{brms} model with the formula of the reference model, for example
+\code{bsp_mox} and \code{simo_mox1[1]} for \code{mo(x)}). For a
 \code{list} of \code{projection} objects, a \code{list} of such matrices.
 }
 \description{
