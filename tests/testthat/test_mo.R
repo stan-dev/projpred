@@ -1896,6 +1896,15 @@ test_that(paste(
   b_c <- prj_coefs(prj_c)
   expect_all_true_tst(is_mono(b_c[, paste0("mo(x)", 1:4)]))
   expect_all_true_tst(is_mono(b_c[, paste0("mo(x)", 1:4, ":fb")]))
+  # The names of brms 2.24.0 (brms 2.23.0 fails for these formulas), with
+  # `mo(x)` first for both orders of the formula:
+  nms_c <- c("bsp_mox", paste0("simo_mox1[", 1:4, "]"), "bsp_mox:fb",
+             paste0("simo_mox:fb1[", 1:4, "]"))
+  expect_setequal(posterior::variables(mo_effects(prj_c)), nms_c)
+  refm_cf <- mo_nonmono_refm(fml = y ~ f * mo(x))
+  prj_cf <- project(refm_cf, predictor_terms = c("f", "mo(x)", "f:mo(x)"),
+                    ndraws = 10, verbose = FALSE)
+  expect_setequal(posterior::variables(mo_effects(prj_cf)), nms_c)
   # Draws whose monotonic effect is 0 (the sign from the full model is the
   # opposite of the sign of the effect in the submodel):
   refm_w <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
