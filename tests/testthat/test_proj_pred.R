@@ -820,7 +820,7 @@ test_that("`regul` works", {
   tstsetups <- grep("\\.glm\\..*\\.prd_trms_x\\.clust$", names(args_prj),
                     value = TRUE)
   tstsetups <- grep(fam_nms_aug_regex, tstsetups, value = TRUE, invert = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     args_prj_i <- args_prj[[tstsetup]]
     if (args_prj_i$prj_nm == "augdat") {
       ncats_nlats_expected_crr <- length(
@@ -948,7 +948,8 @@ test_that(paste(
   "this edge case for family$ll_fun(), too)"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("\\.clust$", names(args_prj), value = TRUE)) {
+  for (tstsetup in kept_tst("prj",
+                            grep("\\.clust$", names(args_prj), value = TRUE))) {
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
       wobs_crr <- head(wobs_tst, 1)
     } else {
@@ -1731,7 +1732,8 @@ test_that(paste(
   "this edge case for family$ppd(), too)"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("\\.clust$", names(args_prj), value = TRUE)) {
+  for (tstsetup in kept_tst("prj",
+                            grep("\\.clust$", names(args_prj), value = TRUE))) {
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
       wobs_crr <- head(wobs_tst, 1)
     } else {

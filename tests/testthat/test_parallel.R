@@ -1001,7 +1001,7 @@ test_that(paste(
     }
   }
   # At least one reference model of each package gets the copy:
-  pkgs_all <- intersect(sub("\\..*", "", names(args_ref)),
+  pkgs_all <- intersect(sub("\\..*", "", kept_tst("ref", names(args_ref))),
                         c("rstanarm", "brms"))
   expect_gt(length(pkgs_all), 0)
   expect_setequal(intersect(pkgs_copied, pkgs_all), pkgs_all)
