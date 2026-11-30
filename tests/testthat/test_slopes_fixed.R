@@ -215,13 +215,11 @@ test_that(paste(
                  unname(predict(fits[[s]], newdata = nd[1:2, ])),
                  tolerance = 1e-12)
   }
-  set.seed(3)
-  prd_new <- subprd(fits, nd[3, , drop = FALSE])
-  set.seed(3)
-  b_new <- lapply(fits, function(f) {
+  prd_new <- withr::with_seed(3, subprd(fits, nd[3, , drop = FALSE]))
+  b_new <- withr::with_seed(3, lapply(fits, function(f) {
     drop(mvtnorm::rmvnorm(1, sigma = attr(f, "projpred_vc")[[1]],
                           checkSymmetry = FALSE))
-  })
+  }))
   expect_equal(unname(prd_new[1, ]), vapply(1:2, function(s) {
     bt <- lme4::fixef(fits[[s]]) + b_new[[s]]
     bt[[1]] + bt[[2]] * nd$x1[3]
@@ -336,28 +334,35 @@ test_that("the other cases keep the draw-wise fits", {
 })
 
 test_that(paste(
-  "the fits on a fixed basis weight the draws by their weights; equal",
-  "weights give the fits without weights"
+  "the fits on a fixed basis weight the draws by their weights (a weight of",
+  "0 removes a draw from the criterion); equal weights give the fits",
+  "without weights, which are those before the weights"
 ), {
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
+  # `ref`: the penalties of these fits before the weights of the draws
+  # (projpred 266d0436, Triton job 21954917, lme4 2.0.6, mgcv 1.9.4):
   cases <- list(
     mlvl = list(fml = cbind(.y.1, .y.2, .y.3) ~ x1 + (1 | g),
                 fml_1 = .y.3 ~ x1 + (1 | g), pen = function(f) {
                   f$optinfo$lambda
-                }, cls = "projpred_mlvl"),
+                }, cls = "projpred_mlvl", ref = 1.004463643019547),
     gamm = list(fml = cbind(.y.1, .y.2, .y.3) ~ x1 + s(x2) + (1 | g),
                 fml_1 = .y.3 ~ x1 + s(x2) + (1 | g), pen = function(f) {
                   f$optinfo$lambda
-                }, cls = "projpred_gamm_fixed"),
+                }, cls = "projpred_gamm_fixed",
+                ref = c(0.073194800454879944, 0.53731475610023549)),
     smooth = list(fml = cbind(.y.1, .y.2, .y.3) ~ x1 + s(x2),
                   fml_1 = .y.3 ~ x1 + s(x2), pen = function(f) f$sp,
-                  cls = "subfit_smooth")
+                  cls = "subfit_smooth", ref = 0.153242637448123)
   )
   for (nm in names(cases)) {
     cs <- cases[[nm]]
     fits_none <- divmin_slp(cs$fml, data = dat)
     expect_s3_class(fits_none[[1]], cs$cls)
+    # (The optimizers can differ in the last digits between platforms.)
+    expect_equal(unname(cs$pen(fits_none[[1]])), cs$ref, tolerance = 1e-8,
+                 info = nm)
     fits_eq <- divmin_slp(cs$fml, data = dat,
                           projpred_wdraws = rep(1 / 3, 3))
     vals <- function(f) {
@@ -375,7 +380,14 @@ test_that(paste(
                                   cs$pen(fits_none[[1]]))), info = nm)
     expect_equal(cs$pen(fits_w[[1]]), cs$pen(fit_3), tolerance = 1e-3,
                  info = nm)
+    # Weight 0 for draws 1 and 2:
+    fits_0 <- divmin_slp(cs$fml, data = dat, projpred_wdraws = c(0, 0, 0.4))
+    expect_equal(cs$pen(fits_0[[1]]), cs$pen(fit_3), tolerance = 1e-6,
+                 info = nm)
   }
+  expect_equal(draw_wts(c(0, 0.25, 0.75), 3), c(0, 0.75, 2.25))
+  expect_identical(draw_wts(c(0, 0, 0), 3), rep(1, 3))
+  expect_identical(draw_wts(c(-0.1, 0.5, 0.6), 3), rep(1, 3))
 })
 
 # A reference model with simulated draws and a group-level slope (no Stan fit
@@ -455,4 +467,249 @@ test_that(paste(
       }
     }
   }
+})
+
+test_that(paste(
+  "the lme4 messages of the design go to the first draw (with the shared",
+  "lme4::lFormula()) or to each draw (option `projpred.lmer_shared = FALSE`)"
+), {
+  dat <- dat_slopes()
+  # A rank-deficient model matrix (lme4 drops x3 with a message):
+  dat$x3 <- dat$x1
+  fml <- cbind(.y.1, .y.2, .y.3) ~ x1 + x3 + (x1 | g)
+  capts <- NULL
+  warn_orig <- warn_prj_drawwise
+  local_mocked_bindings(warn_prj_drawwise = function(mssgs_warns_capts, ...) {
+    capts <<- mssgs_warns_capts
+    warn_orig(mssgs_warns_capts, ...)
+  })
+  for (shared in c(TRUE, FALSE)) {
+    info <- paste("shared:", shared)
+    cnt <- local_slopes_count()
+    withr::with_options(list(projpred.lmer_shared = shared), {
+      expect_warning(
+        fits <- divmin_slp(fml, data = dat, throw_warn_sdivmin = TRUE,
+                           do_check_conv = FALSE),
+        "rank deficient", info = info
+      )
+    })
+    expect_identical(cnt$n, 1L, info = info)
+    expect_false(is.null(attr(fits[[3]], "projpred_vc")), info = info)
+    has_msg <- vapply(capts, function(cp) any(grepl("rank deficient", cp)),
+                      logical(1))
+    expect_identical(has_msg, c(TRUE, shared == FALSE, shared == FALSE),
+                     info = info)
+  }
+})
+
+test_that(paste(
+  "a weight of 0 removes a draw from the criterion of the fits at one theta"
+), {
+  dat <- dat_slopes()
+  fits_0 <- divmin_slp(cbind(.y.1, .y.2, .y.3) ~ x1 + (x1 | g), data = dat,
+                       projpred_wdraws = c(0, 0, 0.2))
+  fit_3 <- divmin_slp(.y.3 ~ x1 + (x1 | g), data = dat)[[1]]
+  expect_equal(lme4::getME(fits_0[[1]], "theta"),
+               lme4::getME(fit_3, "theta"), tolerance = 1e-6)
+})
+
+test_that(paste(
+  "the parallel case of divmin() gives the fits at one theta with their",
+  "covariance matrices, and the draw-wise divergence minimizer holds only",
+  "the objects that it uses"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_slopes()
+  # The parallel branch of divmin() without workers: par_lapply() runs its
+  # tasks in this R session (`.backend = NULL`).
+  n_par <- 0L
+  par_lapply_orig <- par_lapply
+  setups <- list()
+  setup_orig <- slopes_fixed_setup
+  local_mocked_bindings(
+    par_backend = function(...) "future",
+    par_lapply = function(..., .backend) {
+      n_par <<- n_par + 1L
+      par_lapply_orig(..., .backend = NULL)
+    },
+    slopes_fixed_setup = function(...) {
+      out <- setup_orig(...)
+      setups[[length(setups) + 1L]] <<- out
+      out
+    }
+  )
+  vc_of <- function(f) {
+    if (inherits(f, "gamm4")) f$projpred_vc else attr(f, "projpred_vc")
+  }
+  fmls <- list(lmer = cbind(.y.1, .y.2, .y.3) ~ x1 + (x1 | g),
+               gamm = cbind(.y.1, .y.2, .y.3) ~ x1 + s(x2) + (x1 | g))
+  for (nm in names(fmls)) {
+    n_par <- 0L
+    withr::with_options(list(projpred.parallel_proj_trigger = 1), {
+      fits_par <- divmin_slp(fmls[[nm]], data = dat)
+    })
+    expect_gt(n_par, 0L)
+    n_par <- 0L
+    withr::with_options(list(projpred.parallel_proj_trigger = Inf), {
+      fits_seq <- divmin_slp(fmls[[nm]], data = dat)
+    })
+    expect_identical(n_par, 0L)
+    for (s in 1:3) {
+      expect_false(is.null(vc_of(fits_par[[s]])), info = paste(nm, s))
+      expect_equal(vc_of(fits_par[[s]]), vc_of(fits_seq[[s]]),
+                   tolerance = 1e-12, info = paste(nm, s))
+    }
+  }
+  expect_length(setups, 4)
+  expect_setequal(ls(environment(setups[[1]]$sdivmin)),
+                  c("theta", "ctrl", "lmod0", "data", "lmer_dot_args",
+                    "use_shared", "conds_first", "resp_first"))
+  expect_false("data" %in% names(environment(setups[[1]]$sdivmin)$lmer_dot_args))
+  expect_setequal(ls(environment(setups[[3]]$sdivmin)), c("theta", "ctrl"))
+})
+
+test_that(paste(
+  "a new level of a grouping variable with two terms gets independent",
+  "effects for both terms, from their covariance matrices"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_slopes()
+  nd <- dat[1, , drop = FALSE]
+  nd$g <- "gNEW"
+  # Terms (1 | g) and (0 + x1 | g): for a 1 x 1 covariance matrix, rmvnorm()
+  # draws its SD times one standard normal number. The group-level design of
+  # the new data has the intercept term first, so draw s uses the numbers
+  # z[2 * s - 1] (intercept) and z[2 * s] (slope). `vcs` and `cnms` are the
+  # covariance matrices and the terms of g in the fit (gamm4::gamm4() has the
+  # slope term first):
+  z <- withr::with_seed(3, rnorm(4))
+  b_exp <- function(vcs, cnms, s) {
+    v_of <- function(cnm) {
+      vcs[[which(vapply(cnms, identical, logical(1), cnm))]][1, 1]
+    }
+    sqrt(v_of("(Intercept)")) * z[2 * s - 1] +
+      sqrt(v_of("x1")) * z[2 * s] * nd$x1
+  }
+  # lme4::lmer() fits:
+  fits <- divmin_slp(cbind(.y.1, .y.2) ~ x1 + (1 | g) + (0 + x1 | g),
+                     data = dat)
+  expect_identical(fits[[1]]@cnms,
+                   list(g = "(Intercept)", g = "x1"))
+  prd <- withr::with_seed(3, subprd(fits, nd))
+  prd_exp <- vapply(1:2, function(s) {
+    sum(lme4::fixef(fits[[s]]) * c(1, nd$x1)) +
+      b_exp(attr(fits[[s]], "projpred_vc"), fits[[s]]@cnms, s)
+  }, numeric(1))
+  expect_equal(unname(prd[1, ]), prd_exp, tolerance = 1e-12)
+  # gamm4::gamm4() fits:
+  fits_g <- divmin_slp(cbind(.y.1, .y.2) ~ x1 + s(x2) + (1 | g) + (0 + x1 | g),
+                       data = dat)
+  is_g <- names(fits_g[[1]]$mer@cnms) == "g"
+  expect_setequal(unlist(fits_g[[1]]$mer@cnms[is_g]), c("(Intercept)", "x1"))
+  prd_g <- withr::with_seed(3, subprd(fits_g, nd))
+  nd_i <- cbind(`(Intercept)` = 1, nd)
+  prd_g_exp <- vapply(1:2, function(s) {
+    f <- fits_g[[s]]
+    drop(predict(f$gam, newdata = nd_i, type = "lpmatrix") %*% coef(f$gam)) +
+      b_exp(f$projpred_vc[is_g], f$mer@cnms[is_g], s)
+  }, numeric(1))
+  expect_equal(unname(prd_g[1, ]), prd_g_exp, tolerance = 1e-12)
+})
+
+test_that(paste(
+  "the fits at one theta cover the intercept-only cases that the fits on a",
+  "fixed basis leave out, t2() terms and unconstrained mo() terms"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_slopes()
+  withr::local_seed(12)
+  dat$x3 <- runif(nrow(dat))
+  dat$x1_copy <- dat$x1
+  dat$xm <- sample(1:4, nrow(dat), replace = TRUE)
+  cases <- list(
+    small_regul = list(fml = cbind(.y.1, .y.2) ~ x1 + (1 | g),
+                       args = list(regul = 1e-8), cls = "lmerMod"),
+    no_icpt = list(fml = cbind(.y.1, .y.2) ~ 0 + x1 + (1 | g),
+                   cls = "lmerMod"),
+    rank_def = list(fml = cbind(.y.1, .y.2) ~ x1 + x1_copy + (1 | g),
+                    cls = "lmerMod"),
+    t2 = list(fml = cbind(.y.1, .y.2) ~ x1 + t2(x2, x3) + (1 | g),
+              cls = "gamm4"),
+    mo = list(fml = cbind(.y.1, .y.2) ~ mo(xm) + (x1 | g), cls = "lmerMod")
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    cnt <- local_slopes_count()
+    # (lme4 reports the rank-deficient model matrix.)
+    fits <- suppressWarnings(suppressMessages(do.call(divmin_slp, c(
+      list(formula = cs$fml, data = dat), cs$args
+    ))))
+    expect_identical(cnt$n, 1L, info = nm)
+    expect_true(inherits(fits[[1]], cs$cls), info = nm)
+    vc <- if (inherits(fits[[1]], "gamm4")) {
+      fits[[1]]$projpred_vc
+    } else {
+      attr(fits[[1]], "projpred_vc")
+    }
+    expect_false(is.null(vc), info = nm)
+  }
+  # The predictions at the mo() levels of the data are those of
+  # lme4::lmer() at the shared theta:
+  nd <- dat[1:8, ]
+  prd <- subprd(fits, nd)
+  theta <- lme4::getME(fits[[1]], "theta")
+  for (s in 1:2) {
+    fit_s <- lme4::lmer(as.formula(paste0(".y.", s, " ~ mo(xm) + (x1 | g)")),
+                        data = dat, REML = TRUE,
+                        control = slopes_fixed_control(), start = theta)
+    expect_equal(unname(prd[, s]), unname(predict(fit_s, newdata = nd)),
+                 tolerance = 1e-10)
+  }
+})
+
+test_that(paste(
+  "a GAMM with a rank-deficient population-level model matrix keeps the",
+  "draw-wise fits of gamm4::gamm4()"
+), {
+  skip_if_not_installed("gamm4")
+  dat <- dat_slopes()
+  # A parametric column that equals the linear part of the smooth term:
+  dat$x2_copy <- dat$x2
+  fml <- cbind(.y.1, .y.2) ~ x2_copy + s(x2) + (x1 | g)
+  sp <- split_formula_random_gamm4(fml)
+  setup <- slopes_fixed_setup(
+    validate_response_formula(fml),
+    projpred_formulas_no_random = validate_response_formula(sp$formula),
+    projpred_random = sp$random,
+    dot_args = list(data = dat, family = extend_family(gaussian()),
+                    weights = rep(1, nrow(dat))),
+    has_add = TRUE
+  )
+  expect_null(setup)
+})
+
+test_that(paste(
+  "a draw whose fit at the shared theta fails gets its draw-wise fit and a",
+  "warning"
+), {
+  dat <- dat_slopes()
+  # (The check of the shared lme4::lFormula() runs before the mock.)
+  expect_true(lmer_shared_ok())
+  fit_orig <- lmer_shared_fit
+  local_mocked_bindings(lmer_shared_fit = function(lmod0, formula, ...) {
+    if (identical(formula[[2]], as.name(".y.2"))) {
+      stop("A test error.")
+    }
+    fit_orig(lmod0, formula = formula, ...)
+  })
+  expect_warning(
+    fits <- divmin_slp(cbind(.y.1, .y.2, .y.3) ~ x1 + (x1 | g), data = dat,
+                       do_check_conv = TRUE),
+    "1 out of 3 projected draws failed"
+  )
+  expect_s4_class(fits[[2]], "lmerMod")
+  expect_null(attr(fits[[2]], "projpred_vc"))
+  expect_false(is.null(attr(fits[[1]], "projpred_vc")))
+  expect_false(isTRUE(all.equal(lme4::getME(fits[[2]], "theta"),
+                                lme4::getME(fits[[1]], "theta"))))
 })
