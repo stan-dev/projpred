@@ -293,7 +293,9 @@ test_that("as.matrix.projection() works", {
         if (inherits(fit_j, "clmm")) {
           vc_j <- ordinal::VarCorr(fit_j)$z.1
         } else {
-          vc_j <- lme4::VarCorr(fit_j)$z.1
+          # (The covariance matrices of the fits at one theta for all draws,
+          # see projpred_varcorr().)
+          vc_j <- projpred_varcorr(fit_j)$z.1
         }
         sds_j <- attr(vc_j, "stddev")
         if (length(sds_j) == 1) {

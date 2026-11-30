@@ -130,7 +130,8 @@ test_that("the other cases keep the fits of gamm4::gamm4()", {
     fits[[1]]
   }
   # A group-level slope, a t2() term, an argument of gamm4::gamm4(), a small
-  # ridge:
+  # ridge (the slope, the t2() term and the small ridge give gamm4 fits at one
+  # theta for all draws, see test_slopes_fixed.R):
   expect_s3_class(gamm4_case(.y.1 ~ x1 + s(x2) + (x1 | g)), "gamm4")
   expect_s3_class(gamm4_case(.y.1 ~ x1 + t2(x2, x3) + (1 | g)), "gamm4")
   expect_s3_class(gamm4_case(.y.1 ~ x1 + s(x2) + (1 | g), REML = FALSE),
