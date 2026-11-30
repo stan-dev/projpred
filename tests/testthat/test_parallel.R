@@ -41,7 +41,7 @@ local_par_workers <- function(backend, n = 2L, frame = parent.frame()) {
   args_init <- list(libs = .libPaths(),
                     path = getNamespaceInfo("projpred", "path"))
   if (backend == "psock") {
-    cl <- parallel::makePSOCKcluster(n)
+    cl <- parallel::makePSOCKcluster(n, port = parallelly::freePort("auto"))
     withr::defer(parallel::stopCluster(cl), envir = frame)
     parallel::clusterCall(cl, init_wrk, libs = args_init$libs,
                           path = args_init$path)
@@ -288,7 +288,7 @@ test_that(paste(
   # projpred, or none.
   skip_if_not(file.exists(file.path(getNamespaceInfo("projpred", "path"), "R",
                                     "projpred-package.R")))
-  cl <- parallel::makePSOCKcluster(1L)
+  cl <- parallel::makePSOCKcluster(1L, port = parallelly::freePort("auto"))
   withr::defer(parallel::stopCluster(cl))
   plan_old <- future::plan(future::cluster, workers = cl)
   withr::defer(future::plan(plan_old))
@@ -1004,7 +1004,7 @@ test_that(paste(
     }
   }
   # At least one reference model of each package gets the copy:
-  pkgs_all <- intersect(sub("\\..*", "", names(args_ref)),
+  pkgs_all <- intersect(sub("\\..*", "", kept_tst("ref", names(args_ref))),
                         c("rstanarm", "brms"))
   expect_gt(length(pkgs_all), 0)
   expect_setequal(intersect(pkgs_copied, pkgs_all), pkgs_all)

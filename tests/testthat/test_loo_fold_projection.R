@@ -98,11 +98,12 @@ test_that(paste(
     !fam$for_augdat ||
       fam$family %in% c("cumulative", "cumulative_rstanarm", "categorical")
   }
-  keys <- vapply(names(args_ref), case_key, character(1))
-  tstsetups <- names(args_ref)[!duplicated(keys)]
+  tstsetups <- kept_tst("ref", names(args_ref))
+  keys <- vapply(tstsetups, case_key, character(1))
+  tstsetups <- tstsetups[!duplicated(keys)]
   tstsetups <- Filter(is_projectable, tstsetups)
   expect_gt(length(tstsetups), 5)
-  for (tstsetup in kept_tst("ref", tstsetups)) {
+  for (tstsetup in tstsetups) {
     refm <- get_ref(tstsetup)
     trms <- terms_case(refm)
     p_ref <- get_refdist(refm, ndraws = 3)

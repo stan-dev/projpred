@@ -343,16 +343,22 @@ refm_mlvl_fixed <- function(n_g = 8, n = 80, ndraws = 20, family = gaussian(),
 
 test_that(paste(
   "the warning about the projection onto the full model applies only to the",
-  "fits of lme4::lmer()"
+  "draw-wise fits of lme4::lmer() and gamm4::gamm4()"
 ), {
   refm <- refm_mlvl_fixed()
   expect_false(mlvl_uses_lmer(c("x1", "(1 | g)"), refm))
   # A combined term string (as in `search_terms`):
   expect_false(mlvl_uses_lmer("x1 + (1 | g)", refm))
-  expect_true(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm))
-  expect_true(mlvl_uses_lmer(c("x1", "(1 | g)", "s(x2)"), refm))
+  # Group-level slopes and smooth terms (see slopes_fixed_setup()):
+  expect_false(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm))
+  expect_false(mlvl_uses_lmer(c("x1", "(1 | g)", "s(x2)"), refm))
+  withr::with_options(list(projpred.smooth_fixed_basis = FALSE), {
+    expect_true(mlvl_uses_lmer(c("x1", "(1 | g)", "s(x2)"), refm))
+    expect_false(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm))
+  })
   withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
     expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm))
+    expect_true(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm))
   })
   refm_log <- refm
   refm_log$family$link <- "log"
@@ -360,9 +366,12 @@ test_that(paste(
   refm_custom <- refm
   refm_custom$div_minimizer <- function(...) NULL
   expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_custom))
-  # More group levels than mlvl_laplace_max_levels:
-  refm_big <- refm_mlvl_fixed(n_g = 600, n = 1300, ndraws = 2)
-  expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_big))
+  # More group levels than mlvl_laplace_max_levels (the fits at one theta
+  # cover them), and more group-level coefficients than slopes_fixed_max_q:
+  # (About 1740 of the 2000 levels occur in the data.)
+  refm_big <- refm_mlvl_fixed(n_g = 2000, n = 4100, ndraws = 2)
+  expect_false(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_big))
+  expect_true(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm_big))
 })
 
 test_that("a population-level predictor on a small scale keeps its effect", {

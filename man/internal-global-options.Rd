@@ -70,9 +70,10 @@ minimizers" of \link{projpred-package}). A smooth term with a factor
 level of the factor. With \code{FALSE}, \pkg{projpred} fits each candidate
 submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}. \code{FALSE} also turns off
 the fits on a fixed basis of the submodels with smooth terms and random
-intercepts (see section "Draw-wise divergence minimizers" of
-\link{projpred-package}); then
-\pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
+intercepts and the fits at one relative covariance factor of the other
+submodels with smooth and multilevel terms (see section "Draw-wise
+divergence minimizers" of \link{projpred-package}); then
+\pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
 \code{\link[brms:categorical]{brms::categorical()}} family with \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{TRUE}) or with
