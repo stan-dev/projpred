@@ -11,6 +11,7 @@ divmin <- function(
     do_check_conv = getOption("projpred.check_convergence", TRUE),
     projpred_mo_signs = NULL,
     projpred_mo_force = NULL,
+    projpred_wdraws = NULL,
     ...
 ) {
   if (missing(throw_warn_sdivmin) &&
@@ -88,7 +89,8 @@ divmin <- function(
   # fixed basis (see divmin_smooth()):
   if (has_add && !has_grp && is.null(projpred_mo_signs)) {
     outdmin <- divmin_smooth(formulas, dot_args = list(...),
-                             do_check_conv = do_check_conv)
+                             do_check_conv = do_check_conv,
+                             wdraws = projpred_wdraws)
     if (!is.null(outdmin)) {
       return(outdmin)
     }
@@ -270,7 +272,8 @@ divmin <- function(
   # (see divmin_mlvl_fixed()):
   if (has_grp && !has_add && is.null(projpred_mo_signs)) {
     outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
-                                 do_check_conv = do_check_conv)
+                                 do_check_conv = do_check_conv,
+                                 wdraws = projpred_wdraws)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
@@ -280,10 +283,27 @@ divmin <- function(
   # basis (see divmin_gamm_fixed()):
   if (has_grp && has_add && is.null(projpred_mo_signs)) {
     outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
-                                 do_check_conv = do_check_conv)
+                                 do_check_conv = do_check_conv,
+                                 wdraws = projpred_wdraws)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
+    }
+  }
+  # Other Gaussian multilevel submodels (for example with group-level slopes),
+  # with or without smooth terms: one relative covariance factor for all draws,
+  # and the fit of lme4::lmer() or gamm4::gamm4() at this factor for each draw
+  # (see slopes_fixed_setup()):
+  slopes_setup <- NULL
+  if (has_grp && is.null(projpred_mo_signs)) {
+    slopes_setup <- slopes_fixed_setup(
+      formulas, projpred_formulas_no_random = projpred_formulas_no_random,
+      projpred_random = projpred_random, dot_args = dot_args,
+      has_add = has_add, wdraws = projpred_wdraws,
+      do_check_conv = do_check_conv
+    )
+    if (!is.null(slopes_setup)) {
+      sdivmin <- slopes_setup$sdivmin
     }
   }
   # The backend of the parallel case (`NULL` without parallel workers):
@@ -347,6 +367,9 @@ divmin <- function(
   mssgs_warns_capts <- lapply(outdmin, "[[", "mssgs_warns_capt")
   outdmin <- lapply(outdmin, "[[", "soutdmin")
   mssgs_warns_capts <- lapply(mssgs_warns_capts, filter_mssgs_warns)
+  if (!is.null(slopes_setup)) {
+    outdmin <- slopes_fixed_attach(outdmin, slopes_setup)
+  }
   if (!is.null(outdmin_pre)) {
     # Insert the constrained fits into the fits of divmin_multi():
     outdmin_pre[draws_todo] <- outdmin
@@ -693,8 +716,10 @@ rename_sym <- function(x, old, new) {
 
 # Fits the lmer() submodel `formula` (response: a column of `data`) from the
 # shared lFormula() result `lmod0` (of the same submodel for another draw).
-# `lmer_args` are the arguments of the lmer() call that this fit replaces.
-lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
+# `lmer_args` are the arguments of the lmer() call that this fit replaces, and
+# `start` is the start value of theta (`NULL`: lme4's default).
+lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args,
+                            start = NULL) {
   resp_old <- as.character(lmod0$formula[[2]])
   resp_new <- as.character(formula[[2]])
   lmod <- lmod0
@@ -714,7 +739,8 @@ lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
   mcout$formula <- formula
   lmod$formula <- NULL
   devfun <- do.call(lme4::mkLmerDevfun,
-                    c(lmod, list(start = NULL, verbose = 0L, control = control)))
+                    c(lmod, list(start = start, verbose = 0L,
+                                 control = control)))
   rho <- environment(devfun)
   nobs <- nrow(lmod$fr)
   npar <- length(rho$lower)
@@ -724,7 +750,7 @@ lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
   opt <- lme4::optimizeLmer(
     devfun, optimizer = control$optimizer,
     restart_edge = control$restart_edge, boundary.tol = control$boundary.tol,
-    control = control$optCtrl, verbose = 0L, start = NULL,
+    control = control$optCtrl, verbose = 0L, start = start,
     calc.derivs = calc.derivs,
     force.calc.derivs = control$calc.derivs %||% FALSE,
     use.last.params = control$use.last.params
@@ -3950,7 +3976,8 @@ repair_re.merMod <- function(object, newdata) {
                                    allow.new.levels = TRUE)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
 
-  VarCorr_tmp <- lme4::VarCorr(object)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object)
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -4155,7 +4182,8 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
   b <- mkNewRe_b(ranef_tmp, new_levels = prep$new_levels, cnms = prep$cnms)
   names(b) <- rownames(prep$Zt)
 
-  VarCorr_tmp <- lme4::VarCorr(object$mer)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object$mer, object$projpred_vc)
   for (vnm in names(ranef_tmp)) {
     lvls_new <- prep$lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {

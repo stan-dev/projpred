@@ -11,8 +11,8 @@
 # where X holds the centered population-level columns and the columns of all
 # Z_k, P_k selects the columns of Z_k, and R is the ridge `regul * diag(sd^2)`
 # of glm_ridge(). One vector `lambda` serves all draws: it minimizes the REML
-# criterion summed over the draws (with equal weights, also for clustered
-# draws; the residual variance of each draw is profiled out), so that one
+# criterion summed over the draws (each draw with its weight, see draw_wts();
+# the residual variance of each draw is profiled out), so that one
 # Cholesky factor gives the coefficients of all draws. With one draw and
 # without the ridge, the fit is that of lme4::lmer() with `REML = TRUE`.
 #
@@ -55,37 +55,48 @@ mlvl_fixed_ok <- function(formula, dot_args) {
 }
 
 # Whether the projection onto the Gaussian multilevel submodel with the
-# predictor terms `predictor_terms` uses lme4::lmer() (for the warning of
-# warn_instable_full_text()). With the fits on the fixed basis, the ridge gives
-# the submodel with all terms of the reference model a finite optimum. The
-# arguments in `...` of the calling function are not checked here.
+# predictor terms `predictor_terms` uses draw-wise fits of lme4::lmer() or
+# gamm4::gamm4() (for the warning of warn_instable_full_text()). The fits on a
+# fixed basis (divmin_mlvl_fixed(), divmin_gamm_fixed()) and the fits at one
+# theta for all draws (slopes_fixed_setup(), which covers the cases of the
+# fits on a fixed basis) have a finite optimum and a stable group-level SD also
+# for the submodel with all terms of the reference model. The arguments in
+# `...` of the calling function are not checked here.
 mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fml <- make_formula(predictor_terms)
   fam <- refmodel$family
-  grps <- mlvl_laplace_grps(fml)
+  has_add <- formula_contains_additive_terms(fml)
+  bars <- reformulas::findbars(fml)
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
+      (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
-      isTRUE(fam$for_augdat) || formula_contains_additive_terms(fml) ||
-      is.null(grps) || has_mo_term(predictor_terms)) {
+      isTRUE(fam$for_augdat) || length(bars) == 0 ||
+      (has_mo_term(predictor_terms) && (has_add || mo_monotone()))) {
     return(TRUE)
   }
-  # The limits of divmin_mlvl_fixed() on the group levels:
+  # The limits of slopes_fixed_setup() on the group-level coefficients:
   data <- refmodel$fetch_data()
-  if (!all(grps %in% names(data))) {
+  rt <- tryCatch({
+    vars <- unique(unlist(lapply(bars, all.vars)))
+    fr <- stats::model.frame(stats::reformulate(vars), data = data)
+    reformulas::mkReTrms(bars, fr)
+  }, error = function(e) NULL)
+  if (is.null(rt)) {
     return(TRUE)
   }
-  nlev <- vapply(grps, function(g) nlevels(droplevels(as.factor(data[[g]]))),
-                 integer(1))
-  return(sum(nlev) > mlvl_laplace_max_levels || any(nlev >= nrow(data)))
+  nlev <- vapply(rt$flist, nlevels, integer(1))
+  return(nrow(rt$Zt) > slopes_fixed_max_q || any(nlev >= nrow(data)))
 }
 
 # The penalized least-squares fits of all draws, or `NULL` if
 # divmin_mlvl_fixed() does not apply. `formulas` are the formulas of the
 # draws (see divmin()) and `dot_args` the other arguments of divmin(), after
-# the removal of the rows with weight 0.
-divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
+# the removal of the rows with weight 0. `wdraws` are the weights of the draws
+# (see draw_wts()).
+divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
+                              wdraws = NULL) {
   if (!mlvl_fixed_ok(formulas[[1]], dot_args)) {
     return(NULL)
   }
@@ -109,7 +120,8 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
       any(des$nlev >= nrow(des$x))) {
     return(NULL)
   }
-  fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4),
+  fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4,
+                                 wd = draw_wts(wdraws, ncol(y))),
                   error = function(e) NULL)
   if (is.null(fit)) {
     return(NULL)
@@ -139,14 +151,15 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
 # the population-level columns f and the group-level columns z of `base` (B,
 # with the ridge), let S = B_zz - B_zf B_ff^-1 B_fz with eigenvalues `ev`, and
 # let `rt2` hold the squares of the right-hand sides c_z - B_zf B_ff^-1 c_f in
-# the eigenbasis. For lambda = exp(rho),
+# the eigenbasis (`wd`: the weights of the draws). For lambda = exp(rho),
 #   c' A^-1 c = c_f' B_ff^-1 c_f + sum_i rt2_i / (ev_i + lambda),
 #   log det A = log det B_ff + sum_i log(ev_i + lambda).
 # Returns `NULL` (then mlvl_fixed_pls() uses one Cholesky factor per
 # evaluation) if a factorization fails or if the smallest eigenvalue is so
 # small relative to the largest one that the subtraction above makes it
 # inaccurate (nearly collinear columns).
-mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0) {
+mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0,
+                                wd = rep(1, ncol(c_mat))) {
   n_s <- ncol(c_mat)
   q <- length(bz)
   bf <- setdiff(seq_len(ncol(base)), bz)
@@ -182,20 +195,21 @@ mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0) {
       return(Inf)
     }
     dpen <- pmax(yy - quad0 - colSums(rt2 / d), 1e-10 * yy, 1e-300)
-    ((n - p0) * sum(log(dpen)) + n_s * (ld0 + sum(log(d)) - q * rho)) /
+    ((n - p0) * sum(wd * log(dpen)) + n_s * (ld0 + sum(log(d)) - q * rho)) /
       (n_s * n)
   })
 }
 
 # The fits (see the top of this file) of the draws `y` (one column per draw)
-# for the design `des` of mlvl_laplace_design(). Returns the population-level
+# for the design `des` of mlvl_laplace_design(), with the weights `wd` of the
+# draws (mean 1; see draw_wts()). Returns the population-level
 # coefficients `beta` (with the intercept; one column per draw), the
 # group-level effects `u` (one matrix per grouping variable: levels x draws),
 # the variances `tau2` of the SD definition (grouping variables x draws),
 # `lambda`, the residual variances `sigma2`, the REML deviance (mean over the
 # draws), `convergence` (0 or 1) and `message`. Stops if the system is
 # singular for all values of `lambda`.
-mlvl_fixed_pls <- function(des, y, regul) {
+mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
   w <- des$w
   n <- nrow(des$x)
   n_s <- ncol(y)
@@ -255,7 +269,7 @@ mlvl_fixed_pls <- function(des, y, regul) {
   crit_eig <- NULL
   if (length(blocks_k) == 1L) {
     crit_eig <- mlvl_fixed_crit_eig(base, c_mat, yy, bz = blocks_k[[1]],
-                                    n = n, p0 = p0)
+                                    n = n, p0 = p0, wd = wd)
   }
   # The REML criterion summed over the draws, divided by the number of draws
   # and the number of observations (better scaled for the optimizer):
@@ -267,7 +281,7 @@ mlvl_fixed_pls <- function(des, y, regul) {
     if (is.null(f)) {
       return(Inf)
     }
-    ((n - p0) * sum(log(f$dpen)) + n_s * (f$logdet - sum(q_k * rho))) /
+    ((n - p0) * sum(wd * log(f$dpen)) + n_s * (f$logdet - sum(q_k * rho))) /
       (n_s * n)
   }
   # Start values: a penalty of the size of the data information of the
@@ -328,4 +342,20 @@ mlvl_fixed_pls <- function(des, y, regul) {
       best$message
     }
   ))
+}
+
+# The weights of the projected draws in the criteria that the fits on a fixed
+# basis sum over the draws (see mlvl_fixed_pls(), gamm_fixed_pls(),
+# smooth_pls() and slopes_fixed_theta()): `wdraws` (for clustered draws, the
+# cluster weights `p_ref$wdraws_prj`), normalized to mean 1. The weighted sum
+# approximates the sum over all draws of the reference model. Equal weights
+# (and `wdraws = NULL` or unusable weights) give weights of exactly 1, so the
+# criteria are those of equal weights. `n_s` is the number of draws.
+draw_wts <- function(wdraws, n_s) {
+  if (is.null(wdraws) || length(wdraws) != n_s ||
+      !all(is.finite(wdraws)) || any(wdraws <= 0) ||
+      max(wdraws) - min(wdraws) <= 1e-12 * max(wdraws)) {
+    return(rep(1, n_s))
+  }
+  return(wdraws / mean(wdraws))
 }

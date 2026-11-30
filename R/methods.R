@@ -2411,7 +2411,8 @@ get_subparams.glmmPQL <- function(x, ...) {
 get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
-  group_vc_raw <- lme4::VarCorr(x)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  group_vc_raw <- projpred_varcorr(x)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
@@ -2483,7 +2484,7 @@ get_subparams.gamm4 <- function(x, ...) {
   # gives the smooth SDs.
   population_effects <- get_subparams.lm(x$gam, ...)
 
-  group_vc_raw <- lme4::VarCorr(x$mer)
+  group_vc_raw <- projpred_varcorr(x$mer, x$projpred_vc)
   sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
   is_grp <- !names(group_vc_raw) %in% sm_nms
   group_vc_raw <- unclass(group_vc_raw)[is_grp]

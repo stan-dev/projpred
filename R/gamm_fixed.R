@@ -12,8 +12,8 @@
 # where P_k is the penalty matrix of smooth term k or the identity on the
 # columns of grouping variable k, and R the ridge `regul * diag(sd^2)` of
 # glm_ridge(). One vector `lambda` serves all draws: it minimizes the REML
-# criterion summed over the draws (with equal weights, also for clustered
-# draws; the residual variance of each draw is profiled out), as in
+# criterion summed over the draws (each draw with its weight, see draw_wts();
+# the residual variance of each draw is profiled out), as in
 # mlvl_fixed_pls(). A smooth term of rank r adds
 # r * log(lambda_k) to the log determinant of the penalty, and its null space
 # counts as unpenalized. Only smooth terms with one penalty matrix (for
@@ -50,8 +50,10 @@ gamm_fixed_ok <- function(formula, dot_args) {
 # divmin_gamm_fixed() does not apply. `formulas` are the formulas of the
 # draws (see divmin()) and `dot_args` the other arguments of divmin(), after
 # the removal of the rows with weight 0 (a group level that only such rows
-# have is a new level in the predictions).
-divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
+# have is a new level in the predictions). `wdraws` are the weights of the
+# draws (see draw_wts()).
+divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
+                              wdraws = NULL) {
   if (!gamm_fixed_ok(formulas[[1]], dot_args)) {
     return(NULL)
   }
@@ -138,7 +140,8 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
   fit <- tryCatch(
     gamm_fixed_pls(cbind(dsg$x, z), y, w, pens = pens, ranks = ranks,
                    n_grp_pens = length(fac),
-                   regul = dot_args$regul %||% 1e-4),
+                   regul = dot_args$regul %||% 1e-4,
+                   wd = draw_wts(wdraws, ncol(y))),
     error = function(e) NULL
   )
   if (is.null(fit)) {
@@ -172,12 +175,14 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE) {
 # The fits of the draws `y` (one column per draw) on the model matrix `x`
 # (with the intercept column) with the weights `w`, for the penalty matrices
 # `pens` (in the columns of `x` without the intercept) with ranks `ranks`. The
-# last `n_grp_pens` penalties belong to grouping variables. Returns the
+# last `n_grp_pens` penalties belong to grouping variables, and `wd` are the
+# weights of the draws (mean 1; see draw_wts()). Returns the
 # coefficients `coefs` (with the intercept; one column per draw), the
 # variances `tau2` of the group-level effects (as in mlvl_fixed_pls(); one row
 # per grouping variable), `lambda`, the residual variances `sigma2`,
 # `convergence` (0 or 1) and `message`.
-gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul) {
+gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
+                           wd = rep(1, ncol(y))) {
   n <- nrow(x)
   n_s <- ncol(y)
   sum_w <- sum(w)
@@ -220,7 +225,7 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul) {
     if (is.null(f)) {
       return(Inf)
     }
-    ((n - p0) * sum(log(f$dpen)) + n_s * (f$logdet - sum(ranks * rho))) /
+    ((n - p0) * sum(wd * log(f$dpen)) + n_s * (f$logdet - sum(ranks * rho))) /
       (n_s * n)
   }
   # Start values: a penalty of the size of the data information of its

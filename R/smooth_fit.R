@@ -12,8 +12,8 @@
 # where X holds the centered columns of the parametric terms and the smooth
 # bases, S_k the penalty matrices of mgcv::smoothCon(), and R the ridge
 # `regul * diag(sd^2)` of glm_ridge(). One vector `sp` serves all draws: it
-# minimizes the GCV score summed over the draws (with equal weights, also for
-# clustered draws), so that one Cholesky factor gives the coefficients of all
+# minimizes the GCV score summed over the draws (each draw with its weight; see
+# draw_wts()), so that one Cholesky factor gives the coefficients of all
 # draws. Each draw gets a `subfit_smooth` object.
 
 # The arguments of mgcv::gam() in the `...` of divmin() that divmin_smooth()
@@ -133,9 +133,11 @@ smooth_design_x <- function(des, newdata) {
 }
 
 # The penalized least-squares fits of all draws, or `NULL` if divmin_smooth()
-# does not apply. `formulas` are the formulas of the draws (see divmin()) and
-# `dot_args` the other arguments of divmin().
-divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE) {
+# does not apply. `formulas` are the formulas of the draws (see divmin()),
+# `dot_args` the other arguments of divmin() and `wdraws` the weights of the
+# draws (see draw_wts()).
+divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
+                          wdraws = NULL) {
   if (!smooth_fit_ok(dot_args)) {
     return(NULL)
   }
@@ -174,7 +176,8 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE) {
   if (anyNA(y)) {
     return(NULL)
   }
-  fit <- smooth_pls(dsg$x, y, w, des = dsg$des, regul = regul)
+  fit <- smooth_pls(dsg$x, y, w, des = dsg$des, regul = regul,
+                    wd = draw_wts(wdraws, ncol(y)))
   if (is.null(fit)) {
     return(NULL)
   }
@@ -191,10 +194,11 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE) {
 
 # The penalized least-squares fits (see the top of this file) of the draws
 # `y` (one column per draw) on the model matrix `x` (with the intercept
-# column) with the observation weights `w`. Returns the coefficients (one
+# column) with the observation weights `w` and the weights `wd` of the draws
+# (mean 1; see draw_wts()). Returns the coefficients (one
 # column per draw), `sp`, the effective degrees of freedom `edf` and
 # `converged`, or `NULL` if the system is singular.
-smooth_pls <- function(x, y, w, des, regul) {
+smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   sum_w <- sum(w)
   n_pos <- sum(w > 0)
   x_noi <- x[, -1, drop = FALSE]
@@ -244,7 +248,7 @@ smooth_pls <- function(x, y, w, des, regul) {
     }
     # Below 1e-10 of the total sum of squares, the residual sum of squares
     # from the cross-products is rounding noise:
-    log(n_pos * max(sum(f$rss), 1e-10 * sum(yy), 1e-300)) -
+    log(n_pos * max(sum(wd * f$rss), 1e-10 * sum(wd * yy), 1e-300)) -
       2 * log(n_pos - f$edf)
   }
   # Start values: a penalty of the size of the data information of its
