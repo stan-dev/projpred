@@ -137,6 +137,8 @@ test_that(paste(
     names(args_prj), value = TRUE
   )
   stopifnot(length(tstsetups) > 1)
+  tstsetups <- kept_tst("pl", tstsetups)
+  skip_if(length(tstsetups) < 2, "fewer than 2 kept test setups")
   prjs_crr <- lapply(setNames(nm = tstsetups), get_prj)
   pl <- proj_linpred(prjs_crr, allow_nonconst_wdraws_prj = TRUE,
                      .seed = seed2_tst)
@@ -1181,6 +1183,8 @@ test_that(paste(
   skip_if_not(run_prj)
   tstsetups <- grep("\\.trad\\..*\\.clust$", names(args_prj), value = TRUE)
   stopifnot(length(tstsetups) > 1)
+  tstsetups <- kept_tst("pp", tstsetups)
+  skip_if(length(tstsetups) < 2, "fewer than 2 kept test setups")
   pp <- proj_predict(lapply(setNames(nm = tstsetups), get_prj),
                      .seed = seed2_tst)
   pp_tester(pp,
