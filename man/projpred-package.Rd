@@ -86,7 +86,9 @@ summed over the draws. With one draw and without the ridge of argument
 deviation of a draw (for new group levels and for
 \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
 effects plus their mean conditional variance. \pkg{projpred} uses
-\code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has \code{mo()} terms, offsets or no
+the fits described next (at one relative covariance factor, or
+draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has \code{mo()}
+terms, offsets or no
 intercept, a grouping that is not a variable name (for example
 \code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
 500 group levels in total, a grouping variable with a level for each
@@ -94,7 +96,32 @@ observation or no degrees of freedom for the residual variance, if
 \code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
 or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global
 option \code{projpred.PQL} is \code{TRUE} or global option
-\code{projpred.gaussian_not_as_generalized} is \code{FALSE}). Exception also for
+\code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
+For the other submodels of the \code{\link[=gaussian]{gaussian()}} family with the identity
+link (also in the latent projection), for example with group-level
+slopes \verb{(x | <group>)} (correlated or not), \pkg{projpred} finds one
+relative covariance factor (parameter \code{theta} of \pkg{lme4}) for all
+projected draws: it minimizes the REML criterion of \code{\link[lme4:lmer]{lme4::lmer()}}
+summed over the draws. Each draw gets the fit of \code{\link[lme4:lmer]{lme4::lmer()}} at
+this factor (the returned objects inherit from class \code{lmerMod}). The
+covariance matrix of the group-level effects of a term in a draw (for
+new group levels and for \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the mean of the
+outer products of the effects of the group levels plus their mean
+conditional covariance matrix, as the SD of the fits above. (The
+covariance matrix of \code{\link[lme4:VarCorr]{lme4::VarCorr()}} has no stable value if the
+submodel nearly reproduces the projected draws.) \pkg{projpred} fits
+each draw with \code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has offsets,
+missing values, more than 3000 group-level coefficients or the
+monotonic projection of \code{mo()} terms, if \code{...} contains arguments of
+\code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{lme4} stops for the design of the submodel
+(for example for a grouping variable with a level for each
+observation), if the shared fit fails, or if global option
+\code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
+is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
+\code{FALSE}). The sums over the projected draws (here, in the fits on a
+fixed basis above and in the fits of additive submodels below) weight
+each draw by its weight (for clustered draws, the cluster weight).
+Exception also for
 the
 \code{\link[=binomial]{binomial()}} family with the logit link and the \code{\link[=poisson]{poisson()}} family with
 the log link, if all group-level terms are random intercepts
@@ -182,16 +209,24 @@ returned objects inherit from class \code{projpred_gamm_fixed}). One penalty for
 each smooth term and each grouping variable serves all draws; it minimizes
 the REML criterion summed over the draws. With one draw and without the
 ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
-\pkg{projpred} uses \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the submodel has \code{mo()}
-terms, offsets or no intercept, missing values, a rank-deficient
+For the other submodels of this family and link (for example with
+group-level slopes, \code{t2()} terms, no intercept, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
-terms), more than 500 group levels in total, a grouping variable with
-fewer than two levels or a level for each observation, if \code{...} contains
-arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below
-\code{1e-6}, if the optimization of the penalties fails, or if global option
-\code{projpred.mlvl_fixed_basis} or \code{projpred.smooth_fixed_basis} is \code{FALSE}
-(or global option \code{projpred.PQL} is \code{TRUE} or global option
-\code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
+terms) or more than 500 group levels in total, or if \code{regul} is below
+\code{1e-6} or the optimization of the penalties fails), \pkg{projpred} finds
+one relative covariance factor for all draws, as for the submodels without
+additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} at
+this factor (the returned objects inherit from class \code{gamm4}; the
+covariance matrices of the group-level effects are those above).
+\pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
+submodel has \code{mo()} terms, offsets, missing values or more than 3000
+group-level coefficients (including the random columns of the smooth
+terms), if \code{...} contains arguments of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}},
+if \pkg{gamm4} or \pkg{lme4} stops for the design of the submodel, if the
+shared fit fails, or if global option \code{projpred.mlvl_fixed_basis} or
+\code{projpred.smooth_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
+is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
+\code{FALSE}).
 \item Offsets: the submodels are fitted with the offsets of the reference model
 to its predicted means with offsets (for the augmented-data projection, to
 its predicted probabilities with offsets). This minimizes the
