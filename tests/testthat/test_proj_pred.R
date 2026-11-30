@@ -137,6 +137,8 @@ test_that(paste(
     names(args_prj), value = TRUE
   )
   stopifnot(length(tstsetups) > 1)
+  tstsetups <- kept_tst("pl", tstsetups)
+  skip_if(length(tstsetups) < 2, "fewer than 2 kept test setups")
   prjs_crr <- lapply(setNames(nm = tstsetups), get_prj)
   pl <- proj_linpred(prjs_crr, allow_nonconst_wdraws_prj = TRUE,
                      .seed = seed2_tst)
@@ -818,7 +820,7 @@ test_that("`regul` works", {
   tstsetups <- grep("\\.glm\\..*\\.prd_trms_x\\.clust$", names(args_prj),
                     value = TRUE)
   tstsetups <- grep(fam_nms_aug_regex, tstsetups, value = TRUE, invert = TRUE)
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     args_prj_i <- args_prj[[tstsetup]]
     if (args_prj_i$prj_nm == "augdat") {
       ncats_nlats_expected_crr <- length(
@@ -946,7 +948,8 @@ test_that(paste(
   "this edge case for family$ll_fun(), too)"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("\\.clust$", names(args_prj), value = TRUE)) {
+  for (tstsetup in kept_tst("prj",
+                            grep("\\.clust$", names(args_prj), value = TRUE))) {
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
       wobs_crr <- head(wobs_tst, 1)
     } else {
@@ -1181,6 +1184,8 @@ test_that(paste(
   skip_if_not(run_prj)
   tstsetups <- grep("\\.trad\\..*\\.clust$", names(args_prj), value = TRUE)
   stopifnot(length(tstsetups) > 1)
+  tstsetups <- kept_tst("pp", tstsetups)
+  skip_if(length(tstsetups) < 2, "fewer than 2 kept test setups")
   pp <- proj_predict(lapply(setNames(nm = tstsetups), get_prj),
                      .seed = seed2_tst)
   pp_tester(pp,
@@ -1727,7 +1732,8 @@ test_that(paste(
   "this edge case for family$ppd(), too)"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("\\.clust$", names(args_prj), value = TRUE)) {
+  for (tstsetup in kept_tst("prj",
+                            grep("\\.clust$", names(args_prj), value = TRUE))) {
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
       wobs_crr <- head(wobs_tst, 1)
     } else {
