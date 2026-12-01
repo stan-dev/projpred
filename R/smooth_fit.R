@@ -301,13 +301,14 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   # The logarithm of the GCV score (better scaled for the optimizer):
   log_gcv <- function(rho) {
     f <- solve_rho(rho)
-    if (is.null(f) || n_pos - f$edf < 0.5) {
+    if (is.null(f) || !is.finite(f$edf) || n_pos - f$edf < 0.5) {
       return(Inf)
     }
     # Below 1e-10 of the total sum of squares, the residual sum of squares
     # from the cross-products is rounding noise:
-    log(n_pos * max(sum(wd * f$rss), 1e-10 * sum(wd * yy), 1e-300)) -
+    out <- log(n_pos * max(sum(wd * f$rss), 1e-10 * sum(wd * yy), 1e-300)) -
       2 * log(n_pos - f$edf)
+    if (is.finite(out)) out else Inf
   }
   # Start values: a penalty of the size of the data information of its
   # columns, and 8 units of log(sp) below and above:
@@ -328,37 +329,53 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
     return(NULL)
   }
   best <- opts[[which.min(vapply(opts, `[[`, numeric(1), "objective"))]]
-  # One restart from the best point (nlminb() can stop early in flat parts
-  # of the score):
-  best_2 <- tryCatch(stats::nlminb(best$par, log_gcv, lower = off - 25,
-                                   upper = off + 25),
-                     error = function(e) NULL)
-  if (!is.null(best_2) && best_2$objective < best$objective) {
-    best <- best_2
-  }
   # nlminb() often stops early ("false convergence") where the score falls
-  # slowly along one log smoothing parameter. A compass search with steps of
-  # 2 to 0.25 in each log smoothing parameter (within the bounds) continues
-  # from there:
-  best <- list(par = best$par, objective = best$objective)
-  for (step in c(2, 1, 0.5, 0.25)) {
-    for (iter in seq_len(50)) {
-      improved <- FALSE
-      for (k in seq_along(best$par)) {
-        for (d in c(-step, step)) {
-          rho <- best$par
-          rho[k] <- min(max(rho[k] + d, off[k] - 25), off[k] + 25)
-          obj <- log_gcv(rho)
-          if (obj < best$objective - 1e-10) {
-            best <- list(par = rho, objective = obj)
-            improved <- TRUE
+  # slowly along one log smoothing parameter. A compass search (steps of 2 to
+  # 0.25 in each log smoothing parameter, within the bounds) continues from
+  # there, and nlminb() restarts from its result (for a descent that is not
+  # along one parameter); this repeats while nlminb() lowers the score. A step
+  # must lower the score by more than 1e-6, the size of its rounding noise
+  # near the floor of the residual sum of squares:
+  run_nlminb <- function(start) {
+    tryCatch(stats::nlminb(start, log_gcv, lower = off - 25,
+                           upper = off + 25),
+             error = function(e) NULL)
+  }
+  compass <- function(best) {
+    for (step in c(2, 1, 0.5, 0.25)) {
+      # At most 50 sweeps per step size (the range of a parameter is 50):
+      for (sweep in seq_len(50)) {
+        improved <- FALSE
+        for (k in seq_along(best$par)) {
+          for (d in c(-step, step)) {
+            rho <- best$par
+            rho[k] <- min(max(rho[k] + d, off[k] - 25), off[k] + 25)
+            if (rho[k] == best$par[k]) {
+              next
+            }
+            obj <- log_gcv(rho)
+            if (obj < best$objective - 1e-6) {
+              best <- list(par = rho, objective = obj)
+              improved <- TRUE
+              break
+            }
           }
         }
-      }
-      if (!improved) {
-        break
+        if (!improved) {
+          break
+        }
       }
     }
+    best
+  }
+  best <- list(par = best$par, objective = best$objective)
+  for (round in seq_len(3)) {
+    best <- compass(best)
+    best_2 <- run_nlminb(best$par)
+    if (is.null(best_2) || !(best_2$objective < best$objective - 1e-6)) {
+      break
+    }
+    best <- list(par = best_2$par, objective = best_2$objective)
   }
   f <- solve_rho(best$par)
   if (is.null(f) || !is.finite(best$objective)) {
@@ -370,11 +387,13 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   coefs <- rbind(alpha, beta)
   dimnames(coefs) <- list(colnames(x), NULL)
   # Convergence: no step of 0.5 in one log smoothing parameter (within the
-  # bounds) lowers the GCV score by more than 0.1 % (after the compass search,
-  # this fails only if the search stopped at its iteration limit). nlminb()
-  # reports "false convergence" also if the minimum is at a bound or the score
-  # is flat (for example, the submodel with all terms of the reference model
-  # has the minimum at a smoothing parameter of 0), so its code is not used:
+  # bounds) lowers the GCV score by more than 0.1 %. After the compass search,
+  # this check fails only if a sweep limit was reached or a step of 0.25 moved
+  # the point; it does not test descents that are not along one parameter.
+  # nlminb() reports "false convergence" also if the minimum is at a bound or
+  # the score is flat (for example, the submodel with all terms of the
+  # reference model has the minimum at a smoothing parameter of 0), so its
+  # code is not used:
   steps <- unlist(lapply(seq_along(off), function(k) {
     lapply(c(-0.5, 0.5), function(d) {
       rho <- best$par
