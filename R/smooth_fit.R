@@ -336,6 +336,30 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   if (!is.null(best_2) && best_2$objective < best$objective) {
     best <- best_2
   }
+  # nlminb() often stops early ("false convergence") where the score falls
+  # slowly along one log smoothing parameter. A compass search with steps of
+  # 2 to 0.25 in each log smoothing parameter (within the bounds) continues
+  # from there:
+  best <- list(par = best$par, objective = best$objective)
+  for (step in c(2, 1, 0.5, 0.25)) {
+    for (iter in seq_len(50)) {
+      improved <- FALSE
+      for (k in seq_along(best$par)) {
+        for (d in c(-step, step)) {
+          rho <- best$par
+          rho[k] <- min(max(rho[k] + d, off[k] - 25), off[k] + 25)
+          obj <- log_gcv(rho)
+          if (obj < best$objective - 1e-10) {
+            best <- list(par = rho, objective = obj)
+            improved <- TRUE
+          }
+        }
+      }
+      if (!improved) {
+        break
+      }
+    }
+  }
   f <- solve_rho(best$par)
   if (is.null(f) || !is.finite(best$objective)) {
     return(NULL)
@@ -346,10 +370,11 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   coefs <- rbind(alpha, beta)
   dimnames(coefs) <- list(colnames(x), NULL)
   # Convergence: no step of 0.5 in one log smoothing parameter (within the
-  # bounds) lowers the GCV score by more than 0.1 %. nlminb() reports "false
-  # convergence" if the minimum is at a bound or the score is flat (for
-  # example, the submodel with all terms of the reference model has the
-  # minimum at a smoothing parameter of 0):
+  # bounds) lowers the GCV score by more than 0.1 % (after the compass search,
+  # this fails only if the search stopped at its iteration limit). nlminb()
+  # reports "false convergence" also if the minimum is at a bound or the score
+  # is flat (for example, the submodel with all terms of the reference model
+  # has the minimum at a smoothing parameter of 0), so its code is not used:
   steps <- unlist(lapply(seq_along(off), function(k) {
     lapply(c(-0.5, 0.5), function(d) {
       rho <- best$par

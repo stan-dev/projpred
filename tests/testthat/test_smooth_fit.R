@@ -173,6 +173,26 @@ test_that(paste(
 })
 
 test_that(paste(
+  "the shared smoothing parameters minimize the GCV score also where nlminb()",
+  "stops early"
+), {
+  # Seeds of the reference model for which nlminb() with one restart stopped
+  # before the minimum (a step of 0.5 in one log smoothing parameter lowered
+  # the log GCV score by more than 1e-3):
+  for (seed in c(1, 8, 26, 33, 39)) {
+    refm <- refm_smooth_fit(seed = seed)
+    p_ref <- get_refdist(refm, nclusters = 4)
+    prj <- suppressWarnings(proj_to_submodl(
+      predictor_terms = c("1", "s(x1)", "t2(x2, x3)", "f"),
+      p_ref = p_ref, refmodel = refm, verbose = FALSE
+    ))
+    for (fit in prj$outdmin) {
+      expect_true(fit$converged, info = paste("seed:", seed))
+    }
+  }
+})
+
+test_that(paste(
   "the fits on the fixed basis apply to the latent projection and can be",
   "turned off"
 ), {
