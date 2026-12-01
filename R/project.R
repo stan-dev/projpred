@@ -21,12 +21,7 @@
 #' @param predictor_terms If not `NULL`, then this needs to be a character
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
-#'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. A term
-#'   can have a spacing other than in the table of possible predictor terms
-#'   (the predictor ranking of a `vsel` object, otherwise the terms of the
-#'   reference model formula), for example `"poly(x,2)"` for `poly(x, 2)`. The
-#'   variables of an interaction term can have another order (`"x2:x1"` for
-#'   `x1:x2`). If a
+#'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. If a
 #'   submodel has a linear term and a smooth term of the same variable (for
 #'   example, `x` and `s(x)`), the projection drops the linear term and gives a
 #'   message. The coefficient of this linear term is not identifiable.
