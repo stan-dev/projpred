@@ -23,7 +23,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* With parallel workers for the projections (global option `projpred.parallel_proj_trigger`), or when the caller collects warnings with calling handlers, the messages and warnings of the submodel fitter came separately for each draw. They now come in one warning, as without workers. Global option `projpred.warn_proj_drawwise = FALSE` turns this warning off, and the convergence check (`projpred.check_convergence`) uses them again. (GitHub: #N)
+* The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #N)
 
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 
