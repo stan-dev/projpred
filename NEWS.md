@@ -23,6 +23,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* With parallel workers for the projections (global option `projpred.parallel_proj_trigger`), or when the caller collects warnings with calling handlers, the messages and warnings of the submodel fitter came separately for each draw. They now come in one warning, as without workers. Global option `projpred.warn_proj_drawwise = FALSE` turns this warning off, and the convergence check (`projpred.check_convergence`) uses them again. (GitHub: #N)
+
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 
 * For `rstanarm::stan_gamm4()` reference models with `t2()` terms, `rstanarm::posterior_linpred()` gives wrong linear predictors. projpred now computes them itself, so the reference model predictions, the projections and the predictive performance results are correct. (GitHub: #677)
