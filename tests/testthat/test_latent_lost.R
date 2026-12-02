@@ -85,7 +85,7 @@ test_that(paste(
     lpreds <- matrix(rep(cs$eta, length.out = length(sds) * nobs),
                      length(sds), nobs)
     y <- cs$ry(nobs, lpreds[2, ] + rnorm(nobs))
-    ll_at <- function(lp, cols) {
+    ll_at <- function(lp, cols, ...) {
       matrix(cs$lf(lp, rep(y[cols], each = nrow(lp))), nrow(lp))
     }
     out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = sds,

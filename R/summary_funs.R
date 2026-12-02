@@ -62,19 +62,18 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    loglik_oscale <- latent_ll_lost(
+    oscale_out <- latent_oscale_lost(
       family, lpreds = t(mu), ilpreds = mu_oscale, lost_sd = lost_sd,
       dis = dis, y_oscale = y_wobs_test$y_oscale, wobs = y_wobs_test$wobs,
       cens = eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
                                data_aux_test),
       cl_ref = cl_ref, wdraws_ref = wdraws_ref
     )
+    loglik_oscale <- oscale_out$ll
     if (!is.matrix(loglik_oscale)) {
       stop("Unexpected structure for the output of `latent_ll_oscale`.")
     }
-    mu_oscale <- latent_epred_lost(family, lpreds = t(mu), ilpreds = mu_oscale,
-                                   lost_sd = lost_sd, dis = dis,
-                                   cl_ref = cl_ref, wdraws_ref = wdraws_ref)
+    mu_oscale <- oscale_out$epred
     if (length(dim(mu_oscale)) == 3) {
       # In this case, `mu_oscale` is a 3-dimensional array (S x N x C), so
       # coerce it to an augmented-rows matrix:

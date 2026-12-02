@@ -234,26 +234,74 @@ latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
       cl_ref = cl_ref, wdraws_ref = wdraws_ref
     ))
   }
-  ll_at <- function(lp, cols) {
-    family$latent_ll_oscale(
-      family$latent_ilink(lp, cl_ref = cl_ref, wdraws_ref = wdraws_ref),
-      dis = dis, y_oscale = y_oscale[cols], wobs = rep(1, length(cols)),
+  return(latent_oscale_lost(
+    family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd, dis = dis,
+    y_oscale = y_oscale, wobs = wobs, cens = cens, cl_ref = cl_ref,
+    wdraws_ref = wdraws_ref, epred = FALSE
+  )$ll)
+}
+
+# The log likelihood values of latent_ll_lost() and (with `epred = TRUE`) the
+# expected values of latent_epred_lost() in one pass: the expected values use
+# the outputs of `family$latent_ilink` at the nodes of the first pass of
+# lost_ll_integrate(). Returns a list with elements `ll` and `epred` (`NULL`
+# for `epred = FALSE`).
+latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
+                               wobs, cens, cl_ref,
+                               wdraws_ref = rep(1, length(cl_ref)),
+                               epred = TRUE) {
+  if (!has_lost_signal(lost_sd)) {
+    ll <- family$latent_ll_oscale(
+      ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+    )
+    ep <- if (epred) {
+      latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
+                         wdraws_ref = wdraws_ref)
+    }
+    return(list(ll = ll, epred = ep))
+  }
+  nodes <- latent_lost_nodes()
+  ll_at <- function(lp, cols, first = FALSE) {
+    il <- family$latent_ilink(lp, cl_ref = cl_ref, wdraws_ref = wdraws_ref)
+    out <- family$latent_ll_oscale(
+      il, dis = dis, y_oscale = y_oscale[cols], wobs = rep(1, length(cols)),
       cens = if (is.null(dim(cens))) cens[cols] else cens[cols, , drop = FALSE],
       cl_ref = cl_ref, wdraws_ref = wdraws_ref
     )
+    if (epred && first) {
+      attr(out, "ilpreds") <- il
+    }
+    out
   }
-  out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
-                           nodes = latent_lost_nodes())
-  if (!is.matrix(out)) {
-    return(out)
+  ep <- NULL
+  on_first <- function(g, ll_g) {
+    if (!epred) {
+      return(invisible(NULL))
+    }
+    ep_g <- nodes$w[g] * latent_epred_apply(family, attr(ll_g, "ilpreds"),
+                                            dis = dis, cl_ref = cl_ref,
+                                            wdraws_ref = wdraws_ref)
+    ep <<- if (is.null(ep)) ep_g else ep + ep_g
+    invisible(NULL)
   }
-  return(out * rep(wobs, each = nrow(out)))
+  ll <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
+                          nodes = nodes, on_first = on_first)
+  if (is.matrix(ll)) {
+    attr(ll, "ilpreds") <- NULL
+    ll <- ll * rep(wobs, each = nrow(ll))
+  }
+  if (!is.null(ep)) {
+    dimnames(ep) <- dimnames(ilpreds)
+  }
+  return(list(ll = ll, epred = ep))
 }
 
 # Log of the integral of exp(ll(lpreds + lost_sd * e)) over e ~ N(0, 1), for
 # each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols)`
 # gives the S x length(cols) log likelihood values at the latent predictions
-# `lp` (S x length(cols)) of the observations `cols`.
+# `lp` (S x length(cols)) of the observations `cols`; its argument `first` is
+# `TRUE` in the first pass (see `on_first`).
 #
 # Adaptive Gauss-Hermite quadrature: plain Gauss-Hermite with the `nodes` (on
 # the N(0, 1) scale of e) is not accurate if the likelihood of an observation
@@ -263,27 +311,36 @@ latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
 # to the mode of ll(lpreds + lost_sd * e) - e^2 / 2. The final pass puts the
 # nodes at the mode, with the scale from the curvature (at most 1, the prior
 # SD). An element keeps the result of the first pass if the first pass gives
-# a non-finite value or if its `lost_sd` is 0.
+# a non-finite value or if its `lost_sd` is 0, and also if the first pass shows
+# a wide posterior of e near 0 (variance at least 0.7 and |mean| at most 1);
+# then the likelihood is not narrow, and the first pass is accurate.
+# `on_first(g, ll_g)` (if not `NULL`) is called with the output of `ll_at()`
+# at each node of the first pass.
 lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
-                              delta = 1e-3) {
+                              delta = 1e-3, on_first = NULL) {
   S <- nrow(lpreds)
   N <- ncol(lpreds)
   sdm <- matrix(lost_sd, nrow = S, ncol = N)
   x <- nodes$x
   lw <- log(nodes$w)
-  # First pass: the log of the Gauss-Hermite sum, and the sums s0, s1 for the
-  # discrete posterior mean of e (both scaled by exp(-mx)):
+  # First pass: the log of the Gauss-Hermite sum, and the sums s0, s1, s2 for
+  # the discrete posterior moments of e (scaled by exp(-mx)):
   mx <- NULL
   for (g in seq_along(x)) {
-    lt <- ll_at(lpreds + sdm * x[g], seq_len(N))
+    lt <- ll_at(lpreds + sdm * x[g], seq_len(N), first = TRUE)
     if (!is.matrix(lt)) {
       return(lt)
     }
-    lt <- lt + lw[g]
+    if (!is.null(on_first)) {
+      on_first(g, lt)
+    }
+    lt <- unclass(lt) + lw[g]
+    attr(lt, "ilpreds") <- NULL
     if (is.null(mx)) {
       mx <- lt
       s0 <- 0 * lt
       s1 <- 0 * lt
+      s2 <- 0 * lt
     }
     mx_new <- pmax(mx, lt)
     mx_new[!is.finite(mx_new)] <- 0
@@ -293,10 +350,13 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     b[!is.finite(b)] <- 0
     s0 <- s0 * a + b
     s1 <- s1 * a + b * x[g]
+    s2 <- s2 * a + b * x[g]^2
     mx <- mx_new
   }
   out <- mx + log(s0)
-  need <- is.finite(out) & sdm > 0
+  m1 <- s1 / s0
+  v1 <- s2 / s0 - m1^2
+  need <- is.finite(out) & sdm > 0 & (v1 < 0.7 | abs(m1) > 1)
   need[is.na(need)] <- FALSE
   cols <- which(colSums(need) > 0)
   if (length(cols) == 0) {
@@ -304,7 +364,7 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   }
   lp <- lpreds[, cols, drop = FALSE]
   sdc <- sdm[, cols, drop = FALSE]
-  e <- s1[, cols, drop = FALSE] / s0[, cols, drop = FALSE]
+  e <- m1[, cols, drop = FALSE]
   e[!is.finite(e)] <- 0
   h <- function(e) ll_at(lp + sdc * e, cols) - e^2 / 2
   h0 <- h(e)
