@@ -84,13 +84,16 @@ response-scale results of a submodel take into account the latent signal
 of the reference model that the submodel does not predict (the lost
 signal). With \code{"draws"}, the response-scale functions integrate over a
 Gaussian noise term on the latent scale whose variance is the weighted mean
-squared lost signal of each projected draw (or cluster). With \code{"mean"}, the
+squared lost signal of each projected draw (or cluster), plus the variance
+of the latent reference model predictions within the cluster. With
+\code{"mean"}, the
 variance comes from the posterior means of the latent predictions of the
 reference model and the submodel (one value for all projected draws). With
 \code{"none"}, the response-scale results do not take the lost signal into
 account. If \code{NULL} (the default), \code{"none"} is used for an original
-\code{\link[=gaussian]{gaussian()}} or log-normal family with the identity link (their projected
-dispersion parameter holds the lost signal), and
+\code{\link[=gaussian]{gaussian()}}, log-normal or Student-t (\pkg{brms} family \code{student}) family
+with the identity link (their projected dispersion parameter holds the lost
+signal), and
 \code{getOption("projpred.latent_lost", "draws")} otherwise. See also section
 "Latent projection" below.}
 
@@ -328,9 +331,12 @@ of the integrand for each draw and observation, and the nodes are placed
 there. This takes several times as many calls as there are nodes. The
 expected values (\code{latent_epred}, or \code{latent_ilink} if \code{latent_epred} is
 \code{NULL}) are the mean over the nodes, and \code{latent_ppd_oscale} gets a random
-node for each draw and observation. \code{latent_ll_oscale} gets observation
-weights of 1, and \pkg{projpred} multiplies the log of the integral by the
-observation weights. The functions need no change for this. If \code{latent_ll_oscale} uses argument \code{dis} as the SD of
+node for each draw and observation. The lost signal is the same for all
+trials (or copies) of one observation, so \code{latent_ll_oscale} gets the
+observation weights inside the integral. In the adaptive passes, the
+functions get a subset of the observations (columns of \code{lpreds} and
+\code{ilpreds}, with the corresponding elements of \code{y_oscale}, \code{wobs} and \code{cens}).
+Functions that use only their arguments need no change for this. If \code{latent_ll_oscale} uses argument \code{dis} as the SD of
 the latent Gaussian distribution, set \code{latent_lost = "none"}, because the
 projected \code{dis} already holds the lost signal.
 
