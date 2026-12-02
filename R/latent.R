@@ -222,9 +222,9 @@ log_add_exp <- function(a, b) {
 # `lost_sd` (length S) of the lost signal. Without a lost signal, this is the
 # output of `family$latent_ll_oscale()`. Otherwise, it is the log of the
 # integral of the likelihood at `lpreds + lost_sd * e` over e ~ N(0, 1) (see
-# lost_ll_integrate()). `family$latent_ll_oscale()` then gets observation
-# weights of 1, and the result is multiplied by `wobs`, because the weights
-# multiply the log likelihood after the integration.
+# lost_ll_integrate()). `family$latent_ll_oscale()` gets the observation
+# weights inside the integral: the lost signal is the same for all trials (or
+# copies) of one observation, as in latent_ilink_resamp_lost().
 latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
                            wobs, cens, cl_ref,
                            wdraws_ref = rep(1, length(cl_ref))) {
@@ -265,7 +265,7 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
   ll_at <- function(lp, cols, first = FALSE) {
     il <- family$latent_ilink(lp, cl_ref = cl_ref, wdraws_ref = wdraws_ref)
     out <- family$latent_ll_oscale(
-      il, dis = dis, y_oscale = y_oscale[cols], wobs = rep(1, length(cols)),
+      il, dis = dis, y_oscale = y_oscale[cols], wobs = wobs[cols],
       cens = if (is.null(dim(cens))) cens[cols] else cens[cols, , drop = FALSE],
       cl_ref = cl_ref, wdraws_ref = wdraws_ref
     )
@@ -287,10 +287,10 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
   }
   ll <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
                           nodes = nodes, on_first = on_first)
-  if (is.matrix(ll)) {
-    attr(ll, "ilpreds") <- NULL
-    ll <- ll * rep(wobs, each = nrow(ll))
+  if (!is.matrix(ll)) {
+    stop("Unexpected structure for the output of `latent_ll_oscale`.")
   }
+  attr(ll, "ilpreds") <- NULL
   if (!is.null(ep)) {
     dimnames(ep) <- dimnames(ilpreds)
   }
@@ -300,7 +300,8 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
 # Log of the integral of exp(ll(lpreds + lost_sd * e)) over e ~ N(0, 1), for
 # each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols)`
 # gives the S x length(cols) log likelihood values at the latent predictions
-# `lp` (S x length(cols)) of the observations `cols`; its argument `first` is
+# `lp` (S x length(cols)) of the observations `cols` (so the response-scale
+# functions can get a subset of the observations); its argument `first` is
 # `TRUE` in the first pass (see `on_first`).
 #
 # Adaptive Gauss-Hermite quadrature: plain Gauss-Hermite with the `nodes` (on
@@ -313,7 +314,8 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
 # SD). An element keeps the result of the first pass if the first pass gives
 # a non-finite value or if its `lost_sd` is 0, and also if the first pass shows
 # a wide posterior of e near 0 (variance at least 0.7 and |mean| at most 1);
-# then the likelihood is not narrow, and the first pass is accurate.
+# then the likelihood is not narrow, and the first pass is accurate. An NA (or
+# NaN) or +Inf at a node of the first pass gives NA or +Inf for the element.
 # `on_first(g, ll_g)` (if not `NULL`) is called with the output of `ll_at()`
 # at each node of the first pass.
 lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
@@ -337,11 +339,19 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     lt <- unclass(lt) + lw[g]
     attr(lt, "ilpreds") <- NULL
     if (is.null(mx)) {
+      na_el <- is.na(lt)
+      inf_el <- !na_el & lt == Inf
       mx <- lt
       s0 <- 0 * lt
       s1 <- 0 * lt
       s2 <- 0 * lt
+    } else {
+      na_el <- na_el | is.na(lt)
+      inf_el <- inf_el | (!is.na(lt) & lt == Inf)
     }
+    # (NA, NaN and +Inf are set at the end)
+    lt[is.na(lt) | lt == Inf] <- -Inf
+    mx[is.na(mx) | mx == Inf] <- -Inf
     mx_new <- pmax(mx, lt)
     mx_new[!is.finite(mx_new)] <- 0
     a <- exp(mx - mx_new)
@@ -354,6 +364,8 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     mx <- mx_new
   }
   out <- mx + log(s0)
+  out[inf_el] <- Inf
+  out[na_el] <- NA_real_
   m1 <- s1 / s0
   v1 <- s2 / s0 - m1^2
   need <- is.finite(out) & sdm > 0 & (v1 < 0.7 | abs(m1) > 1)
@@ -368,22 +380,29 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   e[!is.finite(e)] <- 0
   h <- function(e) ll_at(lp + sdc * e, cols) - e^2 / 2
   h0 <- h(e)
-  for (it in seq_len(maxit)) {
+  derivs <- function(e, h0) {
     hp <- h(e + delta)
     hm <- h(e - delta)
     d1 <- (hp - hm) / (2 * delta)
     d2 <- (hp - 2 * h0 + hm) / delta^2
-    ok <- is.finite(d1) & is.finite(d2)
-    step <- ifelse(ok & d2 < 0, -d1 / d2, sign(d1))
+    list(d1 = d1, d2 = d2, ok = is.finite(d1) & is.finite(d2))
+  }
+  converged <- FALSE
+  for (it in seq_len(maxit)) {
+    dv <- derivs(e, h0)
+    d2 <- dv$d2
+    ok <- dv$ok
+    step <- ifelse(ok & d2 < 0, -dv$d1 / d2, sign(dv$d1))
     step[!ok] <- 0
     step <- pmax(pmin(step, 3), -3)
     if (all(abs(step) < 0.01 * ifelse(ok & d2 < -1, 1 / sqrt(-d2), 1))) {
+      converged <- TRUE
       break
     }
     e_new <- e + step
     h_new <- h(e_new)
     # Halve the steps that decrease the objective:
-    for (b in seq_len(10)) {
+    for (halving in seq_len(10)) {
       worse <- !(h_new >= h0 - 1e-12)
       worse[is.na(worse)] <- TRUE
       worse[!is.finite(h0)] <- FALSE
@@ -396,6 +415,12 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     }
     e <- e_new
     h0 <- h_new
+  }
+  if (!converged) {
+    # the curvature at the last point
+    dv <- derivs(e, h0)
+    d2 <- dv$d2
+    ok <- dv$ok
   }
   sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
   ad <- NULL

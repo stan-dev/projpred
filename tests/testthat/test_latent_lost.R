@@ -117,11 +117,28 @@ test_that(paste(
   ll <- latent_ll_lost(fam, lpreds = lpreds, ilpreds = ilpreds,
                        lost_sd = sds, dis = c(NA, NA), y_oscale = y,
                        wobs = wobs, cens = NULL, cl_ref = 1:2)
+  # (the weights act inside the integral: the lost signal is the same for all
+  # copies of an observation)
   ref <- outer(1:2, 1:3, Vectorize(function(s, i) {
-    wobs[i] * ref_integral(function(x) dpois(y[i], exp(x), log = TRUE),
-                           lpreds[s, i], sds[s])
+    ref_integral(function(x) wobs[i] * dpois(y[i], exp(x), log = TRUE),
+                 lpreds[s, i], sds[s])
   }))
   expect_equal(ll, ref, tolerance = 1e-6)
+  # binomial with trials as weights (projpred's latent binomial functions):
+  fam_b <- extend_family(binomial(), latent = TRUE)
+  trials <- c(1, 20, 5)
+  y_prop <- c(1, 13, 0) / trials
+  ll_b <- latent_ll_lost(fam_b, lpreds = lpreds,
+                         ilpreds = fam_b$latent_ilink(lpreds, cl_ref = 1:2),
+                         lost_sd = sds, dis = c(1.6, 1.6), y_oscale = y_prop,
+                         wobs = trials, cens = NULL, cl_ref = 1:2)
+  ref_b <- outer(1:2, 1:3, Vectorize(function(s, i) {
+    ref_integral(function(x) {
+      trials[i] * (y_prop[i] * plogis(x, log.p = TRUE) +
+                     (1 - y_prop[i]) * plogis(-x, log.p = TRUE))
+    }, lpreds[s, i], sds[s])
+  }))
+  expect_equal(ll_b, ref_b, tolerance = 1e-6)
   # without a lost signal, the result of `latent_ll_oscale`:
   expect_identical(
     latent_ll_lost(fam, lpreds = lpreds, ilpreds = ilpreds, lost_sd = c(0, 0),
@@ -226,32 +243,152 @@ test_that(paste(
   on.exit(suppressMessages(untrace("perf_eval_gauss", where = ns)),
           add = TRUE)
   for (lost in c("draws", "mean")) {
-    calls$n <- 0L
-    args_cv <- list(refm_lost(latent_lost = lost), cv_method = "LOO",
-                    validate_search = TRUE, nclusters = 4, nclusters_pred = 8,
-                    nterms_max = 3, nloo = 6, verbose = FALSE, seed = 9)
-    cv_fast <- suppressWarnings(do.call(cv_varsel, args_cv))
-    expect_gt(calls$n, 0L)
-    cv_slow <- withr::with_options(
-      list(projpred.search_gauss_crossprod = FALSE),
-      suppressWarnings(do.call(cv_varsel, args_cv))
-    )
-    expect_equal(cv_fast$summaries$sub, cv_slow$summaries$sub,
-                 tolerance = 1e-10, info = lost)
+    # clusters with several draws, and thinned draws (one draw per cluster:
+    # the `p_ref` without the draw matrices, see get_p_clust()):
+    for (prd in list(list(nclusters_pred = 8), list(ndraws_pred = 15))) {
+      calls$n <- 0L
+      args_cv <- c(list(refm_lost(latent_lost = lost), cv_method = "LOO",
+                        validate_search = TRUE, nclusters = 4, nterms_max = 3,
+                        nloo = 6, verbose = FALSE, seed = 9), prd)
+      info_crr <- paste(lost, names(prd))
+      cv_fast <- suppressWarnings(do.call(cv_varsel, args_cv))
+      expect_gt(calls$n, 0L)
+      cv_slow <- withr::with_options(
+        list(projpred.search_gauss_crossprod = FALSE),
+        suppressWarnings(do.call(cv_varsel, args_cv))
+      )
+      expect_equal(cv_fast$summaries$sub, cv_slow$summaries$sub,
+                   tolerance = 1e-10, info = info_crr)
+    }
   }
 })
 
 test_that("proj_predict() draws from the integrated predictive distribution", {
   refm <- refm_lost(dis = rep(1, 200))
-  prj <- project(refm, predictor_terms = "x1", ndraws = 50, verbose = FALSE,
+  # (clusters have nonconstant weights, so proj_predict() resamples them)
+  prj <- project(refm, predictor_terms = "x1", nclusters = 20, verbose = FALSE,
                  seed = 5)
+  expect_false(prj$const_wdraws_prj)
   pp <- proj_predict(prj, nresample_clusters = 4000, .seed = 2)
-  ep <- proj_epred(prj)
-  expect_equal(unname(colMeans(pp)), unname(colMeans(ep)), tolerance = 0.1)
+  ep <- proj_epred(prj, integrated = TRUE)
+  expect_equal(unname(colMeans(pp)), unname(ep[1, ]), tolerance = 0.1)
   expect_equal(mean(pp), mean(ep), tolerance = 0.01)
   # with the lost signal, the variance is larger than without it:
   prj0 <- prj
   prj0$lost_sd <- rep(0, length(prj$lost_sd))
   pp0 <- proj_predict(prj0, nresample_clusters = 4000, .seed = 2)
   expect_gt(var(as.vector(pp)), 1.2 * var(as.vector(pp0)))
+})
+
+test_that("lost_ll_integrate() keeps NA, NaN and +Inf values of a node", {
+  lpreds <- matrix(c(0, 1, 2), nrow = 1)
+  ll_at <- function(lp, cols, ...) {
+    out <- matrix(dpois(3, exp(lp), log = TRUE), nrow(lp))
+    # NaN at one node for observation 1, NA for observation 3:
+    out[, cols == 1 & lp[1, ] > 0.5] <- NaN
+    out[, cols == 3] <- NA_real_
+    out
+  }
+  out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = 0.5,
+                           nodes = gh_normal(10))
+  expect_true(is.na(out[1, 1]))
+  expect_true(is.finite(out[1, 2]))
+  expect_true(is.na(out[1, 3]))
+  # a function that gives only NA (see latent_ll_oscale_NA()):
+  fam_na <- suppressMessages(extend_family(Gamma(link = "log"), latent = TRUE))
+  ll_na <- latent_ll_lost(fam_na, lpreds = lpreds,
+                          ilpreds = fam_na$latent_ilink(lpreds, cl_ref = 1),
+                          lost_sd = 0.5, dis = NA, y_oscale = c(1, 2, 3),
+                          wobs = rep(1, 3), cens = NULL, cl_ref = 1)
+  expect_true(all(is.na(ll_na)))
+})
+
+test_that(paste(
+  "latent_ll_lost() passes the censoring indicators of a subset of the",
+  "observations to `latent_ll_oscale`"
+), {
+  # right-censored Poisson counts: log P(Y >= y) for censored observations
+  ll_cens <- function(ilpreds, dis, y_oscale, wobs = rep(1, ncol(ilpreds)),
+                      cens, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    stopifnot(length(cens) == ncol(ilpreds), length(y_oscale) == ncol(ilpreds))
+    lam <- t(ilpreds)
+    out <- ifelse(cens == 1,
+                  ppois(y_oscale - 1, lam, lower.tail = FALSE, log.p = TRUE),
+                  dpois(y_oscale, lam, log = TRUE))
+    t(wobs * out)
+  }
+  fam <- extend_family(poisson(), latent = TRUE, latent_ll_oscale = ll_cens)
+  lpreds <- matrix(c(-1, 0, 2, 3), nrow = 1)
+  y <- c(0, 1, 40, 25)
+  cens <- c(0, 1, 0, 1)
+  # observations 3 and 4 need the adaptive passes, 1 and 2 do not
+  ll <- latent_ll_lost(fam, lpreds = lpreds,
+                       ilpreds = fam$latent_ilink(lpreds, cl_ref = 1),
+                       lost_sd = 0.8, dis = NA, y_oscale = y,
+                       wobs = rep(1, 4), cens = cens, cl_ref = 1)
+  ref <- vapply(1:4, function(i) {
+    lf <- if (cens[i] == 1) {
+      function(x) ppois(y[i] - 1, exp(x), lower.tail = FALSE, log.p = TRUE)
+    } else {
+      function(x) dpois(y[i], exp(x), log = TRUE)
+    }
+    ref_integral(lf, lpreds[1, i], 0.8)
+  }, numeric(1))
+  # (a one-sided likelihood, as for observation 4, has a skewed integrand, and
+  # the adaptive quadrature is less accurate there: error 2e-3)
+  expect_equal(ll[1, ], ref, tolerance = 1e-3)
+})
+
+test_that(paste(
+  "latent_ilink_resamp_lost() draws from the integrated predictive",
+  "distribution, also for category probabilities"
+), {
+  withr::local_seed(2203)
+  fam <- extend_family(poisson(), latent = TRUE)
+  lpreds <- matrix(c(0.5, 1.5), nrow = 1)
+  sd_l <- 0.6
+  draw_inds <- rep(1L, 40000)
+  il <- latent_ilink_resamp_lost(fam, lpreds = lpreds,
+                                 ilpreds = fam$latent_ilink(lpreds, cl_ref = 1),
+                                 lost_sd = sd_l, draw_inds = draw_inds,
+                                 cl_ref = 1)
+  ppd <- fam$latent_ppd_oscale(il, dis_resamp = rep(NA, 40000),
+                               wobs = rep(1, 2), cl_ref = 1,
+                               idxs_prjdraws = draw_inds)
+  mu <- exp(lpreds[1, ] + sd_l^2 / 2)
+  expect_equal(colMeans(ppd), mu, tolerance = 0.02)
+  expect_equal(apply(ppd, 2, var), mu + (exp(sd_l^2) - 1) * mu^2,
+               tolerance = 0.05)
+  # category probabilities (S x N x C array): the mean over the resampled
+  # draws is the integrated probability
+  fam_c <- extend_family(binomial(), latent = TRUE,
+                         latent_y_unqs = c("0", "1"))
+  il_c <- latent_ilink_resamp_lost(
+    fam_c, lpreds = lpreds, ilpreds = fam_c$latent_ilink(lpreds, cl_ref = 1),
+    lost_sd = sd_l, draw_inds = draw_inds, cl_ref = 1
+  )
+  expect_identical(dim(il_c), c(40000L, 2L, 2L))
+  expect_equal(il_c[, , 1] + il_c[, , 2], matrix(1, 40000, 2))
+  p1 <- vapply(lpreds[1, ], function(m) {
+    integrate(function(e) plogis(m + sd_l * e) * dnorm(e), -Inf, Inf)$value
+  }, numeric(1))
+  expect_equal(colMeans(il_c[, , 2]), p1, tolerance = 0.01)
+})
+
+test_that(paste(
+  "projection and reference model objects without the lost-signal elements",
+  "give the results without the term"
+), {
+  refm <- refm_lost(latent_lost = "none")
+  prj <- project(refm, predictor_terms = "x1", nclusters = 5, verbose = FALSE,
+                 seed = 5)
+  pl <- proj_linpred(prj, transform = TRUE, integrated = TRUE)
+  prj_old <- prj
+  prj_old$lost_sd <- NULL
+  prj_old$refmodel$family$latent_lost <- NULL
+  expect_identical(latent_lost_mode(prj_old$refmodel$family), "none")
+  expect_identical(proj_linpred(prj_old, transform = TRUE, integrated = TRUE),
+                   pl)
+  expect_identical(proj_predict(prj_old, .seed = 3),
+                   proj_predict(prj, .seed = 3))
 })

@@ -338,7 +338,10 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     # residual sum of squares comes from the same cross-products:
     wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
     mbar <- if (isTRUE(p_ref$moments_only)) {
-      drop(draws[, idx, drop = FALSE] %*% (ws * wprj))
+      # (a weight vector over all draws, so that `draws` is not copied)
+      w_all <- numeric(ncol(draws))
+      w_all[idx] <- ws * wprj
+      drop(draws %*% w_all)
     } else {
       drop(mu_ref %*% wprj)
     }

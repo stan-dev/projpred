@@ -451,9 +451,9 @@ get_standard_y <- function(y, weights, fam) {
 #   those families that do not have a dispersion parameter).
 #   * `cl_eta_var`: The weighted variances of `mu_offs` across the draws within
 #   each cluster: an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj} matrix, or `0`
-#   if each cluster has one draw. `NULL` if they are not computed (only for
-#   families other than the one of the latent projection). See
-#   latent_lost_sd().
+#   if each cluster has one draw. `NULL` if they are not needed (only the
+#   latent projection with `latent_lost = "draws"` uses them, see
+#   latent_lost_sd()).
 #   * `wdraws_prj`: A vector of length \eqn{S_{\mathrm{prj}}}{S_prj} containing
 #   the weights for the projected draws/clusters.
 #   * `const_wdraws_prj`: A single logical value indicating whether all
@@ -817,6 +817,10 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
     dis_agg[j] <- crossprod(dis[ind], ws_j)
   }
   predvar <- unname(predvar)
+  if (latent_lost_mode(family) != "draws") {
+    # (only latent_lost_sd() with "draws" needs these variances)
+    cl_eta_var <- NULL
+  }
   wcluster <- wcluster / sum(wcluster)
   # Negative binomial: the draws of the clusters with several draws, for the
   # mixture of their NB distributions (see nb_pref_gsum()), and a cache:

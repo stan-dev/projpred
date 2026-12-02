@@ -68,13 +68,16 @@
 #'   of the reference model that the submodel does not predict (the lost
 #'   signal). With `"draws"`, the response-scale functions integrate over a
 #'   Gaussian noise term on the latent scale whose variance is the weighted mean
-#'   squared lost signal of each projected draw (or cluster). With `"mean"`, the
+#'   squared lost signal of each projected draw (or cluster), plus the variance
+#'   of the latent reference model predictions within the cluster. With
+#'   `"mean"`, the
 #'   variance comes from the posterior means of the latent predictions of the
 #'   reference model and the submodel (one value for all projected draws). With
 #'   `"none"`, the response-scale results do not take the lost signal into
 #'   account. If `NULL` (the default), `"none"` is used for an original
-#'   [gaussian()] or log-normal family with the identity link (their projected
-#'   dispersion parameter holds the lost signal), and
+#'   [gaussian()], log-normal or Student-t (\pkg{brms} family `student`) family
+#'   with the identity link (their projected dispersion parameter holds the lost
+#'   signal), and
 #'   `getOption("projpred.latent_lost", "draws")` otherwise. See also section
 #'   "Latent projection" below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
@@ -280,9 +283,12 @@
 #' there. This takes several times as many calls as there are nodes. The
 #' expected values (`latent_epred`, or `latent_ilink` if `latent_epred` is
 #' `NULL`) are the mean over the nodes, and `latent_ppd_oscale` gets a random
-#' node for each draw and observation. `latent_ll_oscale` gets observation
-#' weights of 1, and \pkg{projpred} multiplies the log of the integral by the
-#' observation weights. The functions need no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
+#' node for each draw and observation. The lost signal is the same for all
+#' trials (or copies) of one observation, so `latent_ll_oscale` gets the
+#' observation weights inside the integral. In the adaptive passes, the
+#' functions get a subset of the observations (columns of `lpreds` and
+#' `ilpreds`, with the corresponding elements of `y_oscale`, `wobs` and `cens`).
+#' Functions that use only their arguments need no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
 #' the latent Gaussian distribution, set `latent_lost = "none"`, because the
 #' projected `dis` already holds the lost signal.
 #'
@@ -503,7 +509,8 @@ extend_family <- function(family,
         # `dis` as the SD of the latent Gaussian distribution, and the
         # projected `dis` already holds the lost signal:
         dis_sd <- identical(family$link_oscale, "identity") &&
-          isTRUE(family$family_oscale %in% c("gaussian", "lognormal"))
+          isTRUE(family$family_oscale %in%
+                   c("gaussian", "lognormal", "student"))
         latent_lost <- if (dis_sd) {
           "none"
         } else {
