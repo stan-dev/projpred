@@ -125,6 +125,195 @@ latent_epred_apply <- function(family, ilpreds, dis, cl_ref,
   return(out)
 }
 
+# Lost signal -------------------------------------------------------------
+# A submodel of the latent projection does not predict all of the latent
+# signal of the reference model. The response-scale functions treat this lost
+# signal as noise e ~ N(0, lost_sd^2) on the latent scale and integrate over it
+# with Gauss-Hermite quadrature (see `latent_lost` in extend_family()).
+
+# The setting `family$latent_lost` ("draws", "mean" or "none"). Families that
+# are not for the latent projection, and reference models from projpred
+# versions without this setting, give "none".
+latent_lost_mode <- function(family) {
+  if (!isTRUE(family$for_latent)) {
+    return("none")
+  }
+  return(family$latent_lost %||% "none")
+}
+
+# The SD of the lost signal for each projected draw (or cluster), from the
+# reference distribution `p_ref` (with `p_ref$mu` taking offsets into account,
+# as in init_submodl()) and the latent submodel predictions `mu` (N x S_prj,
+# offsets included):
+# * "draws": the square root of the weighted mean over the observations of
+# `p_ref$cl_eta_var` (the variance of the latent reference predictions within
+# the cluster) plus the squared difference of the latent reference and
+# submodel predictions. This is the projected latent dispersion
+# (`family$dis_fun()`) without the dispersion of the reference model.
+# * "mean": the same for the weighted means over the projected draws, without
+# the variance within the clusters; one value for all draws.
+# * "none": zeros.
+latent_lost_sd <- function(family, p_ref, mu, wobs) {
+  nprj <- NCOL(mu)
+  mode <- latent_lost_mode(family)
+  if (mode == "none") {
+    return(rep(0, nprj))
+  }
+  mu <- unclass(mu)
+  mu_ref <- unclass(p_ref$mu)
+  w <- wobs / sum(wobs)
+  if (mode == "mean") {
+    wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
+    r <- drop(mu_ref %*% wprj) - drop(mu %*% wprj)
+    return(rep(sqrt(sum(w * r^2)), nprj))
+  }
+  lost2 <- colSums(w * (mu_ref - mu)^2)
+  cl_eta_var <- p_ref$cl_eta_var
+  if (is.null(cl_eta_var)) {
+    stop("The variances of the latent predictions within the clusters are ",
+         "missing. Please notify the package maintainer.")
+  }
+  if (is.matrix(cl_eta_var)) {
+    lost2 <- lost2 + colSums(w * unclass(cl_eta_var))
+  }
+  return(unname(sqrt(lost2)))
+}
+
+# Nodes `x` and weights `w` of the Gauss-Hermite quadrature for N(0, 1) with
+# `n` nodes (Golub-Welsch: the eigenvalues of the Jacobi matrix are the nodes;
+# the squared first components of the eigenvectors are the weights).
+gh_normal <- function(n) {
+  if (n == 1L) {
+    return(list(x = 0, w = 1))
+  }
+  i <- seq_len(n - 1L)
+  jac <- matrix(0, n, n)
+  jac[cbind(i, i + 1L)] <- sqrt(i)
+  jac[cbind(i + 1L, i)] <- sqrt(i)
+  e <- eigen(jac, symmetric = TRUE)
+  return(list(x = e$values, w = e$vectors[1, ]^2))
+}
+
+# The quadrature of the lost signal (option `projpred.latent_lost_nodes`).
+latent_lost_nodes <- function() {
+  n <- getOption("projpred.latent_lost_nodes", 10L)
+  if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 1 || n != round(n)) {
+    stop("Option `projpred.latent_lost_nodes` must be a single positive ",
+         "integer.")
+  }
+  return(gh_normal(as.integer(n)))
+}
+
+# Is there a lost signal to integrate over?
+has_lost_signal <- function(lost_sd) {
+  return(!is.null(lost_sd) && !isTRUE(all(lost_sd == 0)))
+}
+
+# log(exp(a) + exp(b)) elementwise, with -Inf for two -Inf values.
+log_add_exp <- function(a, b) {
+  mx <- pmax(a, b)
+  out <- mx + log1p(exp(-abs(a - b)))
+  out[is.infinite(mx) & mx < 0] <- -Inf
+  return(out)
+}
+
+# Response-scale log likelihood values for the latent predictions `lpreds`
+# (S x N) with `ilpreds` = `family$latent_ilink(lpreds, ...)` and the SDs
+# `lost_sd` (length S) of the lost signal. Without a lost signal, this is the
+# output of `family$latent_ll_oscale()`. Otherwise, it is the log of the
+# Gauss-Hermite mean over the nodes x_g of the likelihood at
+# `lpreds + lost_sd * x_g`. `family$latent_ll_oscale()` then gets observation
+# weights of 1, and the result is multiplied by `wobs`, because the weights
+# multiply the log likelihood after the integration.
+latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
+                           wobs, cens, cl_ref,
+                           wdraws_ref = rep(1, length(cl_ref))) {
+  if (!has_lost_signal(lost_sd)) {
+    return(family$latent_ll_oscale(
+      ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+    ))
+  }
+  gh <- latent_lost_nodes()
+  out <- NULL
+  for (g in seq_along(gh$x)) {
+    il_g <- family$latent_ilink(lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
+                                wdraws_ref = wdraws_ref)
+    ll_g <- family$latent_ll_oscale(
+      il_g, dis = dis, y_oscale = y_oscale, wobs = rep(1, ncol(lpreds)),
+      cens = cens, cl_ref = cl_ref, wdraws_ref = wdraws_ref
+    )
+    if (!is.matrix(ll_g)) {
+      return(ll_g)
+    }
+    ll_g <- ll_g + log(gh$w[g])
+    out <- if (is.null(out)) ll_g else log_add_exp(out, ll_g)
+  }
+  return(out * rep(wobs, each = nrow(out)))
+}
+
+# Response-scale expected values (see latent_epred_apply()) for the latent
+# predictions `lpreds` with `ilpreds` and `lost_sd` as in latent_ll_lost():
+# with a lost signal, the Gauss-Hermite mean of the expected values (for
+# `family$cats` not `NULL`, of the category probabilities).
+latent_epred_lost <- function(family, lpreds, ilpreds, lost_sd, dis, cl_ref,
+                              wdraws_ref = rep(1, length(cl_ref))) {
+  if (!has_lost_signal(lost_sd)) {
+    return(latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
+                              wdraws_ref = wdraws_ref))
+  }
+  gh <- latent_lost_nodes()
+  out <- NULL
+  for (g in seq_along(gh$x)) {
+    il_g <- family$latent_ilink(lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
+                                wdraws_ref = wdraws_ref)
+    ep_g <- gh$w[g] * latent_epred_apply(family, il_g, dis = dis,
+                                         cl_ref = cl_ref,
+                                         wdraws_ref = wdraws_ref)
+    out <- if (is.null(out)) ep_g else out + ep_g
+  }
+  dimnames(out) <- dimnames(ilpreds)
+  return(out)
+}
+
+# Response-scale `latent_ilink` output for the resampled projected draws
+# `draw_inds`, for proj_predict(). With a lost signal, each element (draw and
+# observation) comes from a node x_g drawn with probability w_g, so that
+# `family$latent_ppd_oscale()` draws from the predictive distribution that
+# latent_ll_lost() integrates. The nodes are drawn here because
+# `family$latent_ilink` needs all projected draws (see `cl_ref`).
+latent_ilink_resamp_lost <- function(family, lpreds, ilpreds, lost_sd,
+                                     draw_inds, cl_ref,
+                                     wdraws_ref = rep(1, length(cl_ref))) {
+  idx_resamp <- function(il) {
+    if (length(dim(il)) == 3) {
+      return(il[draw_inds, , , drop = FALSE])
+    }
+    return(il[draw_inds, , drop = FALSE])
+  }
+  out <- idx_resamp(ilpreds)
+  if (!has_lost_signal(lost_sd)) {
+    return(out)
+  }
+  gh <- latent_lost_nodes()
+  nobs <- ncol(lpreds)
+  node <- sample.int(length(gh$x), size = length(draw_inds) * nobs,
+                     replace = TRUE, prob = gh$w)
+  for (g in seq_along(gh$x)) {
+    sel <- node == g
+    if (!any(sel)) {
+      next
+    }
+    il_g <- idx_resamp(family$latent_ilink(lpreds + lost_sd * gh$x[g],
+                                           cl_ref = cl_ref,
+                                           wdraws_ref = wdraws_ref))
+    # For an S x N x C array, the selection of the first two dimensions is
+    # recycled over the categories:
+    out[sel] <- il_g[sel]
+  }
+  return(out)
+}
+
 # Other -------------------------------------------------------------------
 
 #' Weighted averaging within clusters of parameter draws

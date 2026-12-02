@@ -257,8 +257,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
                             divmin_args, p_ref_full) {
   regul <- gauss_crossprod_regul(refmodel, divmin_args)
   ranking <- search_path$predictor_ranking
+  # The lost signal of `latent_lost = "mean"` needs the submodel predictions of
+  # the training data, which this path does not compute:
+  lost_mode <- latent_lost_mode(refmodel$family)
   if (is.null(regul) || length(nterms) == 0 || any(nterms > length(ranking)) ||
-      any(offset_test != 0)) {
+      any(offset_test != 0) || lost_mode == "mean") {
     return(NULL)
   }
   des <- gauss_crossprod_design(refmodel, c("1", ranking), regul)
@@ -316,6 +319,17 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     sum_wvar <- drop(crossprod(wobs, unclass(p_ref$var)))
     c_mat <- crossprod(des$x_cw, mu_ref)
   }
+  # The weighted sum of the variances within the clusters, for the lost signal
+  # (see latent_lost_sd(); 0 for one draw per cluster):
+  sum_wvar_eta <- 0
+  if (lost_mode == "draws" && !isTRUE(p_ref$moments_only)) {
+    if (is.null(p_ref$cl_eta_var)) {
+      return(NULL)
+    }
+    if (is.matrix(p_ref$cl_eta_var)) {
+      sum_wvar_eta <- drop(crossprod(wobs, unclass(p_ref$cl_eta_var)))
+    }
+  }
   ybar <- mom$mean
   sum_wr2 <- mom$ss
   nprj <- length(ybar)
@@ -353,6 +367,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     }
     rownames(mu_test) <- rownames(x_test)
     dis <- sqrt((sum_wvar + sum_wr2 - quad) / sum_w)
+    lost_sd <- if (lost_mode == "draws") {
+      sqrt(pmax((sum_wvar_eta + sum_wr2 - quad) / sum_w, 0))
+    } else {
+      rep(0, nprj)
+    }
     ce <- weighted.mean((-ybar^2 * sum_w - quad) / sum_w, p_ref$wdraws_prj)
     sub_summary <- weighted_summary_means(
       y_wobs_test = data.frame(y = y_test, y_oscale = y_oscale_test,
@@ -363,9 +382,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
       mu = mu_test,
       dis = dis,
       cl_ref = p_ref$cl,
-      wdraws_ref = p_ref$wdraws_orig
+      wdraws_ref = p_ref$wdraws_orig,
+      lost_sd = lost_sd
     )
-    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis))
+    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis,
+                lost_sd_sub = lost_sd))
   }
 
   # Grow the Cholesky factor along the ranking (block Cholesky):

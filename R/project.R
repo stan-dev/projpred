@@ -449,7 +449,8 @@ proj_full_ref <- function(refmodel, predictor_terms, ndraws,
   draws[p_ref$cl[used]] <- used
   outdmin <- structure(list(draws = draws), class = "projpred_ref_draws")
   return(structure(
-    nlist(dis = p_ref$dis, ce = ce_ref_self(p_ref, refmodel),
+    nlist(dis = p_ref$dis, lost_sd = rep(0, p_ref$nprjdraws),
+          ce = ce_ref_self(p_ref, refmodel),
           wdraws_prj = p_ref$wdraws_prj,
           const_wdraws_prj = p_ref$const_wdraws_prj, predictor_terms,
           outdmin, cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,

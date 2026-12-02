@@ -63,6 +63,20 @@
 #'   example the `meanlog` parameter of a log-normal distribution. If `NULL`
 #'   (the default), the output of `latent_ilink` is used as the expected value.
 #'   See also section "Latent projection" below.
+#' @param latent_lost Only relevant for the latent projection. How the
+#'   response-scale results of a submodel take into account the latent signal
+#'   of the reference model that the submodel does not predict (the lost
+#'   signal). With `"draws"`, the response-scale functions integrate over a
+#'   Gaussian noise term on the latent scale whose variance is the weighted mean
+#'   squared lost signal of each projected draw (or cluster). With `"mean"`, the
+#'   variance comes from the posterior means of the latent predictions of the
+#'   reference model and the submodel (one value for all projected draws). With
+#'   `"none"`, the response-scale results do not take the lost signal into
+#'   account. If `NULL` (the default), `"none"` is used for an original
+#'   [gaussian()] or log-normal family with the identity link (their projected
+#'   dispersion parameter holds the lost signal), and
+#'   `getOption("projpred.latent_lost", "draws")` otherwise. See also section
+#'   "Latent projection" below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
 #'   case this needs to be the character vector of unique response values (which
 #'   will be assigned to `family$cats` internally) or may be left at `NULL` if
@@ -256,6 +270,20 @@
 #' functions `latent_ll_oscale` and `latent_ppd_oscale` still get the output of
 #' `latent_ilink`.
 #'
+#' For a submodel with a lost signal (see argument `latent_lost`),
+#' \pkg{projpred} calls these functions at the nodes of a Gauss-Hermite
+#' quadrature (`getOption("projpred.latent_lost_nodes", 10)` nodes), that is,
+#' with `lpreds` shifted by multiples of the SD of the lost signal of each
+#' projected draw, and combines their outputs: the mean of the likelihood
+#' values (`latent_ll_oscale`), the mean of the expected values
+#' (`latent_epred`, or `latent_ilink` if `latent_epred` is `NULL`), and a random
+#' node for each draw and observation (`latent_ppd_oscale`). In that case,
+#' `latent_ll_oscale` gets observation weights of 1, and \pkg{projpred}
+#' multiplies the log of the mean by the observation weights. The functions need
+#' no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
+#' the latent Gaussian distribution, set `latent_lost = "none"`, because the
+#' projected `dis` already holds the lost signal.
+#'
 #' If the bodies of these functions involve parameter draws from the
 #' reference model which have not been projected (e.g., for `latent_ilink`, the
 #' thresholds in an ordinal model), [cl_agg()] is provided as a helper function
@@ -311,6 +339,7 @@ extend_family <- function(family,
                           latent_ll_oscale = NULL,
                           latent_ppd_oscale = NULL,
                           latent_epred = NULL,
+                          latent_lost = NULL,
                           augdat_y_unqs = NULL,
                           augdat_link = NULL,
                           augdat_ilink = NULL,
@@ -467,10 +496,28 @@ extend_family <- function(family,
                " to the `latent_epred` function.")
         }
       }
+      if (is.null(latent_lost)) {
+        # For these families, the response-scale functions use the projected
+        # `dis` as the SD of the latent Gaussian distribution, and the
+        # projected `dis` already holds the lost signal:
+        dis_sd <- identical(family$link_oscale, "identity") &&
+          isTRUE(family$family_oscale %in% c("gaussian", "lognormal"))
+        latent_lost <- if (dis_sd) {
+          "none"
+        } else {
+          getOption("projpred.latent_lost", "draws")
+        }
+      }
+      if (!(is.character(latent_lost) && length(latent_lost) == 1 &&
+            latent_lost %in% c("draws", "mean", "none"))) {
+        stop("Argument `latent_lost` (or option `projpred.latent_lost`) must ",
+             "be `\"draws\"`, `\"mean\"` or `\"none\"`.")
+      }
       family$latent_ilink <- latent_ilink
       family$latent_ll_oscale <- latent_ll_oscale
       family$latent_ppd_oscale <- latent_ppd_oscale
       family$latent_epred <- latent_epred
+      family$latent_lost <- latent_lost
     }
     family$for_latent <- latent
     family$for_augdat <- FALSE
