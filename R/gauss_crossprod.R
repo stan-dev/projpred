@@ -257,11 +257,9 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
                             divmin_args, p_ref_full) {
   regul <- gauss_crossprod_regul(refmodel, divmin_args)
   ranking <- search_path$predictor_ranking
-  # The lost signal of `latent_lost = "mean"` needs the submodel predictions of
-  # the training data, which this path does not compute:
   lost_mode <- latent_lost_mode(refmodel$family)
   if (is.null(regul) || length(nterms) == 0 || any(nterms > length(ranking)) ||
-      any(offset_test != 0) || lost_mode == "mean") {
+      any(offset_test != 0)) {
     return(NULL)
   }
   des <- gauss_crossprod_design(refmodel, c("1", ranking), regul)
@@ -333,6 +331,19 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
   ybar <- mom$mean
   sum_wr2 <- mom$ss
   nprj <- length(ybar)
+  if (lost_mode == "mean") {
+    # The lost signal of the means over the projected draws (see
+    # latent_lost_sd()). The fit is linear in its target, so the mean of the
+    # submodel fits is the fit of the mean of the reference draws, and its
+    # residual sum of squares comes from the same cross-products:
+    wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
+    mbar <- if (isTRUE(p_ref$moments_only)) {
+      drop(draws[, idx, drop = FALSE] %*% (ws * wprj))
+    } else {
+      drop(mu_ref %*% wprj)
+    }
+    ss_mean <- wcol_moments_c(matrix(mbar, ncol = 1L), 0L, 1, wobs, sum_w)$ss
+  }
   # (the signs from the full model need the draw matrices of `p_ref`)
   signs_fun <- gauss_mo_signs_fun(
     p_ref, refmodel, divmin_args,
@@ -354,11 +365,20 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     } else {
       beta <- backsolve(r_chol, y_mat)
       quad <- colSums(y_mat^2) + colSums(des$lambda_x[cols] * beta^2)
+      if (lost_mode == "mean") {
+        y_mean <- y_mat %*% wprj
+        beta_mean <- beta %*% wprj
+        quad_mean <- sum(y_mean^2) + sum(des$lambda_x[cols] * beta_mean^2)
+      }
       mo_out <- gauss_mo_fix(beta, cols, des, c_mat, signs_fun)
       if (is.null(mo_out)) {
         return(NULL)
       }
       if (length(mo_out$fixed) > 0) {
+        if (lost_mode == "mean") {
+          # (the constrained fits are not linear in the target)
+          return(NULL)
+        }
         beta <- mo_out$beta
         quad[mo_out$fixed] <- gauss_quad_cols(beta, cols, des, c_mat,
                                               mo_out$fixed)
@@ -369,6 +389,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     dis <- sqrt((sum_wvar + sum_wr2 - quad) / sum_w)
     lost_sd <- if (lost_mode == "draws") {
       sqrt(pmax((sum_wvar_eta + sum_wr2 - quad) / sum_w, 0))
+    } else if (lost_mode == "mean") {
+      if (length(cols) == 0) {
+        quad_mean <- 0
+      }
+      rep(sqrt(max((ss_mean - quad_mean) / sum_w, 0)), nprj)
     } else {
       rep(0, nprj)
     }

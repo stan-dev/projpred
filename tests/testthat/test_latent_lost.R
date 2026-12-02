@@ -214,7 +214,6 @@ test_that(paste(
   "LOO CV with validated search: the cross-product evaluation gives the",
   "lost signal of the draw-wise evaluation"
 ), {
-  refm <- refm_lost()
   ns <- asNamespace("projpred")
   calls <- new.env()
   calls$n <- 0L
@@ -226,16 +225,20 @@ test_that(paste(
   ))
   on.exit(suppressMessages(untrace("perf_eval_gauss", where = ns)),
           add = TRUE)
-  args_cv <- list(refm, cv_method = "LOO", validate_search = TRUE,
-                  nclusters = 4, nclusters_pred = 8, nterms_max = 3, nloo = 6,
-                  verbose = FALSE, seed = 9)
-  cv_fast <- suppressWarnings(do.call(cv_varsel, args_cv))
-  expect_gt(calls$n, 0L)
-  opts_old <- options(projpred.search_gauss_crossprod = FALSE)
-  on.exit(options(opts_old), add = TRUE)
-  cv_slow <- suppressWarnings(do.call(cv_varsel, args_cv))
-  expect_equal(cv_fast$summaries$sub, cv_slow$summaries$sub,
-               tolerance = 1e-10)
+  for (lost in c("draws", "mean")) {
+    calls$n <- 0L
+    args_cv <- list(refm_lost(latent_lost = lost), cv_method = "LOO",
+                    validate_search = TRUE, nclusters = 4, nclusters_pred = 8,
+                    nterms_max = 3, nloo = 6, verbose = FALSE, seed = 9)
+    cv_fast <- suppressWarnings(do.call(cv_varsel, args_cv))
+    expect_gt(calls$n, 0L)
+    cv_slow <- withr::with_options(
+      list(projpred.search_gauss_crossprod = FALSE),
+      suppressWarnings(do.call(cv_varsel, args_cv))
+    )
+    expect_equal(cv_fast$summaries$sub, cv_slow$summaries$sub,
+                 tolerance = 1e-10, info = lost)
+  }
 })
 
 test_that("proj_predict() draws from the integrated predictive distribution", {
