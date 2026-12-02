@@ -12,6 +12,7 @@ extend_family(
   latent_ll_oscale = NULL,
   latent_ppd_oscale = NULL,
   latent_epred = NULL,
+  latent_lost = NULL,
   augdat_y_unqs = NULL,
   augdat_link = NULL,
   augdat_ilink = NULL,
@@ -77,6 +78,21 @@ needed if the output of \code{latent_ilink} is not the expected value, for
 example the \code{meanlog} parameter of a log-normal distribution. If \code{NULL}
 (the default), the output of \code{latent_ilink} is used as the expected value.
 See also section "Latent projection" below.}
+
+\item{latent_lost}{Only relevant for the latent projection. How the
+response-scale results of a submodel take into account the latent signal
+of the reference model that the submodel does not predict (the lost
+signal). With \code{"draws"}, the response-scale functions integrate over a
+Gaussian noise term on the latent scale whose variance is the weighted mean
+squared lost signal of each projected draw (or cluster). With \code{"mean"}, the
+variance comes from the posterior means of the latent predictions of the
+reference model and the submodel (one value for all projected draws). With
+\code{"none"}, the response-scale results do not take the lost signal into
+account. If \code{NULL} (the default), \code{"none"} is used for an original
+\code{\link[=gaussian]{gaussian()}} or log-normal family with the identity link (their projected
+dispersion parameter holds the lost signal), and
+\code{getOption("projpred.latent_lost", "draws")} otherwise. See also section
+"Latent projection" below.}
 
 \item{augdat_y_unqs}{Only relevant for augmented-data projection, in which
 case this needs to be the character vector of unique response values (which
@@ -301,6 +317,22 @@ values. \pkg{projpred} uses them for the response-scale predictions of
 response-scale performance statistics \code{"mse"}, \code{"rmse"}, and \code{"R2"}. The
 functions \code{latent_ll_oscale} and \code{latent_ppd_oscale} still get the output of
 \code{latent_ilink}.
+
+For a submodel with a lost signal (see argument \code{latent_lost}),
+\pkg{projpred} calls these functions with \code{lpreds} shifted by multiples of
+the SD of the lost signal of each projected draw, at the nodes of a
+Gauss-Hermite quadrature (\code{getOption("projpred.latent_lost_nodes", 10)}
+nodes), and combines their outputs. The likelihood (\code{latent_ll_oscale}) is
+integrated with adaptive Gauss-Hermite quadrature: Newton steps find the mode
+of the integrand for each draw and observation, and the nodes are placed
+there. This takes several times as many calls as there are nodes. The
+expected values (\code{latent_epred}, or \code{latent_ilink} if \code{latent_epred} is
+\code{NULL}) are the mean over the nodes, and \code{latent_ppd_oscale} gets a random
+node for each draw and observation. \code{latent_ll_oscale} gets observation
+weights of 1, and \pkg{projpred} multiplies the log of the integral by the
+observation weights. The functions need no change for this. If \code{latent_ll_oscale} uses argument \code{dis} as the SD of
+the latent Gaussian distribution, set \code{latent_lost = "none"}, because the
+projected \code{dis} already holds the lost signal.
 
 If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for \code{latent_ilink}, the
