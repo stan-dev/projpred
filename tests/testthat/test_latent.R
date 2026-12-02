@@ -176,8 +176,10 @@ test_that(paste(
                              nclusters = args_prj_i_trad$nclusters)
 
     expect_identical(
-      pref_lat[setdiff(names(pref_lat), c("mu", "mu_offs", "var", "dis"))],
-      pref_trad[setdiff(names(pref_trad), c("mu", "mu_offs", "var", "dis"))],
+      pref_lat[setdiff(names(pref_lat),
+                       c("mu", "mu_offs", "var", "dis", "cl_eta_var"))],
+      pref_trad[setdiff(names(pref_trad),
+                        c("mu", "mu_offs", "var", "dis", "cl_eta_var"))],
       info = tstsetup
     )
 

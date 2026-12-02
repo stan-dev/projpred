@@ -800,9 +800,14 @@ test_that("`transform` works", {
                     ndraws = args_prj[[tstsetup]]$ndraws,
                     nclusters = args_prj[[tstsetup]]$nclusters)
       })
+      # with the lost signal of the submodel (see latent_epred_lost()):
+      prj_crr <- get_prj(tstsetup)
+      fam_crr <- prj_crr$refmodel$family
       pred_false2true <- structure(
-        get_prj(tstsetup)$refmodel$family$latent_ilink(
-          t(pred_false), cl_ref = clust_ref$cl
+        latent_epred_lost(
+          fam_crr, lpreds = t(pred_false),
+          ilpreds = fam_crr$latent_ilink(t(pred_false), cl_ref = clust_ref$cl),
+          lost_sd = prj_crr$lost_sd, dis = prj_crr$dis, cl_ref = clust_ref$cl
         ),
         wdraws_prj = wdr_crr
       )
