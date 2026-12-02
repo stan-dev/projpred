@@ -221,8 +221,8 @@ log_add_exp <- function(a, b) {
 # (S x N) with `ilpreds` = `family$latent_ilink(lpreds, ...)` and the SDs
 # `lost_sd` (length S) of the lost signal. Without a lost signal, this is the
 # output of `family$latent_ll_oscale()`. Otherwise, it is the log of the
-# Gauss-Hermite mean over the nodes x_g of the likelihood at
-# `lpreds + lost_sd * x_g`. `family$latent_ll_oscale()` then gets observation
+# integral of the likelihood at `lpreds + lost_sd * e` over e ~ N(0, 1) (see
+# lost_ll_integrate()). `family$latent_ll_oscale()` then gets observation
 # weights of 1, and the result is multiplied by `wobs`, because the weights
 # multiply the log likelihood after the integration.
 latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
@@ -234,22 +234,122 @@ latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
       cl_ref = cl_ref, wdraws_ref = wdraws_ref
     ))
   }
-  gh <- latent_lost_nodes()
-  out <- NULL
-  for (g in seq_along(gh$x)) {
-    il_g <- family$latent_ilink(lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
-                                wdraws_ref = wdraws_ref)
-    ll_g <- family$latent_ll_oscale(
-      il_g, dis = dis, y_oscale = y_oscale, wobs = rep(1, ncol(lpreds)),
-      cens = cens, cl_ref = cl_ref, wdraws_ref = wdraws_ref
+  ll_at <- function(lp, cols) {
+    family$latent_ll_oscale(
+      family$latent_ilink(lp, cl_ref = cl_ref, wdraws_ref = wdraws_ref),
+      dis = dis, y_oscale = y_oscale[cols], wobs = rep(1, length(cols)),
+      cens = if (is.null(dim(cens))) cens[cols] else cens[cols, , drop = FALSE],
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref
     )
-    if (!is.matrix(ll_g)) {
-      return(ll_g)
-    }
-    ll_g <- ll_g + log(gh$w[g])
-    out <- if (is.null(out)) ll_g else log_add_exp(out, ll_g)
+  }
+  out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
+                           nodes = latent_lost_nodes())
+  if (!is.matrix(out)) {
+    return(out)
   }
   return(out * rep(wobs, each = nrow(out)))
+}
+
+# Log of the integral of exp(ll(lpreds + lost_sd * e)) over e ~ N(0, 1), for
+# each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols)`
+# gives the S x length(cols) log likelihood values at the latent predictions
+# `lp` (S x length(cols)) of the observations `cols`.
+#
+# Adaptive Gauss-Hermite quadrature: plain Gauss-Hermite with the `nodes` (on
+# the N(0, 1) scale of e) is not accurate if the likelihood of an observation
+# is narrow on the scale of `lost_sd` (for example, Poisson observations with
+# large counts). So a first pass with the nodes gives the discrete posterior
+# mean of e as the start of safeguarded Newton steps (with finite differences)
+# to the mode of ll(lpreds + lost_sd * e) - e^2 / 2. The final pass puts the
+# nodes at the mode, with the scale from the curvature (at most 1, the prior
+# SD). An element keeps the result of the first pass if the first pass gives
+# a non-finite value or if its `lost_sd` is 0.
+lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
+                              delta = 1e-3) {
+  S <- nrow(lpreds)
+  N <- ncol(lpreds)
+  sdm <- matrix(lost_sd, nrow = S, ncol = N)
+  x <- nodes$x
+  lw <- log(nodes$w)
+  # First pass: the log of the Gauss-Hermite sum, and the sums s0, s1 for the
+  # discrete posterior mean of e (both scaled by exp(-mx)):
+  mx <- NULL
+  for (g in seq_along(x)) {
+    lt <- ll_at(lpreds + sdm * x[g], seq_len(N))
+    if (!is.matrix(lt)) {
+      return(lt)
+    }
+    lt <- lt + lw[g]
+    if (is.null(mx)) {
+      mx <- lt
+      s0 <- 0 * lt
+      s1 <- 0 * lt
+    }
+    mx_new <- pmax(mx, lt)
+    mx_new[!is.finite(mx_new)] <- 0
+    a <- exp(mx - mx_new)
+    b <- exp(lt - mx_new)
+    a[!is.finite(a)] <- 0
+    b[!is.finite(b)] <- 0
+    s0 <- s0 * a + b
+    s1 <- s1 * a + b * x[g]
+    mx <- mx_new
+  }
+  out <- mx + log(s0)
+  need <- is.finite(out) & sdm > 0
+  need[is.na(need)] <- FALSE
+  cols <- which(colSums(need) > 0)
+  if (length(cols) == 0) {
+    return(out)
+  }
+  lp <- lpreds[, cols, drop = FALSE]
+  sdc <- sdm[, cols, drop = FALSE]
+  e <- s1[, cols, drop = FALSE] / s0[, cols, drop = FALSE]
+  e[!is.finite(e)] <- 0
+  h <- function(e) ll_at(lp + sdc * e, cols) - e^2 / 2
+  h0 <- h(e)
+  for (it in seq_len(maxit)) {
+    hp <- h(e + delta)
+    hm <- h(e - delta)
+    d1 <- (hp - hm) / (2 * delta)
+    d2 <- (hp - 2 * h0 + hm) / delta^2
+    ok <- is.finite(d1) & is.finite(d2)
+    step <- ifelse(ok & d2 < 0, -d1 / d2, sign(d1))
+    step[!ok] <- 0
+    step <- pmax(pmin(step, 3), -3)
+    if (all(abs(step) < 0.01 * ifelse(ok & d2 < -1, 1 / sqrt(-d2), 1))) {
+      break
+    }
+    e_new <- e + step
+    h_new <- h(e_new)
+    # Halve the steps that decrease the objective:
+    for (b in seq_len(10)) {
+      worse <- !(h_new >= h0 - 1e-12)
+      worse[is.na(worse)] <- TRUE
+      worse[!is.finite(h0)] <- FALSE
+      if (!any(worse)) {
+        break
+      }
+      step[worse] <- step[worse] / 2
+      e_new[worse] <- e[worse] + step[worse]
+      h_new <- h(e_new)
+    }
+    e <- e_new
+    h0 <- h_new
+  }
+  sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
+  ad <- NULL
+  for (g in seq_along(x)) {
+    z <- e + sig * x[g]
+    lt <- ll_at(lp + sdc * z, cols) + lw[g] - z^2 / 2 + x[g]^2 / 2
+    ad <- if (is.null(ad)) lt else log_add_exp(ad, lt)
+  }
+  ad <- ad + log(sig)
+  sub <- out[, cols, drop = FALSE]
+  use_ad <- need[, cols, drop = FALSE] & is.finite(ad)
+  sub[use_ad] <- ad[use_ad]
+  out[, cols] <- sub
+  return(out)
 }
 
 # Response-scale expected values (see latent_epred_apply()) for the latent

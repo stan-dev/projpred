@@ -271,16 +271,18 @@
 #' `latent_ilink`.
 #'
 #' For a submodel with a lost signal (see argument `latent_lost`),
-#' \pkg{projpred} calls these functions at the nodes of a Gauss-Hermite
-#' quadrature (`getOption("projpred.latent_lost_nodes", 10)` nodes), that is,
-#' with `lpreds` shifted by multiples of the SD of the lost signal of each
-#' projected draw, and combines their outputs: the mean of the likelihood
-#' values (`latent_ll_oscale`), the mean of the expected values
-#' (`latent_epred`, or `latent_ilink` if `latent_epred` is `NULL`), and a random
-#' node for each draw and observation (`latent_ppd_oscale`). In that case,
-#' `latent_ll_oscale` gets observation weights of 1, and \pkg{projpred}
-#' multiplies the log of the mean by the observation weights. The functions need
-#' no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
+#' \pkg{projpred} calls these functions with `lpreds` shifted by multiples of
+#' the SD of the lost signal of each projected draw, at the nodes of a
+#' Gauss-Hermite quadrature (`getOption("projpred.latent_lost_nodes", 10)`
+#' nodes), and combines their outputs. The likelihood (`latent_ll_oscale`) is
+#' integrated with adaptive Gauss-Hermite quadrature: Newton steps find the mode
+#' of the integrand for each draw and observation, and the nodes are placed
+#' there. This takes several times as many calls as there are nodes. The
+#' expected values (`latent_epred`, or `latent_ilink` if `latent_epred` is
+#' `NULL`) are the mean over the nodes, and `latent_ppd_oscale` gets a random
+#' node for each draw and observation. `latent_ll_oscale` gets observation
+#' weights of 1, and \pkg{projpred} multiplies the log of the integral by the
+#' observation weights. The functions need no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
 #' the latent Gaussian distribution, set `latent_lost = "none"`, because the
 #' projected `dis` already holds the lost signal.
 #'
