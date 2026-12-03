@@ -275,12 +275,12 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
     out
   }
   ep <- NULL
-  on_first <- function(g, ll_g) {
+  on_first <- function(g, il) {
     if (!epred) {
       return(invisible(NULL))
     }
-    ep_g <- nodes$w[g] * latent_epred_apply(family, attr(ll_g, "ilpreds"),
-                                            dis = dis, cl_ref = cl_ref,
+    ep_g <- nodes$w[g] * latent_epred_apply(family, il, dis = dis,
+                                            cl_ref = cl_ref,
                                             wdraws_ref = wdraws_ref)
     ep <<- if (is.null(ep)) ep_g else ep + ep_g
     invisible(NULL)
@@ -297,11 +297,59 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
   return(list(ll = ll, epred = ep))
 }
 
+# Calls `ll_at(lp, cols, first)` for the latent prediction matrices
+# `lp_fun(1)`, ..., `lp_fun(n)` (each S x length(cols), for the observations
+# `cols`) with few calls: the matrices are stacked along the columns, with at
+# most `max_el` elements per call. The response-scale functions work column by
+# column (see extend_family()), so this gives the same values as one call per
+# matrix, but the fixed cost of a call (for example the aggregation of
+# reference model draws in `latent_ilink`) is paid only once per stack. For
+# each matrix j, `each(j, res_j)` gets the S x length(cols) result, with the
+# corresponding part of attribute "ilpreds" (if `ll_at()` sets it). Returns
+# `NULL`, or the output of `ll_at()` if that is not a matrix.
+ll_at_stacked <- function(ll_at, lp_fun, n, cols, each, first = FALSE,
+                          max_el = 2e7) {
+  m <- length(cols)
+  nrows <- NULL
+  j <- 1L
+  while (j <= n) {
+    lp1 <- lp_fun(j)
+    nrows <- nrow(lp1)
+    per <- max(1L, floor(max_el / (nrows * max(m, 1L))))
+    idx <- j:min(n, j + per - 1L)
+    lp <- if (length(idx) == 1L) {
+      lp1
+    } else {
+      do.call(cbind, c(list(lp1), lapply(idx[-1], lp_fun)))
+    }
+    res <- ll_at(lp, rep(cols, times = length(idx)), first = first)
+    if (!is.matrix(res)) {
+      return(res)
+    }
+    il <- attr(res, "ilpreds")
+    for (k in seq_along(idx)) {
+      bc <- (k - 1L) * m + seq_len(m)
+      res_k <- res[, bc, drop = FALSE]
+      if (!is.null(il)) {
+        attr(res_k, "ilpreds") <- if (length(dim(il)) == 3) {
+          il[, bc, , drop = FALSE]
+        } else {
+          il[, bc, drop = FALSE]
+        }
+      }
+      each(idx[k], res_k)
+    }
+    j <- max(idx) + 1L
+  }
+  return(NULL)
+}
+
 # Log of the integral of exp(ll(lpreds + lost_sd * e)) over e ~ N(0, 1), for
-# each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols)`
-# gives the S x length(cols) log likelihood values at the latent predictions
-# `lp` (S x length(cols)) of the observations `cols` (so the response-scale
-# functions can get a subset of the observations); its argument `first` is
+# each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols,
+# first)` gives the S x length(cols) log likelihood values at the latent
+# predictions `lp` (S x length(cols)) of the observations `cols` (so the
+# response-scale functions can get a subset of the observations, and
+# observations more than once, see ll_at_stacked()); its argument `first` is
 # `TRUE` in the first pass (see `on_first`).
 #
 # Adaptive Gauss-Hermite quadrature: plain Gauss-Hermite with the `nodes` (on
@@ -316,8 +364,8 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
 # a wide posterior of e near 0 (variance at least 0.7 and |mean| at most 1);
 # then the likelihood is not narrow, and the first pass is accurate. An NA (or
 # NaN) or +Inf at a node of the first pass gives NA or +Inf for the element.
-# `on_first(g, ll_g)` (if not `NULL`) is called with the output of `ll_at()`
-# at each node of the first pass.
+# `on_first(g, il)` (if not `NULL`) is called with attribute "ilpreds" of the
+# output of `ll_at()` at each node g of the first pass.
 lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
                               delta = 1e-3, on_first = NULL) {
   S <- nrow(lpreds)
@@ -328,40 +376,43 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   # First pass: the log of the Gauss-Hermite sum, and the sums s0, s1, s2 for
   # the discrete posterior moments of e (scaled by exp(-mx)):
   mx <- NULL
-  for (g in seq_along(x)) {
-    lt <- ll_at(lpreds + sdm * x[g], seq_len(N), first = TRUE)
-    if (!is.matrix(lt)) {
-      return(lt)
-    }
+  first_node <- function(g, lt) {
     if (!is.null(on_first)) {
-      on_first(g, lt)
+      on_first(g, attr(lt, "ilpreds"))
     }
     lt <- unclass(lt) + lw[g]
     attr(lt, "ilpreds") <- NULL
     if (is.null(mx)) {
-      na_el <- is.na(lt)
-      inf_el <- !na_el & lt == Inf
-      mx <- lt
-      s0 <- 0 * lt
-      s1 <- 0 * lt
-      s2 <- 0 * lt
+      na_el <<- is.na(lt)
+      inf_el <<- !na_el & lt == Inf
+      mx <<- lt
+      s0 <<- 0 * lt
+      s1 <<- 0 * lt
+      s2 <<- 0 * lt
     } else {
-      na_el <- na_el | is.na(lt)
-      inf_el <- inf_el | (!is.na(lt) & lt == Inf)
+      na_el <<- na_el | is.na(lt)
+      inf_el <<- inf_el | (!is.na(lt) & lt == Inf)
     }
     # (NA, NaN and +Inf are set at the end)
     lt[is.na(lt) | lt == Inf] <- -Inf
-    mx[is.na(mx) | mx == Inf] <- -Inf
+    mx[is.na(mx) | mx == Inf] <<- -Inf
     mx_new <- pmax(mx, lt)
     mx_new[!is.finite(mx_new)] <- 0
     a <- exp(mx - mx_new)
     b <- exp(lt - mx_new)
     a[!is.finite(a)] <- 0
     b[!is.finite(b)] <- 0
-    s0 <- s0 * a + b
-    s1 <- s1 * a + b * x[g]
-    s2 <- s2 * a + b * x[g]^2
-    mx <- mx_new
+    s0 <<- s0 * a + b
+    s1 <<- s1 * a + b * x[g]
+    s2 <<- s2 * a + b * x[g]^2
+    mx <<- mx_new
+    invisible(NULL)
+  }
+  na_el <- inf_el <- s0 <- s1 <- s2 <- NULL
+  res <- ll_at_stacked(ll_at, function(g) lpreds + sdm * x[g], length(x),
+                       cols = seq_len(N), each = first_node, first = TRUE)
+  if (!is.null(res)) {
+    return(res)
   }
   out <- mx + log(s0)
   out[inf_el] <- Inf
@@ -378,13 +429,20 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   sdc <- sdm[, cols, drop = FALSE]
   e <- m1[, cols, drop = FALSE]
   e[!is.finite(e)] <- 0
-  h <- function(e) ll_at(lp + sdc * e, cols) - e^2 / 2
-  h0 <- h(e)
+  # h() at several points `es` (a list of matrices) in one stacked call:
+  h_list <- function(es) {
+    out_h <- vector("list", length(es))
+    ll_at_stacked(ll_at, function(k) lp + sdc * es[[k]], length(es),
+                  cols = cols, each = function(k, r) {
+                    out_h[[k]] <<- unclass(r) - es[[k]]^2 / 2
+                  })
+    out_h
+  }
+  h0 <- h_list(list(e))[[1]]
   derivs <- function(e, h0) {
-    hp <- h(e + delta)
-    hm <- h(e - delta)
-    d1 <- (hp - hm) / (2 * delta)
-    d2 <- (hp - 2 * h0 + hm) / delta^2
+    hpm <- h_list(list(e + delta, e - delta))
+    d1 <- (hpm[[1]] - hpm[[2]]) / (2 * delta)
+    d2 <- (hpm[[1]] - 2 * h0 + hpm[[2]]) / delta^2
     list(d1 = d1, d2 = d2, ok = is.finite(d1) & is.finite(d2))
   }
   converged <- FALSE
@@ -400,7 +458,7 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
       break
     }
     e_new <- e + step
-    h_new <- h(e_new)
+    h_new <- h_list(list(e_new))[[1]]
     # Halve the steps that decrease the objective:
     for (halving in seq_len(10)) {
       worse <- !(h_new >= h0 - 1e-12)
@@ -411,7 +469,7 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
       }
       step[worse] <- step[worse] / 2
       e_new[worse] <- e[worse] + step[worse]
-      h_new <- h(e_new)
+      h_new <- h_list(list(e_new))[[1]]
     }
     e <- e_new
     h0 <- h_new
@@ -424,11 +482,12 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   }
   sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
   ad <- NULL
-  for (g in seq_along(x)) {
-    z <- e + sig * x[g]
-    lt <- ll_at(lp + sdc * z, cols) + lw[g] - z^2 / 2 + x[g]^2 / 2
-    ad <- if (is.null(ad)) lt else log_add_exp(ad, lt)
-  }
+  ll_at_stacked(ll_at, function(g) lp + sdc * (e + sig * x[g]), length(x),
+                cols = cols, each = function(g, r) {
+                  z <- e + sig * x[g]
+                  lt <- unclass(r) + lw[g] - z^2 / 2 + x[g]^2 / 2
+                  ad <<- if (is.null(ad)) lt else log_add_exp(ad, lt)
+                })
   ad <- ad + log(sig)
   sub <- out[, cols, drop = FALSE]
   use_ad <- need[, cols, drop = FALSE] & is.finite(ad)

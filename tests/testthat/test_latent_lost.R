@@ -392,3 +392,33 @@ test_that(paste(
   expect_identical(proj_predict(prj_old, .seed = 3),
                    proj_predict(prj, .seed = 3))
 })
+
+test_that("ll_at_stacked() gives the results of one call per matrix", {
+  fam_c <- extend_family(binomial(), latent = TRUE,
+                         latent_y_unqs = c("0", "1"))
+  y <- factor(c("0", "1", "1", "0"), levels = c("0", "1"))
+  ll_at <- function(lp, cols, first = FALSE) {
+    il <- fam_c$latent_ilink(lp, cl_ref = 1:3)
+    out <- fam_c$latent_ll_oscale(il, y_oscale = y[cols],
+                                  wobs = rep(1, length(cols)), cens = NULL,
+                                  cl_ref = 1:3)
+    if (first) attr(out, "ilpreds") <- il
+    out
+  }
+  lps <- lapply(1:5, function(j) matrix(j / 5 + seq(-1, 1, length.out = 12), 3))
+  cols <- c(1L, 2L, 4L, 3L)
+  one <- lapply(lps, function(lp) ll_at(lp, cols, first = TRUE))
+  for (max_el in c(1, 24, 1e7)) {
+    got <- vector("list", 5)
+    res <- ll_at_stacked(ll_at, function(j) lps[[j]], 5, cols = cols,
+                         each = function(j, r) got[[j]] <<- r, first = TRUE,
+                         max_el = max_el)
+    expect_null(res)
+    for (j in 1:5) {
+      expect_equal(unclass(got[[j]])[, ], unclass(one[[j]])[, ],
+                   info = paste("max_el:", max_el))
+      expect_equal(attr(got[[j]], "ilpreds"), attr(one[[j]], "ilpreds"),
+                   ignore_attr = TRUE, info = paste("max_el:", max_el))
+    }
+  }
+})
