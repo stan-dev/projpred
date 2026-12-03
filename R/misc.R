@@ -108,7 +108,8 @@ all_finite <- function(x) {
 # `draws_shift` holds `delta`. .select() passes it to get_p_clust(), which adds
 # it to the cluster means. Code that uses `eta`, `mu` or `mu_offs` of the
 # result in another way must add `draws_shift` first.
-perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
+perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed,
+                             eta_range = range(refmodel$eta)) {
   n <- ncol(ll)
   w <- perturb_weights(n, alpha, seed)
   w[i] <- 0
@@ -126,10 +127,12 @@ perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
       all(refmodel$offset == 0)) {
     # Each shifted draw is between min(eta) + min(shift) and max(eta) +
     # max(shift), so it is finite if these two sums are. (The check can also
-    # reject finite shifted draws, but only for values near 1e308.)
+    # reject finite shifted draws, but only for values near 1e308.) The
+    # caller computes `eta_range` once for all folds, because the range of
+    # the N x S matrix `eta` takes much of the time of a fold:
     if (length(refmodel$eta) > 0 &&
-        !(is.finite(min(refmodel$eta) + min(shift)) &&
-          is.finite(max(refmodel$eta) + max(shift)))) {
+        !(is.finite(eta_range[1] + min(shift)) &&
+          is.finite(eta_range[2] + max(shift)))) {
       return(NULL)
     }
     refmodel$mu <- refmodel$eta

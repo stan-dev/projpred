@@ -64,6 +64,41 @@ test_that("perturb_refmodel() returns NULL for non-finite shifted draws", {
 })
 
 test_that(paste(
+  "perturb_refmodel() uses the range of the linear predictor that the caller",
+  "computes once for all folds"
+), {
+  r <- cre_ref_wp()
+  refm <- r$ref
+  ll <- t(refm$family$ll_fun(refm$mu_offs, refm$dis, refm$y, refm$wobs))
+  lw <- weights(suppressWarnings(loo::psis(-ll, r_eff = NA)))
+  i <- 5
+  expect_identical(
+    perturb_refmodel(refm, i = i, ll = ll, lw_i = lw[, i], alpha = 10,
+                     seed = 99L, eta_range = range(refm$eta)),
+    perturb_refmodel(refm, i = i, ll = ll, lw_i = lw[, i], alpha = 10,
+                     seed = 99L)
+  )
+  # (a range with an infinite value gives non-finite shifted draws)
+  expect_null(perturb_refmodel(refm, i = i, ll = ll, lw_i = lw[, i],
+                               alpha = 10, seed = 99L,
+                               eta_range = c(-Inf, 1)))
+  # cv_varsel() passes the range of the full-data linear predictor:
+  ns <- asNamespace("projpred")
+  suppressMessages(trace(
+    "perturb_refmodel", where = ns, print = FALSE,
+    tracer = quote(assign("eta_range_seen", eta_range, envir = globalenv()))
+  ))
+  on.exit(suppressMessages(untrace("perturb_refmodel", where = ns)),
+          add = TRUE)
+  on.exit(if (exists("eta_range_seen", envir = globalenv())) {
+    rm("eta_range_seen", envir = globalenv())
+  }, add = TRUE)
+  run_cv_wp(refm, nloo = 3)
+  expect_identical(get("eta_range_seen", envir = globalenv()),
+                   range(refm$eta))
+})
+
+test_that(paste(
   "perturb_refmodel() returns NULL for an infinite linear predictor with a",
   "bounded inverse link and for infinite means with offsets"
 ), {
