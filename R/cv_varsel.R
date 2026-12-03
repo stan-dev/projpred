@@ -111,6 +111,17 @@
 #'   searches used (`Inf` if they did not use weights). [cv_varsel.vsel()]
 #'   re-uses the fold-wise predictor rankings only for the same value.
 #'
+#'   With `cv_method = "LOO"` and `validate_search = TRUE`, each LOO fold also
+#'   evaluates the submodels along the full-data predictor ranking, in the same
+#'   way as the submodels along its own predictor ranking. For a submodel size
+#'   where the first terms of both rankings are the same set, it re-uses its
+#'   own results. So the extra cost is the projections of the other submodel
+#'   sizes. `plot(<vsel>, show_fulldata_ranking = TRUE)`
+#'   shows these results (see [plot.vsel()]). Global option
+#'   `projpred.cv_fulldata_ranking = FALSE` turns this evaluation off. With
+#'   `method = "L1"` and `refit_prj = FALSE`, the submodels of the search are
+#'   not projections, so there are no such results.
+#'
 #'   PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 #'   PSIS-LOO CV. Global option `projpred.warn_psis` (default `TRUE`) controls
 #'   whether the Pareto-\eqn{\hat{k}} diagnostics may result in warnings. See
@@ -495,7 +506,12 @@ cv_varsel.refmodel <- function(
       search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
       search_out_rks = search_out_rks, parallel = parallel,
-      search_screen = search_screen, full_ref = full_ref, ...
+      search_screen = search_screen, full_ref = full_ref,
+      rk_fulldata = if (validate_search &&
+                        getOption("projpred.cv_fulldata_ranking", TRUE)) {
+        search_path_fulldata$predictor_ranking
+      },
+      ...
     )
     if (validate_search && nloo < refmodel$nobs) {
       # Run fast LOO-CV to be used in subsampling difference estimator
@@ -570,6 +586,7 @@ cv_varsel.refmodel <- function(
               nobs_test = nrow(y_wobs_test),
               summaries = sel_cv$summaries,
               summaries_fast,
+              summaries_fulldata_rk = sel_cv$summaries_fulldata_rk,
               nterms_all,
               nterms_max,
               full_ref,
@@ -691,15 +708,19 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
 # Workhorse function for a variable selection with PSIS-LOO CV
 #
 # Argument `validate_search` indicates whether the search is performed
-# separately for each LOO-CV fold (i.e., separately for each observation). For
-# all other arguments, see the documentation of cv_varsel().
+# separately for each LOO-CV fold (i.e., separately for each observation).
+# Argument `rk_fulldata` (only with `validate_search = TRUE`) is the full-data
+# predictor ranking: each fold then also evaluates the submodels along this
+# ranking, in the same way as the submodels along its own ranking (output
+# element `summaries_fulldata_rk`). For all other arguments, see the
+# documentation of cv_varsel().
 loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                        nclusters, ndraws_pred, nclusters_pred, refit_prj,
                        penalty, verbose, search_control, nloo, validate_search,
                        search_path_fulldata, search_terms,
                        search_terms_was_null, search_out_rks, parallel,
                        loo_perturb_alpha, search_screen = NULL,
-                       full_ref = FALSE, ...) {
+                       full_ref = FALSE, rk_fulldata = NULL, ...) {
   ## Pre-processing ---------------------------------------------------------
 
   has_grp <- formula_contains_group_terms(refmodel$formula)
@@ -886,6 +907,14 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       mu_sub_oscale <- mu_sub
     }
   }
+  # The same for the submodels along the full-data predictor ranking
+  # (`rk_fulldata`):
+  store_fd <- list(loo = loo_sub, mu = mu_sub)
+  if (refmodel$family$for_latent) {
+    store_fd$loo_oscale <- loo_sub_oscale
+    store_fd$mu_oscale <- mu_sub_oscale
+  }
+  has_fd <- FALSE
 
   if (!validate_search) {
     ## Case `validate_search = FALSE` -----------------------------------------
@@ -1221,8 +1250,62 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         verbose_txt_add = vtxt_obs_i, full_ref = full_ref, ce_full = FALSE, ...
       )
 
+      # The submodels along the full-data predictor ranking, evaluated in the
+      # same way. Where the first terms of both rankings are the same set, the
+      # submodels and so the results are the same, so only the other sizes are
+      # projected:
+      # (With `refit_prj = FALSE`, the L1 search gives the submodels of the L1
+      # path, which are not projections, so there are no such results.)
+      summaries_sub_fd <- NULL
+      if (!is.null(rk_fulldata) && (refit_prj || method != "L1")) {
+        rk_i <- search_path[["predictor_ranking"]]
+        rk_fd <- utils::head(rk_fulldata, length(rk_i))
+        if (length(rk_fd) != length(rk_i)) {
+          stop("Unexpected length of the full-data predictor ranking. Please ",
+               "notify the package maintainer.")
+        }
+        # the sizes where the two rankings give other submodels (other sets of
+        # terms)
+        sizes_fd <- which(!vapply(seq_along(rk_fd), function(k) {
+          setequal(rk_i[seq_len(k)], rk_fd[seq_len(k)])
+        }, logical(1)))
+        summaries_sub_fd <- perf_eval_out[["sub_summaries"]]
+        if (length(sizes_fd) > 0) {
+          search_path_fd <- list(predictor_ranking = rk_fd)
+          if (!refit_prj) {
+            # project with the (reweighted) draws of the search of this fold
+            search_path_fd$p_sel <- search_path$p_sel
+            search_path_fd$outdmins <- vector("list", length(rk_fd) + 1L)
+          }
+          perf_eval_fd <- function(...) {
+            perf_eval(
+              search_path = search_path_fd, nterms = sizes_fd,
+              refmodel = refmodel_fold, refit_prj = refit_prj,
+              ndraws = ndraws_pred, nclusters = nclusters_pred,
+              reweighting_args = list(cl_ref = cl_pred,
+                                      wdraws_ref = exp(lw_i)),
+              refmodel_fulldata = refmodel, indices_test = i,
+              verbose = verbose_obs, verbose_line_length = 3,
+              verbose_txt_add = paste0(
+                vtxt_obs_i, "along the full-data predictor ranking "
+              ),
+              full_ref = full_ref, ce_full = FALSE, ...
+            )
+          }
+          # With `refit_prj = FALSE`, the projections use the fitting arguments
+          # of the search, as the submodels of the forward search do:
+          perf_eval_fd <- if (refit_prj) {
+            perf_eval_fd(...)
+          } else {
+            perf_eval_fd(search_control = search_control, ...)
+          }
+          summaries_sub_fd[sizes_fd + 1L] <- perf_eval_fd[["sub_summaries"]]
+        }
+      }
+
       return(nlist(predictor_ranking = search_path[["predictor_ranking"]],
                    summaries_sub = perf_eval_out[["sub_summaries"]],
+                   summaries_sub_fd,
                    clust_used_eval = perf_eval_out[["clust_used"]],
                    nprjdraws_eval = perf_eval_out[["nprjdraws"]],
                    perturb_failed))
@@ -1233,8 +1316,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       "cl_pred", "cl_sel", "full_ref", "inds", "method", "n", "nclusters",
       "nclusters_pred", "ndraws", "ndraws_pred", "nloo", "nterms_max",
       "penalty", "perturb_alpha", "perturb_ll", "perturb_seed", "refit_prj",
-      "refmodel", "search_control", "search_out_rks_was_null", "search_screen",
-      "search_terms", "verbose"
+      "refmodel", "rk_fulldata", "search_control", "search_out_rks_was_null",
+      "search_screen", "search_terms", "verbose"
     ))
     if (!parallel) {
       # Sequential case. Each fold gets its own RNG stream, as in the
@@ -1310,6 +1393,22 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           mu_sub_oscale[[k]][i_aug] <- summaries_sub[[k]]$oscale$mu
         }
       }
+      # The same for the submodels along the full-data predictor ranking (in
+      # place, without a function call, so that the vectors are not copied):
+      summaries_sub_fd <- res_cv[[run_index]][["summaries_sub_fd"]]
+      has_fd <- has_fd || !is.null(summaries_sub_fd)
+      for (k in seq_along(summaries_sub_fd)) {
+        smmry_k <- summaries_sub_fd[[k]]
+        if (is.null(smmry_k)) {
+          next
+        }
+        store_fd$loo[[k]][i] <- smmry_k$lppd
+        store_fd$mu[[k]][i_flx] <- smmry_k$mu
+        if (!is.null(smmry_k$oscale)) {
+          store_fd$loo_oscale[[k]][i] <- smmry_k$oscale$lppd
+          store_fd$mu_oscale[[k]][i_aug] <- smmry_k$oscale$mu
+        }
+      }
 
       rk_i <- res_cv[[run_index]][["predictor_ranking"]]
       if (is.null(prv_len_rk)) {
@@ -1337,14 +1436,25 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
 
   ## Post-processing --------------------------------------------------------
 
-  # Submodel predictive performance:
-  summ_sub <- lapply(seq_len(prv_len_rk + 1L), function(k) {
-    summ_k <- list(lppd = loo_sub[[k]], mu = mu_sub[[k]])
-    if (refmodel$family$for_latent) {
-      summ_k$oscale <- list(lppd = loo_sub_oscale[[k]], mu = mu_sub_oscale[[k]])
-    }
-    return(summ_k)
-  })
+  # Submodel predictive performance. `store` is a list with the pointwise
+  # results of each size: elements `loo` and `mu` (and, for the latent
+  # projection, `loo_oscale` and `mu_oscale`), as `store_fd`:
+  summ_from_store <- function(store) {
+    lapply(seq_len(prv_len_rk + 1L), function(k) {
+      summ_k <- list(lppd = store$loo[[k]], mu = store$mu[[k]])
+      if (refmodel$family$for_latent) {
+        summ_k$oscale <- list(lppd = store$loo_oscale[[k]],
+                              mu = store$mu_oscale[[k]])
+      }
+      return(summ_k)
+    })
+  }
+  store_sub <- list(loo = loo_sub, mu = mu_sub)
+  if (refmodel$family$for_latent) {
+    store_sub$loo_oscale <- loo_sub_oscale
+    store_sub$mu_oscale <- mu_sub_oscale
+  }
+  summ_sub <- summ_from_store(store_sub)
 
   # Reference model predictive performance:
   if (has_grp && getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -1457,14 +1567,21 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     summ_ref$oscale <- list(lppd = lppd_ref_oscale, mu = mu_ref_oscale)
   }
 
+  # The submodels along the full-data predictor ranking (validated folds):
+  summ_sub_fd <- if (has_fd) summ_from_store(store_fd)
+
   if (full_ref) {
     # The submodel with all search terms gives the results of the reference
     # model (see full_size_ref_ok()):
     summ_sub[prv_len_rk + 1L] <- list(summ_ref)
+    if (has_fd) {
+      summ_sub_fd[prv_len_rk + 1L] <- list(summ_ref)
+    }
   }
 
   # Combined submodel and reference model predictive performance:
   summaries <- list(sub = summ_sub, ref = summ_ref)
+  summaries_fulldata_rk <- if (has_fd) list(sub = summ_sub_fd, ref = summ_ref)
 
   if (!validate_search) {
     out_list <- nlist(ce = perf_eval_out[["ce"]])
@@ -1474,7 +1591,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     ])
   }
   out_list <- c(out_list,
-                nlist(summaries,
+                nlist(summaries, summaries_fulldata_rk,
                       y_wobs_test = as.data.frame(refmodel[nms_y_wobs_test()]),
                       clust_used_eval, nprjdraws_eval, inds))
   return(out_list)

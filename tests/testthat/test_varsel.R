@@ -1552,8 +1552,8 @@ test_that(paste(
 test_that("setting `nloo` smaller than the number of observations works", {
   skip_if_not(run_cvvs)
   # Output elements of `vsel` objects that may be influenced by `nloo`:
-  vsel_nms_nloo <- c("summaries", "summaries_fast", "predictor_ranking_cv",
-                     "nloo", "loo_inds", "ce")
+  vsel_nms_nloo <- c("summaries", "summaries_fast", "summaries_fulldata_rk",
+                     "predictor_ranking_cv", "nloo", "loo_inds", "ce")
   # In general, element `ce` is affected as well (because the PRNG state when
   # doing the clustering for the performance evaluation is different when `nloo`
   # is smaller than the number of observations compared to when `nloo` is equal
@@ -1597,7 +1597,8 @@ test_that("`validate_search` works", {
   skip_if_not(run_cvvs)
   # Output elements of `vsel` objects that may be influenced by
   # `validate_search`:
-  vsel_nms_valsearch <- c("validate_search", "summaries", "ce",
+  vsel_nms_valsearch <- c("validate_search", "summaries",
+                          "summaries_fulldata_rk", "ce",
                           "predictor_ranking_cv")
   # The setups that should be tested:
   tstsetups <- names(args_cvvs)
@@ -1653,7 +1654,8 @@ test_that("`validate_search` works", {
     # Expected equality for most elements with a few exceptions:
     vsel_nms_valsearch_crr <- vsel_nms_valsearch
     if (identical(args_cvvs_i$cv_method, "kfold")) {
-      vsel_nms_valsearch_crr <- setdiff(vsel_nms_valsearch_crr, "ce")
+      vsel_nms_valsearch_crr <- setdiff(vsel_nms_valsearch_crr,
+                                        c("ce", "summaries_fulldata_rk"))
     }
     # Element `loo_perturb_alpha` differs only for LOO CV with
     # `refit_prj = TRUE`, so the test checks it separately:

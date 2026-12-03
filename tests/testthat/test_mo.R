@@ -1883,10 +1883,14 @@ test_that(paste(
     }
     cnt_cv <- count_calls(cv_quiet(), "perf_eval_gauss", non_null = TRUE)
     n_fixed_cv <- n_fixed - n_fixed_vs
+    # (5 folds, and the evaluation along the full-data predictor ranking in
+    # the folds with another ranking)
+    n_cv_eval <- as.numeric(n_perf_eval_loo(cnt_cv$value))
+    expect_gte(n_cv_eval, 5)
     expect_identical(cnt_vs$n_all, 1, info = info_crr)
-    expect_identical(cnt_cv$n_all, 5, info = info_crr)
+    expect_identical(cnt_cv$n_all, n_cv_eval, info = info_crr)
     expect_identical(cnt_vs$n, 1, info = info_crr)
-    expect_identical(cnt_cv$n, 5, info = info_crr)
+    expect_identical(cnt_cv$n, n_cv_eval, info = info_crr)
     # The constraint binds in the search and in the evaluation:
     expect_identical(n_fixed_vs > 0, mono, info = info_crr)
     expect_identical(n_fixed_cv > 0, mono, info = info_crr)

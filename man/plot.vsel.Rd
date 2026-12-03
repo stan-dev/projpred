@@ -26,6 +26,7 @@
   cumulate = FALSE,
   text_angle = getOption("projpred.plot_vsel_text_angle", 45),
   size_position = getOption("projpred.plot_vsel_size_position", "primary_x_top"),
+  show_fulldata_ranking = getOption("projpred.plot_vsel_show_fulldata_ranking", FALSE),
   ...
 )
 }
@@ -206,6 +207,11 @@ x-axis. Currently, \code{"primary_x_top"} and \code{"secondary_x"} may not be
 combined with \code{ranking_nterms_max = NA} (i.e., only \code{"primary_x_bottom"}
 works with \code{ranking_nterms_max = NA}).}
 
+\item{show_fulldata_ranking}{A single logical value. If \code{TRUE}, the plot
+also shows (in gray, moved slightly to the right) the LOO CV results of
+the submodels along the full-data predictor ranking. Only for
+\code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}. See section "Search overfit" below.}
+
 \item{...}{Arguments passed to the internal function which is used for
 bootstrapping (if applicable; see argument \code{stats}). Currently, relevant
 arguments are \code{B} (the number of bootstrap samples, defaulting to \code{2000})
@@ -270,6 +276,24 @@ case of the MLPD or the GMPD or \code{deltas = FALSE} or \code{deltas = "mixed"}
 shown as a dot-dashed gray horizontal line for the reference model and, if
 \code{baseline = "best"}, as a long-dashed green horizontal line for the baseline
 model.
+}
+
+\section{Search overfit}{
+With \code{validate_search = TRUE}, the search is repeated in each LOO CV fold,
+so the results include the selection of the predictor terms. In each fold,
+\code{\link[=cv_varsel]{cv_varsel()}} also evaluates the submodels along the full-data predictor
+ranking, in the same way as the submodels along the predictor ranking of
+the fold (\code{show_fulldata_ranking = TRUE}). For a submodel size where the
+first terms of both rankings are the same set, both submodels are the
+same. For a submodel size, the gray value minus the
+black value estimates the search overfit: how much better the full-data
+predictor ranking seems because its search used all observations. The
+searches of the folds use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}), so they
+are not exactly the full-data search without one observation. These
+results are not the results of \code{validate_search = FALSE}, which project
+only once with all observations and use PSIS-LOO weights on the projected
+draws. For \code{deltas = TRUE} and \code{deltas = "mixed"}, both series use the
+same baseline model (from the results with validated search if \code{baseline = "best"}).
 }
 
 \examples{

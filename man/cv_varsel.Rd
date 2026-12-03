@@ -383,6 +383,17 @@ use the weights either. Argument \code{loo_perturb_alpha} sets \eqn{\alpha}
 searches used (\code{Inf} if they did not use weights). \code{\link[=cv_varsel.vsel]{cv_varsel.vsel()}}
 re-uses the fold-wise predictor rankings only for the same value.
 
+With \code{cv_method = "LOO"} and \code{validate_search = TRUE}, each LOO fold also
+evaluates the submodels along the full-data predictor ranking, in the same
+way as the submodels along its own predictor ranking. For a submodel size
+where the first terms of both rankings are the same set, it re-uses its
+own results. So the extra cost is the projections of the other submodel
+sizes. \verb{plot(<vsel>, show_fulldata_ranking = TRUE)}
+shows these results (see \code{\link[=plot.vsel]{plot.vsel()}}). Global option
+\code{projpred.cv_fulldata_ranking = FALSE} turns this evaluation off. With
+\code{method = "L1"} and \code{refit_prj = FALSE}, the submodels of the search are
+not projections, so there are no such results.
+
 PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls
 whether the Pareto-\eqn{\hat{k}} diagnostics may result in warnings. See

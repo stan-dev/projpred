@@ -2525,6 +2525,31 @@ vsel_tester <- function(
     expect_null(vs$summaries_fast, info = info_str)
   }
 
+  # summaries_fulldata_rk (for each LOO validated search, except for the L1
+  # search with `refit_prj = FALSE`)
+  if (with_cv && isTRUE(valsearch_expected) &&
+      identical(cv_method_expected, "LOO") &&
+      (refit_prj_expected || !identical(method_expected, "L1"))) {
+    smmrs_tester(vs$summaries_fulldata_rk,
+                 from_datafit = from_datafit,
+                 with_cv = with_cv,
+                 valsearch_expected = valsearch_expected,
+                 cv_method_expected = cv_method_expected,
+                 nloo_expected = nloo_expected,
+                 ncats = ncats,
+                 ywtest_expected = ywtest_expected,
+                 ref_fam = vs$refmodel$family,
+                 prd_trms_len_expected = prd_trms_len_expected,
+                 info_str = info_str)
+    expect_identical(vs$summaries_fulldata_rk$ref, vs$summaries$ref,
+                     info = info_str)
+    # size 0 has no search, so it is the same submodel
+    expect_identical(vs$summaries_fulldata_rk$sub[[1]], vs$summaries$sub[[1]],
+                     info = info_str)
+  } else {
+    expect_null(vs$summaries_fulldata_rk, info = info_str)
+  }
+
   # nterms_all (the size of the submodel with all search terms)
   if (is.null(search_terms_expected)) {
     search_terms_all <- split_formula(vs$refmodel$formula,
@@ -3284,4 +3309,20 @@ cv_proportions_tester <- function(pr, cumulate_expected = FALSE,
                    list("size" = rnms_expected, "predictor" = cnms_expected),
                    info = info_str)
   return(invisible(TRUE))
+}
+
+# The number of perf_eval() calls in the folds of a LOO validated search with
+# `refit_prj = TRUE` (`vs` from cv_varsel()): one for each fold, and one more
+# for each fold where the first `k` terms of its predictor ranking and of the
+# full-data predictor ranking are different sets for some size `k` (the
+# evaluation of the submodels along the full-data ranking).
+n_perf_eval_loo <- function(vs) {
+  rk_cv <- vs$predictor_ranking_cv
+  rk_cv <- rk_cv[!apply(is.na(rk_cv), 1, all), , drop = FALSE]
+  rk_differs <- apply(rk_cv, 1, function(rk_i) {
+    any(!vapply(seq_along(rk_i), function(k) {
+      setequal(rk_i[seq_len(k)], vs$predictor_ranking[seq_len(k)])
+    }, logical(1)))
+  })
+  return(nrow(rk_cv) + sum(rk_differs))
 }

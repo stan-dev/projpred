@@ -738,6 +738,11 @@ utils::globalVariables("fontsize")
 #'   x-axis. Currently, `"primary_x_top"` and `"secondary_x"` may not be
 #'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
 #'   works with `ranking_nterms_max = NA`).
+#' @param show_fulldata_ranking A single logical value. If `TRUE`, the plot
+#'   also shows (in gray, moved slightly to the right) the LOO CV results of
+#'   the submodels along the full-data predictor ranking. Only for
+#'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
+#'   TRUE`. See section "Search overfit" below.
 #'
 #' @inherit summary.vsel details
 #'
@@ -759,6 +764,25 @@ utils::globalVariables("fontsize")
 #' shown as a dot-dashed gray horizontal line for the reference model and, if
 #' `baseline = "best"`, as a long-dashed green horizontal line for the baseline
 #' model.
+#'
+#' # Search overfit
+#'
+#' With `validate_search = TRUE`, the search is repeated in each LOO CV fold,
+#' so the results include the selection of the predictor terms. In each fold,
+#' [cv_varsel()] also evaluates the submodels along the full-data predictor
+#' ranking, in the same way as the submodels along the predictor ranking of
+#' the fold (`show_fulldata_ranking = TRUE`). For a submodel size where the
+#' first terms of both rankings are the same set, both submodels are the
+#' same. For a submodel size, the gray value minus the
+#' black value estimates the search overfit: how much better the full-data
+#' predictor ranking seems because its search used all observations. The
+#' searches of the folds use weight perturbation (see [cv_varsel()]), so they
+#' are not exactly the full-data search without one observation. These
+#' results are not the results of `validate_search = FALSE`, which project
+#' only once with all observations and use PSIS-LOO weights on the projected
+#' draws. For `deltas = TRUE` and `deltas = "mixed"`, both series use the
+#' same baseline model (from the results with validated search if `baseline =
+#' "best"`).
 #'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
@@ -807,6 +831,9 @@ plot.vsel <- function(
     text_angle = getOption("projpred.plot_vsel_text_angle", 45),
     size_position = getOption("projpred.plot_vsel_size_position",
                               "primary_x_top"),
+    show_fulldata_ranking = getOption(
+      "projpred.plot_vsel_show_fulldata_ranking", FALSE
+    ),
     ...
 ) {
   # Parse input:
@@ -817,6 +844,20 @@ plot.vsel <- function(
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
+  if (!isTRUE(show_fulldata_ranking) && !isFALSE(show_fulldata_ranking)) {
+    stop("Argument `show_fulldata_ranking` must be `TRUE` or `FALSE`.")
+  }
+  if (show_fulldata_ranking && is.null(object$summaries_fulldata_rk)) {
+    if (missing(show_fulldata_ranking)) {
+      # from the global option: plot without these results
+      show_fulldata_ranking <- FALSE
+    } else {
+      stop("`show_fulldata_ranking = TRUE` needs the LOO-CV results of the ",
+           "submodels along the full-data predictor ranking. cv_varsel() ",
+           "computes them for `cv_method = \"LOO\"` with `validate_search = ",
+           "TRUE`.")
+    }
+  }
   if (!is.null(ranking_repel) && !requireNamespace("ggrepel", quietly = TRUE)) {
     warning("Package 'ggrepel' is needed for a non-`NULL` argument ",
             "`ranking_repel`, but could not be found. Setting `ranking_repel` ",
@@ -848,28 +889,23 @@ plot.vsel <- function(
                                      nfeat_baseline_diff = nfeat_baseline_mixed,
                                      resp_oscale = resp_oscale,
                                      custom_stats = custom_stats, ...)
+  if (show_fulldata_ranking) {
+    # the submodels along the full-data predictor ranking, evaluated in the
+    # LOO-CV folds; the baseline is the same as above
+    stats_table_fd <- .tabulate_stats(object, stats, alpha = alpha,
+                                      nfeat_baseline = nfeat_baseline_for_tab,
+                                      nfeat_baseline_diff = nfeat_baseline_mixed,
+                                      resp_oscale = resp_oscale,
+                                      custom_stats = custom_stats,
+                                      fulldata_rk = TRUE, ...)
+  }
   if (identical(deltas, "mixed")) {
-    stats_bs_init <- subset(stats_table_all,
-                            stats_table_all$size == nfeat_baseline)
-    names(stats_bs_init)[names(stats_bs_init) == "value"] <- "value_bs"
-    stats_table_all <- merge(stats_table_all,
-                             stats_bs_init[, c("statistic", "value_bs")],
-                             by = "statistic", all.x = TRUE, all.y = FALSE,
-                             sort = FALSE)
-    is_gmpd_entry <- stats_table_all[["statistic"]] == "gmpd"
-    cols_for_log_exp <- c("diff.lq", "diff.uq", "value_bs")
-    for (col_for_log in cols_for_log_exp) {
-      stats_table_all[[col_for_log]][is_gmpd_entry] <-
-        log(stats_table_all[[col_for_log]][is_gmpd_entry])
+    if (show_fulldata_ranking) {
+      stats_table_fd <- mix_deltas(stats_table_fd, stats_table_all,
+                                   nfeat_baseline)
     }
-    stats_table_all[["lq"]] <- stats_table_all[["diff.lq"]] +
-      stats_table_all[["value_bs"]]
-    stats_table_all[["uq"]] <- stats_table_all[["diff.uq"]] +
-      stats_table_all[["value_bs"]]
-    for (col_for_exp in c(cols_for_log_exp, "lq", "uq")) {
-      stats_table_all[[col_for_exp]][is_gmpd_entry] <-
-        exp(stats_table_all[[col_for_exp]][is_gmpd_entry])
-    }
+    stats_table_all <- mix_deltas(stats_table_all, stats_table_all,
+                                  nfeat_baseline)
   }
   stats_ref <- subset(stats_table_all, stats_table_all$size == Inf)
   stats_sub <- subset(stats_table_all, stats_table_all$size != Inf)
@@ -965,6 +1001,10 @@ plot.vsel <- function(
                 exp(thres_elpd / object$nobs_test))
     )
   }
+
+  # The x offset of the results along the full-data predictor ranking
+  # (`show_fulldata_ranking`):
+  nudge_fd <- 0.2
 
   # Start x-axis label (title):
   xlab <- "Submodel size (number of predictor terms)"
@@ -1161,6 +1201,18 @@ plot.vsel <- function(
   # results are those of the reference model (see full_ref_size()) is open:
   size_full <- full_ref_size(object)
   is_full_pt <- !is.null(size_full) & data_gg[["size"]] %in% size_full
+  if (show_fulldata_ranking) {
+    # gray, moved to the right by `nudge_fd`
+    data_gg_fd <- subset(stats_table_fd, stats_table_fd$size != Inf &
+                           stats_table_fd$size <= nterms_max)
+    pos_fd <- position_nudge(x = nudge_fd)
+    pp <- pp +
+      geom_linerange(data = data_gg_fd, color = "gray60", alpha = 0.55,
+                     linewidth = bar_thickness, position = pos_fd) +
+      geom_line(data = data_gg_fd, color = "gray60", position = pos_fd) +
+      geom_point(data = data_gg_fd, color = "gray60", size = point_size,
+                 shape = 17, position = pos_fd)
+  }
   pp <- pp +
     geom_linerange(aes_linerg_pt, alpha = alpha_linerg,
                    linewidth = bar_thickness) +
@@ -1247,6 +1299,12 @@ plot.vsel <- function(
       interval_description, "\nOpen point: reference model (all search terms)"
     )
   }
+  if (show_fulldata_ranking) {
+    interval_description <- paste0(
+      interval_description,
+      "\nGray triangles: submodels along the full-data predictor ranking"
+    )
+  }
   if (identical(size_position, "secondary_x")) {
     tick_labs_x_sec <- as.character(rk_dfr[
       order(match(rk_dfr[["size"]], breaks), na.last = NA),
@@ -1281,7 +1339,8 @@ plot.vsel <- function(
   }
   pp <- pp +
     scale_x_continuous(breaks = breaks, minor_breaks = minor_breaks,
-                       limits = c(min(breaks), max(breaks)),
+                       limits = c(min(breaks), max(breaks) +
+                                    show_fulldata_ranking * nudge_fd),
                        labels = tick_labs_x,
                        sec.axis = x_axis_sec) +
     labs(x = xlab, y = ylab, title = "Predictive performance",
@@ -1308,6 +1367,32 @@ plot.vsel <- function(
     ]
   }
   return(pp)
+}
+
+# For plot.vsel()'s `deltas = "mixed"`: the uncertainty bounds of the
+# difference (ratio for the GMPD) to the baseline model, shifted (multiplied)
+# by the baseline value from `stats_table_bs`
+mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
+  stats_bs_init <- subset(stats_table_bs,
+                          stats_table_bs$size == nfeat_baseline)
+  names(stats_bs_init)[names(stats_bs_init) == "value"] <- "value_bs"
+  stats_table <- merge(stats_table,
+                       stats_bs_init[, c("statistic", "value_bs")],
+                       by = "statistic", all.x = TRUE, all.y = FALSE,
+                       sort = FALSE)
+  is_gmpd_entry <- stats_table[["statistic"]] == "gmpd"
+  cols_for_log_exp <- c("diff.lq", "diff.uq", "value_bs")
+  for (col_for_log in cols_for_log_exp) {
+    stats_table[[col_for_log]][is_gmpd_entry] <-
+      log(stats_table[[col_for_log]][is_gmpd_entry])
+  }
+  stats_table[["lq"]] <- stats_table[["diff.lq"]] + stats_table[["value_bs"]]
+  stats_table[["uq"]] <- stats_table[["diff.uq"]] + stats_table[["value_bs"]]
+  for (col_for_exp in c(cols_for_log_exp, "lq", "uq")) {
+    stats_table[[col_for_exp]][is_gmpd_entry] <-
+      exp(stats_table[[col_for_exp]][is_gmpd_entry])
+  }
+  stats_table
 }
 
 #' Summary of a [varsel()] or [cv_varsel()] run
