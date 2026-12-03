@@ -816,7 +816,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     perturb_seed <- perturb_base_seed()
     # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
     perturb_ll <- loglik_forPSIS
-    # (the same for all folds, see perturb_refmodel())
+    # The range of `eta` is the same for all folds (see perturb_refmodel()):
     perturb_eta_range <- range(refmodel$eta)
   }
 

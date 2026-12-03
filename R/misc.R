@@ -108,6 +108,9 @@ all_finite <- function(x) {
 # `draws_shift` holds `delta`. .select() passes it to get_p_clust(), which adds
 # it to the cluster means. Code that uses `eta`, `mu` or `mu_offs` of the
 # result in another way must add `draws_shift` first.
+#
+# `eta_range` must be `range(refmodel$eta)`. loo_varsel() computes it once for
+# all folds, because the folds change only `wobs` of the reference model.
 perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed,
                              eta_range = range(refmodel$eta)) {
   n <- ncol(ll)
