@@ -1101,6 +1101,8 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
   fd <- cvvs_fw$summaries_fulldata_path
   expect_false(is.null(fd))
   rk_cv <- cvvs_fw$predictor_ranking_cv
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs_fw), nrow(rk_cv))
   for (k in seq_along(fd$sub) - 1L) {
     is_same <- vapply(seq_len(nrow(rk_cv)), function(i) {
       setequal(rk_cv[i, seq_len(k)], cvvs_fw$predictor_ranking[seq_len(k)])
@@ -1268,21 +1270,24 @@ test_that("`show_fulldata_path = TRUE` works for the latent projection", {
   set.seed(4127)
   n <- 30
   S <- 40
-  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n))
-  dat$y <- rbinom(n, 1, plogis(0.9 * dat$x1 - 0.6 * dat$x2))
-  fit <- list(beta = c(0, 0.9, -0.6, 0) +
-                matrix(rnorm(4 * S, sd = 0.1), 4), data = dat)
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n),
+                    x4 = rnorm(n))
+  dat$y <- rbinom(n, 1, plogis(0.5 * dat$x1 - 0.45 * dat$x2 + 0.3 * dat$x3))
+  fit <- list(beta = c(0, 0.5, -0.45, 0.3, 0) +
+                matrix(rnorm(5 * S, sd = 0.1), 5), data = dat)
   ref_lat <- suppressWarnings(init_refmodel(
-    fit, data = dat, formula = y ~ x1 + x2 + x3, family = binomial(),
+    fit, data = dat, formula = y ~ x1 + x2 + x3 + x4, family = binomial(),
     ref_predfun = function(fit, newdata = NULL) {
-      model.matrix(~ x1 + x2 + x3, newdata %||% fit$data) %*% fit$beta
+      model.matrix(~ x1 + x2 + x3 + x4, newdata %||% fit$data) %*% fit$beta
     },
     dis = rep(1, S), latent = TRUE
   ))
-  cvvs <- suppressWarnings(cv_varsel(
-    ref_lat, cv_method = "LOO", validate_search = TRUE, nterms_max = 2,
+  cvvs <- suppressMessages(suppressWarnings(cv_varsel(
+    ref_lat, cv_method = "LOO", validate_search = TRUE, nterms_max = 3,
     nclusters = 3, ndraws_pred = 20, seed = 5, verbose = FALSE
-  ))
+  )))
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs), nrow(cvvs$predictor_ranking_cv))
   fd <- cvvs$summaries_fulldata_path
   expect_false(is.null(fd$sub[[1]]$oscale))
   for (r_oscale in c(TRUE, FALSE)) {

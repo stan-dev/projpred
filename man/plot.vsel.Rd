@@ -210,7 +210,9 @@ works with \code{ranking_nterms_max = NA}).}
 \item{show_fulldata_path}{A single logical value. If \code{TRUE}, the plot
 also shows (in gray, moved slightly to the right) the LOO CV results of
 the submodels along the full-data predictor ranking. Only for
-\code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}. See section "Search overfit" below.}
+\code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}, not with \code{method = "L1"} and \code{refit_prj = FALSE}, and not with
+global option \code{projpred.cv_fulldata_path = FALSE}. See section "Search
+overfit" below.}
 
 \item{...}{Arguments passed to the internal function which is used for
 bootstrapping (if applicable; see argument \code{stats}). Currently, relevant
@@ -288,8 +290,8 @@ first terms of both rankings are the same set, both submodels are the
 same. For a submodel size, the gray value minus the
 black value estimates the search overfit: how much better the full-data
 predictor ranking seems because its search used all observations. The
-searches of the folds use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}), so they
-are not exactly the full-data search without one observation. These
+searches of the folds can use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}), so
+they are not exactly the full-data search without one observation. These
 results are not the results of \code{validate_search = FALSE}, which project
 only once with all observations and use PSIS-LOO weights on the projected
 draws. For \code{deltas = TRUE} and \code{deltas = "mixed"}, both series use the

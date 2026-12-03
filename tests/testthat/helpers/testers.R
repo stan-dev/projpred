@@ -3311,11 +3311,13 @@ cv_proportions_tester <- function(pr, cumulate_expected = FALSE,
   return(invisible(TRUE))
 }
 
-# The number of perf_eval() calls in the folds of a LOO validated search with
-# `refit_prj = TRUE` (`vs` from cv_varsel()): one for each fold, and one more
-# for each fold where the first `k` terms of its predictor ranking and of the
-# full-data predictor ranking are different sets for some size `k` (the
-# evaluation of the submodels along the full-data ranking).
+# The number of perf_eval() calls in the folds of a LOO validated search (`vs`
+# from cv_varsel(); not L1 with `refit_prj = FALSE`): one for each fold, and
+# one more for each fold where the first `k` terms of its predictor ranking and
+# of the full-data predictor ranking are different sets for some size `k` (the
+# evaluation of the submodels along the full-data ranking). This repeats the
+# rule of loo_varsel(); test_methods_vsel.R checks the results of this rule
+# against a LOO validated search with the full-data ranking in each fold.
 n_perf_eval_loo <- function(vs) {
   rk_cv <- vs$predictor_ranking_cv
   rk_cv <- rk_cv[!apply(is.na(rk_cv), 1, all), , drop = FALSE]

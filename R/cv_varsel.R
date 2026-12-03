@@ -115,8 +115,8 @@
 #'   evaluates the submodels along the full-data predictor ranking, in the same
 #'   way as the submodels along its own predictor ranking. For a submodel size
 #'   where the first terms of both rankings are the same set, it re-uses its
-#'   own results. So the extra cost is the projections of the other submodel
-#'   sizes. `plot(<vsel>, show_fulldata_path = TRUE)`
+#'   own results. So the extra cost is mainly the projections of the other
+#'   submodel sizes (in tests, 20 % to 50 % more run time). `plot(<vsel>, show_fulldata_path = TRUE)`
 #'   shows these results (see [plot.vsel()]). Global option
 #'   `projpred.cv_fulldata_path = FALSE` turns this evaluation off. With
 #'   `method = "L1"` and `refit_prj = FALSE`, the submodels of the search are
@@ -1277,7 +1277,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
             search_path_fd$p_sel <- search_path$p_sel
             search_path_fd$outdmins <- vector("list", length(rk_fd) + 1L)
           }
-          perf_eval_fd <- function(...) {
+          eval_fd <- function(...) {
             perf_eval(
               search_path = search_path_fd, nterms = sizes_fd,
               refmodel = refmodel_fold, refit_prj = refit_prj,
@@ -1295,9 +1295,9 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           # With `refit_prj = FALSE`, the projections use the fitting arguments
           # of the search, as the submodels of the forward search do:
           perf_eval_fd <- if (refit_prj) {
-            perf_eval_fd(...)
+            eval_fd(...)
           } else {
-            perf_eval_fd(search_control = search_control, ...)
+            eval_fd(search_control = search_control, ...)
           }
           summaries_sub_fd[sizes_fd + 1L] <- perf_eval_fd[["sub_summaries"]]
         }

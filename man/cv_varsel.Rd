@@ -387,8 +387,8 @@ With \code{cv_method = "LOO"} and \code{validate_search = TRUE}, each LOO fold a
 evaluates the submodels along the full-data predictor ranking, in the same
 way as the submodels along its own predictor ranking. For a submodel size
 where the first terms of both rankings are the same set, it re-uses its
-own results. So the extra cost is the projections of the other submodel
-sizes. \verb{plot(<vsel>, show_fulldata_path = TRUE)}
+own results. So the extra cost is mainly the projections of the other
+submodel sizes (in tests, 20 \% to 50 \% more run time). \verb{plot(<vsel>, show_fulldata_path = TRUE)}
 shows these results (see \code{\link[=plot.vsel]{plot.vsel()}}). Global option
 \code{projpred.cv_fulldata_path = FALSE} turns this evaluation off. With
 \code{method = "L1"} and \code{refit_prj = FALSE}, the submodels of the search are

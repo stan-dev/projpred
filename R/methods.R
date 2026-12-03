@@ -742,7 +742,9 @@ utils::globalVariables("fontsize")
 #'   also shows (in gray, moved slightly to the right) the LOO CV results of
 #'   the submodels along the full-data predictor ranking. Only for
 #'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
-#'   TRUE`. See section "Search overfit" below.
+#'   TRUE`, not with `method = "L1"` and `refit_prj = FALSE`, and not with
+#'   global option `projpred.cv_fulldata_path = FALSE`. See section "Search
+#'   overfit" below.
 #'
 #' @inherit summary.vsel details
 #'
@@ -776,8 +778,8 @@ utils::globalVariables("fontsize")
 #' same. For a submodel size, the gray value minus the
 #' black value estimates the search overfit: how much better the full-data
 #' predictor ranking seems because its search used all observations. The
-#' searches of the folds use weight perturbation (see [cv_varsel()]), so they
-#' are not exactly the full-data search without one observation. These
+#' searches of the folds can use weight perturbation (see [cv_varsel()]), so
+#' they are not exactly the full-data search without one observation. These
 #' results are not the results of `validate_search = FALSE`, which project
 #' only once with all observations and use PSIS-LOO weights on the projected
 #' draws. For `deltas = TRUE` and `deltas = "mixed"`, both series use the

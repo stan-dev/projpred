@@ -314,8 +314,9 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 
     ## submodel statistics
     summaries_tab <- if (fulldata_path) summaries_fd_sub else summaries_sub
+    path_txt <- if (fulldata_path) " along the full-data predictor ranking"
     for (k in seq_along(summaries_tab)) {
-      negvar_where <- paste0("`", stat, "` (size ", k - 1, ")")
+      negvar_where <- paste0("`", stat, "` (size ", k - 1, path_txt, ")")
       res <- get_stat(summaries = summaries_tab[[k]],
                       summaries_baseline = summaries_baseline,
                       summaries_fast = summaries_fast_sub[[k]],
@@ -325,7 +326,8 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
       # TODO: If `!is.null(nfeat_baseline) && nfeat_baseline == Inf` and
       # `is.null(nfeat_baseline_diff)`, we should be able to set `diff <- res`
       # and hence avoid a second call to get_stat().
-      negvar_where <- paste0("`", stat, ".diff` (size ", k - 1, ")")
+      negvar_where <- paste0("`", stat, ".diff` (size ", k - 1, path_txt,
+                             ")")
       diff <- get_stat(summaries = summaries_tab[[k]],
                        summaries_baseline = summaries_baseline_diff,
                        summaries_fast = summaries_fast_sub[[k]],
