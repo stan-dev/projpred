@@ -383,19 +383,19 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     lt <- unclass(lt) + lw[g]
     attr(lt, "ilpreds") <- NULL
     if (is.null(mx)) {
-      na_el <<- is.na(lt)
-      inf_el <<- !na_el & lt == Inf
+      na_el <<- inf_el <<- FALSE
       mx <<- lt
-      s0 <<- 0 * lt
-      s1 <<- 0 * lt
-      s2 <<- 0 * lt
-    } else {
+      mx[is.na(mx) | mx == Inf] <<- -Inf
+      s0 <<- 0 * mx
+      s1 <<- 0 * mx
+      s2 <<- 0 * mx
+    }
+    if (anyNA(lt) || isTRUE(max(lt) == Inf)) {
+      # (NA, NaN and +Inf are set at the end)
       na_el <<- na_el | is.na(lt)
       inf_el <<- inf_el | (!is.na(lt) & lt == Inf)
+      lt[is.na(lt) | lt == Inf] <- -Inf
     }
-    # (NA, NaN and +Inf are set at the end)
-    lt[is.na(lt) | lt == Inf] <- -Inf
-    mx[is.na(mx) | mx == Inf] <<- -Inf
     mx_new <- pmax(mx, lt)
     mx_new[!is.finite(mx_new)] <- 0
     a <- exp(mx - mx_new)

@@ -304,11 +304,12 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     ws <- p_ref$ws
     sum_wvar <- p_ref$draws_predvar * sum_w
     if (identical(idx, seq_len(ncol(draws)))) {
-      c_mat <- crossprod(des$x_cw, draws)
+      draws_prj <- draws
     } else {
-      # Thinned draws: the product only for the projected draws.
-      c_mat <- crossprod(des$x_cw, draws[, idx, drop = FALSE])
+      # Thinned draws: the products only for the projected draws.
+      draws_prj <- draws[, idx, drop = FALSE]
     }
+    c_mat <- crossprod(des$x_cw, draws_prj)
     c_mat <- c_mat * rep(ws, each = nrow(c_mat))
   } else {
     mu_ref <- unclass(p_ref$mu_offs)
@@ -338,10 +339,7 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     # residual sum of squares comes from the same cross-products:
     wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
     mbar <- if (isTRUE(p_ref$moments_only)) {
-      # (a weight vector over all draws, so that `draws` is not copied)
-      w_all <- numeric(ncol(draws))
-      w_all[idx] <- ws * wprj
-      drop(draws %*% w_all)
+      drop(draws_prj %*% (ws * wprj))
     } else {
       drop(mu_ref %*% wprj)
     }
