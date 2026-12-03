@@ -531,6 +531,6 @@ test_that(paste(
                    ranking(res_drawwise$value)[["foldwise"]])
   expect_equal(res$value$summaries$sub, res_drawwise$value$summaries$sub,
                tolerance = 1e-6)
-  expect_equal(res$value$summaries_fulldata_rk$sub,
-               res_drawwise$value$summaries_fulldata_rk$sub, tolerance = 1e-6)
+  expect_equal(res$value$summaries_fulldata_path$sub,
+               res_drawwise$value$summaries_fulldata_path$sub, tolerance = 1e-6)
 })

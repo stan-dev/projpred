@@ -105,21 +105,21 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 # particular, `nfeat_baseline_diff = Inf` designates the reference model).
 # `warn_negvar = FALSE` turns off the warning about negative variance estimates
 # from subsampled LOO-CV (for internal calls whose table the user does not see).
-# `fulldata_rk = TRUE` gives the submodel rows for the submodels along the
+# `fulldata_path = TRUE` gives the submodel rows for the submodels along the
 # full-data predictor ranking, evaluated in the LOO-CV folds of the validated
-# search (`varsel$summaries_fulldata_rk`). The baseline of a finite size is
+# search (`varsel$summaries_fulldata_path`). The baseline of a finite size is
 # still the submodel of `varsel$summaries`.
 .tabulate_stats <- function(varsel, stats, alpha = 0.05,
                             nfeat_baseline = NULL, nfeat_baseline_diff = NULL,
                             resp_oscale = TRUE, custom_stats = list(),
-                            warn_negvar = TRUE, fulldata_rk = FALSE, ...) {
+                            warn_negvar = TRUE, fulldata_path = FALSE, ...) {
   stat_tab <- data.frame()
   summaries_ref <- varsel$summaries$ref
   summaries_sub <- varsel$summaries$sub
   summaries_fast_sub <- varsel$summaries_fast$sub
   summaries_fd_sub <- NULL
-  if (fulldata_rk) {
-    summaries_fd_sub <- varsel$summaries_fulldata_rk$sub
+  if (fulldata_path) {
+    summaries_fd_sub <- varsel$summaries_fulldata_path$sub
     if (is.null(summaries_fd_sub)) {
       stop("The `vsel` object has no LOO-CV results for the submodels along ",
            "the full-data predictor ranking.")
@@ -313,7 +313,7 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     stat_tab <- rbind(stat_tab, row)
 
     ## submodel statistics
-    summaries_tab <- if (fulldata_rk) summaries_fd_sub else summaries_sub
+    summaries_tab <- if (fulldata_path) summaries_fd_sub else summaries_sub
     for (k in seq_along(summaries_tab)) {
       negvar_where <- paste0("`", stat, "` (size ", k - 1, ")")
       res <- get_stat(summaries = summaries_tab[[k]],

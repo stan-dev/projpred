@@ -2525,12 +2525,12 @@ vsel_tester <- function(
     expect_null(vs$summaries_fast, info = info_str)
   }
 
-  # summaries_fulldata_rk (for each LOO validated search, except for the L1
+  # summaries_fulldata_path (for each LOO validated search, except for the L1
   # search with `refit_prj = FALSE`)
   if (with_cv && isTRUE(valsearch_expected) &&
       identical(cv_method_expected, "LOO") &&
       (refit_prj_expected || !identical(method_expected, "L1"))) {
-    smmrs_tester(vs$summaries_fulldata_rk,
+    smmrs_tester(vs$summaries_fulldata_path,
                  from_datafit = from_datafit,
                  with_cv = with_cv,
                  valsearch_expected = valsearch_expected,
@@ -2541,13 +2541,13 @@ vsel_tester <- function(
                  ref_fam = vs$refmodel$family,
                  prd_trms_len_expected = prd_trms_len_expected,
                  info_str = info_str)
-    expect_identical(vs$summaries_fulldata_rk$ref, vs$summaries$ref,
+    expect_identical(vs$summaries_fulldata_path$ref, vs$summaries$ref,
                      info = info_str)
     # size 0 has no search, so it is the same submodel
-    expect_identical(vs$summaries_fulldata_rk$sub[[1]], vs$summaries$sub[[1]],
+    expect_identical(vs$summaries_fulldata_path$sub[[1]], vs$summaries$sub[[1]],
                      info = info_str)
   } else {
-    expect_null(vs$summaries_fulldata_rk, info = info_str)
+    expect_null(vs$summaries_fulldata_path, info = info_str)
   }
 
   # nterms_all (the size of the submodel with all search terms)

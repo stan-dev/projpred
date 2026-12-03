@@ -738,7 +738,7 @@ utils::globalVariables("fontsize")
 #'   x-axis. Currently, `"primary_x_top"` and `"secondary_x"` may not be
 #'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
 #'   works with `ranking_nterms_max = NA`).
-#' @param show_fulldata_ranking A single logical value. If `TRUE`, the plot
+#' @param show_fulldata_path A single logical value. If `TRUE`, the plot
 #'   also shows (in gray, moved slightly to the right) the LOO CV results of
 #'   the submodels along the full-data predictor ranking. Only for
 #'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
@@ -771,7 +771,7 @@ utils::globalVariables("fontsize")
 #' so the results include the selection of the predictor terms. In each fold,
 #' [cv_varsel()] also evaluates the submodels along the full-data predictor
 #' ranking, in the same way as the submodels along the predictor ranking of
-#' the fold (`show_fulldata_ranking = TRUE`). For a submodel size where the
+#' the fold (`show_fulldata_path = TRUE`). For a submodel size where the
 #' first terms of both rankings are the same set, both submodels are the
 #' same. For a submodel size, the gray value minus the
 #' black value estimates the search overfit: how much better the full-data
@@ -831,8 +831,8 @@ plot.vsel <- function(
     text_angle = getOption("projpred.plot_vsel_text_angle", 45),
     size_position = getOption("projpred.plot_vsel_size_position",
                               "primary_x_top"),
-    show_fulldata_ranking = getOption(
-      "projpred.plot_vsel_show_fulldata_ranking", FALSE
+    show_fulldata_path = getOption(
+      "projpred.plot_vsel_show_fulldata_path", FALSE
     ),
     ...
 ) {
@@ -844,15 +844,15 @@ plot.vsel <- function(
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
-  if (!isTRUE(show_fulldata_ranking) && !isFALSE(show_fulldata_ranking)) {
-    stop("Argument `show_fulldata_ranking` must be `TRUE` or `FALSE`.")
+  if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
+    stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
-  if (show_fulldata_ranking && is.null(object$summaries_fulldata_rk)) {
-    if (missing(show_fulldata_ranking)) {
+  if (show_fulldata_path && is.null(object$summaries_fulldata_path)) {
+    if (missing(show_fulldata_path)) {
       # from the global option: plot without these results
-      show_fulldata_ranking <- FALSE
+      show_fulldata_path <- FALSE
     } else {
-      stop("`show_fulldata_ranking = TRUE` needs the LOO-CV results of the ",
+      stop("`show_fulldata_path = TRUE` needs the LOO-CV results of the ",
            "submodels along the full-data predictor ranking. cv_varsel() ",
            "computes them for `cv_method = \"LOO\"` with `validate_search = ",
            "TRUE`.")
@@ -889,7 +889,7 @@ plot.vsel <- function(
                                      nfeat_baseline_diff = nfeat_baseline_mixed,
                                      resp_oscale = resp_oscale,
                                      custom_stats = custom_stats, ...)
-  if (show_fulldata_ranking) {
+  if (show_fulldata_path) {
     # the submodels along the full-data predictor ranking, evaluated in the
     # LOO-CV folds; the baseline is the same as above
     stats_table_fd <- .tabulate_stats(object, stats, alpha = alpha,
@@ -897,10 +897,10 @@ plot.vsel <- function(
                                       nfeat_baseline_diff = nfeat_baseline_mixed,
                                       resp_oscale = resp_oscale,
                                       custom_stats = custom_stats,
-                                      fulldata_rk = TRUE, ...)
+                                      fulldata_path = TRUE, ...)
   }
   if (identical(deltas, "mixed")) {
-    if (show_fulldata_ranking) {
+    if (show_fulldata_path) {
       stats_table_fd <- mix_deltas(stats_table_fd, stats_table_all,
                                    nfeat_baseline)
     }
@@ -1003,7 +1003,7 @@ plot.vsel <- function(
   }
 
   # The x offset of the results along the full-data predictor ranking
-  # (`show_fulldata_ranking`):
+  # (`show_fulldata_path`):
   nudge_fd <- 0.2
 
   # Start x-axis label (title):
@@ -1201,7 +1201,7 @@ plot.vsel <- function(
   # results are those of the reference model (see full_ref_size()) is open:
   size_full <- full_ref_size(object)
   is_full_pt <- !is.null(size_full) & data_gg[["size"]] %in% size_full
-  if (show_fulldata_ranking) {
+  if (show_fulldata_path) {
     # gray, moved to the right by `nudge_fd`
     data_gg_fd <- subset(stats_table_fd, stats_table_fd$size != Inf &
                            stats_table_fd$size <= nterms_max)
@@ -1299,7 +1299,7 @@ plot.vsel <- function(
       interval_description, "\nOpen point: reference model (all search terms)"
     )
   }
-  if (show_fulldata_ranking) {
+  if (show_fulldata_path) {
     interval_description <- paste0(
       interval_description,
       "\nGray triangles: submodels along the full-data predictor ranking"
@@ -1340,7 +1340,7 @@ plot.vsel <- function(
   pp <- pp +
     scale_x_continuous(breaks = breaks, minor_breaks = minor_breaks,
                        limits = c(min(breaks), max(breaks) +
-                                    show_fulldata_ranking * nudge_fd),
+                                    show_fulldata_path * nudge_fd),
                        labels = tick_labs_x,
                        sec.axis = x_axis_sec) +
     labs(x = xlab, y = ylab, title = "Predictive performance",

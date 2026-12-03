@@ -26,7 +26,7 @@
   cumulate = FALSE,
   text_angle = getOption("projpred.plot_vsel_text_angle", 45),
   size_position = getOption("projpred.plot_vsel_size_position", "primary_x_top"),
-  show_fulldata_ranking = getOption("projpred.plot_vsel_show_fulldata_ranking", FALSE),
+  show_fulldata_path = getOption("projpred.plot_vsel_show_fulldata_path", FALSE),
   ...
 )
 }
@@ -207,7 +207,7 @@ x-axis. Currently, \code{"primary_x_top"} and \code{"secondary_x"} may not be
 combined with \code{ranking_nterms_max = NA} (i.e., only \code{"primary_x_bottom"}
 works with \code{ranking_nterms_max = NA}).}
 
-\item{show_fulldata_ranking}{A single logical value. If \code{TRUE}, the plot
+\item{show_fulldata_path}{A single logical value. If \code{TRUE}, the plot
 also shows (in gray, moved slightly to the right) the LOO CV results of
 the submodels along the full-data predictor ranking. Only for
 \code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}. See section "Search overfit" below.}
@@ -283,7 +283,7 @@ With \code{validate_search = TRUE}, the search is repeated in each LOO CV fold,
 so the results include the selection of the predictor terms. In each fold,
 \code{\link[=cv_varsel]{cv_varsel()}} also evaluates the submodels along the full-data predictor
 ranking, in the same way as the submodels along the predictor ranking of
-the fold (\code{show_fulldata_ranking = TRUE}). For a submodel size where the
+the fold (\code{show_fulldata_path = TRUE}). For a submodel size where the
 first terms of both rankings are the same set, both submodels are the
 same. For a submodel size, the gray value minus the
 black value estimates the search overfit: how much better the full-data

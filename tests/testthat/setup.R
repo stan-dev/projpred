@@ -1585,7 +1585,7 @@ if (run_cvvs) {
 vsel_nms <- c(
   "refmodel", "nobs_train", "search_path", "predictor_ranking",
   "predictor_ranking_cv", "ce", "type_test", "y_wobs_test", "nobs_test",
-  "summaries", "summaries_fast", "summaries_fulldata_rk", "nterms_all",
+  "summaries", "summaries_fast", "summaries_fulldata_path", "nterms_all",
   "nterms_max", "full_ref",
   "method", "cv_method", "nloo", "loo_inds", "K",
   "validate_search", "loo_perturb_alpha", "cvfits", "args_search",

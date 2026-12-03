@@ -116,9 +116,9 @@
 #'   way as the submodels along its own predictor ranking. For a submodel size
 #'   where the first terms of both rankings are the same set, it re-uses its
 #'   own results. So the extra cost is the projections of the other submodel
-#'   sizes. `plot(<vsel>, show_fulldata_ranking = TRUE)`
+#'   sizes. `plot(<vsel>, show_fulldata_path = TRUE)`
 #'   shows these results (see [plot.vsel()]). Global option
-#'   `projpred.cv_fulldata_ranking = FALSE` turns this evaluation off. With
+#'   `projpred.cv_fulldata_path = FALSE` turns this evaluation off. With
 #'   `method = "L1"` and `refit_prj = FALSE`, the submodels of the search are
 #'   not projections, so there are no such results.
 #'
@@ -508,7 +508,7 @@ cv_varsel.refmodel <- function(
       search_out_rks = search_out_rks, parallel = parallel,
       search_screen = search_screen, full_ref = full_ref,
       rk_fulldata = if (validate_search &&
-                        getOption("projpred.cv_fulldata_ranking", TRUE)) {
+                        getOption("projpred.cv_fulldata_path", TRUE)) {
         search_path_fulldata$predictor_ranking
       },
       ...
@@ -586,7 +586,7 @@ cv_varsel.refmodel <- function(
               nobs_test = nrow(y_wobs_test),
               summaries = sel_cv$summaries,
               summaries_fast,
-              summaries_fulldata_rk = sel_cv$summaries_fulldata_rk,
+              summaries_fulldata_path = sel_cv$summaries_fulldata_path,
               nterms_all,
               nterms_max,
               full_ref,
@@ -712,7 +712,7 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
 # Argument `rk_fulldata` (only with `validate_search = TRUE`) is the full-data
 # predictor ranking: each fold then also evaluates the submodels along this
 # ranking, in the same way as the submodels along its own ranking (output
-# element `summaries_fulldata_rk`). For all other arguments, see the
+# element `summaries_fulldata_path`). For all other arguments, see the
 # documentation of cv_varsel().
 loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                        nclusters, ndraws_pred, nclusters_pred, refit_prj,
@@ -1581,7 +1581,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
 
   # Combined submodel and reference model predictive performance:
   summaries <- list(sub = summ_sub, ref = summ_ref)
-  summaries_fulldata_rk <- if (has_fd) list(sub = summ_sub_fd, ref = summ_ref)
+  summaries_fulldata_path <- if (has_fd) list(sub = summ_sub_fd, ref = summ_ref)
 
   if (!validate_search) {
     out_list <- nlist(ce = perf_eval_out[["ce"]])
@@ -1591,7 +1591,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     ])
   }
   out_list <- c(out_list,
-                nlist(summaries, summaries_fulldata_rk,
+                nlist(summaries, summaries_fulldata_path,
                       y_wobs_test = as.data.frame(refmodel[nms_y_wobs_test()]),
                       clust_used_eval, nprjdraws_eval, inds))
   return(out_list)
