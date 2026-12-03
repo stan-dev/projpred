@@ -39,8 +39,9 @@ infer it from \code{family$cats}). See also section "Latent projection" below.}
 
 \item{latent_ilink}{Only relevant for the latent projection, in which case
 this needs to be the inverse-link function. If the original response family
-was the \code{\link[=binomial]{binomial()}} or the \code{\link[=poisson]{poisson()}} family, then \code{latent_ilink} can be
-\code{NULL}, in which case an internal default will be used. Can also be \code{NULL}
+was the \code{\link[=binomial]{binomial()}} (also \code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family,
+then \code{latent_ilink} can be \code{NULL}, in which case an internal default will
+be used. Can also be \code{NULL}
 in all other cases, but then an internal default based on \code{family$linkinv}
 will be used which might not work for all families. See also section
 "Latent projection" below.}
@@ -49,8 +50,9 @@ will be used which might not work for all families. See also section
 case this needs to be the function computing response-scale (not
 latent-scale) log-likelihood values. If \code{!is.null(family$cats)} (after
 taking \code{latent_y_unqs} into account) or if the original response family was
-the \code{\link[=binomial]{binomial()}} or the \code{\link[=poisson]{poisson()}} family, then \code{latent_ll_oscale} can be
-\code{NULL}, in which case an internal default will be used. Can also be \code{NULL}
+the \code{\link[=binomial]{binomial()}} (also \code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family, then
+\code{latent_ll_oscale} can be \code{NULL}, in which case an internal default will be
+used. Can also be \code{NULL}
 in all other cases, but then downstream functions will have limited
 functionality (a message thrown by \code{\link[=extend_family]{extend_family()}} will state what
 exactly won't be available). See also section "Latent projection" below.}
@@ -59,8 +61,9 @@ exactly won't be available). See also section "Latent projection" below.}
 case this needs to be the function sampling response values given latent
 predictors that have been transformed to response scale using
 \code{latent_ilink}. If \code{!is.null(family$cats)} (after taking \code{latent_y_unqs}
-into account) or if the original response family was the \code{\link[=binomial]{binomial()}} or
-the \code{\link[=poisson]{poisson()}} family, then \code{latent_ppd_oscale} can be \code{NULL}, in which
+into account) or if the original response family was the \code{\link[=binomial]{binomial()}}
+(also \code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family, then
+\code{latent_ppd_oscale} can be \code{NULL}, in which
 case an internal default will be used. Can also be \code{NULL} in all other
 cases, but then downstream functions will have limited functionality (a
 message thrown by \code{\link[=extend_family]{extend_family()}} will state what exactly won't be
