@@ -422,3 +422,17 @@ test_that("ll_at_stacked() gives the results of one call per matrix", {
     }
   }
 })
+
+test_that(paste(
+  "extend_family() gives the binomial response-scale functions of projpred",
+  "for the brms family bernoulli()"
+), {
+  skip_if_not_installed("brms")
+  fam <- extend_family(brms::bernoulli(), latent = TRUE)
+  fam_b <- extend_family(binomial(), latent = TRUE)
+  lpreds <- matrix(c(-1, 0.5, 2, 0), nrow = 2)
+  expect_identical(fam$latent_ilink(lpreds, cl_ref = 1:2),
+                   fam_b$latent_ilink(lpreds, cl_ref = 1:2))
+  expect_identical(fam$latent_ll_oscale, fam_b$latent_ll_oscale)
+  expect_identical(fam$latent_ppd_oscale, fam_b$latent_ppd_oscale)
+})

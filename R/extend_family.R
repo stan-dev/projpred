@@ -27,8 +27,9 @@
 #'   infer it from `family$cats`). See also section "Latent projection" below.
 #' @param latent_ilink Only relevant for the latent projection, in which case
 #'   this needs to be the inverse-link function. If the original response family
-#'   was the [binomial()] or the [poisson()] family, then `latent_ilink` can be
-#'   `NULL`, in which case an internal default will be used. Can also be `NULL`
+#'   was the [binomial()] (also [brms::bernoulli()]) or the [poisson()] family,
+#'   then `latent_ilink` can be `NULL`, in which case an internal default will
+#'   be used. Can also be `NULL`
 #'   in all other cases, but then an internal default based on `family$linkinv`
 #'   will be used which might not work for all families. See also section
 #'   "Latent projection" below.
@@ -36,8 +37,9 @@
 #'   case this needs to be the function computing response-scale (not
 #'   latent-scale) log-likelihood values. If `!is.null(family$cats)` (after
 #'   taking `latent_y_unqs` into account) or if the original response family was
-#'   the [binomial()] or the [poisson()] family, then `latent_ll_oscale` can be
-#'   `NULL`, in which case an internal default will be used. Can also be `NULL`
+#'   the [binomial()] (also [brms::bernoulli()]) or the [poisson()] family, then
+#'   `latent_ll_oscale` can be `NULL`, in which case an internal default will be
+#'   used. Can also be `NULL`
 #'   in all other cases, but then downstream functions will have limited
 #'   functionality (a message thrown by [extend_family()] will state what
 #'   exactly won't be available). See also section "Latent projection" below.
@@ -45,8 +47,9 @@
 #'   case this needs to be the function sampling response values given latent
 #'   predictors that have been transformed to response scale using
 #'   `latent_ilink`. If `!is.null(family$cats)` (after taking `latent_y_unqs`
-#'   into account) or if the original response family was the [binomial()] or
-#'   the [poisson()] family, then `latent_ppd_oscale` can be `NULL`, in which
+#'   into account) or if the original response family was the [binomial()]
+#'   (also [brms::bernoulli()]) or the [poisson()] family, then
+#'   `latent_ppd_oscale` can be `NULL`, in which
 #'   case an internal default will be used. Can also be `NULL` in all other
 #'   cases, but then downstream functions will have limited functionality (a
 #'   message thrown by [extend_family()] will state what exactly won't be
@@ -410,7 +413,7 @@ extend_family <- function(family,
         family$cats <- cats_oscale_tmp
       }
       if (is.null(latent_ilink)) {
-        if (family$family_oscale == "binomial") {
+        if (family$family_oscale %in% c("binomial", "bernoulli")) {
           latent_ilink <- function(lpreds, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref))) {
             ilpreds <- ilinkfun_raw(lpreds, link_nm = family$link_oscale)
@@ -439,7 +442,7 @@ extend_family <- function(family,
       if (is.null(latent_ll_oscale)) {
         if (!is.null(family$cats)) {
           latent_ll_oscale <- latent_ll_oscale_cats
-        } else if (family$family_oscale == "binomial") {
+        } else if (family$family_oscale %in% c("binomial", "bernoulli")) {
           latent_ll_oscale <- latent_ll_oscale_binom_nocats
         } else if (family$family_oscale == "poisson") {
           latent_ll_oscale <- latent_ll_oscale_poiss
@@ -467,7 +470,7 @@ extend_family <- function(family,
       if (is.null(latent_ppd_oscale)) {
         if (!is.null(family$cats)) {
           latent_ppd_oscale <- latent_ppd_oscale_cats
-        } else if (family$family_oscale == "binomial") {
+        } else if (family$family_oscale %in% c("binomial", "bernoulli")) {
           latent_ppd_oscale <- latent_ppd_oscale_binom_nocats
         } else if (family$family_oscale == "poisson") {
           latent_ppd_oscale <- latent_ppd_oscale_poiss
