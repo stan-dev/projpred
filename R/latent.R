@@ -285,8 +285,10 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
     ep <<- if (is.null(ep)) ep_g else ep + ep_g
     invisible(NULL)
   }
+  # (category probabilities are S x N x C arrays)
   ll <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
-                          nodes = nodes, on_first = on_first)
+                          nodes = nodes, on_first = on_first,
+                          max_el = 2e6 / max(1L, length(family$cats)))
   if (!is.matrix(ll)) {
     stop("Unexpected structure for the output of `latent_ll_oscale`.")
   }
@@ -303,12 +305,14 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
 # most `max_el` elements per call. The response-scale functions work column by
 # column (see extend_family()), so this gives the same values as one call per
 # matrix, but the fixed cost of a call (for example the aggregation of
-# reference model draws in `latent_ilink`) is paid only once per stack. For
-# each matrix j, `each(j, res_j)` gets the S x length(cols) result, with the
-# corresponding part of attribute "ilpreds" (if `ll_at()` sets it). Returns
-# `NULL`, or the output of `ll_at()` if that is not a matrix.
+# reference model draws in `latent_ilink`) is paid only once per stack. The
+# cap `max_el` limits the memory of a call; for category probabilities (S x N
+# x C arrays), the caller divides it by C. For each matrix j, `each(j, res_j)`
+# gets the S x length(cols) result, with the corresponding part of attribute
+# "ilpreds" (if `ll_at()` sets it). Returns `NULL`, or the output of `ll_at()`
+# if that is not a matrix.
 ll_at_stacked <- function(ll_at, lp_fun, n, cols, each, first = FALSE,
-                          max_el = 2e7) {
+                          max_el = 2e6) {
   m <- length(cols)
   nrows <- NULL
   j <- 1L
@@ -365,9 +369,10 @@ ll_at_stacked <- function(ll_at, lp_fun, n, cols, each, first = FALSE,
 # then the likelihood is not narrow, and the first pass is accurate. An NA (or
 # NaN) or +Inf at a node of the first pass gives NA or +Inf for the element.
 # `on_first(g, il)` (if not `NULL`) is called with attribute "ilpreds" of the
-# output of `ll_at()` at each node g of the first pass.
+# output of `ll_at()` at each node g of the first pass. `max_el` goes to
+# ll_at_stacked().
 lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
-                              delta = 1e-3, on_first = NULL) {
+                              delta = 1e-3, on_first = NULL, max_el = 2e6) {
   S <- nrow(lpreds)
   N <- ncol(lpreds)
   sdm <- matrix(lost_sd, nrow = S, ncol = N)
@@ -386,9 +391,8 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
       na_el <<- inf_el <<- FALSE
       mx <<- lt
       mx[is.na(mx) | mx == Inf] <<- -Inf
-      s0 <<- 0 * mx
-      s1 <<- 0 * mx
-      s2 <<- 0 * mx
+      # (not `0 * mx`: that is NaN where `mx` is -Inf)
+      s0 <<- s1 <<- s2 <<- array(0, dim(mx))
     }
     if (anyNA(lt) || isTRUE(max(lt) == Inf)) {
       # (NA, NaN and +Inf are set at the end)
@@ -410,7 +414,8 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   }
   na_el <- inf_el <- s0 <- s1 <- s2 <- NULL
   res <- ll_at_stacked(ll_at, function(g) lpreds + sdm * x[g], length(x),
-                       cols = seq_len(N), each = first_node, first = TRUE)
+                       cols = seq_len(N), each = first_node, first = TRUE,
+                       max_el = max_el)
   if (!is.null(res)) {
     return(res)
   }
@@ -432,10 +437,13 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   # h() at several points `es` (a list of matrices) in one stacked call:
   h_list <- function(es) {
     out_h <- vector("list", length(es))
-    ll_at_stacked(ll_at, function(k) lp + sdc * es[[k]], length(es),
-                  cols = cols, each = function(k, r) {
-                    out_h[[k]] <<- unclass(r) - es[[k]]^2 / 2
-                  })
+    res_h <- ll_at_stacked(ll_at, function(k) lp + sdc * es[[k]], length(es),
+                           cols = cols, each = function(k, r) {
+                             out_h[[k]] <<- unclass(r) - es[[k]]^2 / 2
+                           }, max_el = max_el)
+    if (!is.null(res_h)) {
+      stop("Unexpected structure for the output of `latent_ll_oscale`.")
+    }
     out_h
   }
   h0 <- h_list(list(e))[[1]]
@@ -482,12 +490,17 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   }
   sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
   ad <- NULL
-  ll_at_stacked(ll_at, function(g) lp + sdc * (e + sig * x[g]), length(x),
-                cols = cols, each = function(g, r) {
-                  z <- e + sig * x[g]
-                  lt <- unclass(r) + lw[g] - z^2 / 2 + x[g]^2 / 2
-                  ad <<- if (is.null(ad)) lt else log_add_exp(ad, lt)
-                })
+  res_ad <- ll_at_stacked(
+    ll_at, function(g) lp + sdc * (e + sig * x[g]), length(x), cols = cols,
+    each = function(g, r) {
+      z <- e + sig * x[g]
+      lt <- unclass(r) + lw[g] - z^2 / 2 + x[g]^2 / 2
+      ad <<- if (is.null(ad)) lt else log_add_exp(ad, lt)
+    }, max_el = max_el
+  )
+  if (!is.null(res_ad)) {
+    stop("Unexpected structure for the output of `latent_ll_oscale`.")
+  }
   ad <- ad + log(sig)
   sub <- out[, cols, drop = FALSE]
   use_ad <- need[, cols, drop = FALSE] & is.finite(ad)

@@ -32,9 +32,9 @@ refm_lost <- function(latent_lost = NULL, dis = NULL, nobs = 120L,
 
 # The integral of exp(lf(m + s * e)) over e ~ N(0, 1) with integrate(), in
 # units of the scale of the peak.
-ref_integral <- function(lf, m, s) {
+ref_integral <- function(lf, m, s, interval = c(-60, 60)) {
   hf <- function(e) lf(m + s * e) - e^2 / 2
-  o <- optimize(hf, c(-60, 60), maximum = TRUE, tol = 1e-10)$maximum
+  o <- optimize(hf, interval, maximum = TRUE, tol = 1e-10)$maximum
   ho <- hf(o)
   dd <- 1e-4
   d2 <- (hf(o + dd) - 2 * ho + hf(o - dd)) / dd^2
@@ -430,9 +430,126 @@ test_that(paste(
   skip_if_not_installed("brms")
   fam <- extend_family(brms::bernoulli(), latent = TRUE)
   fam_b <- extend_family(binomial(), latent = TRUE)
+  expect_identical(fam$family_oscale, "binomial")
   lpreds <- matrix(c(-1, 0.5, 2, 0), nrow = 2)
   expect_identical(fam$latent_ilink(lpreds, cl_ref = 1:2),
                    fam_b$latent_ilink(lpreds, cl_ref = 1:2))
   expect_identical(fam$latent_ll_oscale, fam_b$latent_ll_oscale)
   expect_identical(fam$latent_ppd_oscale, fam_b$latent_ppd_oscale)
+  fam_p <- extend_family(brms::bernoulli(link = "probit"), latent = TRUE)
+  expect_identical(fam_p$family_oscale, "binomial")
+  expect_equal(unclass(fam_p$latent_ilink(lpreds, cl_ref = 1:2)),
+               pnorm(lpreds), ignore_attr = TRUE)
+})
+
+test_that(paste(
+  "lost_ll_integrate() gives a finite value if a node has -Inf, and +Inf if",
+  "a node has +Inf"
+), {
+  nodes <- gh_normal(10)
+  lpreds <- matrix(0, nrow = 1, ncol = 3)
+  sd_l <- 0.5
+  # (the first node is the largest: lpreds + sd_l * x[1] is about 2.4)
+  expect_gt(sd_l * nodes$x[1], 2.2)
+  expect_lt(sd_l * max(nodes$x[-1]), 2.2)
+  ll_at <- function(lp, cols, ...) {
+    out <- matrix(dpois(3, exp(lp), log = TRUE), nrow(lp))
+    # -Inf at the first node for observation 1:
+    out[, cols == 1 & lp[1, ] > 2.2] <- -Inf
+    # +Inf at a later node for observation 2 and at the first node for
+    # observation 3:
+    out[, cols == 2 & lp[1, ] < -1.5] <- Inf
+    out[, cols == 3 & lp[1, ] > 2.2] <- Inf
+    out
+  }
+  out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = sd_l,
+                           nodes = nodes)
+  ref <- ref_integral(function(x) dpois(3, exp(x), log = TRUE), 0, sd_l)
+  expect_true(is.finite(out[1, 1]))
+  expect_equal(out[1, 1], ref, tolerance = 1e-3)
+  expect_identical(out[1, 2:3], c(Inf, Inf))
+})
+
+test_that(paste(
+  "ll_at_stacked() gives the results of one call per matrix also with",
+  "observation weights, a matrix `cens`, and without attribute \"ilpreds\""
+), {
+  y <- c(0.25, 0.5, 1, 0)
+  wobs <- c(4, 2, 1, 8)
+  cens <- cbind(c(0, 1, 0, 1), c(1, 2, 3, 4))
+  fam_b <- extend_family(binomial(), latent = TRUE)
+  ll_at <- function(lp, cols, first = FALSE) {
+    il <- fam_b$latent_ilink(lp, cl_ref = 1:3)
+    out <- fam_b$latent_ll_oscale(il, y_oscale = y[cols], wobs = wobs[cols],
+                                  cens = NULL, cl_ref = 1:3)
+    # a term from the matrix `cens`, per column:
+    out <- out + rep(cens[cols, 1] * cens[cols, 2], each = nrow(out))
+    # (`ll_at_stacked()` without `first` must give `first = FALSE`)
+    if (first) attr(out, "ilpreds") <- il
+    out
+  }
+  lps <- lapply(1:5, function(j) matrix(j / 5 + seq(-1, 1, length.out = 12), 3))
+  cols <- c(1L, 2L, 4L, 3L)
+  one <- lapply(lps, function(lp) ll_at(lp, cols))
+  for (max_el in c(1, 24, 1e7)) {
+    got <- vector("list", 5)
+    res <- ll_at_stacked(ll_at, function(j) lps[[j]], 5, cols = cols,
+                         each = function(j, r) got[[j]] <<- r,
+                         max_el = max_el)
+    expect_null(res)
+    for (j in 1:5) {
+      expect_equal(got[[j]], one[[j]], info = paste("max_el:", max_el))
+      expect_null(attr(got[[j]], "ilpreds"))
+    }
+  }
+  # a result that is not a matrix is returned:
+  expect_identical(
+    ll_at_stacked(function(lp, cols, first = FALSE) NA_real_,
+                  function(j) lps[[j]], 5, cols = cols,
+                  each = function(j, r) stop("not called")),
+    NA_real_
+  )
+})
+
+test_that(paste(
+  "latent_ll_lost() passes the rows of a matrix `cens` for a subset of the",
+  "observations to `latent_ll_oscale`"
+), {
+  # interval-censored Poisson counts: column 1 of `cens` is the indicator,
+  # column 2 the upper bound (log P(y <= Y <= upper) for censored
+  # observations)
+  ll_int <- function(ilpreds, dis, y_oscale, wobs = rep(1, ncol(ilpreds)),
+                     cens, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    stopifnot(is.matrix(cens), nrow(cens) == ncol(ilpreds),
+              length(y_oscale) == ncol(ilpreds))
+    lam <- t(ilpreds)
+    p_int <- pmax(ppois(cens[, 2], lam) - ppois(y_oscale - 1, lam), 0)
+    out <- ifelse(cens[, 1] == 1, log(p_int), dpois(y_oscale, lam, log = TRUE))
+    t(wobs * out)
+  }
+  fam <- extend_family(poisson(), latent = TRUE, latent_ll_oscale = ll_int)
+  lpreds <- matrix(c(-1, 3.5, 0.5, 4), nrow = 1)
+  y <- c(0, 30, 1, 50)
+  cens <- cbind(c(0, 1, 1, 0), c(0, 40, 3, 50))
+  # observations 2 and 4 need the adaptive passes, 1 and 3 do not
+  ll <- latent_ll_lost(fam, lpreds = lpreds,
+                       ilpreds = fam$latent_ilink(lpreds, cl_ref = 1),
+                       lost_sd = 0.8, dis = NA, y_oscale = y,
+                       wobs = rep(1, 4), cens = cens, cl_ref = 1)
+  ref <- vapply(1:4, function(i) {
+    lf <- if (cens[i, 1] == 1) {
+      function(x) {
+        p <- ppois(cens[i, 2], exp(x)) - ppois(y[i] - 1, exp(x))
+        # (NaN where exp(x) overflows, far out in the tails)
+        p[!is.finite(p) | p < 0] <- 0
+        log(p)
+      }
+    } else {
+      function(x) dpois(y[i], exp(x), log = TRUE)
+    }
+    # (the integrand of the censored observation 2 is -Inf outside a narrow
+    # range, so the search for the mode starts in a smaller interval)
+    ref_integral(lf, lpreds[1, i], 0.8, interval = c(-8, 8))
+  }, numeric(1))
+  expect_equal(ll[1, ], ref, tolerance = 1e-3)
 })

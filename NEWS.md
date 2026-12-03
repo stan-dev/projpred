@@ -10,7 +10,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * For the submodel with all terms of the reference model, `project()` on a `vsel` object returns thinned draws of the reference model, with a warning. `as.matrix()`, `as_draws_matrix()` and `mo_effects()` stop for these draws. (GitHub: #323, #441, #685)
 * The traditional projection supports the negative binomial family (`rstanarm::neg_binomial_2()`, `brms::negbinomial()`, `MASS::negative.binomial()`) for submodels without group-level and additive terms. The shape parameter is projected, too. (GitHub: #361, #675)
 * With offsets, the submodels are fitted with the offsets to the reference model's means with offsets (the KL projection). This changes the results except for the Gaussian family with the identity link and the latent projection. Non-finite offsets, and offsets with `gamm4` submodels or the `brms::categorical()` family, now give an error. See `?projpred-package`. (GitHub: #680)
-* In the latent projection, the response-scale results of a submodel (also the `proj_predict()` draws for a given `.seed`) now include the latent signal that the submodel does not predict, as noise on the latent scale. Argument `latent_lost` of `extend_family()` controls this. (GitHub: #N)
+* In the latent projection, the response-scale results of a submodel now include the latent signal that the submodel does not predict, as noise on the latent scale (argument `latent_lost` of `extend_family()`). The `proj_predict()` draws for a given `.seed` change. (GitHub: #N)
 
 ## Minor changes
 

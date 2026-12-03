@@ -283,17 +283,23 @@
 #' nodes), and combines their outputs. The likelihood (`latent_ll_oscale`) is
 #' integrated with adaptive Gauss-Hermite quadrature: Newton steps find the mode
 #' of the integrand for each draw and observation, and the nodes are placed
-#' there. This takes several times as many calls as there are nodes. The
-#' expected values (`latent_epred`, or `latent_ilink` if `latent_epred` is
-#' `NULL`) are the mean over the nodes, and `latent_ppd_oscale` gets a random
-#' node for each draw and observation. The lost signal is the same for all
-#' trials (or copies) of one observation, so `latent_ll_oscale` gets the
-#' observation weights inside the integral. In the adaptive passes, the
-#' functions get a subset of the observations (columns of `lpreds` and
-#' `ilpreds`, with the corresponding elements of `y_oscale`, `wobs` and `cens`).
-#' Functions that use only their arguments need no change for this. If `latent_ll_oscale` uses argument `dis` as the SD of
-#' the latent Gaussian distribution, set `latent_lost = "none"`, because the
-#' projected `dis` already holds the lost signal.
+#' there. The expected values (`latent_epred`, or `latent_ilink` if
+#' `latent_epred` is `NULL`) are the mean over the nodes, and
+#' `latent_ppd_oscale` gets a random node for each draw and observation. The
+#' lost signal is the same for all trials (or copies) of one observation, so
+#' `latent_ll_oscale` gets the observation weights inside the integral.
+#'
+#' For the log likelihood, `latent_ilink` and `latent_ll_oscale` get the
+#' shifted `lpreds` of several nodes in one call, side by side as columns, and
+#' in the adaptive passes only the observations that need them. So the columns
+#' of `lpreds` and `ilpreds` can be in any order, and an observation can occur
+#' more than once; `y_oscale`, `wobs` and `cens` hold the corresponding
+#' elements (rows for a matrix `cens`). The functions must compute each column
+#' only from that column and the corresponding elements of `y_oscale`, `wobs`
+#' and `cens`. Functions that use only their arguments in this way need no
+#' change. If `latent_ll_oscale` uses argument `dis` as the SD of the latent
+#' Gaussian distribution, set `latent_lost = "none"`, because the projected
+#' `dis` already holds the lost signal.
 #'
 #' If the bodies of these functions involve parameter draws from the
 #' reference model which have not been projected (e.g., for `latent_ilink`, the
@@ -385,6 +391,10 @@ extend_family <- function(family,
   }
   if (latent) {
     family_oscale_tmp <- family$family
+    # The brms family bernoulli() is the binomial family with one trial:
+    if (identical(family_oscale_tmp, "bernoulli")) {
+      family_oscale_tmp <- "binomial"
+    }
     link_oscale_tmp <- family$link
     linkinv_oscale_tmp <- family$linkinv
     cats_oscale_tmp <- family$cats
@@ -413,7 +423,7 @@ extend_family <- function(family,
         family$cats <- cats_oscale_tmp
       }
       if (is.null(latent_ilink)) {
-        if (family$family_oscale %in% c("binomial", "bernoulli")) {
+        if (family$family_oscale == "binomial") {
           latent_ilink <- function(lpreds, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref))) {
             ilpreds <- ilinkfun_raw(lpreds, link_nm = family$link_oscale)
@@ -442,7 +452,7 @@ extend_family <- function(family,
       if (is.null(latent_ll_oscale)) {
         if (!is.null(family$cats)) {
           latent_ll_oscale <- latent_ll_oscale_cats
-        } else if (family$family_oscale %in% c("binomial", "bernoulli")) {
+        } else if (family$family_oscale == "binomial") {
           latent_ll_oscale <- latent_ll_oscale_binom_nocats
         } else if (family$family_oscale == "poisson") {
           latent_ll_oscale <- latent_ll_oscale_poiss
@@ -470,7 +480,7 @@ extend_family <- function(family,
       if (is.null(latent_ppd_oscale)) {
         if (!is.null(family$cats)) {
           latent_ppd_oscale <- latent_ppd_oscale_cats
-        } else if (family$family_oscale %in% c("binomial", "bernoulli")) {
+        } else if (family$family_oscale == "binomial") {
           latent_ppd_oscale <- latent_ppd_oscale_binom_nocats
         } else if (family$family_oscale == "poisson") {
           latent_ppd_oscale <- latent_ppd_oscale_poiss

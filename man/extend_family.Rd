@@ -331,17 +331,23 @@ Gauss-Hermite quadrature (\code{getOption("projpred.latent_lost_nodes", 10)}
 nodes), and combines their outputs. The likelihood (\code{latent_ll_oscale}) is
 integrated with adaptive Gauss-Hermite quadrature: Newton steps find the mode
 of the integrand for each draw and observation, and the nodes are placed
-there. This takes several times as many calls as there are nodes. The
-expected values (\code{latent_epred}, or \code{latent_ilink} if \code{latent_epred} is
-\code{NULL}) are the mean over the nodes, and \code{latent_ppd_oscale} gets a random
-node for each draw and observation. The lost signal is the same for all
-trials (or copies) of one observation, so \code{latent_ll_oscale} gets the
-observation weights inside the integral. In the adaptive passes, the
-functions get a subset of the observations (columns of \code{lpreds} and
-\code{ilpreds}, with the corresponding elements of \code{y_oscale}, \code{wobs} and \code{cens}).
-Functions that use only their arguments need no change for this. If \code{latent_ll_oscale} uses argument \code{dis} as the SD of
-the latent Gaussian distribution, set \code{latent_lost = "none"}, because the
-projected \code{dis} already holds the lost signal.
+there. The expected values (\code{latent_epred}, or \code{latent_ilink} if
+\code{latent_epred} is \code{NULL}) are the mean over the nodes, and
+\code{latent_ppd_oscale} gets a random node for each draw and observation. The
+lost signal is the same for all trials (or copies) of one observation, so
+\code{latent_ll_oscale} gets the observation weights inside the integral.
+
+For the log likelihood, \code{latent_ilink} and \code{latent_ll_oscale} get the
+shifted \code{lpreds} of several nodes in one call, side by side as columns, and
+in the adaptive passes only the observations that need them. So the columns
+of \code{lpreds} and \code{ilpreds} can be in any order, and an observation can occur
+more than once; \code{y_oscale}, \code{wobs} and \code{cens} hold the corresponding
+elements (rows for a matrix \code{cens}). The functions must compute each column
+only from that column and the corresponding elements of \code{y_oscale}, \code{wobs}
+and \code{cens}. Functions that use only their arguments in this way need no
+change. If \code{latent_ll_oscale} uses argument \code{dis} as the SD of the latent
+Gaussian distribution, set \code{latent_lost = "none"}, because the projected
+\code{dis} already holds the lost signal.
 
 If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for \code{latent_ilink}, the
