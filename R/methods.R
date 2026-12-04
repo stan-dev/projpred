@@ -3080,7 +3080,14 @@ predictor_terms.projection <- function(object, ...) {
 #'   predictions. If you fit the submodel in another package, add the offsets
 #'   there.
 #'
-#'   The environment of the formula is that of the reference model formula.
+#'   The environment of the formula is that of the reference model formula,
+#'   with one exception. For `mo()` terms, \pkg{projpred} gives the reference
+#'   model formula an additional environment that holds only \pkg{projpred}'s
+#'   `mo()`. Its parent is the original environment (the global environment if
+#'   the formula had none). The formula gets the original environment, so `mo`
+#'   in the formula is the `mo()` that this environment finds (for example,
+#'   `brms::mo()`), or none. Thus \pkg{brms} can use the formula, but
+#'   [stats::model.frame()] cannot evaluate its `mo()` terms.
 #'
 #'   With `refit_prj = FALSE` in [project()], the submodel fits come from the
 #'   search. After an L1 search, these fits are the L1-penalized fits of the
@@ -3110,10 +3117,10 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #' @export
 formula.projection <- function(x, ...) {
-  return(flatten_formula(
+  return(mo_formula_env_drop(flatten_formula(
     make_formula(predictor_terms(x), formula = x[["refmodel"]][["formula"]]),
     duplicates = FALSE
-  ))
+  )))
 }
 
 #' Predictor ranking(s)

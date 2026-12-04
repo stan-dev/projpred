@@ -234,6 +234,47 @@ test_that("mo_formula_env() makes `mo` refer to projpred's mo()", {
   expect_identical(environment(mo_formula_env(fml_no)), env_user)
 })
 
+test_that("mo_formula_env_drop() reverses mo_formula_env()", {
+  env_user <- new.env()
+  assign("mo", mo_brms_like, envir = env_user)
+  fml <- y ~ mo(x) + z
+  environment(fml) <- env_user
+  expect_identical(environment(mo_formula_env_drop(mo_formula_env(fml))),
+                   env_user)
+  # An environment with another mo() stays as it is:
+  expect_identical(environment(mo_formula_env_drop(fml)), env_user)
+  # An environment with projpred's mo() and other objects stays as it is:
+  env_mo <- environment(mo_formula_env(fml))
+  assign("user_obj", 1, envir = env_mo)
+  fml_obj <- fml
+  environment(fml_obj) <- env_mo
+  expect_identical(environment(mo_formula_env_drop(fml_obj)), env_mo)
+  # A formula in the global environment prints without an environment line:
+  fml_glob <- y ~ mo(x) + z
+  environment(fml_glob) <- globalenv()
+  fml_out <- mo_formula_env_drop(mo_formula_env(fml_glob))
+  expect_identical(environment(fml_out), globalenv())
+  expect_false(any(grepl("<environment", utils::capture.output(fml_out),
+                         fixed = TRUE)))
+})
+
+test_that(paste(
+  "formula.projection() gives the environment of the formula of the",
+  "reference model before mo_formula_env()"
+), {
+  sim <- mo_sim()
+  refm <- mo_refm(sim, y_gauss ~ mo(x) + mo(f) + z + w)
+  env_ref <- environment(refm$formula)
+  expect_identical(get("mo", envir = env_ref, inherits = FALSE), mo)
+  prj <- project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 5,
+                 seed = 3906, verbose = FALSE)
+  fml_prj <- formula(prj)
+  expect_identical(environment(fml_prj), parent.env(env_ref))
+  expect_identical(get("mo", envir = environment(fml_prj), inherits = FALSE),
+                   mo_brms_like)
+  expect_equal(fml_prj, y_gauss ~ mo(x) + z, ignore_formula_env = TRUE)
+})
+
 # Sign groups of the monotonicity constraint ------------------------------
 
 # The groups of mo_sign_groups() as column names:
