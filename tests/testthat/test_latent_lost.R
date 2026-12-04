@@ -548,8 +548,9 @@ test_that(paste(
       function(x) dpois(y[i], exp(x), log = TRUE)
     }
     # (the integrand of the censored observation 2 is -Inf outside a narrow
-    # range, so the search for the mode starts in a smaller interval)
-    ref_integral(lf, lpreds[1, i], 0.8, interval = c(-8, 8))
+    # range, so the search for the mode starts in a smaller interval, and
+    # optimize() warns about the -Inf values)
+    suppressWarnings(ref_integral(lf, lpreds[1, i], 0.8, interval = c(-8, 8)))
   }, numeric(1))
   expect_equal(ll[1, ], ref, tolerance = 1e-3)
 })
