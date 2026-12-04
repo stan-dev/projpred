@@ -389,6 +389,61 @@ test_that("a population-level predictor on a small scale keeps its effect", {
 })
 
 test_that(paste(
+  "a predictor with a large offset and a small spread keeps the fit on the",
+  "fixed basis, and a column without variance falls back to lme4::lmer()"
+), {
+  # The expected messages and warnings of the lme4::lmer() fallback:
+  muffle_lmer <- function(expr) {
+    pat <- "rank deficient|different scales|might not have converged"
+    withCallingHandlers(
+      expr,
+      warning = function(w) {
+        if (grepl(pat, conditionMessage(w))) invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        if (grepl(pat, conditionMessage(m))) invokeRestart("muffleMessage")
+      }
+    )
+  }
+  dat <- dat_mlvl_fixed(n_draws = 1)
+  fit_u <- divmin_mlvl(.y.1 ~ x1 + (1 | g), data = dat)[[1]]
+  expect_s3_class(fit_u, "projpred_mlvl")
+  # A time in seconds with an sd of 1000 s and of 100 s (a linear change of
+  # the scale of `x1`):
+  for (sc in c(1000, 100)) {
+    info <- paste("scale:", sc)
+    dat$tt <- 1.7e9 + sc * dat$x1
+    fit <- divmin_mlvl(.y.1 ~ tt + (1 | g), data = dat)[[1]]
+    expect_s3_class(fit, "projpred_mlvl")
+    expect_equal(fit$coefficients[["tt"]] * sc, fit_u$coefficients[["x1"]],
+                 tolerance = 1e-4, info = info)
+    expect_equal(fit$sd, fit_u$sd, tolerance = 1e-4, info = info)
+    expect_equal(fit$ranef, fit_u$ranef, tolerance = 1e-4, info = info)
+  }
+  # At an sd of 100 s, only the centered rank check accepts `tt` (the Laplace
+  # fitters keep the uncentered check):
+  fml_tt <- .y.1 ~ tt + (1 | g)
+  expect_null(mlvl_laplace_design(fml_tt, dat, NULL, "g", 2L))
+  expect_false(is.null(
+    mlvl_laplace_design(fml_tt, dat, NULL, "g", 2L, center_rank = TRUE)
+  ))
+  # A column whose values differ only by the rounding step of 1.7e9 passes the
+  # centered rank check, and the variance check of mlvl_fixed_pls() rejects it:
+  dat$cc <- 1.7e9 + rep(c(0, 2^-22), length.out = nrow(dat))
+  fml_cc <- .y.1 ~ x1 + cc + (1 | g)
+  des <- mlvl_laplace_design(fml_cc, dat, NULL, "g", 2L, center_rank = TRUE)
+  expect_false(is.null(des))
+  expect_error(mlvl_fixed_pls(des, as.matrix(dat[".y.1"]), regul = 1e-4),
+               "no variance")
+  fits <- muffle_lmer(divmin_mlvl(fml_cc, data = dat))
+  expect_s4_class(fits[[1]], "lmerMod")
+  # A constant column (the rank check rejects it):
+  dat$cc <- 0.7
+  fits <- muffle_lmer(divmin_mlvl(fml_cc, data = dat))
+  expect_s4_class(fits[[1]], "lmerMod")
+})
+
+test_that(paste(
   "the SD of a draw is the root mean square of its effects plus their mean",
   "conditional variance"
 ), {

@@ -116,7 +116,7 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
   }
   grps <- mlvl_laplace_grps(formulas[[1]])
   des <- mlvl_laplace_design(formulas[[1]], data, dot_args$weights, grps,
-                             fam = 2L)
+                             fam = 2L, center_rank = TRUE)
   # Without degrees of freedom for the residual variance, or with a grouping
   # variable that has a level for each observation, lme4::lmer() stops or
   # warns; leave these cases to lmer():
@@ -235,10 +235,17 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
   g_mat <- crossprod(xc, xc * w)
   sd2 <- diag(g_mat) / sum_w
   # mlvl_laplace_design() rejects a rank-deficient population-level model
-  # matrix, so all columns are kept. Each group level has a row with a positive
-  # weight (see the caller), so the group-level columns have a variance unless
-  # a factor has one level:
+  # matrix (with centered columns), so all columns are kept. A column whose
+  # values differ only by rounding (variance below 1e-20 of its mean square,
+  # the tolerance of smooth_pls()) passes that check; reject it as
+  # gamm_fixed_pls() does. Each group level has a row with a positive weight
+  # (see the caller), so the group-level columns have a variance unless a
+  # factor has one level:
   keep <- rep(TRUE, ncol(xz))
+  if (p_fix > 0L && any(sd2[seq_len(p_fix)] <=
+                          1e-20 * colSums(x_noi * (x_noi * w)) / sum_w)) {
+    stop("A column of the model matrix has no variance.")
+  }
   if (any(sd2[unlist(blocks)] <= 0)) {
     stop("A grouping variable has only one level.")
   }
