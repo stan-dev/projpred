@@ -49,9 +49,14 @@ mlvl_laplace_max_levels <- 500L
 # order).  Returns `NULL` for cases that the fit does not handle (missing
 # values, offset terms in the formula, non-finite offsets, a rank-deficient
 # model matrix, a response outside the range of the family, more than
-# `mlvl_laplace_max_levels` group levels).
+# `mlvl_laplace_max_levels` group levels). With `center_rank = TRUE`, the
+# rank check uses the centered columns (except the intercept), so that a
+# column with a large offset and a small spread passes. The centering does
+# not change the rank; it changes only what the tolerance of qr() compares
+# with. Only a fitter that centers the columns itself (mlvl_fixed_pls()) may
+# set it; the Laplace fit uses the uncentered columns.
 mlvl_laplace_design <- function(formula, data, weights, grps, fam,
-                                offset = NULL) {
+                                offset = NULL, center_rank = FALSE) {
   if (!is.data.frame(data) || !all(grps %in% names(data))) return(NULL)
   n <- nrow(data)
   fixed <- reformulas::nobars(formula)
@@ -70,8 +75,16 @@ mlvl_laplace_design <- function(formula, data, weights, grps, fam,
   if (fam == 0L && (is.factor(y) || is.logical(y))) {
     y <- if (is.factor(y)) as.numeric(y != levels(y)[1]) else as.numeric(y)
   }
-  if (anyNA(x) || !is.numeric(y) || !is.null(dim(y)) || anyNA(y) ||
-      qr(x)$rank < ncol(x)) {
+  if (anyNA(x) || !is.numeric(y) || !is.null(dim(y)) || anyNA(y)) {
+    return(NULL)
+  }
+  x_rk <- x
+  # (Unweighted means, as in divmin_gamm_fixed(): qr() ignores the weights.)
+  if (center_rank && ncol(x) > 1L) {
+    x_rk[, -1] <- sweep(x[, -1, drop = FALSE], 2,
+                        colMeans(x[, -1, drop = FALSE]))
+  }
+  if (qr(x_rk)$rank < ncol(x)) {
     return(NULL)
   }
   # (`fam` 2: the Gaussian family of mlvl_fixed_pls(), any response.)
