@@ -878,8 +878,10 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # factor, this also applies where the factor occurs outside mo(). A numeric
 # variable that also occurs outside mo() gets no lost levels. The same rules
 # hold for mo() calls with `degree` 1 or 2 (monotonic splines), except that a
-# numeric variable in such a call gets no lost levels (its knots come from
-# the remaining rows). A factor in such a call is recoded for all its terms.
+# numeric variable only in such calls gets no lost levels (its knots come from
+# the remaining rows), and a numeric variable also in such a call with a
+# vector of knots gets none. A factor in such a call is recoded for all its
+# terms.
 # If such a call gives a vector of knots, the element of the factor has
 # `drop = FALSE` (see drop_lost_levels()). Returns `NULL` if no level is lost.
 #
@@ -950,12 +952,15 @@ lost_levels <- function(data, keep, formula) {
   out <- lapply(setNames(nm = x_nms), function(x_nm) {
     x <- data[[x_nm]]
     if (x_nm %in% c(mo_vars, mo_vars_spl)) {
-      if (is.numeric(x) && x_nm %in% c(vars_no_mo, mo_vars_spl)) {
+      if (is.numeric(x) &&
+          (!x_nm %in% mo_vars || x_nm %in% c(vars_no_mo, mo_vars_kvec))) {
         # A spline of a numeric variable needs no recoding: its basis is
-        # defined for all values. Do not recode for the other terms either,
-        # because a recoded value would change the splines and the terms
-        # outside mo(). Then a mo() call with `degree = 0` throws an error at
-        # the prediction:
+        # defined for all values. Do not recode for the other terms either if
+        # a recoded value would change the terms outside mo() or a spline
+        # with a vector of knots. Then a mo() call with `degree = 0` throws an
+        # error at the prediction. (The knots of the other splines come from
+        # the remaining rows, so these splines are constant outside the range
+        # of the remaining values, and the recoding does not change them.)
         return(NULL)
       }
       lost_x <- lost_levels_mo(x, keep)

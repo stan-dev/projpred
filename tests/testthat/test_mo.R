@@ -2111,6 +2111,17 @@ test_that(paste(
   prd <- lapply(1:2, function(i) unname(subprd(fits, nd_nb("x")[i, ])))
   expect_all_true_tst(is.finite(unlist(prd)))
   expect_equal(prd[[1]], prd[[2]])
+  # A numeric variable in mo() and in a spline with knots from the data is
+  # recoded as for mo() alone (the spline is constant outside the remaining
+  # values), but not with a vector of knots:
+  fits <- divmin_w0("cbind(.y.1, .y.2) ~ mo(x) + mo(x, degree = 2):z + (1 | g)",
+                    gaussian())
+  expect_pred_nb(fits, "x", info = "mo(x) + mo(x, degree = 2):z")
+  fits <- suppressWarnings(divmin_w0(paste(
+    "cbind(.y.1, .y.2) ~ mo(x) + mo(x, degree = 1, knots = c(1, 3, 6)):z +",
+    "(1 | g)"
+  ), gaussian()))
+  expect_null(attr(fits, "projpred_lost_lvls"))
   # Binomial multilevel and Gaussian additive submodels (unconstrained):
   for (x_nm in c("x", "xl")) {
     fits <- suppressWarnings(divmin_w0(
