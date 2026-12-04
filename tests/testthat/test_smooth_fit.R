@@ -268,3 +268,98 @@ test_that(paste(
   options(opts_old)
 })
 
+# A Gaussian reference model with a predictor on a small scale (`zs`), a
+# predictor with a large offset and a small spread (`tt`, a time in seconds),
+# their copies on the unit scale (`zs_u`, `tt_u`), a numeric predictor that is
+# nonzero in the last row only (`dmy`), one that is constant except in the
+# last row (`dmyc`), and an interaction cell (f1 = "b", f2 = "v") that only the
+# last row has. The draws are linear in fixed functions of the data, so no
+# model fit is necessary.
+refm_scales <- function(n = 50, ndraws = 20, seed = 5527) {
+  set.seed(seed)
+  dat <- data.frame(x1 = runif(n), zs_u = rnorm(n))
+  dat$zs <- 1e-7 * dat$zs_u
+  dat$tt <- 1.7e9 + round(1000 * rnorm(n))
+  dat$tt_u <- (dat$tt - 1.7e9) / 1000
+  dat$dmy <- c(rep(0, n - 1), 1)
+  dat$dmyc <- c(rep(0.1, n - 1), 1)
+  dat$f1 <- factor(c(rep(c("a", "a", "b"), length.out = n - 1), "b"))
+  dat$f2 <- factor(c(rep(c("u", "v", "u"), length.out = n - 1), "v"))
+  feats <- function(nd) {
+    cbind(sin(2 * pi * nd$x1), nd$zs_u, nd$tt_u, nd$f1 == "b", nd$f2 == "v")
+  }
+  b_true <- c(1, 0.5, 0.3, 0.4, -0.3)
+  dat$y <- drop(feats(dat) %*% b_true) + rnorm(n, sd = 0.3)
+  fit <- list(b = b_true + matrix(rnorm(5 * ndraws, sd = 0.05), 5, ndraws),
+              data = dat)
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) fit$data else newdata
+    feats(nd) %*% fit$b
+  }
+  suppressWarnings(init_refmodel(
+    fit, data = dat,
+    formula = y ~ s(x1) + zs + tt + zs_u + tt_u + dmy + dmyc + f1 + f2 +
+      f1:f2,
+    family = gaussian(), ref_predfun = ref_predfun, dis = rep(0.3, ndraws)
+  ))
+}
+
+test_that(paste(
+  "the fits on the fixed basis keep a predictor on a small scale and a",
+  "predictor with a large offset"
+), {
+  refm <- refm_scales()
+  dat <- refm$fetch_data()
+  p_ref <- get_refdist(refm, nclusters = 4)
+  prj_fits <- function(trms) {
+    proj_to_submodl(predictor_terms = c("1", "s(x1)", trms), p_ref = p_ref,
+                    refmodel = refm, verbose = FALSE)$outdmin
+  }
+  fits <- prj_fits(c("zs", "tt"))
+  fits_u <- prj_fits(c("zs_u", "tt_u"))
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  expect_s3_class(fits_u[[1]], "subfit_smooth")
+  # A linear change of the scale of a predictor changes only its coefficient
+  # (the ridge of glm_ridge() scales with the variance of the column):
+  for (s in seq_along(fits)) {
+    b_u <- unname(coef(fits_u[[s]])[c("zs_u", "tt_u")])
+    expect_true(all(abs(b_u) > 0.1), info = paste("draw:", s))
+    expect_equal(unname(coef(fits[[s]])[c("zs", "tt")]) * c(1e-7, 1e3), b_u,
+                 tolerance = 1e-4, info = paste("draw:", s))
+  }
+  # (The smoothing parameters come from a numerical minimization, so the
+  # tolerances allow for other end points on other platforms.)
+  expect_equal(fits[[1]]$sp, fits_u[[1]]$sp, tolerance = 1e-4)
+  expect_equal(subprd(fits, dat), subprd(fits_u, dat), tolerance = 1e-4)
+})
+
+test_that(paste(
+  "the fits on the fixed basis give the coefficient 0 to columns that are 0",
+  "in all rows with a positive weight"
+), {
+  refm <- refm_scales()
+  n <- length(refm$wobs)
+  # The last row has weight 0, as the left-out observation in a LOO CV. The
+  # other weights are not 1, so that the centered `dmyc` can have rounding
+  # noise:
+  withr::local_seed(11)
+  refm$wobs <- c(runif(n - 1, 0.5, 2), 0)
+  dat <- refm$fetch_data()
+  expect_true(sum(dat$dmyc * refm$wobs) / sum(refm$wobs) != 0.1)
+  # The other rows have all levels of `f1` and `f2`, so no level is lost, and
+  # the fitter itself must set the coefficients to 0:
+  expect_null(lost_levels(dat, keep = refm$wobs > 0, formula = refm$formula))
+  p_ref <- get_refdist(refm, nclusters = 4)
+  fits <- proj_to_submodl(
+    predictor_terms = c("1", "s(x1)", "dmy", "dmyc", "f1", "f2", "f1:f2"),
+    p_ref = p_ref, refmodel = refm, verbose = FALSE
+  )$outdmin
+  for (fit in fits) {
+    expect_s3_class(fit, "subfit_smooth")
+    expect_identical(unname(coef(fit)[c("dmy", "dmyc", "f1b:f2v")]),
+                     c(0, 0, 0))
+    expect_true(all(coef(fit)[c("f1b", "f2v")] != 0))
+  }
+  expect_true(all(is.finite(subprd(fits, dat[c(1, n), ]))))
+})
+

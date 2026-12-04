@@ -104,6 +104,13 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
                      dsg$x[, idx, drop = FALSE] %*%
                        ev$vectors[, nul, drop = FALSE]
                    }, dsg$des$smooths, dsg$des$idxs)))
+  # qr() compares the part of a column that the earlier columns do not explain
+  # with the norm of the column. Without centering, a predictor with a large
+  # offset and a small spread (for example a time in seconds) would count as
+  # dependent on the intercept. A column that the intercept explains keeps only
+  # rounding noise; gamm_fixed_pls() rejects it by its variance:
+  x_unpen[, -1] <- sweep(x_unpen[, -1, drop = FALSE], 2,
+                         colSums(x_unpen[, -1, drop = FALSE] * w) / sum(w))
   if (qr(x_unpen)$rank < ncol(x_unpen)) {
     return(NULL)
   }
@@ -194,8 +201,10 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
   g_mat <- crossprod(xc, xc * w)
   sd2 <- diag(g_mat) / sum_w
   # (Relative to the mean square of each column, so that the scale of the
-  # other columns does not matter.)
-  if (any(sd2 <= 1e-12 * colSums(x_noi^2 * w) / sum_w)) {
+  # other columns does not matter; the tolerance as in smooth_pls(). This
+  # check rejects a column that the intercept explains; see the rank check in
+  # divmin_gamm_fixed().)
+  if (any(sd2 <= 1e-20 * colSums(x_noi * (x_noi * w)) / sum_w)) {
     stop("A column of the model matrix has no variance.")
   }
   c_mat <- crossprod(xc * w, yc)

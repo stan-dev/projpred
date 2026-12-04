@@ -207,10 +207,15 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   xc <- sweep(x_noi, 2, x_means)
   yc <- sweep(y, 2, y_means)
   g_mat <- crossprod(xc, xc * w)
-  # Columns without variance in the rows with a positive weight (for example a
-  # factor level that only a row with weight 0 has) get a coefficient of 0:
+  # Columns without variance in the rows with a positive weight get the
+  # coefficient 0: a numeric predictor or an interaction cell that only a row
+  # with weight 0 has (lost_levels() handles only single factors). The
+  # variance is relative to the mean square of the column, not to the other
+  # columns. This ratio is about 2e-32 (rounding noise) for a constant column
+  # and 3.5e-13 for a time in seconds 1.7e9 + N(0, 1000^2). (`x * (x * w)`
+  # gives 0, not `Inf * 0`, in a row with weight 0.)
   sd2 <- nrow(x) / (nrow(x) - 1) * diag(g_mat) / sum_w
-  keep <- sd2 > 1e-12 * max(sd2, 1e-300)
+  keep <- sd2 > 1e-20 * colSums(x_noi * (x_noi * w)) / sum_w
   c_mat <- crossprod(xc[, keep, drop = FALSE] * w, yc)
   yy <- colSums(yc^2 * w)
   g_k <- g_mat[keep, keep, drop = FALSE]
