@@ -193,18 +193,40 @@
 #' integer `x` must be an integer. Monotonic terms are not supported in
 #' group-level terms and in additive multilevel models.
 #'
+#' Monotonic splines `mo(x, degree = 1)` and `mo(x, degree = 2)` (versions of
+#' \pkg{brms} with argument `degree` of [brms::mo()]) are supported for an
+#' ordered factor `x` or a numeric `x`. \pkg{projpred} uses the basis of
+#' \pkg{brms}: the piecewise linear functions (`degree = 1`) or the quadratic
+#' I-splines (`degree = 2`) with the knots of argument `knots`. Arguments
+#' `degree` and `knots` must be numbers in the formula, not names of
+#' variables. \pkg{projpred} computes the default knots from the training data
+#' with the rule of \pkg{brms}, so the knots are those of the reference model
+#' fit. In \eqn{K}-fold CV, the knots come from the training data of a fold.
+#' In LOO CV with validated search, the multilevel, additive and
+#' augmented-data submodel fitters leave out the left-out observation, so
+#' knots of a numeric `x` that come from the data can differ slightly from
+#' those of the reference model. For the prediction, these fitters replace a
+#' level of an ordered factor `x` that only the left-out observation has by a
+#' neighboring level (as for `degree = 0`). New data can have any value of a
+#' numeric `x`; the effect is constant outside the knots.
+#'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV
 #' with validated search, this also occurs if only the left-out observation
 #' has the value. The GLM submodel fitter handles equal indicators.
 #' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, and the
 #' predictions of [MASS::polr()] fail. To avoid this, use an ordered factor
-#' without unused levels.
+#' without unused levels. The same holds for `mo(x, degree = 1)`: a knot
+#' without observations between its two neighboring knots gives two equal
+#' basis functions (for example, the default knot at an unused value inside
+#' the range of an integer `x`). For both degrees, knots outside the range of
+#' `x` give basis functions that are constant in the data.
 #'
 #' By default (global option `projpred.mo_monotone = TRUE`), the projected
 #' effect of each `mo()` term is monotonic: the coefficients of its indicators
-#' have the same sign. If the unconstrained projection of a projected draw (or
-#' cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
+#' (or basis functions) have the same sign. If the unconstrained projection of
+#' a projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
+#' Otherwise, \pkg{projpred}
 #' takes the sign from the unconstrained projection of the same draw onto the
 #' full model (all predictor terms of `formula`): the sign of the sum of the
 #' coefficients of the same term (same name and same coding of its factors).

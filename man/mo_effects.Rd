@@ -25,11 +25,15 @@ For a projection with \code{mo()} terms (see section "Monotonic terms" in
 each \code{mo()} term into the parametrization of \pkg{brms}: a coefficient \code{b}
 and a simplex \code{zeta}, so that the effect of level \eqn{j} (counted from 0)
 is \eqn{b D \sum_{k \le j} \zeta_k}{b * D * sum(zeta[1:j])} with \eqn{D}
-the number of levels minus 1.
+the number of levels minus 1. For a monotonic spline (\code{degree} 1 or 2 in
+\code{mo()}), the effect at \eqn{x} is \eqn{b D \sum_k \zeta_k B_k(x)}{b * D *
+sum(zeta * B(x))} with the basis functions \eqn{B_k}{B} and \eqn{D} the
+number of basis functions.
 }
 \details{
 For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
-  ..., beta_D} of the levels of a \code{mo()} term, \eqn{b = \sum_k \beta_k / D}{b
+  ..., beta_D} of the columns of a \code{mo()} term (one column per level above
+the first, or per basis function), \eqn{b = \sum_k \beta_k / D}{b
   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
   beta_k / sum(beta)}. If all coefficients are 0, \code{zeta} is \code{NA}. In the
 default monotonic projection (global option \code{projpred.mo_monotone}), all
@@ -40,8 +44,9 @@ larger than 1.
 As in \pkg{brms}, an interaction of a \code{mo()} term with a factor has one
 monotonic effect per column of the factor (for example \code{mo(x):fb}), and
 an interaction with a numeric variable has one monotonic effect (for
-example \code{mo(x):z}). Terms with only two levels have no simplex and are
-left out, and so are terms with more than one \code{mo()} call. The
+example \code{mo(x):z}). Terms with only one column (two levels, or a
+monotonic spline with one basis function) have no simplex and are left
+out, and so are terms with more than one \code{mo()} call. The
 augmented-data projection is not supported. The function needs the
 \pkg{posterior} package.
 }

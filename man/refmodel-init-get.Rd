@@ -264,18 +264,40 @@ ordered factor \code{x} must be a factor or a character vector in new data, and 
 integer \code{x} must be an integer. Monotonic terms are not supported in
 group-level terms and in additive multilevel models.
 
+Monotonic splines \code{mo(x, degree = 1)} and \code{mo(x, degree = 2)} (versions of
+\pkg{brms} with argument \code{degree} of \code{\link[brms:mo]{brms::mo()}}) are supported for an
+ordered factor \code{x} or a numeric \code{x}. \pkg{projpred} uses the basis of
+\pkg{brms}: the piecewise linear functions (\code{degree = 1}) or the quadratic
+I-splines (\code{degree = 2}) with the knots of argument \code{knots}. Arguments
+\code{degree} and \code{knots} must be numbers in the formula, not names of
+variables. \pkg{projpred} computes the default knots from the training data
+with the rule of \pkg{brms}, so the knots are those of the reference model
+fit. In \eqn{K}-fold CV, the knots come from the training data of a fold.
+In LOO CV with validated search, the multilevel, additive and
+augmented-data submodel fitters leave out the left-out observation, so
+knots of a numeric \code{x} that come from the data can differ slightly from
+those of the reference model. For the prediction, these fitters replace a
+level of an ordered factor \code{x} that only the left-out observation has by a
+neighboring level (as for \code{degree = 0}). New data can have any value of a
+numeric \code{x}; the effect is constant outside the knots.
+
 If no observation has a value inside the range of an integer \code{x}, the
 indicator of this value equals the indicator of the next value. In LOO CV
 with validated search, this also occurs if only the left-out observation
 has the value. The GLM submodel fitter handles equal indicators.
 \code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one of them with a warning, and the
 predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid this, use an ordered factor
-without unused levels.
+without unused levels. The same holds for \code{mo(x, degree = 1)}: a knot
+without observations between its two neighboring knots gives two equal
+basis functions (for example, the default knot at an unused value inside
+the range of an integer \code{x}). For both degrees, knots outside the range of
+\code{x} give basis functions that are constant in the data.
 
 By default (global option \code{projpred.mo_monotone = TRUE}), the projected
 effect of each \code{mo()} term is monotonic: the coefficients of its indicators
-have the same sign. If the unconstrained projection of a projected draw (or
-cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
+(or basis functions) have the same sign. If the unconstrained projection of
+a projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
+Otherwise, \pkg{projpred}
 takes the sign from the unconstrained projection of the same draw onto the
 full model (all predictor terms of \code{formula}): the sign of the sum of the
 coefficients of the same term (same name and same coding of its factors).

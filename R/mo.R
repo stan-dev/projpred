@@ -10,9 +10,20 @@
 # model's effect. The submodel fitters constrain the coefficients to a common
 # sign (see mo_sign_groups() and option `projpred.mo_monotone`). Argument `id`
 # (brms: a shared simplex) has no effect here.
-# Argument `mo_levels` gives the levels of the training data, for predictions
-# for new data (see makepredictcall.mo_basis()).
-mo <- function(x, id = NA, mo_levels = NULL) {
+# With `degree` 1 or 2, the basis is the monotonic spline basis of brms (see
+# mo_spline()), with the knots `knots` (see mo_spline_knots()).
+# Arguments `mo_levels` and `mo_knots` give the levels and the knots of the
+# training data, for predictions for new data (see makepredictcall.mo_basis()).
+mo <- function(x, id = NA, degree = 0, knots = NULL, mo_levels = NULL,
+               mo_knots = NULL) {
+  degree <- mo_check_degree(degree)
+  if (degree > 0L) {
+    return(mo_spline(x, degree = degree, knots = knots, mo_levels = mo_levels,
+                     mo_knots = mo_knots))
+  }
+  if (!is.null(knots)) {
+    stop("In mo() terms, argument `knots` requires `degree` 1 or 2.")
+  }
   if (is.null(mo_levels)) {
     if (is.factor(x)) {
       if (!is.ordered(x)) {
@@ -76,10 +87,228 @@ check_mo_int <- function(x) {
   return(invisible(TRUE))
 }
 
-# Stores the levels of the training data in the "predvars" attribute of the
-# terms. The function in the stored call is projpred's mo() with its namespace,
-# because some fitters (mgcv::gam(), for example) set the environment of the
-# terms to the global environment, where `mo` is brms::mo() or does not exist.
+# Check argument `degree` of mo() and return it as an integer.
+mo_check_degree <- function(degree) {
+  if (!is.numeric(degree) || length(degree) != 1L || !degree %in% 0:2) {
+    stop("In mo() terms, argument `degree` must be 0, 1, or 2.")
+  }
+  return(as.integer(degree))
+}
+
+# Check argument `knots` of mo() (`degree` 1 or 2): `NULL`, the number of
+# knots (an integer of at least 2), or the knots. Returns `NULL`, the number,
+# or the sorted unique knots.
+mo_check_knots <- function(knots) {
+  if (is.null(knots)) {
+    return(NULL)
+  }
+  if (!is.numeric(knots) || length(knots) == 0 || !all(is.finite(knots))) {
+    stop("In mo() terms, argument `knots` must contain finite numbers.")
+  }
+  if (length(knots) == 1L) {
+    if (knots != round(knots) || knots < 2) {
+      stop("In mo() terms, a single value of argument `knots` must be an ",
+           "integer of at least 2.")
+    }
+    return(knots)
+  }
+  knots <- sort(unique(as.vector(knots)))
+  if (length(knots) < 2L) {
+    stop("In mo() terms, argument `knots` must contain at least two ",
+         "different values.")
+  }
+  return(knots)
+}
+
+# The basis of a monotonic spline, `mo(x, degree = 1 or 2)`, as in brms. For
+# an ordered factor `x`, the values are the positions 0, ..., L - 1 of its
+# levels. The knots are `mo_knots` (the knots of the training data) or come
+# from mo_spline_knots(). The columns are named 1, ..., D, and the attributes
+# "mo_levels" (the levels of an ordered factor, otherwise `NULL`) and
+# "mo_knots" hold the levels and the knots.
+mo_spline <- function(x, degree, knots = NULL, mo_levels = NULL,
+                      mo_knots = NULL) {
+  if (is.null(mo_knots)) {
+    knots <- mo_check_knots(knots)
+    if (is.factor(x)) {
+      if (!is.ordered(x)) {
+        stop("In mo() terms with `degree` 1 or 2, the predictor must be an ",
+             "ordered factor or a numeric vector.")
+      }
+      mo_levels <- levels(x)
+    }
+  }
+  if (!is.null(mo_levels)) {
+    # An ordered factor in the training data:
+    if (!is.factor(x) && !is.character(x)) {
+      stop("In mo() terms, the predictor is an ordered factor in the ",
+           "training data, so it must be a factor or a character vector in ",
+           "new data.")
+    }
+    x_num <- match(as.character(x), mo_levels) - 1
+    if (anyNA(x_num[!is.na(x)])) {
+      stop("In mo() terms, the predictor has levels which do not exist in ",
+           "the training data.")
+    }
+  } else {
+    if (!is.numeric(x)) {
+      if (is.null(mo_knots)) {
+        stop("In mo() terms with `degree` 1 or 2, the predictor must be an ",
+             "ordered factor or a numeric vector.")
+      }
+      stop("In mo() terms, the predictor is numeric in the training data, ",
+           "so it must be numeric in new data.")
+    }
+    x_num <- as.vector(x)
+    if (any(is.infinite(x_num))) {
+      stop("In mo() terms, the predictor must have finite values.")
+    }
+  }
+  if (is.null(mo_knots)) {
+    x_obs <- x_num[!is.na(x_num)]
+    if (length(x_obs) == 0) {
+      stop("In mo() terms, the predictor must have non-missing values.")
+    }
+    positions <- if (!is.null(mo_levels)) seq_along(mo_levels) - 1
+    mo_knots <- mo_spline_knots(x_obs, knots = knots, positions = positions)
+    if (length(mo_knots) < 2L) {
+      stop("In mo() terms, monotonic splines need at least two different ",
+           "knots.")
+    }
+  }
+  out <- mo_spline_basis(x_num, degree = degree, knots = mo_knots)
+  colnames(out) <- as.character(seq_len(ncol(out)))
+  attr(out, "mo_levels") <- mo_levels
+  attr(out, "mo_knots") <- mo_knots
+  class(out) <- c("mo_basis", "matrix")
+  return(out)
+}
+
+# The knots of a monotonic spline, as in brms: the knots `knots` if they are
+# a vector; otherwise the positions `positions` of the levels of an ordered
+# factor if `knots` is `NULL`; otherwise, for an integer `x` with at most 11
+# integers from its minimum to its maximum and `knots = NULL`, these integers;
+# otherwise the unique values of `x` if there are at most `knots` (default 11)
+# of them; otherwise `knots` quantiles of the unique values. `x` has no
+# missing values.
+mo_spline_knots <- function(x, knots = NULL, positions = NULL) {
+  if (length(knots) > 1L) {
+    return(knots)
+  }
+  if (is.null(knots) && !is.null(positions)) {
+    return(positions)
+  }
+  nknots <- 11
+  x <- sort(unique(x))
+  is_int <- all(abs(x - round(x)) < .Machine$double.eps)
+  if (is.null(knots) && is_int && max(x) - min(x) + 1 <= nknots) {
+    return(seq(min(x), max(x)))
+  }
+  nknots <- knots %||% nknots
+  if (length(x) <= nknots) {
+    return(x)
+  }
+  probs <- seq(0, 1, length.out = nknots)
+  return(unique(stats::quantile(x, probs = probs, names = FALSE)))
+}
+
+# The basis functions of a monotonic spline with degree `degree` (1 or 2) and
+# the sorted unique knots `knots`, as in brms. Degree 1: one function per
+# interval between adjacent knots, linear from 0 at the lower knot to 1 at the
+# upper knot. Degree 2: the quadratic I-splines (Ramsay, 1988, Statistical
+# Science 3(4)), one per knot, multiplied by (K - 1) / K for K knots. Each
+# function increases from 0 to 1 (degree 2: to (K - 1) / K) and is constant
+# outside the knots.
+mo_spline_basis <- function(x, degree, knots) {
+  nk <- length(knots)
+  x <- pmin(pmax(x, knots[1]), knots[nk])
+  if (degree == 1L) {
+    out <- vapply(seq_len(nk - 1L), function(j) {
+      (x - knots[j]) / (knots[j + 1L] - knots[j])
+    }, numeric(length(x)))
+    out <- matrix(pmin(pmax(out, 0), 1), nrow = length(x), ncol = nk - 1L)
+    return(out)
+  }
+  # The integrals of the linear B-splines with peaks at the knots, divided by
+  # their total integrals:
+  lower <- knots[c(1L, seq_len(nk - 1L))]
+  upper <- knots[c(seq(2L, nk), nk)]
+  out <- vapply(seq_len(nk), function(j) {
+    lo <- lower[j]
+    mid <- knots[j]
+    hi <- upper[j]
+    rise <- fall <- 0
+    if (mid > lo) {
+      u <- pmin(pmax(x - lo, 0), mid - lo)
+      rise <- u^2 / (2 * (mid - lo))
+    }
+    if (hi > mid) {
+      u <- pmin(pmax(x - mid, 0), hi - mid)
+      fall <- u - u^2 / (2 * (hi - mid))
+    }
+    (rise + fall) / ((hi - lo) / 2)
+  }, numeric(length(x)))
+  out <- matrix(out, nrow = length(x), ncol = nk)
+  # brms multiplies the effect by the number of columns (here the number of
+  # knots), so that its coefficient is the mean change per knot interval:
+  return(out * (nk - 1) / nk)
+}
+
+# The degree of the mo() call `call` (an integer). Argument `degree` must be a
+# number in the call, not a variable.
+mo_call_degree <- function(call) {
+  deg <- as.list(match.call(mo, call))[["degree"]]
+  if (is.null(deg)) {
+    return(0L)
+  }
+  deg <- tryCatch(eval(deg, baseenv()), error = function(e) NULL)
+  if (!is.numeric(deg)) {
+    stop("In mo() terms, argument `degree` must be a number, not a variable.")
+  }
+  return(mo_check_degree(deg))
+}
+
+# Does the mo() call `call` give a vector of knots (argument `knots` with more
+# than one value)? Argument `knots` must contain numbers in the call, not
+# variables.
+mo_call_has_knot_vector <- function(call) {
+  knots <- as.list(match.call(mo, call))[["knots"]]
+  if (is.null(knots)) {
+    return(FALSE)
+  }
+  knots <- tryCatch(eval(knots, baseenv()), error = function(e) NULL)
+  if (!is.numeric(knots)) {
+    stop("In mo() terms, argument `knots` must contain numbers, not ",
+         "variables.")
+  }
+  return(length(knots) > 1L)
+}
+
+# The column names of the basis of the mo() call `call` from the "predvars"
+# attribute of the terms (with the levels or the knots of the training data),
+# or `NULL` if the call does not contain the levels or the knots.
+mo_basis_colnames <- function(call) {
+  args <- as.list(match.call(mo, call))
+  degree <- mo_call_degree(call)
+  if (degree == 0L) {
+    mo_levels <- eval(args[["mo_levels"]], baseenv())
+    if (is.null(mo_levels)) {
+      return(NULL)
+    }
+    return(as.character(mo_levels[-1L]))
+  }
+  mo_knots <- eval(args[["mo_knots"]], baseenv())
+  if (is.null(mo_knots)) {
+    return(NULL)
+  }
+  return(as.character(seq_len(length(mo_knots) - (degree == 1L))))
+}
+
+# Stores the levels (and the knots of monotonic splines) of the training data
+# in the "predvars" attribute of the terms. The function in the stored call is
+# projpred's mo() with its namespace, because some fitters (mgcv::gam(), for
+# example) set the environment of the terms to the global environment, where
+# `mo` is brms::mo() or does not exist.
 #' @noRd
 #' @export
 makepredictcall.mo_basis <- function(var, call) {
@@ -89,6 +318,9 @@ makepredictcall.mo_basis <- function(var, call) {
   }
   call[[1L]] <- mo_ns
   call$mo_levels <- attr(var, "mo_levels")
+  if (!is.null(attr(var, "mo_knots"))) {
+    call$mo_knots <- attr(var, "mo_knots")
+  }
   return(call)
 }
 
@@ -183,12 +415,12 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
     var_nm <- var_nms[mo_vars]
     # The elements of the "predvars" call are the response and the variables,
     # in the order of the rows of the "factors" attribute:
-    mo_levels <- eval(predvars[[mo_vars + 1L]]$mo_levels, baseenv())
-    if (is.null(mo_levels)) {
+    mo_cnms <- mo_basis_colnames(predvars[[mo_vars + 1L]])
+    if (is.null(mo_cnms)) {
       stop("Internal error: the levels of `", var_nm, "` are missing in the ",
            "terms. Please notify the package maintainer.")
     }
-    n_cols <- length(mo_levels) - 1L
+    n_cols <- length(mo_cnms)
     if (n_cols < 2) {
       next
     }
@@ -216,7 +448,7 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
     # The column name of an interaction is the `:`-separated list of the
     # column names of its variables. In the column of the first level, replace
     # the part of the mo() variable by the mo() call:
-    mo_part <- paste0(var_nm, as.character(mo_levels[2L]))
+    mo_part <- paste0(var_nm, mo_cnms[1L])
     names(grps) <- vapply(grps, function(g) {
       mo_label(cnms[g[1L]], mo_part, var_nm)
     }, character(1), USE.NAMES = FALSE)
@@ -685,14 +917,18 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #' each `mo()` term into the parametrization of \pkg{brms}: a coefficient `b`
 #' and a simplex `zeta`, so that the effect of level \eqn{j} (counted from 0)
 #' is \eqn{b D \sum_{k \le j} \zeta_k}{b * D * sum(zeta[1:j])} with \eqn{D}
-#' the number of levels minus 1.
+#' the number of levels minus 1. For a monotonic spline (`degree` 1 or 2 in
+#' `mo()`), the effect at \eqn{x} is \eqn{b D \sum_k \zeta_k B_k(x)}{b * D *
+#' sum(zeta * B(x))} with the basis functions \eqn{B_k}{B} and \eqn{D} the
+#' number of basis functions.
 #'
 #' @param object An object of class `projection` (returned by [project()],
 #'   possibly as elements of a `list`).
 #' @param ... Currently ignored.
 #'
 #' @details For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
-#'   ..., beta_D} of the levels of a `mo()` term, \eqn{b = \sum_k \beta_k / D}{b
+#'   ..., beta_D} of the columns of a `mo()` term (one column per level above
+#'   the first, or per basis function), \eqn{b = \sum_k \beta_k / D}{b
 #'   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
 #'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In the
 #'   default monotonic projection (global option `projpred.mo_monotone`), all
@@ -703,8 +939,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #'   As in \pkg{brms}, an interaction of a `mo()` term with a factor has one
 #'   monotonic effect per column of the factor (for example `mo(x):fb`), and
 #'   an interaction with a numeric variable has one monotonic effect (for
-#'   example `mo(x):z`). Terms with only two levels have no simplex and are
-#'   left out, and so are terms with more than one `mo()` call. The
+#'   example `mo(x):z`). Terms with only one column (two levels, or a
+#'   monotonic spline with one basis function) have no simplex and are left
+#'   out, and so are terms with more than one `mo()` call. The
 #'   augmented-data projection is not supported. The function needs the
 #'   \pkg{posterior} package.
 #'
@@ -740,7 +977,8 @@ mo_effects <- function(object, ...) {
   mm <- model.matrix(fml_rhs, data = fr)
   groups <- mo_sign_groups(fr, mm, skip_multi = TRUE)
   if (length(groups) == 0) {
-    stop("The submodel has no mo() terms with more than two levels.")
+    stop("The submodel has no mo() terms with more than one column (more ",
+         "than two levels, or more than one basis function).")
   }
   cnms <- colnames(mm)
   coefs <- do.call(rbind, lapply(object$outdmin, function(fit) {

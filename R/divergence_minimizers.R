@@ -876,8 +876,12 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # level that remains). For a variable in mo() calls, lost_levels_mo() gives
 # the lost levels, each with a neighboring level as its reference level. For a
 # factor, this also applies where the factor occurs outside mo(). A numeric
-# variable that also occurs outside mo() gets no lost levels. Returns `NULL`
-# if no level is lost.
+# variable that also occurs outside mo() gets no lost levels. The same rules
+# hold for mo() calls with `degree` 1 or 2 (monotonic splines), except that a
+# numeric variable in such a call gets no lost levels (its knots come from
+# the remaining rows). A factor in such a call is recoded for all its terms.
+# If such a call gives a vector of knots, the element of the factor has
+# `drop = FALSE` (see drop_lost_levels()). Returns `NULL` if no level is lost.
 #
 # recode_lost_levels() sets a lost level to the reference level before the
 # prediction. The GLM fitter of divmin() keeps the rows with weight 0 and does
@@ -929,21 +933,38 @@ lost_levels <- function(data, keep, formula) {
   }
   vars_rhs <- find_vars(rhs_all)
   fac_only <- setdiff(vars_rhs$inside, vars_rhs$outside)
-  mo_vars <- unlist(lapply(mo_calls(rhs_all), function(mo_call) {
-    all.vars(mo_call[[2L]])
-  }))
+  mo_cls <- mo_calls(rhs_all)
+  mo_spl <- vapply(mo_cls, mo_call_degree, integer(1)) > 0L
+  mo_call_vars <- function(cls) {
+    unlist(lapply(cls, function(mo_call) all.vars(mo_call[[2L]])))
+  }
+  mo_vars <- mo_call_vars(mo_cls[!mo_spl])
+  # The variables of mo() calls with `degree` 1 or 2 (monotonic splines):
+  mo_vars_spl <- mo_call_vars(mo_cls[mo_spl])
+  # The variables of monotonic splines with a vector of knots:
+  has_kvec <- vapply(mo_cls[mo_spl], mo_call_has_knot_vector, logical(1))
+  mo_vars_kvec <- mo_call_vars(mo_cls[mo_spl][has_kvec])
   # Variables outside mo(), also in the group-level terms:
   vars_no_mo <- c(vars_rhs$inside, vars_rhs$outside)
   x_nms <- setdiff(intersect(all.vars(rhs_all), names(data)), grp_nms)
   out <- lapply(setNames(nm = x_nms), function(x_nm) {
     x <- data[[x_nm]]
-    if (x_nm %in% mo_vars) {
-      if (is.numeric(x) && x_nm %in% vars_no_mo) {
-        # Do not recode, because a recoded value would change the terms
-        # outside mo(). Then mo() throws an error at the prediction:
+    if (x_nm %in% c(mo_vars, mo_vars_spl)) {
+      if (is.numeric(x) && x_nm %in% c(vars_no_mo, mo_vars_spl)) {
+        # A spline of a numeric variable needs no recoding: its basis is
+        # defined for all values. Do not recode for the other terms either,
+        # because a recoded value would change the splines and the terms
+        # outside mo(). Then a mo() call with `degree = 0` throws an error at
+        # the prediction:
         return(NULL)
       }
-      return(lost_levels_mo(x, keep))
+      lost_x <- lost_levels_mo(x, keep)
+      if (!is.null(lost_x) && x_nm %in% mo_vars_kvec) {
+        # Given knots of an ordered factor refer to the positions of all its
+        # levels, so drop_lost_levels() must keep the lost levels:
+        lost_x$drop <- FALSE
+      }
+      return(lost_x)
     }
     if (!(is.factor(x) || is.character(x) || is.logical(x) ||
           (is.numeric(x) && x_nm %in% fac_only))) {
@@ -1011,10 +1032,11 @@ recode_lost_levels <- function(newdata, lost_lvls) {
 # population-level predictions of these (multilevel, additive and
 # augmented-data) fitters do not depend on the contrasts; the group-level
 # predictions do not depend on them for an unstructured covariance matrix.
+# Elements of `lost_lvls` with `drop = FALSE` keep their levels.
 drop_lost_levels <- function(data, lost_lvls) {
   for (x_nm in intersect(names(lost_lvls), names(data))) {
     x <- data[[x_nm]]
-    if (is.factor(x)) {
+    if (is.factor(x) && !isFALSE(lost_lvls[[x_nm]]$drop)) {
       data[[x_nm]] <- factor(x, levels = setdiff(levels(x),
                                                  lost_lvls[[x_nm]]$lost),
                              ordered = is.ordered(x))
