@@ -1096,3 +1096,23 @@ test_that(paste(
   expect_equal(mu_obs, refm_l$mu_fun(submodl$outdmin, newdata = nd_new),
                tolerance = 1e-10)
 })
+
+test_that(paste(
+  "the fits on the fixed basis with two smooth terms that have the same `by`",
+  "variable predict"
+), {
+  refm <- refm_sb(y ~ id + s(x, by = id) + s(z, by = id))
+  prj <- project(refm, predictor_terms = c("id", "s(x, by = id)",
+                                           "s(z, by = id)"),
+                 ndraws = ndr_sb, verbose = FALSE)
+  fits <- prj$outdmin
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  # The model matrix of the fit (smooth_design()) and the one for new data
+  # (smooth_design_x()) agree:
+  dsg <- smooth_design(formula(fits[[1]]), dat_sb)
+  rows <- c(1, 5, 9, 14)
+  coefs <- do.call(cbind, lapply(fits, coef))
+  expect_equal(unname(subprd(fits, dat_sb[rows, ])),
+               unname(dsg$x[rows, ] %*% coefs), tolerance = 1e-10)
+  expect_true(all(is.finite(lp_new_sb(prj))))
+})

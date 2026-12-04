@@ -141,11 +141,12 @@ smooth_design_x <- function(des, newdata) {
     stop("Internal error: the model matrix of the submodel has other rows ",
          "than the data. Please notify the package maintainer.")
   }
-  # The levels of the factor `by` variables (one smooth for each level):
+  # The levels of the factor `by` variables (one smooth for each level;
+  # several smooth terms can have the same `by` variable):
   by_lvls <- list()
   for (sm in des$smooths) {
     if (!identical(sm$by, "NA") && !is.null(sm$by.level)) {
-      by_lvls[[sm$by]] <- c(by_lvls[[sm$by]], sm$by.level)
+      by_lvls[[sm$by]] <- unique(c(by_lvls[[sm$by]], sm$by.level))
     }
   }
   x_sm <- Map(function(sm, idx) {
