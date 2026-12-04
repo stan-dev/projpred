@@ -72,7 +72,16 @@ argument of the submodel fitter) and adds the offsets to the
 predictions. If you fit the submodel in another package, add the offsets
 there.
 
-The environment of the formula is that of the reference model formula.
+The environment of the formula is that of the reference model formula,
+with one exception. For `mo()` terms, projpred gives the reference model
+formula an additional environment that holds only projpred's `mo()`. Its
+parent is the original environment (the global environment if the
+formula had none). The formula gets the original environment, so `mo` in
+the formula is the `mo()` that this environment finds (for example,
+[`brms::mo()`](https://paulbuerkner.com/brms/reference/mo.html)), or
+none. Thus brms can use the formula, but
+[`stats::model.frame()`](https://rdrr.io/r/stats/model.frame.html)
+cannot evaluate its `mo()` terms.
 
 With `refit_prj = FALSE` in
 [`project()`](https://mc-stan.org/projpred/dev/reference/project.md),
@@ -101,5 +110,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x5ae1c96c42f8>
+#> <environment: 0x6206394f5010>
 ```
