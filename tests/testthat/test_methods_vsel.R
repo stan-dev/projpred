@@ -1282,6 +1282,11 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
       "(PSIS-LOO CV with one projection)"
     ), fixed = TRUE)
   }
+  # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
+  # summary.vsel(), it would replace the results with validated search
+  msg_fd <- "has no argument `fulldata_path`, which is an argument of"
+  expect_error(plot(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
+  expect_error(summary(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
 })
 
 test_that(paste("`show_fulldata_path = TRUE` works with the other",

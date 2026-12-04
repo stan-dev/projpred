@@ -857,6 +857,7 @@ plot.vsel <- function(
   if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
     stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
+  stop_fulldata_path_dots("plot.vsel()", ...)
   fd_source <- fulldata_path_source(object)
   if (show_fulldata_path && is.null(fd_source)) {
     if (missing(show_fulldata_path)) {
@@ -1602,6 +1603,7 @@ summary.vsel <- function(
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
+  stop_fulldata_path_dots("summary.vsel()", ...)
 
   # Initialize output:
   out <- c(

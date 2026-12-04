@@ -385,6 +385,18 @@ fulldata_path_source <- function(varsel) {
   return(NULL)
 }
 
+# Stops if the `...` of plot.vsel() or summary.vsel() (`fun`) contain
+# `fulldata_path`: otherwise, these `...` would reach the argument of
+# .tabulate_stats(), and the results with validated search would be replaced.
+stop_fulldata_path_dots <- function(fun, ...) {
+  if ("fulldata_path" %in% names(list(...))) {
+    stop(fun, " has no argument `fulldata_path`, which is an argument of ",
+         "cv_varsel(). To show the results along the full-data predictor ",
+         "ranking in plot.vsel(), use `show_fulldata_path = TRUE`.")
+  }
+  return(invisible(NULL))
+}
+
 # Helper function checking whether all entries of a summaries vector are `NA`.
 #
 # @param summaries_sub_k Typically `<vsel_object>$summaries$sub[[k]]`.
