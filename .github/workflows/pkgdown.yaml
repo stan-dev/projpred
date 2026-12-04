@@ -35,10 +35,10 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           # RcppEigen is pinned: with RcppEigen 0.5.0.1-1 (Eigen 5) and AVX,
-          # StanHeaders 2.39.1.1 does not compile Stan models with an
-          # assignment such as `mu = exp(mu);`
-          # (https://github.com/stan-dev/rstan/issues/1204). Remove the pin
-          # after a StanHeaders release with the fix.
+          # StanHeaders 2.39.1.1 (Stan Math 5.3.0) does not compile Stan
+          # models with an assignment such as `mu = exp(mu);`. Remove the pin
+          # after a StanHeaders release that has the `packetSegment()` methods
+          # of the `Holder` evaluator (Stan Math 5.4.0).
           extra-packages: |
             any::pkgdown
             local::.
