@@ -292,10 +292,9 @@ results:
 search path, as with \code{validate_search = FALSE}. It projects only once
 with all observations and uses PSIS-LOO weights on the projected draws.
 So the gray minus black difference also contains a difference of the
-two methods, which the submodel of size 0 (no search) shows. This part
-is usually small with thinned projected draws (\code{ndraws_pred}) and larger
-with clustered draws (\code{nclusters_pred}), \code{refit_prj = FALSE} or few
-observations.
+two methods, which the submodel of size 0 (no search) shows. Its size
+depends on the projected draws (\code{ndraws_pred}, \code{nclusters_pred}) and on
+\code{refit_prj}.
 \item With \code{cv_varsel(fulldata_path = TRUE)}, each fold also evaluates the
 submodels along the full-data predictor ranking, in the same way as the
 submodels along the predictor ranking of the fold. For a submodel size

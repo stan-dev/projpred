@@ -1131,7 +1131,11 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
     expect_false(anyNA(fd$sub[[k + 1]]$lppd), info = paste("size", k))
   }
   # L1 search: its submodels are not projections, so there are no results
-  cvvs_l1 <- suppressWarnings(do.call(cv_varsel, c(args_cv, method = "L1")))
+  warns_l1 <- capture_warnings(
+    cvvs_l1 <- do.call(cv_varsel, c(args_cv, method = "L1"))
+  )
+  expect_true(any(grepl("`fulldata_path = TRUE` has no effect", warns_l1,
+                        fixed = TRUE)))
   expect_null(cvvs_l1$summaries_fulldata_path)
   # without `fulldata_path = TRUE`: no results, the same validated results
   args_cv$fulldata_path <- NULL
@@ -1240,7 +1244,7 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
       expect_false(anyNA(ld$y), info = info_d)
       expect_match(pp$labels$subtitle, paste(
         "Gray triangles: submodels along the full-data predictor ranking",
-        "(LOO-CV in the folds)"
+        "(LOO-CV with the projections in the folds)"
       ), fixed = TRUE)
       expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
     }
@@ -1275,7 +1279,7 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
                  tab_fd$diff[is_sub], info = tstsetup)
     expect_match(pp$labels$subtitle, paste(
       "Gray triangles: submodels along the full-data predictor ranking",
-      "(PSIS-LOO CV without refits in the folds)"
+      "(PSIS-LOO CV with one projection)"
     ), fixed = TRUE)
   }
 })
@@ -1367,6 +1371,15 @@ test_that("`show_fulldata_path = TRUE` works for the latent projection", {
     expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
                  tab_fd$value[tab_fd$size != Inf], info = info_i)
   }
+  # the fast PSIS-LOO source on the response scale
+  cvvs_ps <- cvvs
+  cvvs_ps$summaries_fulldata_path <- NULL
+  tab_ps <- .tabulate_stats(cvvs_ps, "elpd", alpha = alpha_plot,
+                            fulldata_path = TRUE)
+  expect_equal(tab_ps$value[tab_ps$size != Inf],
+               sum_diff(lapply(cvvs$summaries_fast$sub, function(smmry) {
+                 smmry$oscale$lppd
+               })))
 })
 
 test_that(paste("`show_fulldata_path = TRUE` fails without LOO-CV results",
@@ -1397,7 +1410,7 @@ test_that(paste("`show_fulldata_path = TRUE` fails without LOO-CV results",
                  "needs the results of the submodels along the",
                  fixed = TRUE, info = nm)
     expect_error(.tabulate_stats(obj, "elpd", fulldata_path = TRUE),
-                 "has no LOO-CV results for the submodels along", fixed = TRUE,
+                 "has no results for the submodels along the", fixed = TRUE,
                  info = nm)
     # the global option alone gives the plot without these results
     pp <- withr::with_options(

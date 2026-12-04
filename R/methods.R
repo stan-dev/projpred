@@ -780,10 +780,9 @@ utils::globalVariables("fontsize")
 #'   search path, as with `validate_search = FALSE`. It projects only once
 #'   with all observations and uses PSIS-LOO weights on the projected draws.
 #'   So the gray minus black difference also contains a difference of the
-#'   two methods, which the submodel of size 0 (no search) shows. This part
-#'   is usually small with thinned projected draws (`ndraws_pred`) and larger
-#'   with clustered draws (`nclusters_pred`), `refit_prj = FALSE` or few
-#'   observations.
+#'   two methods, which the submodel of size 0 (no search) shows. Its size
+#'   depends on the projected draws (`ndraws_pred`, `nclusters_pred`) and on
+#'   `refit_prj`.
 #' * With `cv_varsel(fulldata_path = TRUE)`, each fold also evaluates the
 #'   submodels along the full-data predictor ranking, in the same way as the
 #'   submodels along the predictor ranking of the fold. For a submodel size
@@ -1315,10 +1314,10 @@ plot.vsel <- function(
     interval_description <- paste0(
       interval_description,
       "\nGray triangles: submodels along the full-data predictor ranking (",
-      if (identical(fd_source, "exact")) {
-        "LOO-CV in the folds"
+      if (identical(fd_source, "folds")) {
+        "LOO-CV with the projections in the folds"
       } else {
-        "PSIS-LOO CV without refits in the folds"
+        "PSIS-LOO CV with one projection"
       },
       ")"
     )

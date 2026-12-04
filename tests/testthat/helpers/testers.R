@@ -2156,8 +2156,6 @@ pp_tester <- function(pp,
 # @param search_trms_empty_size A single logical value indicating whether
 #   `search_terms` was constructed in a way that causes a model size to be
 #   without candidate models.
-# @param fulldata_path_expected A single logical value: was `vs` created by
-#   cv_varsel() with `fulldata_path = TRUE`?
 # @param extra_tol A single numeric value giving the relative tolerance when
 #   checking the monotonicity of the KL divergences. Because this is a
 #   *relative* tolerance, 1 is the neutral value.
@@ -2204,7 +2202,6 @@ vsel_tester <- function(
     search_screen_expected = NULL,
     search_trms_empty_size = FALSE,
     search_control_expected = NULL,
-    fulldata_path_expected = FALSE,
     extra_tol = 1.1,
     info_str = ""
 ) {
@@ -2529,27 +2526,9 @@ vsel_tester <- function(
     expect_null(vs$summaries_fast, info = info_str)
   }
 
-  # summaries_fulldata_path (only with `cv_varsel(fulldata_path = TRUE)`)
-  if (fulldata_path_expected) {
-    smmrs_tester(vs$summaries_fulldata_path,
-                 from_datafit = from_datafit,
-                 with_cv = with_cv,
-                 valsearch_expected = valsearch_expected,
-                 cv_method_expected = cv_method_expected,
-                 nloo_expected = nloo_expected,
-                 ncats = ncats,
-                 ywtest_expected = ywtest_expected,
-                 ref_fam = vs$refmodel$family,
-                 prd_trms_len_expected = prd_trms_len_expected,
-                 info_str = info_str)
-    expect_identical(vs$summaries_fulldata_path$ref, vs$summaries$ref,
-                     info = info_str)
-    # size 0 has no search, so it is the same submodel
-    expect_identical(vs$summaries_fulldata_path$sub[[1]], vs$summaries$sub[[1]],
-                     info = info_str)
-  } else {
-    expect_null(vs$summaries_fulldata_path, info = info_str)
-  }
+  # summaries_fulldata_path (only with `cv_varsel(fulldata_path = TRUE)`, which
+  # the test setups do not use; test_methods_vsel.R tests these results)
+  expect_null(vs$summaries_fulldata_path, info = info_str)
 
   # nterms_all (the size of the submodel with all search terms)
   if (is.null(search_terms_expected)) {

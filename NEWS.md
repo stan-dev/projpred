@@ -13,7 +13,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* New argument `show_fulldata_path` of `plot.vsel()`: for a LOO validated search, it also shows the results of the submodels along the full-data predictor ranking, so the plot shows the search overfit. By default, these are the fast PSIS-LOO results; `cv_varsel(fulldata_path = TRUE)` computes exact LOO-CV results in the folds. (GitHub: #???)
+* New argument `show_fulldata_path` of `plot.vsel()`: for a LOO validated search, it also shows the results of the submodels along the full-data predictor ranking, so the plot shows the search overfit. By default, these are the fast PSIS-LOO results; `cv_varsel(fulldata_path = TRUE)` computes LOO-CV results with the projections in the folds. (GitHub: #???)
 * For submodels with smooth terms, `as.matrix()` and `as_draws_matrix()` give the smooth terms in the basis and with the parameter names of a **brms** or `rstanarm::stan_gamm4()` reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: #131, #151, #152, #676)
 * New `formula()` method for `projection` objects. It gives the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. (GitHub: #678)
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)

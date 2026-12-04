@@ -127,10 +127,10 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   if (fulldata_path) {
     fd_source <- fulldata_path_source(varsel)
     if (is.null(fd_source)) {
-      stop("The `vsel` object has no LOO-CV results for the submodels along ",
-           "the full-data predictor ranking.")
+      stop("The `vsel` object has no results for the submodels along the ",
+           "full-data predictor ranking.")
     }
-    summaries_fd_sub <- if (fd_source == "exact") {
+    summaries_fd_sub <- if (fd_source == "folds") {
       varsel$summaries_fulldata_path$sub
     } else {
       summaries_fast_sub
@@ -371,12 +371,13 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 }
 
 # The source of the results for the submodels along the full-data predictor
-# ranking in a `vsel` object of a LOO validated search: "exact" for the LOO-CV
-# in the folds (`cv_varsel(fulldata_path = TRUE)`), "psis" for the PSIS-LOO CV
-# without refits in the folds (`summaries_fast`), or `NULL` if neither exists.
+# ranking in a `vsel` object of a LOO validated search: "folds" for the LOO-CV
+# with the projections in the folds (`cv_varsel(fulldata_path = TRUE)`), "psis"
+# for the PSIS-LOO CV with one projection (`summaries_fast`), or `NULL` if
+# neither exists.
 fulldata_path_source <- function(varsel) {
   if (!is.null(varsel$summaries_fulldata_path)) {
-    return("exact")
+    return("folds")
   }
   if (!is.null(varsel$summaries_fast)) {
     return("psis")
