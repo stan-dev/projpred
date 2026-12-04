@@ -59,7 +59,14 @@ Observation weights and offsets are not part of the formula.
 predictions. If you fit the submodel in another package, add the offsets
 there.
 
-The environment of the formula is that of the reference model formula.
+The environment of the formula is that of the reference model formula,
+with one exception. For \code{mo()} terms, \pkg{projpred} gives the reference
+model formula an additional environment that holds only \pkg{projpred}'s
+\code{mo()}. Its parent is the original environment (the global environment if
+the formula had none). The formula gets the original environment, so \code{mo}
+in the formula is the \code{mo()} that this environment finds (for example,
+\code{brms::mo()}), or none. Thus \pkg{brms} can use the formula, but
+\code{\link[stats:model.frame]{stats::model.frame()}} cannot evaluate its \code{mo()} terms.
 
 With \code{refit_prj = FALSE} in \code{\link[=project]{project()}}, the submodel fits come from the
 search. After an L1 search, these fits are the L1-penalized fits of the
