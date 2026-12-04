@@ -48,6 +48,11 @@
 #'   of the selected submodels are optimistically biased. However, these fast
 #'   biased estimates can be useful to obtain initial information on the
 #'   usefulness of projection predictive variable selection.
+#' @param fulldata_path A single logical value. Only for `cv_method = "LOO"`
+#'   and `validate_search = TRUE`. If `TRUE`, each LOO fold also evaluates the
+#'   submodels along the full-data predictor ranking, in the same way as the
+#'   submodels along its own predictor ranking (see section "Note"). This
+#'   takes more time.
 #' @param loo_perturb_alpha A single positive number. It sets the concentration
 #'   \eqn{\alpha} of the weight perturbation in the fold-wise searches of LOO CV
 #'   (see section "Note"). With a smaller value, the weights have a larger
@@ -111,16 +116,19 @@
 #'   searches used (`Inf` if they did not use weights). [cv_varsel.vsel()]
 #'   re-uses the fold-wise predictor rankings only for the same value.
 #'
-#'   With `cv_method = "LOO"` and `validate_search = TRUE`, each LOO fold also
-#'   evaluates the submodels along the full-data predictor ranking, in the same
-#'   way as the submodels along its own predictor ranking. For a submodel size
-#'   where the first terms of both rankings are the same set, it re-uses its
-#'   own results. So the extra cost is mainly the projections of the other
-#'   submodel sizes (in tests, 20 % to 50 % more run time). `plot(<vsel>, show_fulldata_path = TRUE)`
-#'   shows these results (see [plot.vsel()]). Global option
-#'   `projpred.cv_fulldata_path = FALSE` turns this evaluation off. With
-#'   `method = "L1"` and `refit_prj = FALSE`, the submodels of the search are
-#'   not projections, so there are no such results.
+#'   With `cv_method = "LOO"` and `validate_search = TRUE`, [cv_varsel()] also
+#'   stores the fast PSIS-LOO CV along the full-data search path (as with
+#'   `validate_search = FALSE`). `plot(<vsel>, show_fulldata_path = TRUE)`
+#'   shows these results with the results of the validated search (see
+#'   [plot.vsel()]). With `fulldata_path = TRUE`, each LOO fold also evaluates
+#'   the submodels along the full-data predictor ranking, in the same way as
+#'   the submodels along its own predictor ranking, and the plot shows these
+#'   results instead. For a submodel size where the first terms of both
+#'   rankings are the same set, the fold re-uses its own results. So the extra
+#'   cost is mainly the projections of the other submodel sizes (in tests, 20
+#'   % to 50 % more run time). With `method = "L1"` and `refit_prj = FALSE`,
+#'   the submodels of the search are not projections, so there are no such
+#'   results.
 #'
 #'   PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 #'   PSIS-LOO CV. Global option `projpred.warn_psis` (default `TRUE`) controls
@@ -355,6 +363,7 @@ cv_varsel.refmodel <- function(
     thresh = 1e-6,
     validate_search = TRUE,
     loo_perturb_alpha = 10,
+    fulldata_path = FALSE,
     seed = NA,
     search_terms = NULL,
     search_screen = NULL,
@@ -362,6 +371,9 @@ cv_varsel.refmodel <- function(
     parallel = getOption("projpred.parallel_cv", FALSE),
     ...
 ) {
+  if (!isTRUE(fulldata_path) && !isFALSE(fulldata_path)) {
+    stop("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
+  }
   if (!missing(lambda_min_ratio)) {
     warning("Argument `lambda_min_ratio` is deprecated. Please specify ",
             "control arguments for the search via argument `search_control`. ",
@@ -488,6 +500,10 @@ cv_varsel.refmodel <- function(
     search_out_rks <- NULL
   }
 
+  if (fulldata_path && !(cv_method == "LOO" && validate_search)) {
+    stop("`fulldata_path = TRUE` needs `cv_method = \"LOO\"` and ",
+         "`validate_search = TRUE`.")
+  }
   summaries_fast <- NULL
   if (cv_method == "LOO") {
     sel_cv <- loo_varsel(
@@ -507,14 +523,16 @@ cv_varsel.refmodel <- function(
       search_terms_was_null = search_terms_was_null,
       search_out_rks = search_out_rks, parallel = parallel,
       search_screen = search_screen, full_ref = full_ref,
-      rk_fulldata = if (validate_search &&
-                        getOption("projpred.cv_fulldata_path", TRUE)) {
+      rk_fulldata = if (validate_search && fulldata_path) {
         search_path_fulldata$predictor_ranking
       },
       ...
     )
-    if (validate_search && nloo < refmodel$nobs) {
-      # Run fast LOO-CV to be used in subsampling difference estimator
+    if (validate_search) {
+      # Fast PSIS-LOO CV along the full-data search path (no refits in the
+      # folds): the approximation of the subsampled LOO-CV and the cheap
+      # results along the full-data path for plot.vsel(). The first
+      # loo_varsel() call already gave the PSIS warnings.
       summaries_fast <- loo_varsel(
         refmodel = refmodel, method = method, nterms_max = nterms_max,
         ndraws = ndraws, nclusters = nclusters, ndraws_pred = ndraws_pred,
@@ -529,7 +547,8 @@ cv_varsel.refmodel <- function(
         search_terms = search_terms,
         search_terms_was_null = search_terms_was_null,
         search_out_rks = search_out_rks, parallel = parallel,
-        search_screen = search_screen, full_ref = full_ref, ...
+        search_screen = search_screen, full_ref = full_ref, warn_psis = FALSE,
+        ...
       )[["summaries"]]
     }
   } else if (cv_method == "kfold") {
@@ -720,7 +739,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                        search_path_fulldata, search_terms,
                        search_terms_was_null, search_out_rks, parallel,
                        loo_perturb_alpha, search_screen = NULL,
-                       full_ref = FALSE, rk_fulldata = NULL, ...) {
+                       full_ref = FALSE, rk_fulldata = NULL,
+                       warn_psis = TRUE, ...) {
   ## Pre-processing ---------------------------------------------------------
 
   has_grp <- formula_contains_group_terms(refmodel$formula)
@@ -804,7 +824,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     "Some Pareto k diagnostic values are (too|slightly) high", mssgs_warns_capt,
     value = TRUE, invert = TRUE
   )
-  if (length(mssgs_warns_capt) > 0) {
+  if (warn_psis && length(mssgs_warns_capt) > 0) {
     warning(mssgs_warns_capt)
   }
   pareto_k <- loo::pareto_k_values(psisloo)
@@ -816,11 +836,13 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   # recommend K-fold CV (for the reference model refits, i.e., brms's `reloo`
   # argument, another reason is that they can quickly become as costly as
   # K-fold CV).
-  warn_pareto(
-    pareto_k, S = dim(psisloo)[1], n = n,
-    warn_txt = paste0("Some (%d / %d) Pareto k's for the reference model's ",
-                      "PSIS-LOO weights are > %s.")
-  )
+  if (warn_psis) {
+    warn_pareto(
+      pareto_k, S = dim(psisloo)[1], n = n,
+      warn_txt = paste0("Some (%d / %d) Pareto k's for the reference model's ",
+                        "PSIS-LOO weights are > %s.")
+    )
+  }
   lw <- weights(psisloo)
 
   # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
@@ -858,15 +880,17 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     # k-value of the ratios from loo::psis() (`pareto_k`): loo::E_loo() of loo
     # 2.10.1 can give `NA` where loo::psis() gives `Inf`, for example if most
     # of the ratios underflow to 0.
-    warn_pareto(
-      pmax(y_lat_E$pareto_k, pareto_k, na.rm = TRUE), S = dim(psisloo)[1],
-      n = n,
-      warn_txt = paste0(
-        "In the recalculation of the latent response values, some (%d / %d) ",
-        "expectation-specific Pareto k-values are > %s.\n",
-        "In general, we recommend K-fold CV in this case."
+    if (warn_psis) {
+      warn_pareto(
+        pmax(y_lat_E$pareto_k, pareto_k, na.rm = TRUE), S = dim(psisloo)[1],
+        n = n,
+        warn_txt = paste0(
+          "In the recalculation of the latent response values, some (%d / ",
+          "%d) expectation-specific Pareto k-values are > %s.\n",
+          "In general, we recommend K-fold CV in this case."
+        )
       )
-    )
+    }
     refmodel$y <- y_lat_E$value
   }
 
@@ -1006,7 +1030,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       no_psis_eval <- ceiling(min(0.2 * S_for_psis_eval,
                                   3 * sqrt(S_for_psis_eval))) < 5
       if (no_psis_eval) {
-        if (getOption("projpred.warn_psis", TRUE)) {
+        if (warn_psis && getOption("projpred.warn_psis", TRUE)) {
           message(
             "Using standard importance sampling (SIS) due to a small number ",
             "of ", if (clust_used_eval) "clusters" else "draws", "."
@@ -1039,11 +1063,11 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         "Some Pareto k diagnostic values are (too|slightly) high",
         mssgs_warns_capt, value = TRUE, invert = TRUE
       )
-      if (length(mssgs_warns_capt) > 0) {
+      if (warn_psis && length(mssgs_warns_capt) > 0) {
         warning(mssgs_warns_capt)
       }
 
-      if (importance_sampling_nm == "psis") {
+      if (warn_psis && importance_sampling_nm == "psis") {
         pareto_k_eval <- loo::pareto_k_values(sub_psisloo)
         warn_pareto(
           pareto_k_eval, S = dim(sub_psisloo)[1], n = n,

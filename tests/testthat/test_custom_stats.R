@@ -64,7 +64,7 @@ vsel_objs_cstat <- function() {
   }, vsel_objs_all())
 }
 is_subsampled <- function(vs) {
-  !is.null(vs$summaries_fast)
+  isTRUE(vs$nloo < vs$refmodel$nobs)
 }
 is_datafit <- function(vs) {
   inherits(vs$refmodel, "datafit")

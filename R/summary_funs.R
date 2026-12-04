@@ -106,9 +106,11 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 # `warn_negvar = FALSE` turns off the warning about negative variance estimates
 # from subsampled LOO-CV (for internal calls whose table the user does not see).
 # `fulldata_path = TRUE` gives the submodel rows for the submodels along the
-# full-data predictor ranking, evaluated in the LOO-CV folds of the validated
-# search (`varsel$summaries_fulldata_path`). The baseline of a finite size is
-# still the submodel of `varsel$summaries`.
+# full-data predictor ranking (see fulldata_path_source()): the LOO-CV results
+# of the folds of the validated search (`varsel$summaries_fulldata_path`) if
+# they exist, otherwise the PSIS-LOO CV results without refits in the folds
+# (`varsel$summaries_fast`, all observations). The baseline of a finite size
+# is still the submodel of `varsel$summaries`.
 .tabulate_stats <- function(varsel, stats, alpha = 0.05,
                             nfeat_baseline = NULL, nfeat_baseline_diff = NULL,
                             resp_oscale = TRUE, custom_stats = list(),
@@ -117,23 +119,33 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   summaries_ref <- varsel$summaries$ref
   summaries_sub <- varsel$summaries$sub
   summaries_fast_sub <- varsel$summaries_fast$sub
+  # subsampled LOO-CV: `summaries_fast` also exists for full LOO-CV
+  subsampled <- !is.null(summaries_fast_sub) &&
+    length(varsel$loo_inds) < length(summaries_fast_sub[[1]]$lppd)
   summaries_fd_sub <- NULL
+  fd_source <- NULL
   if (fulldata_path) {
-    summaries_fd_sub <- varsel$summaries_fulldata_path$sub
-    if (is.null(summaries_fd_sub)) {
+    fd_source <- fulldata_path_source(varsel)
+    if (is.null(fd_source)) {
       stop("The `vsel` object has no LOO-CV results for the submodels along ",
            "the full-data predictor ranking.")
     }
+    summaries_fd_sub <- if (fd_source == "exact") {
+      varsel$summaries_fulldata_path$sub
+    } else {
+      summaries_fast_sub
+    }
   }
+  # the PSIS-LOO results have all observations, so no subsampling estimator
+  subsampled_tab <- subsampled && !identical(fd_source, "psis")
   is_agg <- vapply(custom_stats, function(cs) cs$type == "aggregate",
                    logical(1))
-  if (!is.null(summaries_fast_sub) &&
-      any(stats %in% names(custom_stats)[is_agg])) {
+  if (subsampled_tab && any(stats %in% names(custom_stats)[is_agg])) {
     stop("Subsampled LOO-CV with an aggregate custom statistic is not ",
          "implemented. Use a pointwise custom statistic, full (i.e., ",
          "non-subsampled) LOO-CV or K-fold CV.")
   }
-  if (!is.null(summaries_fast_sub) && any(stats %in% c("auc"))) {
+  if (subsampled_tab && any(stats %in% c("auc"))) {
     stop("Subsampled LOO-CV with AUC not implemented. Alternatives using ",
          "`validate_search = TRUE` are full (i.e., non-subsampled) LOO-CV and ",
          "K-fold CV. Otherwise, results from `validate_search = FALSE` (which ",
@@ -314,13 +326,15 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 
     ## submodel statistics
     summaries_tab <- if (fulldata_path) summaries_fd_sub else summaries_sub
+    summaries_fast_tab <- if (subsampled_tab) summaries_fast_sub
+    loo_inds_tab <- if (!identical(fd_source, "psis")) varsel$loo_inds
     path_txt <- if (fulldata_path) " along the full-data predictor ranking"
     for (k in seq_along(summaries_tab)) {
       negvar_where <- paste0("`", stat, "` (size ", k - 1, path_txt, ")")
       res <- get_stat(summaries = summaries_tab[[k]],
                       summaries_baseline = summaries_baseline,
-                      summaries_fast = summaries_fast_sub[[k]],
-                      loo_inds = varsel$loo_inds,
+                      summaries_fast = summaries_fast_tab[[k]],
+                      loo_inds = loo_inds_tab,
                       varsel$y_wobs_test, stat, alpha = alpha,
                       custom_stats = custom_stats, ...)
       # TODO: If `!is.null(nfeat_baseline) && nfeat_baseline == Inf` and
@@ -330,8 +344,8 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                              ")")
       diff <- get_stat(summaries = summaries_tab[[k]],
                        summaries_baseline = summaries_baseline_diff,
-                       summaries_fast = summaries_fast_sub[[k]],
-                       loo_inds = varsel$loo_inds,
+                       summaries_fast = summaries_fast_tab[[k]],
+                       loo_inds = loo_inds_tab,
                        varsel$y_wobs_test, stat, alpha = alpha,
                        custom_stats = custom_stats, ...)
       row <- data.frame(
@@ -354,6 +368,20 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   }
 
   return(stat_tab)
+}
+
+# The source of the results for the submodels along the full-data predictor
+# ranking in a `vsel` object of a LOO validated search: "exact" for the LOO-CV
+# in the folds (`cv_varsel(fulldata_path = TRUE)`), "psis" for the PSIS-LOO CV
+# without refits in the folds (`summaries_fast`), or `NULL` if neither exists.
+fulldata_path_source <- function(varsel) {
+  if (!is.null(varsel$summaries_fulldata_path)) {
+    return("exact")
+  }
+  if (!is.null(varsel$summaries_fast)) {
+    return("psis")
+  }
+  return(NULL)
 }
 
 # Helper function checking whether all entries of a summaries vector are `NA`.

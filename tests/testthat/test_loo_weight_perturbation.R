@@ -351,12 +351,10 @@ test_that(paste(
     expect_identical(res_full[[nm]]$n, 0L, info = nm)
     # The full-data search and each fold-wise search (with the shifted cluster
     # means) use the cross-product search. The evaluation (without the shift)
-    # uses the cross-product evaluation in each fold, also along the full-data
-    # predictor ranking. Both runs use the same paths:
+    # uses the cross-product evaluation in each fold. Both runs use the same
+    # paths:
     nobs <- as.integer(nrow(refs[[nm]]$mu))
-    expect_identical(res_shift[[nm]]$n_gauss,
-                     c(nobs + 1L, n_perf_eval_loo(res_shift[[nm]]$value)),
-                     info = nm)
+    expect_identical(res_shift[[nm]]$n_gauss, c(nobs + 1L, nobs), info = nm)
     expect_identical(res_full[[nm]]$n_gauss, res_shift[[nm]]$n_gauss,
                      info = nm)
     expect_identical(ranking(res_shift[[nm]]$value),
@@ -521,16 +519,13 @@ test_that(paste(
     run_cv_wp(r$ref)
   ))
   # The default run uses the cross-product search in the full-data search and
-  # in each fold, and the cross-product evaluation in each fold (also along
-  # the full-data predictor ranking):
+  # in each fold, and the cross-product evaluation in each fold:
   expect_equal(res$search, r$n + 1)
-  expect_equal(res$eval, n_perf_eval_loo(res$value))
+  expect_equal(res$eval, r$n)
   expect_identical(res_drawwise$search, 0L)
   expect_identical(res_drawwise$eval, 0L)
   expect_identical(ranking(res$value)[["foldwise"]],
                    ranking(res_drawwise$value)[["foldwise"]])
   expect_equal(res$value$summaries$sub, res_drawwise$value$summaries$sub,
                tolerance = 1e-6)
-  expect_equal(res$value$summaries_fulldata_path$sub,
-               res_drawwise$value$summaries_fulldata_path$sub, tolerance = 1e-6)
 })

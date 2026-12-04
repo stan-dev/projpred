@@ -2156,6 +2156,8 @@ pp_tester <- function(pp,
 # @param search_trms_empty_size A single logical value indicating whether
 #   `search_terms` was constructed in a way that causes a model size to be
 #   without candidate models.
+# @param fulldata_path_expected A single logical value: was `vs` created by
+#   cv_varsel() with `fulldata_path = TRUE`?
 # @param extra_tol A single numeric value giving the relative tolerance when
 #   checking the monotonicity of the KL divergences. Because this is a
 #   *relative* tolerance, 1 is the neutral value.
@@ -2202,6 +2204,7 @@ vsel_tester <- function(
     search_screen_expected = NULL,
     search_trms_empty_size = FALSE,
     search_control_expected = NULL,
+    fulldata_path_expected = FALSE,
     extra_tol = 1.1,
     info_str = ""
 ) {
@@ -2505,8 +2508,9 @@ vsel_tester <- function(
                prd_trms_len_expected = prd_trms_len_expected,
                info_str = info_str)
 
-  # summaries_fast
-  if (isTRUE(vs$nloo < vs$refmodel$nobs)) {
+  # summaries_fast (for each LOO validated search)
+  if (with_cv && isTRUE(valsearch_expected) &&
+      identical(cv_method_expected, "LOO")) {
     smmrs_tester(vs$summaries_fast,
                  from_datafit = from_datafit,
                  with_cv = with_cv,
@@ -2525,11 +2529,8 @@ vsel_tester <- function(
     expect_null(vs$summaries_fast, info = info_str)
   }
 
-  # summaries_fulldata_path (for each LOO validated search, except for the L1
-  # search with `refit_prj = FALSE`)
-  if (with_cv && isTRUE(valsearch_expected) &&
-      identical(cv_method_expected, "LOO") &&
-      (refit_prj_expected || !identical(method_expected, "L1"))) {
+  # summaries_fulldata_path (only with `cv_varsel(fulldata_path = TRUE)`)
+  if (fulldata_path_expected) {
     smmrs_tester(vs$summaries_fulldata_path,
                  from_datafit = from_datafit,
                  with_cv = with_cv,
@@ -3312,7 +3313,8 @@ cv_proportions_tester <- function(pr, cumulate_expected = FALSE,
 }
 
 # The number of perf_eval() calls in the folds of a LOO validated search (`vs`
-# from cv_varsel(); not L1 with `refit_prj = FALSE`): one for each fold, and
+# from cv_varsel() with `fulldata_path = TRUE`; not L1 with `refit_prj =
+# FALSE`): one for each fold, and
 # one more for each fold where the first `k` terms of its predictor ranking and
 # of the full-data predictor ranking are different sets for some size `k` (the
 # evaluation of the submodels along the full-data ranking). This repeats the

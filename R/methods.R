@@ -742,9 +742,7 @@ utils::globalVariables("fontsize")
 #'   also shows (in gray, moved slightly to the right) the LOO CV results of
 #'   the submodels along the full-data predictor ranking. Only for
 #'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
-#'   TRUE`, not with `method = "L1"` and `refit_prj = FALSE`, and not with
-#'   global option `projpred.cv_fulldata_path = FALSE`. See section "Search
-#'   overfit" below.
+#'   TRUE`. See section "Search overfit" below.
 #'
 #' @inherit summary.vsel details
 #'
@@ -770,21 +768,32 @@ utils::globalVariables("fontsize")
 #' # Search overfit
 #'
 #' With `validate_search = TRUE`, the search is repeated in each LOO CV fold,
-#' so the results include the selection of the predictor terms. In each fold,
-#' [cv_varsel()] also evaluates the submodels along the full-data predictor
-#' ranking, in the same way as the submodels along the predictor ranking of
-#' the fold (`show_fulldata_path = TRUE`). For a submodel size where the
-#' first terms of both rankings are the same set, both submodels are the
-#' same. For a submodel size, the gray value minus the
-#' black value estimates the search overfit: how much better the full-data
-#' predictor ranking seems because its search used all observations. The
-#' searches of the folds can use weight perturbation (see [cv_varsel()]), so
-#' they are not exactly the full-data search without one observation. These
-#' results are not the results of `validate_search = FALSE`, which project
-#' only once with all observations and use PSIS-LOO weights on the projected
-#' draws. For `deltas = TRUE` and `deltas = "mixed"`, both series use the
-#' same baseline model (from the results with validated search if `baseline =
-#' "best"`).
+#' so the results include the selection of the predictor terms. With
+#' `show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
+#' results of the submodels along the full-data predictor ranking. For a
+#' submodel size, the gray value minus the black value estimates the search
+#' overfit: how much better the full-data predictor ranking seems because its
+#' search used all observations. The subtitle names the source of the gray
+#' results:
+#'
+#' * By default, [cv_varsel()] stores the fast PSIS-LOO CV along the full-data
+#'   search path, as with `validate_search = FALSE`. It projects only once
+#'   with all observations and uses PSIS-LOO weights on the projected draws.
+#'   So the gray minus black difference also contains a difference of the
+#'   two methods, which the submodel of size 0 (no search) shows. This part
+#'   is usually small with thinned projected draws (`ndraws_pred`) and larger
+#'   with clustered draws (`nclusters_pred`), `refit_prj = FALSE` or few
+#'   observations.
+#' * With `cv_varsel(fulldata_path = TRUE)`, each fold also evaluates the
+#'   submodels along the full-data predictor ranking, in the same way as the
+#'   submodels along the predictor ranking of the fold. For a submodel size
+#'   where the first terms of both rankings are the same set, both submodels
+#'   are the same, so the difference is zero there.
+#'
+#' The searches of the folds can use weight perturbation (see [cv_varsel()]),
+#' so they are not exactly the full-data search without one observation. For
+#' `deltas = TRUE` and `deltas = "mixed"`, both series use the same baseline
+#' model (from the results with validated search if `baseline = "best"`).
 #'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
@@ -849,12 +858,13 @@ plot.vsel <- function(
   if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
     stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
-  if (show_fulldata_path && is.null(object$summaries_fulldata_path)) {
+  fd_source <- fulldata_path_source(object)
+  if (show_fulldata_path && is.null(fd_source)) {
     if (missing(show_fulldata_path)) {
       # from the global option: plot without these results
       show_fulldata_path <- FALSE
     } else {
-      stop("`show_fulldata_path = TRUE` needs the LOO-CV results of the ",
+      stop("`show_fulldata_path = TRUE` needs the results of the ",
            "submodels along the full-data predictor ranking. cv_varsel() ",
            "computes them for `cv_method = \"LOO\"` with `validate_search = ",
            "TRUE`.")
@@ -1304,7 +1314,13 @@ plot.vsel <- function(
   if (show_fulldata_path) {
     interval_description <- paste0(
       interval_description,
-      "\nGray triangles: submodels along the full-data predictor ranking"
+      "\nGray triangles: submodels along the full-data predictor ranking (",
+      if (identical(fd_source, "exact")) {
+        "LOO-CV in the folds"
+      } else {
+        "PSIS-LOO CV without refits in the folds"
+      },
+      ")"
     )
   }
   if (identical(size_position, "secondary_x")) {

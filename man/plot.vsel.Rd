@@ -210,9 +210,7 @@ works with \code{ranking_nterms_max = NA}).}
 \item{show_fulldata_path}{A single logical value. If \code{TRUE}, the plot
 also shows (in gray, moved slightly to the right) the LOO CV results of
 the submodels along the full-data predictor ranking. Only for
-\code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}, not with \code{method = "L1"} and \code{refit_prj = FALSE}, and not with
-global option \code{projpred.cv_fulldata_path = FALSE}. See section "Search
-overfit" below.}
+\code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}. See section "Search overfit" below.}
 
 \item{...}{Arguments passed to the internal function which is used for
 bootstrapping (if applicable; see argument \code{stats}). Currently, relevant
@@ -282,20 +280,33 @@ model.
 
 \section{Search overfit}{
 With \code{validate_search = TRUE}, the search is repeated in each LOO CV fold,
-so the results include the selection of the predictor terms. In each fold,
-\code{\link[=cv_varsel]{cv_varsel()}} also evaluates the submodels along the full-data predictor
-ranking, in the same way as the submodels along the predictor ranking of
-the fold (\code{show_fulldata_path = TRUE}). For a submodel size where the
-first terms of both rankings are the same set, both submodels are the
-same. For a submodel size, the gray value minus the
-black value estimates the search overfit: how much better the full-data
-predictor ranking seems because its search used all observations. The
-searches of the folds can use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}), so
-they are not exactly the full-data search without one observation. These
-results are not the results of \code{validate_search = FALSE}, which project
-only once with all observations and use PSIS-LOO weights on the projected
-draws. For \code{deltas = TRUE} and \code{deltas = "mixed"}, both series use the
-same baseline model (from the results with validated search if \code{baseline = "best"}).
+so the results include the selection of the predictor terms. With
+\code{show_fulldata_path = TRUE}, the plot also shows (gray triangles) the
+results of the submodels along the full-data predictor ranking. For a
+submodel size, the gray value minus the black value estimates the search
+overfit: how much better the full-data predictor ranking seems because its
+search used all observations. The subtitle names the source of the gray
+results:
+\itemize{
+\item By default, \code{\link[=cv_varsel]{cv_varsel()}} stores the fast PSIS-LOO CV along the full-data
+search path, as with \code{validate_search = FALSE}. It projects only once
+with all observations and uses PSIS-LOO weights on the projected draws.
+So the gray minus black difference also contains a difference of the
+two methods, which the submodel of size 0 (no search) shows. This part
+is usually small with thinned projected draws (\code{ndraws_pred}) and larger
+with clustered draws (\code{nclusters_pred}), \code{refit_prj = FALSE} or few
+observations.
+\item With \code{cv_varsel(fulldata_path = TRUE)}, each fold also evaluates the
+submodels along the full-data predictor ranking, in the same way as the
+submodels along the predictor ranking of the fold. For a submodel size
+where the first terms of both rankings are the same set, both submodels
+are the same, so the difference is zero there.
+}
+
+The searches of the folds can use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}),
+so they are not exactly the full-data search without one observation. For
+\code{deltas = TRUE} and \code{deltas = "mixed"}, both series use the same baseline
+model (from the results with validated search if \code{baseline = "best"}).
 }
 
 \examples{
