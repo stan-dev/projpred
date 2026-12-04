@@ -312,6 +312,17 @@ test_that("mo() computes the default knots of monotonic splines as brms", {
   expect_equal(attr(b_f, "mo_knots"), 0:2)
   expect_identical(strip_attr(b_f), rbind(c(1, 0), c(0, 0)))
   expect_equal(attr(mo(f, degree = 2, knots = c(0, 2)), "mo_knots"), c(0, 2))
+  # Knots from the data include the smallest and the largest value (the
+  # recoding of lost values in LOO CV relies on this):
+  set.seed(3907)
+  xs <- list(c(1:5, 3L), c(0L, 7L, 30L, 2L), 1:30, c(0.5, 1.5, 2.25),
+             runif(40, 0, 10))
+  for (x in xs) {
+    for (k in list(NULL, 2, 5)) {
+      expect_equal(range(mo_spline_knots(x, knots = k)), range(x),
+                   info = paste(length(x), "values, knots:", k %||% "NULL"))
+    }
+  }
 })
 
 test_that("mo() throws errors for unsupported monotonic splines", {
@@ -2114,13 +2125,34 @@ test_that(paste(
   # A numeric variable in mo() and in a spline with knots from the data is
   # recoded as for mo() alone (the spline is constant outside the remaining
   # values), but not with a vector of knots:
-  fits <- divmin_w0("cbind(.y.1, .y.2) ~ mo(x) + mo(x, degree = 2):z + (1 | g)",
-                    gaussian())
-  expect_pred_nb(fits, "x", info = "mo(x) + mo(x, degree = 2):z")
-  fits <- suppressWarnings(divmin_w0(paste(
+  # The stored knots of the spline (the first mo() call with `degree` 1 or 2
+  # in the "predvars" attribute of the terms of a fit):
+  spline_knots <- function(fit) {
+    trms <- if (inherits(fit, "merMod")) attr(fit@frame, "terms") else
+      fit$terms
+    calls <- Filter(function(e) is_mo_call(e) && mo_call_degree(e) > 0L,
+                    as.list(attr(trms, "predvars"))[-1])
+    eval(as.list(match.call(mo, calls[[1]]))[["mo_knots"]], baseenv())
+  }
+  for (rhs in c("mo(x, degree = 2):z + (1 | g)",
+                "mo(x, degree = 2, knots = 2):z + (1 | g)",
+                "mo(x, degree = 2):z + s(z)")) {
+    info_txt <- paste("mo(x) +", rhs)
+    fits <- divmin_w0(paste("cbind(.y.1, .y.2) ~ mo(x) +", rhs), gaussian())
+    expect_pred_nb(fits, "x", info = info_txt)
+    # The recoding does not change the spline: its knots include the smallest
+    # and the largest remaining value, so the lost value 5 and its reference
+    # value 4 give the same basis row:
+    kn <- spline_knots(fits[[1]])
+    expect_equal(range(kn), range(dat$x[-n]), info = info_txt)
+    bas <- strip_attr(mo(c(5L, 4L), degree = 2, mo_knots = kn))
+    expect_identical(bas[1, ], bas[2, ], info = info_txt)
+  }
+  # (lme4 warns that the fixed-effect model matrix is rank deficient.)
+  fits <- muffle_warning(divmin_w0(paste(
     "cbind(.y.1, .y.2) ~ mo(x) + mo(x, degree = 1, knots = c(1, 3, 6)):z +",
     "(1 | g)"
-  ), gaussian()))
+  ), gaussian()), "rank deficient")
   expect_null(attr(fits, "projpred_lost_lvls"))
   # Binomial multilevel and Gaussian additive submodels (unconstrained):
   for (x_nm in c("x", "xl")) {

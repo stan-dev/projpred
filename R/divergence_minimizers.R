@@ -880,8 +880,9 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # hold for mo() calls with `degree` 1 or 2 (monotonic splines), except that a
 # numeric variable only in such calls gets no lost levels (its knots come from
 # the remaining rows), and a numeric variable also in such a call with a
-# vector of knots gets none. A factor in such a call is recoded for all its
-# terms.
+# vector of knots gets none. A numeric variable in mo() and in such calls
+# with knots from the data gets the lost levels of mo(). A factor in such a
+# call is recoded for all its terms.
 # If such a call gives a vector of knots, the element of the factor has
 # `drop = FALSE` (see drop_lost_levels()). Returns `NULL` if no level is lost.
 #
@@ -952,15 +953,19 @@ lost_levels <- function(data, keep, formula) {
   out <- lapply(setNames(nm = x_nms), function(x_nm) {
     x <- data[[x_nm]]
     if (x_nm %in% c(mo_vars, mo_vars_spl)) {
+      # A numeric variable:
+      # * only in splines: no recoding, because the basis of a spline is
+      #   defined for all values;
+      # * also outside mo() or in a spline with a vector of knots: no
+      #   recoding, because a recoded value would change these terms. Then a
+      #   mo() call with `degree = 0` throws an error at the prediction;
+      # * otherwise: the recoding of mo(). The knots of the splines come from
+      #   the remaining rows and include the smallest and the largest
+      #   remaining value, so the splines are constant beyond these values,
+      #   and the recoding does not change them.
       if (is.numeric(x) &&
-          (!x_nm %in% mo_vars || x_nm %in% c(vars_no_mo, mo_vars_kvec))) {
-        # A spline of a numeric variable needs no recoding: its basis is
-        # defined for all values. Do not recode for the other terms either if
-        # a recoded value would change the terms outside mo() or a spline
-        # with a vector of knots. Then a mo() call with `degree = 0` throws an
-        # error at the prediction. (The knots of the other splines come from
-        # the remaining rows, so these splines are constant outside the range
-        # of the remaining values, and the recoding does not change them.)
+          (!(x_nm %in% mo_vars) ||
+             x_nm %in% c(vars_no_mo, mo_vars_kvec))) {
         return(NULL)
       }
       lost_x <- lost_levels_mo(x, keep)
