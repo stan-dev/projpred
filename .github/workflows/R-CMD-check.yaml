@@ -45,11 +45,16 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
+          # RcppEigen is pinned: with RcppEigen 0.5.0.1-1 (Eigen 5) and AVX,
+          # StanHeaders 2.39.1.1 does not compile Stan models with an
+          # assignment such as `mu = exp(mu);`
+          # (https://github.com/stan-dev/rstan/issues/1204). Remove the pin
+          # after a StanHeaders release with the fix.
           extra-packages: |
               any::rcmdcheck
               any::BH
               any::Rcpp
-              any::RcppEigen
+              RcppEigen@0.3.4.0.2
               any::RcppParallel
               any::StanHeaders
           needs: check
