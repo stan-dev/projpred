@@ -187,3 +187,28 @@ test_that("the other cases keep the fits of gamm4::gamm4()", {
                     weights = rep(1, nrow(dat)))
   ))
 })
+
+test_that(paste(
+  "a predictor with a large offset and a small spread keeps the fit on the",
+  "fixed basis, and a linear change of its scale changes only its coefficient"
+), {
+  dat <- dat_gamm_fixed(n_draws = 1)
+  fit_u <- divmin_gamm_tst(.y.1 ~ x1 + s(x2) + (1 | g), data = dat)[[1]]
+  expect_s3_class(fit_u, "projpred_gamm_fixed")
+  # A time in seconds with a spread of 1000 s and of 100 s:
+  for (sc in c(1000, 100)) {
+    info <- paste("scale:", sc)
+    dat$tt <- 1.7e9 + sc * dat$x1
+    fit <- divmin_gamm_tst(.y.1 ~ tt + s(x2) + (1 | g), data = dat)[[1]]
+    expect_s3_class(fit, "projpred_gamm_fixed")
+    # (The penalties come from a numerical minimization.)
+    expect_equal(fit$optinfo$lambda, fit_u$optinfo$lambda, tolerance = 1e-4,
+                 info = info)
+    expect_equal(unname(fit$coefficients["tt"]) * sc,
+                 unname(fit_u$coefficients["x1"]), tolerance = 1e-4,
+                 info = info)
+    expect_equal(unname(drop(predict(fit, newdata = dat))),
+                 unname(drop(predict(fit_u, newdata = dat))),
+                 tolerance = 1e-4, info = info)
+  }
+})
