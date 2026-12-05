@@ -63,6 +63,11 @@
 #'   example the `meanlog` parameter of a log-normal distribution. If `NULL`
 #'   (the default), the output of `latent_ilink` is used as the expected value.
 #'   See also section "Latent projection" below.
+#' @param latent_oscale_vars Only relevant for the latent projection. `NULL`
+#'   (the default) or a right-hand side formula (for example `~ ntrials`) of
+#'   variables that the response-scale functions need for each observation,
+#'   for example the numbers of trials of a beta-binomial model. See also
+#'   section "Latent projection" below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
 #'   case this needs to be the character vector of unique response values (which
 #'   will be assigned to `family$cats` internally) or may be left at `NULL` if
@@ -256,6 +261,19 @@
 #' functions `latent_ll_oscale` and `latent_ppd_oscale` still get the output of
 #' `latent_ilink`.
 #'
+#' If `latent_oscale_vars` is not `NULL`, \pkg{projpred} evaluates its terms in
+#' the data of the observations of each call: the original dataset (possibly
+#' subsetted to the observations of the call), `newdata`, or element `data` from
+#' [varsel()]'s argument `d_test`, whichever is applicable. It passes the values
+#' as a `data.frame` with one row per observation (in the order of the second
+#' dimension of `lpreds` or `ilpreds`) and one column per term (named by the
+#' term) to argument `data_oscale` of `latent_ilink`, `latent_ll_oscale`,
+#' `latent_ppd_oscale`, and `latent_epred`, but only to the functions that have
+#' an argument `data_oscale`. With it, these functions can use values that
+#' differ between the observations, for example the numbers of trials of a
+#' beta-binomial model (the latent projection itself needs observation weights
+#' of 1, see [init_refmodel()]).
+#'
 #' If the bodies of these functions involve parameter draws from the
 #' reference model which have not been projected (e.g., for `latent_ilink`, the
 #' thresholds in an ordinal model), [cl_agg()] is provided as a helper function
@@ -311,6 +329,7 @@ extend_family <- function(family,
                           latent_ll_oscale = NULL,
                           latent_ppd_oscale = NULL,
                           latent_epred = NULL,
+                          latent_oscale_vars = NULL,
                           augdat_y_unqs = NULL,
                           augdat_link = NULL,
                           augdat_ilink = NULL,
@@ -350,6 +369,17 @@ extend_family <- function(family,
          "brms family `categorical()`, which has one linear predictor per ",
          "non-reference response category. Use `latent = FALSE` (the ",
          "augmented-data projection) instead.", call. = FALSE)
+  }
+  if (!is.null(latent_oscale_vars)) {
+    if (!latent) {
+      stop("Argument `latent_oscale_vars` can only be used for the latent ",
+           "projection.")
+    }
+    if (!inherits(latent_oscale_vars, "formula") ||
+        length(latent_oscale_vars) != 2) {
+      stop("Argument `latent_oscale_vars` needs to be `NULL` or a right-hand ",
+           "side formula (for example `~ ntrials`).")
+    }
   }
   if (latent) {
     family_oscale_tmp <- family$family
@@ -491,10 +521,24 @@ extend_family <- function(family,
                " to the `latent_epred` function.")
         }
       }
+      if (!is.null(latent_oscale_vars)) {
+        # Without a function that uses them, the variables would be ignored:
+        funs_oscale <- Filter(Negate(is.null), list(
+          latent_ilink, latent_ll_oscale, latent_ppd_oscale, latent_epred
+        ))
+        if (!any(vapply(funs_oscale, function(fun) {
+          "data_oscale" %in% methods::formalArgs(fun)
+        }, logical(1)))) {
+          stop("Argument `latent_oscale_vars` needs a response-scale function ",
+               "with an argument `data_oscale` (see section \"Latent ",
+               "projection\" of ?extend_family).")
+        }
+      }
       family$latent_ilink <- latent_ilink
       family$latent_ll_oscale <- latent_ll_oscale
       family$latent_ppd_oscale <- latent_ppd_oscale
       family$latent_epred <- latent_epred
+      family$latent_oscale_vars <- latent_oscale_vars
     }
     family$for_latent <- latent
     family$for_augdat <- FALSE

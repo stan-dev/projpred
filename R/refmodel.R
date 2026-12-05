@@ -627,15 +627,19 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
   ## ref_predfun returns eta = link(mu)
   eta <- refmodel$ref_predfun(refmodel$fit, newdata = newdata,
                               excl_offs = FALSE)
+  data_oscale <- latent_oscale_data(refmodel$family,
+                                    newdata %||% refmodel$fetch_data())
 
   if (is.null(ynew)) {
     if (type == "link") {
       pred <- eta
     } else {
       if (refmodel$family$for_latent) {
-        pred <- refmodel$family$latent_ilink(
+        pred <- call_oscale(
+          refmodel$family$latent_ilink,
           t(eta), cl_ref = seq_along(refmodel$wdraws_ref),
-          wdraws_ref = rep(1, length(refmodel$wdraws_ref))
+          wdraws_ref = rep(1, length(refmodel$wdraws_ref)),
+          data_oscale = data_oscale
         )
         if (length(dim(pred)) < 2) {
           stop("Unexpected structure for the output of `latent_ilink`.")
@@ -643,7 +647,8 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
         pred <- latent_epred_apply(
           refmodel$family, pred, dis = refmodel$dis,
           cl_ref = seq_along(refmodel$wdraws_ref),
-          wdraws_ref = rep(1, length(refmodel$wdraws_ref))
+          wdraws_ref = rep(1, length(refmodel$wdraws_ref)),
+          data_oscale = data_oscale
         )
         if (length(dim(pred)) == 3) {
           pred <- arr2augmat(pred, margin_draws = 1)
@@ -672,20 +677,24 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
   } else {
     ## evaluate the log posterior predictive density at the given ynew values
     if (refmodel$family$for_latent && type == "response") {
-      mu_oscale <- refmodel$family$latent_ilink(
+      mu_oscale <- call_oscale(
+        refmodel$family$latent_ilink,
         t(eta), cl_ref = seq_along(refmodel$wdraws_ref),
-        wdraws_ref = rep(1, length(refmodel$wdraws_ref))
+        wdraws_ref = rep(1, length(refmodel$wdraws_ref)),
+        data_oscale = data_oscale
       )
       if (length(dim(mu_oscale)) < 2) {
         stop("Unexpected structure for the output of `latent_ilink`.")
       }
-      loglik <- refmodel$family$latent_ll_oscale(
+      loglik <- call_oscale(
+        refmodel$family$latent_ll_oscale,
         mu_oscale, dis = refmodel$dis, y_oscale = ynew, wobs = weightsnew,
         cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  newdata %||% refmodel$fetch_data()),
         cl_ref = seq_along(refmodel$wdraws_ref),
-        wdraws_ref = rep(1, length(refmodel$wdraws_ref))
+        wdraws_ref = rep(1, length(refmodel$wdraws_ref)),
+        data_oscale = data_oscale
       )
       if (!is.matrix(loglik)) {
         stop("Unexpected structure for the output of `latent_ll_oscale`.")
