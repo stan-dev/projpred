@@ -345,6 +345,7 @@ project <- function(
         (refmodel$family$family == "gaussian" ||
          refmodel$family$for_latent) &&
         formula_contains_group_terms(make_formula(prd_trms_max)) &&
+        mlvl_uses_lmer(prd_trms_max, refmodel) &&
         is_full_projection(prd_trms_max, object = object,
                            refmodel = refmodel)) {
       warning(warn_instable_full_text())

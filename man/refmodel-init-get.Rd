@@ -238,8 +238,8 @@ supported. If a grouping factor has more than one group term, such as
 correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning (no
 warning if all these terms have the same \pkg{brms} correlation ID).
 
-For additive models (still an experimental feature), only \code{\link[mgcv:s]{mgcv::s()}} and
-\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Furthermore, these need
+For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
+supported as smooth terms. Furthermore, these need
 to be called without any arguments apart from the predictor names (symbols).
 For example, for smoothing the effect of a predictor \code{x}, only \code{s(x)} or
 \code{t2(x)} are allowed. As another example, for smoothing the joint effect of
@@ -366,7 +366,11 @@ In case of the augmented-data projection, this dataset has
 numeric vector) or \code{NULL} (for using a vector of ones as weights). In
 LOO CV with \code{validate_search = TRUE}, the left-out observation gets
 weight 0. \code{div_minimizer} must then give the fit without this
-observation.
+observation. The default \code{div_minimizer} gives this fit without the
+response of this observation. For Gaussian additive submodels without
+group-level terms, its fixed basis of the smooth terms uses the predictor
+values of this observation (see option \code{projpred.smooth_fixed_basis} in
+\link{internal-global-options}).
 \item \code{projpred_var} accepts an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj}
 matrix of predictive variances (necessary for \pkg{projpred}'s internal
 GLM fitter) in case of the traditional or the latent projection and an

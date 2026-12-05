@@ -182,6 +182,9 @@ test_that(paste(
   "divmin() gives gamm4 fits with the formula environment in their model",
   "frames and prediction formulas"
 ), {
+  # The Gaussian fits on the fixed basis (see divmin_gamm_fixed()) are not
+  # gamm4 fits:
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   fml <- cbind(.y.1, .y.2, .y.3) ~ s(x1) + x2 + (1 | g)
   fits <- suppressWarnings(divmin(
     formula = fml, data = dat_scd, family = extend_family(gaussian()),

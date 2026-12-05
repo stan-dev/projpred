@@ -7,7 +7,7 @@
 The following global options are for internal use:
 \itemize{
 \item \code{projpred.mssg_ndraws}, \code{projpred.mssg_cut_search}, \code{projpred.mssg_time},
-\code{projpred.mssg_smooth_linear}, \code{projpred.warn_wobs_ppd}, \code{projpred.warn_additive_experimental},
+\code{projpred.mssg_smooth_linear}, \code{projpred.warn_wobs_ppd},
 \code{projpred.warn_allrandom_dis}, \code{projpred.warn_instable_projections},
 \code{projpred.warn_cvrefbuilder_NULL}, \code{projpred.warn_kfold_refits}: A single
 logical value indicating whether to throw certain messages or warnings
@@ -44,6 +44,28 @@ validated search for Gaussian submodels with the identity link (including
 the latent projection) from cross-products of the model matrix (default
 \code{TRUE}). With \code{FALSE}, \pkg{projpred} projects onto each candidate submodel
 draw by draw. The cross-products are used only with a positive \code{regul}.
+\item \code{projpred.smooth_fixed_basis}: A single logical value indicating
+whether \pkg{projpred} uses a fixed basis for the smooth terms of Gaussian
+submodels with the identity link (including the latent projection) without
+multilevel terms (default \code{TRUE}). The basis of each smooth term comes from
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} for the data of the reference model, and the same basis
+serves all submodels and all folds of a cross-validation. In LOO CV with
+\code{validate_search = TRUE}, the basis therefore also uses the predictor values
+of the left-out observation (as the reference model fit that PSIS-LOO uses),
+but not its response. The forward search
+ranks the smooth terms by least-squares fits on this basis (from the
+cross-products of option \code{projpred.search_gauss_crossprod}). The submodel
+fits (in the performance evaluation and in \code{\link[=project]{project()}}) are penalized
+least-squares fits on this basis, with the penalties of
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} and one smoothing parameter for each penalty and all
+projected draws, chosen by the generalized cross-validation (GCV) score
+summed over the draws. With \code{FALSE}, \pkg{projpred} fits each candidate
+submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}. \code{FALSE} also turns off
+the fits on a fixed basis of the submodels with smooth terms and random
+intercepts and the fits at one relative covariance factor of the other
+submodels with smooth and multilevel terms (see section "Draw-wise
+divergence minimizers" of \link{projpred-package}); then
+\pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
 \code{\link[brms:categorical]{brms::categorical()}} family with \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{TRUE}) or with

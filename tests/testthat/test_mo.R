@@ -705,8 +705,7 @@ test_that("multilevel and additive submodels with mo() terms work", {
   # convergence warnings; this test only compares the predictions (of
   # unconstrained projections, because monotonic projections do not support
   # these submodels):
-  opts_old <- options(projpred.warn_additive_experimental = FALSE,
-                      projpred.warn_instable_projections = FALSE,
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.warn_proj_drawwise = FALSE,
                       projpred.check_convergence = FALSE,
                       projpred.mo_monotone = FALSE)
@@ -1133,8 +1132,12 @@ test_that(paste(
   "conditions and predict new data"
 ), {
   skip_if_not_installed("lme4")
-  # (The submodels include the full model, for which projpred warns.)
-  opts_old <- options(projpred.warn_instable_projections = FALSE)
+  # (The submodels include the full model, for which projpred warns.) The
+  # unconstrained reference fits are the draw-wise fits of lme4::lmer(), as
+  # the constrained fits (without the option, the unconstrained fits are those
+  # at one theta for all draws, see slopes_fixed_setup()):
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
+                      projpred.mlvl_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
   cols_x <- paste0("mo(x)", 1:4)
   trms <- c("mo(x)", "z", "(1 | g)")
@@ -1320,8 +1323,7 @@ test_that(paste(
   "monotonic projections throw errors for unsupported cases before the",
   "search or the projection starts"
 ), {
-  opts_old <- options(projpred.warn_additive_experimental = FALSE,
-                      projpred.warn_instable_projections = FALSE,
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.mo_monotone = TRUE)
   on.exit(options(opts_old), add = TRUE)
   # get_refdist() runs at the start of each search and projection:
@@ -1719,12 +1721,33 @@ test_that(paste(
         }
       }
       if (!mono) {
-        # The fit for the data without observation n:
+        # The unconstrained fits are those at one theta for all draws (see
+        # slopes_fixed_setup()); they equal the fits for the data without
+        # observation n:
+        dat_rm <- droplevels(dat[-n, ])
+        fits_rm <- divmin(formula = mo_formula_env(as.formula(fml)),
+                          data = dat_rm, family = extend_family(gaussian()),
+                          weights = rep(1, n - 1),
+                          projpred_var = matrix(NA, n - 1, 2),
+                          projpred_ws_aug = matrix(NA, n - 1, 2),
+                          verbose_divmin = FALSE)
+        expect_false(is.null(attr(fits[[1]], "projpred_vc")), info = info_txt)
+        expect_equal(lme4::fixef(fits[[1]]), lme4::fixef(fits_rm[[1]]),
+                     tolerance = 1e-8, info = info_txt)
+        expect_equal(lme4::getME(fits[[1]], "theta"),
+                     lme4::getME(fits_rm[[1]], "theta"), tolerance = 1e-8,
+                     info = info_txt)
+        # The draw-wise fits of lme4::lmer() (global option
+        # `projpred.mlvl_fixed_basis = FALSE`) equal lme4::lmer() for the data
+        # without observation n:
+        withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
+          expect_no_warning(fits_dw <- divmin_w0(fml, gaussian()))
+        })
         fit_rm <- lme4::lmer(
           mo_formula_env(as.formula(paste0(".y.1 ~ mo(", x_nm, ") + (1 | g)"))),
-          data = droplevels(dat[-n, ])
+          data = dat_rm
         )
-        expect_equal(lme4::fixef(fits[[1]]), lme4::fixef(fit_rm),
+        expect_equal(lme4::fixef(fits_dw[[1]]), lme4::fixef(fit_rm),
                      tolerance = 1e-4, info = info_txt)
       }
       expect_pred_nb(fits, x_nm, info = info_txt)
