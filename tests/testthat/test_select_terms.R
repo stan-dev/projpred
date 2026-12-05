@@ -41,6 +41,11 @@ test_that(paste(
   expect_identical(select_possible_terms_size("1", st, 3), "x1 + s(x1)")
   expect_identical(select_possible_terms_size(c("1", "x1 + s(x1)"), st, 4),
                    "x2")
+  # a factor smooth contains the linear term of its factor
+  fs <- "s(x1, g, bs = \"fs\")"
+  st <- c("1", paste("g +", fs), paste("g +", fs, "+ x2"))
+  expect_identical(select_possible_terms_size("1", st, 3), st[2])
+  expect_identical(select_possible_terms_size(c("1", st[2]), st, 4), "x2")
 })
 
 test_that(paste(
@@ -90,9 +95,19 @@ test_that(paste(
     msg
   )
   expect_identical(out, c("1", "s(x1)", "x2 + s(x1) + x1:x2"))
+  # a factor smooth contains the linear term of its factor, but not the linear
+  # terms of its other predictors
+  fs <- "s(x1, g, bs = \"fs\")"
+  expect_message(
+    out <- drop_unreachable_linear(c("1", fs, paste(fs, "+ x1 + g"))),
+    "g can enter the forward search only after their smooth terms"
+  )
+  expect_identical(out, c("1", fs, paste(fs, "+ x1")))
   # no change: the linear term enters with the smooth term or before it, or
-  # the element with the smooth term alone is not smaller
+  # the element with the smooth term alone is not smaller, or the smooth term
+  # does not contain the linear term
   for (st in list(
+    c("1", fs, paste(fs, "+ x1")),
     c("1", "x1 + s(x1)", "x1 + s(x1) + x2"),
     c("1", "s(x1)", "x2", "x1"),
     c("1", "x1 + s(x1)", "s(x1) + x2 + x3"),
