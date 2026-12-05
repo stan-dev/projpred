@@ -349,11 +349,17 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   pred_sub <- proj_mu(proj, newdata = newdata, offset = offset,
                       transform = transform)
   lpreds_sub <- NULL
+  # (only the response-scale functions need these variables)
+  data_oscale <- NULL
   if (proj$refmodel$family$for_latent && transform) {
     # (latent predictions for the lost signal, see latent_ll_lost())
     lpreds_sub <- t(pred_sub)
-    pred_sub <- proj$refmodel$family$latent_ilink(
-      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    pred_sub <- call_oscale(
+      proj$refmodel$family$latent_ilink,
+      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+      data_oscale = data_oscale
     )
     if (length(dim(pred_sub)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
@@ -380,12 +386,14 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   lpd_out <- compute_lpd(ynew = ynew, newdata = newdata, pred_sub = pred_sub,
                          proj = proj, weights = weights,
-                         transformed = transform, lpreds_sub = lpreds_sub)
+                         transformed = transform, lpreds_sub = lpreds_sub,
+                         data_oscale = data_oscale)
   if (proj$refmodel$family$for_latent && transform) {
     pred_sub <- latent_epred_lost(proj$refmodel$family, lpreds = lpreds_sub,
                                   ilpreds = pred_sub, lost_sd = proj$lost_sd,
                                   dis = proj$dis, cl_ref = proj$cl_ref,
-                                  wdraws_ref = proj$wdraws_ref)
+                                  wdraws_ref = proj$wdraws_ref,
+                                  data_oscale = data_oscale)
     if (all(is.na(pred_sub))) {
       message(
         "`latent_ilink` (or `latent_epred`) returned only `NA`s, so the ",
@@ -450,8 +458,9 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
 
 # `lpreds_sub`: for the latent projection with `transformed = TRUE`, the latent
 # predictions that give `pred_sub` (for the lost signal, see latent_ll_lost()).
+# `data_oscale`: as in call_oscale().
 compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
-                        lpreds_sub = NULL) {
+                        lpreds_sub = NULL, data_oscale = NULL) {
   if (!is.null(ynew)) {
     ## compute also the log-density
     target <- get_standard_y(ynew, weights, proj$refmodel$family)
@@ -492,7 +501,8 @@ compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
         cens = eval_el2_not_null(attr(proj$refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  newdata %||% proj$refmodel$fetch_data()),
-        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+        data_oscale = data_oscale
       )
       if (!is.matrix(ll_oscale_out)) {
         stop("Unexpected structure for the output of `latent_ll_oscale`.")
@@ -595,20 +605,25 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   cats_aug <- proj$refmodel$family$cats
   if (proj$refmodel$family$for_latent && resp_oscale) {
-    mu_oscale <- proj$refmodel$family$latent_ilink(t(mu), cl_ref = proj$cl_ref,
-                                                   wdraws_ref = proj$wdraws_ref)
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
+                             cl_ref = proj$cl_ref,
+                             wdraws_ref = proj$wdraws_ref,
+                             data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
     mu_oscale_resamp <- latent_ilink_resamp_lost(
       proj$refmodel$family, lpreds = t(mu), ilpreds = mu_oscale,
       lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
-      wdraws_ref = proj$wdraws_ref
+      wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
     )
-    pppd_out <- proj$refmodel$family$latent_ppd_oscale(
+    pppd_out <- call_oscale(
+      proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
       cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
-      idxs_prjdraws = draw_inds
+      idxs_prjdraws = draw_inds, data_oscale = data_oscale
     )
     if (!is.matrix(pppd_out)) {
       stop("Unexpected structure for the output of `latent_ppd_oscale`.")

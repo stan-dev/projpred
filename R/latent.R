@@ -100,19 +100,71 @@ latent_ppd_oscale_NA <- function(ilpreds_resamp,
   return(array(dim = dim(ilpreds_resamp)[1:2]))
 }
 
+# Per-observation data of the response-scale functions --------------------
+
+# The variables of `family$latent_oscale_vars` (see extend_family()) evaluated
+# in `data` (one row per observation of the call), as a `data.frame` with one
+# column per variable (for example `ntr` or `I(n1 + n2)`, named by
+# deparse1()).
+# `NULL` if the family has no `latent_oscale_vars`; then `data` is not
+# evaluated.
+latent_oscale_data <- function(family, data) {
+  vars <- family$latent_oscale_vars
+  if (is.null(vars)) {
+    return(NULL)
+  }
+  var_exprs <- as.list(attr(stats::terms(vars), "variables"))[-1]
+  lbls <- vapply(var_exprs, deparse1, character(1))
+  out <- lapply(seq_along(var_exprs), function(j) {
+    lbl <- lbls[j]
+    val <- tryCatch(
+      eval(var_exprs[[j]], data, environment(vars)),
+      error = function(e) {
+        stop("Could not evaluate the variable `", lbl, "` of ",
+             "`latent_oscale_vars` in the data (also `newdata` or ",
+             "`d_test$data` need its variables): ", conditionMessage(e),
+             call. = FALSE)
+      }
+    )
+    if (length(val) == 1) {
+      val <- rep(val, nrow(data))
+    }
+    if (length(val) != nrow(data)) {
+      stop("The variable `", lbl, "` of `latent_oscale_vars` has ",
+           length(val), " values for ", nrow(data), " observations.",
+           call. = FALSE)
+    }
+    return(val)
+  })
+  names(out) <- lbls
+  return(as.data.frame(out, optional = TRUE, stringsAsFactors = FALSE))
+}
+
+# Calls `fun` (one of the response-scale functions of the latent projection)
+# with the arguments in `...`, and with argument `data_oscale` if it is not
+# `NULL` and `fun` has an argument `data_oscale` or `...`.
+call_oscale <- function(fun, ..., data_oscale = NULL) {
+  if (!is.null(data_oscale) &&
+      any(c("data_oscale", "...") %in% methods::formalArgs(fun))) {
+    return(fun(..., data_oscale = data_oscale))
+  }
+  return(fun(...))
+}
+
 # Expected values ---------------------------------------------------------
 
 # Response-scale expected values of the latent projection: the output of
 # `family$latent_epred` if it exists, otherwise `ilpreds` (the output of
 # `family$latent_ilink`). An array `ilpreds` (`family$cats` not `NULL`) is
-# returned unchanged.
+# returned unchanged. `data_oscale` as in call_oscale().
 latent_epred_apply <- function(family, ilpreds, dis, cl_ref,
-                               wdraws_ref = rep(1, length(cl_ref))) {
+                               wdraws_ref = rep(1, length(cl_ref)),
+                               data_oscale = NULL) {
   if (is.null(family$latent_epred) || length(dim(ilpreds)) != 2) {
     return(ilpreds)
   }
-  out <- family$latent_epred(ilpreds, dis = dis, cl_ref = cl_ref,
-                             wdraws_ref = wdraws_ref)
+  out <- call_oscale(family$latent_epred, ilpreds, dis = dis, cl_ref = cl_ref,
+                     wdraws_ref = wdraws_ref, data_oscale = data_oscale)
   if (!is.matrix(out) || !identical(dim(out), dim(ilpreds))) {
     stop("Unexpected structure for the output of `latent_epred`.")
   }
@@ -224,50 +276,66 @@ log_add_exp <- function(a, b) {
 # integral of the likelihood at `lpreds + lost_sd * e` over e ~ N(0, 1) (see
 # lost_ll_integrate()). `family$latent_ll_oscale()` gets the observation
 # weights inside the integral: the lost signal is the same for all trials (or
-# copies) of one observation, as in latent_ilink_resamp_lost().
+# copies) of one observation, as in latent_ilink_resamp_lost(). `data_oscale`
+# (one row per column of `lpreds`) as in call_oscale().
 latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
                            wobs, cens, cl_ref,
-                           wdraws_ref = rep(1, length(cl_ref))) {
+                           wdraws_ref = rep(1, length(cl_ref)),
+                           data_oscale = NULL) {
   if (!has_lost_signal(lost_sd)) {
-    return(family$latent_ll_oscale(
+    return(call_oscale(
+      family$latent_ll_oscale,
       ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
-      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
     ))
   }
   return(latent_oscale_lost(
     family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd, dis = dis,
     y_oscale = y_oscale, wobs = wobs, cens = cens, cl_ref = cl_ref,
-    wdraws_ref = wdraws_ref, epred = FALSE
+    wdraws_ref = wdraws_ref, epred = FALSE, data_oscale = data_oscale
   )$ll)
+}
+
+# The rows `rows` of `data_oscale` (see latent_oscale_data()), or `NULL`.
+oscale_rows <- function(data_oscale, rows) {
+  if (is.null(data_oscale)) {
+    return(NULL)
+  }
+  return(data_oscale[rows, , drop = FALSE])
 }
 
 # The log likelihood values of latent_ll_lost() and (with `epred = TRUE`) the
 # expected values of latent_epred_lost() in one pass: the expected values use
 # the outputs of `family$latent_ilink` at the nodes of the first pass of
 # lost_ll_integrate(). Returns a list with elements `ll` and `epred` (`NULL`
-# for `epred = FALSE`).
+# for `epred = FALSE`). `data_oscale` as in latent_ll_lost().
 latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
                                wobs, cens, cl_ref,
                                wdraws_ref = rep(1, length(cl_ref)),
-                               epred = TRUE) {
+                               epred = TRUE, data_oscale = NULL) {
   if (!has_lost_signal(lost_sd)) {
-    ll <- family$latent_ll_oscale(
+    ll <- call_oscale(
+      family$latent_ll_oscale,
       ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
-      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
     )
     ep <- if (epred) {
       latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
-                         wdraws_ref = wdraws_ref)
+                         wdraws_ref = wdraws_ref, data_oscale = data_oscale)
     }
     return(list(ll = ll, epred = ep))
   }
   nodes <- latent_lost_nodes()
   ll_at <- function(lp, cols, first = FALSE) {
-    il <- family$latent_ilink(lp, cl_ref = cl_ref, wdraws_ref = wdraws_ref)
-    out <- family$latent_ll_oscale(
+    # (`cols` can repeat observations, see ll_at_stacked())
+    data_cols <- oscale_rows(data_oscale, cols)
+    il <- call_oscale(family$latent_ilink, lp, cl_ref = cl_ref,
+                      wdraws_ref = wdraws_ref, data_oscale = data_cols)
+    out <- call_oscale(
+      family$latent_ll_oscale,
       il, dis = dis, y_oscale = y_oscale[cols], wobs = wobs[cols],
       cens = if (is.null(dim(cens))) cens[cols] else cens[cols, , drop = FALSE],
-      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_cols
     )
     if (epred && first) {
       attr(out, "ilpreds") <- il
@@ -279,9 +347,11 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
     if (!epred) {
       return(invisible(NULL))
     }
+    # (`il` is the part of node g, for all observations)
     ep_g <- nodes$w[g] * latent_epred_apply(family, il, dis = dis,
                                             cl_ref = cl_ref,
-                                            wdraws_ref = wdraws_ref)
+                                            wdraws_ref = wdraws_ref,
+                                            data_oscale = data_oscale)
     ep <<- if (is.null(ep)) ep_g else ep + ep_g
     invisible(NULL)
   }
@@ -512,21 +582,26 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
 # Response-scale expected values (see latent_epred_apply()) for the latent
 # predictions `lpreds` with `ilpreds` and `lost_sd` as in latent_ll_lost():
 # with a lost signal, the Gauss-Hermite mean of the expected values (for
-# `family$cats` not `NULL`, of the category probabilities).
+# `family$cats` not `NULL`, of the category probabilities). `data_oscale` as in
+# latent_ll_lost().
 latent_epred_lost <- function(family, lpreds, ilpreds, lost_sd, dis, cl_ref,
-                              wdraws_ref = rep(1, length(cl_ref))) {
+                              wdraws_ref = rep(1, length(cl_ref)),
+                              data_oscale = NULL) {
   if (!has_lost_signal(lost_sd)) {
     return(latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
-                              wdraws_ref = wdraws_ref))
+                              wdraws_ref = wdraws_ref,
+                              data_oscale = data_oscale))
   }
   gh <- latent_lost_nodes()
   out <- NULL
   for (g in seq_along(gh$x)) {
-    il_g <- family$latent_ilink(lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
-                                wdraws_ref = wdraws_ref)
+    il_g <- call_oscale(family$latent_ilink, lpreds + lost_sd * gh$x[g],
+                        cl_ref = cl_ref, wdraws_ref = wdraws_ref,
+                        data_oscale = data_oscale)
     ep_g <- gh$w[g] * latent_epred_apply(family, il_g, dis = dis,
                                          cl_ref = cl_ref,
-                                         wdraws_ref = wdraws_ref)
+                                         wdraws_ref = wdraws_ref,
+                                         data_oscale = data_oscale)
     out <- if (is.null(out)) ep_g else out + ep_g
   }
   dimnames(out) <- dimnames(ilpreds)
@@ -538,10 +613,12 @@ latent_epred_lost <- function(family, lpreds, ilpreds, lost_sd, dis, cl_ref,
 # observation) comes from a node x_g drawn with probability w_g, so that
 # `family$latent_ppd_oscale()` draws from the predictive distribution that
 # latent_ll_lost() integrates. The nodes are drawn here because
-# `family$latent_ilink` needs all projected draws (see `cl_ref`).
+# `family$latent_ilink` needs all projected draws (see `cl_ref`). `data_oscale`
+# as in latent_ll_lost().
 latent_ilink_resamp_lost <- function(family, lpreds, ilpreds, lost_sd,
                                      draw_inds, cl_ref,
-                                     wdraws_ref = rep(1, length(cl_ref))) {
+                                     wdraws_ref = rep(1, length(cl_ref)),
+                                     data_oscale = NULL) {
   idx_resamp <- function(il) {
     if (length(dim(il)) == 3) {
       return(il[draw_inds, , , drop = FALSE])
@@ -561,9 +638,10 @@ latent_ilink_resamp_lost <- function(family, lpreds, ilpreds, lost_sd,
     if (!any(sel)) {
       next
     }
-    il_g <- idx_resamp(family$latent_ilink(lpreds + lost_sd * gh$x[g],
-                                           cl_ref = cl_ref,
-                                           wdraws_ref = wdraws_ref))
+    il_g <- idx_resamp(call_oscale(family$latent_ilink,
+                                   lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
+                                   wdraws_ref = wdraws_ref,
+                                   data_oscale = data_oscale))
     # For an S x N x C array, the selection of the first two dimensions is
     # recycled over the categories:
     out[sel] <- il_g[sel]

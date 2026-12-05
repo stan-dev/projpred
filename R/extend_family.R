@@ -66,6 +66,11 @@
 #'   example the `meanlog` parameter of a log-normal distribution. If `NULL`
 #'   (the default), the output of `latent_ilink` is used as the expected value.
 #'   See also section "Latent projection" below.
+#' @param latent_oscale_vars Only relevant for the latent projection. `NULL`
+#'   (the default) or a right-hand side formula (for example `~ ntrials`) of
+#'   variables that the response-scale functions need for each observation,
+#'   for example the numbers of trials of a beta-binomial model. See also
+#'   section "Latent projection" below.
 #' @param latent_lost Only relevant for the latent projection. How the
 #'   response-scale results of a submodel take into account the latent signal
 #'   of the reference model that the submodel does not predict (the lost
@@ -276,6 +281,21 @@
 #' functions `latent_ll_oscale` and `latent_ppd_oscale` still get the output of
 #' `latent_ilink`.
 #'
+#' If `latent_oscale_vars` is not `NULL`, \pkg{projpred} evaluates its terms in
+#' the data of the observations of each call: the original dataset (possibly
+#' subsetted to the observations of the call), `newdata`, or element `data` from
+#' [varsel()]'s argument `d_test`, whichever is applicable. It passes the values
+#' as a `data.frame` with one row per observation (in the order of the second
+#' dimension of `lpreds` or `ilpreds`) and one column per variable (named by
+#' [deparse1()] of the variable, for example `ntrials` or `I(n1 + n2)`) to
+#' argument `data_oscale` of `latent_ilink`, `latent_ll_oscale`,
+#' `latent_ppd_oscale`, and `latent_epred`, but only to the functions that
+#' have an argument `data_oscale` or `...`. With it, these functions can use
+#' values that
+#' differ between the observations, for example the numbers of trials of a
+#' beta-binomial model (the latent projection itself needs observation weights
+#' of 1, see [init_refmodel()]).
+#'
 #' For a submodel with a lost signal (see argument `latent_lost`),
 #' \pkg{projpred} calls these functions with `lpreds` shifted by multiples of
 #' the SD of the lost signal of each projected draw, at the nodes of a
@@ -293,13 +313,14 @@
 #' shifted `lpreds` of several nodes in one call, side by side as columns, and
 #' in the adaptive passes only the observations that need them. So the columns
 #' of `lpreds` and `ilpreds` can be in any order, and an observation can occur
-#' more than once; `y_oscale`, `wobs` and `cens` hold the corresponding
-#' elements (rows for a matrix `cens`). The functions must compute each column
-#' only from that column and the corresponding elements of `y_oscale`, `wobs`
-#' and `cens`. Functions that use only their arguments in this way need no
-#' change. If `latent_ll_oscale` uses argument `dis` as the SD of the latent
-#' Gaussian distribution, set `latent_lost = "none"`, because the projected
-#' `dis` already holds the lost signal.
+#' more than once; `y_oscale`, `wobs`, `cens` and `data_oscale` hold the
+#' corresponding elements (rows for a matrix `cens` and for `data_oscale`). The
+#' functions must compute each column only from that column and the
+#' corresponding elements of `y_oscale`, `wobs`, `cens` and `data_oscale`.
+#' Functions that use only their arguments in this way need no change. If
+#' `latent_ll_oscale` uses argument `dis` as the SD of the latent Gaussian
+#' distribution, set `latent_lost = "none"`, because the projected `dis`
+#' already holds the lost signal.
 #'
 #' If the bodies of these functions involve parameter draws from the
 #' reference model which have not been projected (e.g., for `latent_ilink`, the
@@ -356,6 +377,7 @@ extend_family <- function(family,
                           latent_ll_oscale = NULL,
                           latent_ppd_oscale = NULL,
                           latent_epred = NULL,
+                          latent_oscale_vars = NULL,
                           latent_lost = NULL,
                           augdat_y_unqs = NULL,
                           augdat_link = NULL,
@@ -368,18 +390,26 @@ extend_family <- function(family,
     return(family)
   }
   # Unsupported brms families:
-  # * families with `trials()` other than binomial(). projpred cannot use more
-  #   than one trial per observation for them, and with one trial they reduce
-  #   to the Bernoulli family;
+  # * families with `trials()` other than binomial(), in the traditional
+  #   projection. projpred cannot use more than one trial per observation for
+  #   them, and with one trial they reduce to the Bernoulli family. The latent
+  #   projection does not use the trials; only the response-scale functions
+  #   (`latent_ilink`, `latent_ll_oscale`, `latent_ppd_oscale`) need them;
   # * families with one linear predictor per non-reference response category,
   #   other than categorical().
   # Check them before `latent = TRUE` replaces the family with gaussian():
-  if (isTRUE(family$family %in% c("beta_binomial", "zero_inflated_binomial",
-                                  "zero_inflated_beta_binomial",
-                                  "multinomial", "dirichlet", "dirichlet2",
-                                  "dirichlet_multinomial", "logistic_normal"))) {
+  fams_trials <- fams_trials_brms()
+  fams_multi <- c("multinomial", "dirichlet", "dirichlet2",
+                  "dirichlet_multinomial", "logistic_normal")
+  if (isTRUE(family$family %in% fams_multi) ||
+      (!latent && isTRUE(family$family %in% fams_trials))) {
     stop("Currently, projpred does not support the brms family `",
-         family$family, "()`.", call. = FALSE)
+         family$family, "()`",
+         if (family$family %in% fams_trials) {
+           paste0(" in the traditional projection. Use `latent = TRUE` ",
+                  "(with observation weights of 1) instead")
+         },
+         ".", call. = FALSE)
   }
   # The latent projection needs one linear predictor per observation, but
   # brms::categorical() has one per non-reference response category:
@@ -388,6 +418,20 @@ extend_family <- function(family,
          "brms family `categorical()`, which has one linear predictor per ",
          "non-reference response category. Use `latent = FALSE` (the ",
          "augmented-data projection) instead.", call. = FALSE)
+  }
+  if (!is.null(latent_oscale_vars)) {
+    if (!latent) {
+      stop("Argument `latent_oscale_vars` can only be used for the latent ",
+           "projection.")
+    }
+    if (!inherits(latent_oscale_vars, "formula") ||
+        length(latent_oscale_vars) != 2 ||
+        "." %in% all.vars(latent_oscale_vars) ||
+        length(attr(stats::terms(latent_oscale_vars), "variables")) < 2) {
+      stop("Argument `latent_oscale_vars` needs to be `NULL` or a right-hand ",
+           "side formula with at least one variable and without `.` (for ",
+           "example `~ ntrials`).")
+    }
   }
   if (latent) {
     family_oscale_tmp <- family$family
@@ -432,6 +476,22 @@ extend_family <- function(family,
             }
             return(ilpreds)
           }
+        } else if (family$family_oscale %in% fams_trials) {
+          # `family$linkinv` gives the success probability, not the expected
+          # value, which depends on the numbers of trials:
+          latent_ilink <- function(lpreds, cl_ref,
+                                   wdraws_ref = rep(1, length(cl_ref))) {
+            lpreds[] <- NA_real_
+            return(lpreds)
+          }
+          message("`latent_ilink` was `NULL`, and for the brms family `",
+                  family$family_oscale, "()`, the expected values of the ",
+                  "response depend on the numbers of trials. Thus, ",
+                  "`latent_ilink` is a function returning only `NA`s, and ",
+                  "the response-scale results are `NA`. For response-scale ",
+                  "results, supply `latent_ilink`, `latent_ll_oscale` and ",
+                  "`latent_ppd_oscale` functions that use the numbers of ",
+                  "trials.")
         } else {
           if (!family$family_oscale %in% fams_linkinv_mean()) {
             message("Defining `latent_ilink` as a function which calls ",
@@ -517,6 +577,19 @@ extend_family <- function(family,
                " to the `latent_epred` function.")
         }
       }
+      if (!is.null(latent_oscale_vars)) {
+        # Without a function that uses them, the variables would be ignored:
+        funs_oscale <- Filter(Negate(is.null), list(
+          latent_ilink, latent_ll_oscale, latent_ppd_oscale, latent_epred
+        ))
+        if (!any(vapply(funs_oscale, function(fun) {
+          any(c("data_oscale", "...") %in% methods::formalArgs(fun))
+        }, logical(1)))) {
+          stop("Argument `latent_oscale_vars` needs a response-scale function ",
+               "with an argument `data_oscale` or `...` (see section \"Latent ",
+               "projection\" of ?extend_family).")
+        }
+      }
       if (is.null(latent_lost)) {
         # For these families, the response-scale functions use the projected
         # `dis` as the SD of the latent Gaussian distribution, and the
@@ -539,6 +612,7 @@ extend_family <- function(family,
       family$latent_ll_oscale <- latent_ll_oscale
       family$latent_ppd_oscale <- latent_ppd_oscale
       family$latent_epred <- latent_epred
+      family$latent_oscale_vars <- latent_oscale_vars
       family$latent_lost <- latent_lost
     }
     family$for_latent <- latent
@@ -1060,4 +1134,11 @@ fams_linkinv_mean <- function() {
            "geometric", "Gamma", "gamma", "inverse.gaussian", "Beta",
            "weibull", "exponential", "frechet", "skew_normal", "exgaussian",
            "student"))
+}
+
+# Names of the brms families with `trials()` other than binomial(). projpred
+# supports them only in the latent projection (see extend_family()):
+fams_trials_brms <- function() {
+  return(c("beta_binomial", "zero_inflated_binomial",
+           "zero_inflated_beta_binomial"))
 }
