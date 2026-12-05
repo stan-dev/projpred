@@ -268,10 +268,10 @@
 #' as a `data.frame` with one row per observation (in the order of the second
 #' dimension of `lpreds` or `ilpreds`) and one column per variable (named by
 #' [deparse1()] of the variable, for example `ntrials` or `I(n1 + n2)`) to
-#' argument
-#' `data_oscale` of `latent_ilink`, `latent_ll_oscale`, `latent_ppd_oscale`,
-#' and `latent_epred`, but only to the functions that have an argument
-#' `data_oscale` or `...`. With it, these functions can use values that
+#' argument `data_oscale` of `latent_ilink`, `latent_ll_oscale`,
+#' `latent_ppd_oscale`, and `latent_epred`, but only to the functions that
+#' have an argument `data_oscale` or `...`. With it, these functions can use
+#' values that
 #' differ between the observations, for example the numbers of trials of a
 #' beta-binomial model (the latent projection itself needs observation weights
 #' of 1, see [init_refmodel()]).

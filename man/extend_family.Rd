@@ -316,10 +316,10 @@ subsetted to the observations of the call), \code{newdata}, or element \code{dat
 as a \code{data.frame} with one row per observation (in the order of the second
 dimension of \code{lpreds} or \code{ilpreds}) and one column per variable (named by
 \code{\link[=deparse1]{deparse1()}} of the variable, for example \code{ntrials} or \code{I(n1 + n2)}) to
-argument
-\code{data_oscale} of \code{latent_ilink}, \code{latent_ll_oscale}, \code{latent_ppd_oscale},
-and \code{latent_epred}, but only to the functions that have an argument
-\code{data_oscale} or \code{...}. With it, these functions can use values that
+argument \code{data_oscale} of \code{latent_ilink}, \code{latent_ll_oscale},
+\code{latent_ppd_oscale}, and \code{latent_epred}, but only to the functions that
+have an argument \code{data_oscale} or \code{...}. With it, these functions can use
+values that
 differ between the observations, for example the numbers of trials of a
 beta-binomial model (the latent projection itself needs observation weights
 of 1, see \code{\link[=init_refmodel]{init_refmodel()}}).
