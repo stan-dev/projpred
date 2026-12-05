@@ -1016,7 +1016,8 @@ test_that(paste(
   r_t <- cre_ref_trials(latent_lost = "draws")
   # The empty submodel loses the signal of `x1`. Then the likelihood of the
   # observations with many trials is narrow, and the adaptive passes of
-  # lost_ll_integrate() get a subset of the observations:
+  # lost_ll_integrate() get only these observations (not the ones with 1
+  # trial):
   prj <- project(r_t$ref, predictor_terms = character(), ndraws = 30,
                  verbose = FALSE)
   expect_true(all(prj$lost_sd > 0.3))
@@ -1024,7 +1025,8 @@ test_that(paste(
   dat_new <- data.frame(x1 = rnorm(5), x2 = rnorm(5),
                         ntr = sample(21:30, 5, replace = TRUE))
   dat_new$y <- rbinom(5, dat_new$ntr, plogis(0.3 + 0.8 * dat_new$x1))
-  nd <- rbind(r_t$dat[c(7, 2, 15), ], dat_new)
+  dat_1 <- data.frame(x1 = c(-0.5, 0.4), x2 = c(0.2, -1), ntr = 1, y = c(0, 1))
+  nd <- rbind(r_t$dat[c(7, 2, 15), ], dat_1[1, ], dat_new, dat_1[2, ])
   lp <- proj_linpred(prj, newdata = nd[c("x1", "x2")], transform = FALSE)$pred
   pl <- proj_linpred(prj, newdata = nd, transform = TRUE)
   # The integrals over e ~ N(0, 1) with integrate():
