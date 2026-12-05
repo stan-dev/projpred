@@ -266,8 +266,9 @@
 #' subsetted to the observations of the call), `newdata`, or element `data` from
 #' [varsel()]'s argument `d_test`, whichever is applicable. It passes the values
 #' as a `data.frame` with one row per observation (in the order of the second
-#' dimension of `lpreds` or `ilpreds`) and one column per variable (named as
-#' written in the formula, for example `ntrials` or `I(n1 + n2)`) to argument
+#' dimension of `lpreds` or `ilpreds`) and one column per variable (named by
+#' [deparse1()] of the variable, for example `ntrials` or `I(n1 + n2)`) to
+#' argument
 #' `data_oscale` of `latent_ilink`, `latent_ll_oscale`, `latent_ppd_oscale`,
 #' and `latent_epred`, but only to the functions that have an argument
 #' `data_oscale` or `...`. With it, these functions can use values that
@@ -534,7 +535,7 @@ extend_family <- function(family,
           any(c("data_oscale", "...") %in% methods::formalArgs(fun))
         }, logical(1)))) {
           stop("Argument `latent_oscale_vars` needs a response-scale function ",
-               "with an argument `data_oscale` (see section \"Latent ",
+               "with an argument `data_oscale` or `...` (see section \"Latent ",
                "projection\" of ?extend_family).")
         }
       }

@@ -314,8 +314,9 @@ the data of the observations of each call: the original dataset (possibly
 subsetted to the observations of the call), \code{newdata}, or element \code{data} from
 \code{\link[=varsel]{varsel()}}'s argument \code{d_test}, whichever is applicable. It passes the values
 as a \code{data.frame} with one row per observation (in the order of the second
-dimension of \code{lpreds} or \code{ilpreds}) and one column per variable (named as
-written in the formula, for example \code{ntrials} or \code{I(n1 + n2)}) to argument
+dimension of \code{lpreds} or \code{ilpreds}) and one column per variable (named by
+\code{\link[=deparse1]{deparse1()}} of the variable, for example \code{ntrials} or \code{I(n1 + n2)}) to
+argument
 \code{data_oscale} of \code{latent_ilink}, \code{latent_ll_oscale}, \code{latent_ppd_oscale},
 and \code{latent_epred}, but only to the functions that have an argument
 \code{data_oscale} or \code{...}. With it, these functions can use values that
