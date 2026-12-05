@@ -219,16 +219,23 @@ test_that("multilevel and additive submodels use the contrasts", {
   skip_if_not_installed("mgcv")
   dat <- dat_contr(ctr_f = contr.sum(3))
   refm <- refm_contr(dat, fml = y ~ f + x + (1 | g))
-  prj_glmm <- suppressWarnings(project(
-    refm, predictor_terms = c("f", "(1 | g)"), nclusters = 1, verbose = FALSE
-  ))
-  expect_identical(names(lme4::fixef(prj_glmm$outdmin[[1]])),
-                   c("(Intercept)", "f1", "f2"))
   nd <- strip_contrasts(dat[1:5, ])
-  pred_glmm <- proj_linpred(prj_glmm, newdata = nd)$pred
-  expect_equal(unname(pred_glmm),
-               unname(proj_linpred(prj_glmm)$pred[, 1:5, drop = FALSE]),
-               tolerance = 1e-10)
+  # The fits on the fixed basis and the fits of lme4::lmer():
+  for (fixed in c(TRUE, FALSE)) {
+    withr::with_options(list(projpred.mlvl_fixed_basis = fixed), {
+      prj_glmm <- suppressWarnings(project(
+        refm, predictor_terms = c("f", "(1 | g)"), nclusters = 1,
+        verbose = FALSE
+      ))
+      pred_glmm <- proj_linpred(prj_glmm, newdata = nd)$pred
+      pred_train <- proj_linpred(prj_glmm)$pred[, 1:5, drop = FALSE]
+    })
+    fit <- prj_glmm$outdmin[[1]]
+    cf_nms <- if (fixed) names(fit$coefficients) else names(lme4::fixef(fit))
+    expect_identical(cf_nms, c("(Intercept)", "f1", "f2"), info = fixed)
+    expect_equal(unname(pred_glmm), unname(pred_train), tolerance = 1e-10,
+                 info = fixed)
+  }
 
   refm_gam <- refm_contr(dat, fml = y ~ f + s(x))
   prj_gam <- suppressWarnings(project(

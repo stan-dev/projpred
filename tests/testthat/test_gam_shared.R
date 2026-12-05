@@ -1,3 +1,7 @@
+# The tests of this file are for the fits of mgcv::gam(), not for the fits on
+# the fixed basis of divmin_smooth():
+withr::local_options(projpred.smooth_fixed_basis = FALSE)
+
 n_gs <- 120L
 idx_gs <- seq_len(n_gs)
 dat_gs <- data.frame(x1 = sin(idx_gs), x2 = cos(1.3 * idx_gs),

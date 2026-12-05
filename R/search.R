@@ -77,7 +77,9 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
       # Adjust for multilevel and/or additive terms if necessary (see PR #459
       # for an empirical derivation of the factors):
       has_mlvl <- any(grepl("\\|", search_terms))
-      has_smooth <- length(parse_additive_terms(search_terms)) > 0
+      has_smooth <- any(vapply(smooth_funs, function(fun) {
+        any(grepl(make_function_regexp(fun), search_terms))
+      }, logical(1)))
       if (has_mlvl && !has_smooth) {
         time_est_max <- time_est_max * 26.9
       } else if (!has_mlvl && has_smooth) {
@@ -264,8 +266,14 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   }
   # Custom search terms are possible, because the candidates come from
   # select_possible_terms_size() (or cands_single_label(), which gives the same
-  # result), as in search_forward():
-  des <- gauss_crossprod_design(refmodel, search_terms, regul)
+  # result), as in search_forward(). Smooth terms are ranked on a fixed basis
+  # (see smooth_search_basis()):
+  smooth_basis <- smooth_search_basis(refmodel, search_terms)
+  if (!is.null(smooth_basis)) {
+    search_terms <- smooth_basis$search_terms
+  }
+  des <- gauss_crossprod_design(refmodel, search_terms, regul,
+                                data = smooth_basis$data)
   if (is.null(des)) {
     return(NULL)
   }
@@ -477,9 +485,19 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
     }
   }
 
+  if (!is.null(smooth_basis)) {
+    # The smooth terms of the basis terms:
+    is_basis <- chosen %in% names(smooth_basis$map)
+    chosen[is_basis] <- unname(smooth_basis$map[chosen[is_basis]])
+    if (any(grepl(smooth_basis_prefix, chosen, fixed = TRUE))) {
+      return(NULL)
+    }
+  }
+
   # The submodel fits along the ranking (as stored by search_forward()), if the
-  # caller uses them. With `skip_full`, the submodel with all search terms
-  # (size `nterms_max`) is not projected:
+  # caller uses them (for smooth terms: the fits of the submodel fitter). With
+  # `skip_full`, the submodel with all search terms (size `nterms_max`) is not
+  # projected:
   outdmins <- NULL
   if (return_outdmins) {
     j_skip <- if (skip_full &&
@@ -522,7 +540,8 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   contain, for example `(1 | g)` if `(x1 | g)` is forced. If the reference
 #'   model has no intercept, the forced terms get `0`. A forced term that is
 #'   not a term of the reference model gives an error. A forced smooth term
-#'   contains the linear terms of its variables. These linear terms are
+#'   contains the linear terms of its variables (a factor smooth contains
+#'   only the linear term of its factor). These linear terms are
 #'   therefore not search terms, also if you force them. The forced smooth
 #'   term then counts as one term in the submodel size. To search the
 #'   nonlinear part of a smooth term, force the linear terms of its variables
@@ -621,20 +640,19 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
          " are not terms of the reference model. Use force_search_terms() ",
          "with argument `optional_terms` for such terms.")
   }
-  # A forced smooth term contains the linear terms of its variables (with the
-  # default bases of mgcv). These linear terms are therefore neither forced
-  # nor optional terms. As optional terms, they could not enter the search
-  # after the smooth term (see select_possible_terms_size()). The smooth terms
-  # have no `by` or `k` arguments (see parse_additive_terms()), so
-  # smooth_args() gives only variable names.
+  # A forced smooth term contains the linear terms of some of its predictors
+  # (see smooth_covered_preds(); a factor smooth contains only the main effect
+  # of its factor). These linear terms are therefore neither forced nor
+  # optional terms. As optional terms, they could not enter the search after
+  # the smooth term (see select_possible_terms_size()).
   smooth_vars <- unlist(lapply(pieces_forced, function(piece) {
     lapply(extract_terms_response(make_formula(piece))$additive_terms,
-           smooth_args)
+           smooth_covered_preds)
   }))
-  smooth_vars <- unique(gsub("`", "", smooth_vars, fixed = TRUE))
   # (smooth_args() gives names without backticks, term labels have them)
+  smooth_vars <- unique(unquote_names(smooth_vars))
   is_lin_smooth <- function(piece) {
-    lbls <- gsub("`", "", flat_term_labels(piece), fixed = TRUE)
+    lbls <- unquote_names(flat_term_labels(piece))
     length(lbls) == 1 && lbls %in% smooth_vars
   }
   forced <- Filter(Negate(is_lin_smooth), pieces_forced)

@@ -39,7 +39,8 @@ then have no term. They also remove the terms that the forced terms
 contain, for example \code{(1 | g)} if \code{(x1 | g)} is forced. If the reference
 model has no intercept, the forced terms get \code{0}. A forced term that is
 not a term of the reference model gives an error. A forced smooth term
-contains the linear terms of its variables. These linear terms are
+contains the linear terms of its variables (a factor smooth contains
+only the linear term of its factor). These linear terms are
 therefore not search terms, also if you force them. The forced smooth
 term then counts as one term in the submodel size. To search the
 nonlinear part of a smooth term, force the linear terms of its variables
