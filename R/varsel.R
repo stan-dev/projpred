@@ -95,9 +95,10 @@
 #'   variables that are search terms without a smooth term; the smooth term then
 #'   adds the nonlinear part. To search a smooth term without its linear terms,
 #'   leave these linear terms out of `search_terms`. If a linear term of custom
-#'   `search_terms` can enter the search only after its smooth term, where it
-#'   adds nothing, the forward search drops it from the elements that also
-#'   have the smooth term, with a message. Element `args_search` of the output
+#'   `search_terms` can enter the search only after a smooth term that contains
+#'   it, where it adds nothing, the forward search drops it from the elements
+#'   that also have this smooth term, with a message. (A factor smooth contains
+#'   only the linear term of its factor.) Element `args_search` of the output
 #'   then holds the changed `search_terms`.
 #' @param search_screen Only relevant for forward search. `NULL` (default) for
 #'   the plain forward search, or a single positive integer m for a screened
