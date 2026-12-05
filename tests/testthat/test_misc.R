@@ -184,13 +184,38 @@ test_that(paste(
                "at least one forced predictor term")
   expect_error(expand_forced_search_terms(force_search_terms("0"), trms),
                "at least one forced predictor term")
-  dat_s <- data.frame(y = rnorm(20), x1 = rnorm(20), x2 = rnorm(20))
-  expect_error(
+  # a forced smooth term: the linear terms of its variables are neither forced
+  # nor optional terms
+  dat_s <- data.frame(y = rnorm(20), x1 = rnorm(20), x2 = rnorm(20),
+                      x3 = rnorm(20))
+  trms_s <- split_formula(y ~ s(x1) + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(x1)"), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", "s(x1)")), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
     expand_forced_search_terms(
-      force_search_terms("s(x1)"),
-      split_formula(y ~ s(x1) + x2, data = dat_s)
+      force_search_terms("t2(x1, x2)"),
+      split_formula(y ~ t2(x1, x2) + x3, data = dat_s)
     ),
-    "does not support forced smooth terms \\(s\\(x1\\)\\)"
+    force_search_terms("t2(x1, x2)", "x3")
+  )
+  # a non-syntactic variable name (default search terms written by hand, in the
+  # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
+  # split_formula() fails for such a smooth term)
+  trms_nm <- c("1", "s(`my x`)", "x2", "`my x`")
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(`my x`)"), trms_nm),
+    force_search_terms("s(`my x`)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("`my x`", "s(`my x`)")),
+                               trms_nm),
+    force_search_terms("s(`my x`)", "x2")
   )
   # a forced linear term of the variable of a smooth term: the smooth term is
   # an optional term
@@ -202,8 +227,8 @@ test_that(paste(
 })
 
 test_that(paste(
-  "force_search_terms() without `optional_terms`: the smooth term of a forced",
-  "linear term enters the search after it"
+  "force_search_terms() without `optional_terms` gives a full search with",
+  "a forced linear term or a forced smooth term"
 ), {
   withr::local_options(projpred.warn_proj_drawwise = FALSE,
                        projpred.check_convergence = FALSE,
@@ -232,6 +257,15 @@ test_that(paste(
   expect_identical(rk[1], "x1")
   expect_setequal(rk[-1], c("s(x1)", "x2"))
   expect_true(ranking_is_full(rk, vs$nterms_all))
+  # a forced smooth term: the search reaches the submodel with all terms
+  vs_s <- suppressWarnings(varsel(
+    refm, search_terms = force_search_terms("s(x1)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_s <- ranking(vs_s)$fulldata
+  expect_identical(rk_s, c("s(x1)", "x2"))
+  expect_identical(vs_s$nterms_all, 2L)
+  expect_true(ranking_is_full(rk_s, vs_s$nterms_all))
 })
 
 # rstanarm: special formulas ----------------------------------------------

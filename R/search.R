@@ -522,8 +522,12 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   contain, for example `(1 | g)` if `(x1 | g)` is forced. If the reference
 #'   model has no intercept, the forced terms get `0`. A forced term that is
 #'   not a term of the reference model gives an error. A forced smooth term
-#'   also gives an error; force the linear terms of its variables instead. The
-#'   smooth term can then enter the search after them.
+#'   contains the linear terms of its variables. These linear terms are
+#'   therefore not search terms, also if you force them. The forced smooth
+#'   term then counts as one term in the submodel size. To search the
+#'   nonlinear part of a smooth term, force the linear terms of its variables
+#'   instead. The smooth term then enters the search after them, as in the
+#'   default search.
 #'
 #' @return A character vector that may be used as input for argument
 #'   `search_terms` of [varsel()] or [cv_varsel()]. If `optional_terms` is
@@ -617,20 +621,23 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
          " are not terms of the reference model. Use force_search_terms() ",
          "with argument `optional_terms` for such terms.")
   }
-  # A smooth term can enter the search only after the linear terms of its
-  # variables (see select_possible_terms_size()), and a forced block with a
-  # smooth term and these linear terms gives wrong submodel sizes in the next
-  # search steps:
-  is_smooth <- vapply(pieces_forced, function(piece) {
-    length(extract_terms_response(make_formula(piece))$additive_terms) > 0
-  }, logical(1))
-  if (any(is_smooth)) {
-    stop("force_search_terms() without `optional_terms` does not support ",
-         "forced smooth terms (", paste(pieces_forced[is_smooth],
-                                        collapse = ", "), "). Force the ",
-         "linear terms of their variables instead.")
+  # A forced smooth term contains the linear terms of its variables (with the
+  # default bases of mgcv). These linear terms are therefore neither forced
+  # nor optional terms. As optional terms, they could not enter the search
+  # after the smooth term (see select_possible_terms_size()). The smooth terms
+  # have no `by` or `k` arguments (see parse_additive_terms()), so
+  # smooth_args() gives only variable names.
+  smooth_vars <- unlist(lapply(pieces_forced, function(piece) {
+    lapply(extract_terms_response(make_formula(piece))$additive_terms,
+           smooth_args)
+  }))
+  smooth_vars <- unique(gsub("`", "", smooth_vars, fixed = TRUE))
+  # (smooth_args() gives names without backticks, term labels have them)
+  is_lin_smooth <- function(piece) {
+    lbls <- gsub("`", "", flat_term_labels(piece), fixed = TRUE)
+    length(lbls) == 1 && lbls %in% smooth_vars
   }
-  forced <- pieces_forced
+  forced <- Filter(Negate(is_lin_smooth), pieces_forced)
   # a piece is optional if it changes the submodel of the forced terms (for
   # example, "(1 | g)" does not change it if "(x1 | g)" is forced); the pieces
   # without a term label ("0") are in the forced terms
@@ -638,7 +645,7 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
   lbls_forced <- flat_term_labels(trms_forced)
   optional <- unlist(lapply(terms_opt, function(trm) {
     pieces <- Filter(function(piece) {
-      length(flat_term_labels(piece)) &&
+      length(flat_term_labels(piece)) && !is_lin_smooth(piece) &&
         !setequal(flat_term_labels(c(trms_forced, piece)), lbls_forced)
     }, unique(split_plus(trm)))
     if (!length(pieces)) {
