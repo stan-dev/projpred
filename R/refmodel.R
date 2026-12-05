@@ -167,13 +167,49 @@
 #' correlations (here `(x | g)`), and [init_refmodel()] gives a warning (no
 #' warning if all these terms have the same \pkg{brms} correlation ID).
 #'
-#' For additive models (still an experimental feature), only [mgcv::s()] and
-#' [mgcv::t2()] are currently supported as smooth terms. Furthermore, these need
-#' to be called without any arguments apart from the predictor names (symbols).
-#' For example, for smoothing the effect of a predictor `x`, only `s(x)` or
-#' `t2(x)` are allowed. As another example, for smoothing the joint effect of
-#' two predictors `x` and `z`, only `s(x, z)` or `t2(x, z)` are allowed (and
-#' analogously for higher-order joint effects, e.g., of three predictors). Note
+#' For additive models, only [mgcv::s()] and [mgcv::t2()] are currently
+#' supported as smooth terms, written without a
+#' namespace (`s(x)`, not `mgcv::s(x)`). Apart from the
+#' predictors, these can have only the arguments `k` (the basis dimension) and
+#' `bs` (the basis type; one of `"tp"`, `"cr"`, and `"ps"`). The value of `k`
+#' needs to be a whole number and the value of `bs` a string (not a variable or
+#' another expression). In [mgcv::t2()], they can also be given with `c()`, with
+#' one value per predictor. In [mgcv::s()], the bases `"cr"` and `"ps"` need a
+#' single predictor. For example, for smoothing the effect of a predictor
+#' `x`, `s(x)`, `s(x, k = 5)`, `s(x, bs = "cr")`, and `t2(x)` are allowed. For
+#' smoothing the joint effect of two predictors `x` and `z`, `s(x, z)`,
+#' `t2(x, z)`, and `t2(x, z, k = c(4, 6))` are allowed (and analogously for
+#' higher-order joint effects, e.g., of three predictors). A value of `k` below
+#' the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
+#' error, and so do two smooth terms of the same predictors that differ only in
+#' `k` or `bs`. A smooth term can also have the argument `by` with the name of
+#' an unordered factor with at least two levels, for example `s(x, by = id)`
+#' (one smooth for each level of `id`). The search adds such a term together
+#' with the main effect of the factor (here `id + s(x, by = id)`), and the main
+#' effect is also a search term of its own. A smooth term with `by` and a
+#' smooth term of the same predictors without `by` (for example `s(x)` and
+#' `s(x, by = id)`) are not allowed in one formula. A character `by` variable
+#' becomes a factor. Numeric and ordered-factor `by` variables are not
+#' supported. A `by` variable must not be a grouping factor of a group-level
+#' term (for example `s(x, by = g) + (1 | g)`), also not in argument
+#' `search_terms` of [varsel()] and [cv_varsel()], because a level that the fit
+#' does not know has no prediction; use a factor smooth `s(x, g, bs = "fs")`
+#' instead. In
+#' [mgcv::s()], `bs = "fs"` gives a factor smooth (a smooth
+#' with penalized effects for each level of a factor, as a group-level term),
+#' for example `s(x, id, bs = "fs")`. The factor must be the last predictor
+#' and an unordered factor (a character variable becomes a factor), and
+#' argument `by` is not allowed with it. The search adds a factor smooth after
+#' the linear terms of its other predictors, without the main effect of the
+#' factor. For a level of the factor that the submodel fit does not know (for
+#' example in new data or in a LOO CV fold), the factor smooth contributes 0
+#' (the prediction for an average level). The factor must not be a `by`
+#' variable or a variable of a population-level term other than its main
+#' effect. A group-level term of the same factor (for example `(1 | id)`)
+#' overlaps the penalized level effects of the factor smooth. With
+#' `s(x, g, bs = "fs") + (1 | g)`, the factor smooth takes the intercepts of
+#' the levels, so the projected SD of `(1 | g)` can be 0, and new levels of `g`
+#' then get no variation between the groups. Note
 #' that all smooth terms need to be included in `formula` (there is no `random`
 #' argument as in [rstanarm::stan_gamm4()], for example).
 #'
@@ -289,7 +325,11 @@
 #'     numeric vector) or `NULL` (for using a vector of ones as weights). In
 #'     LOO CV with `validate_search = TRUE`, the left-out observation gets
 #'     weight 0. `div_minimizer` must then give the fit without this
-#'     observation.
+#'     observation. The default `div_minimizer` gives this fit without the
+#'     response of this observation. For Gaussian additive submodels without
+#'     group-level terms, its fixed basis of the smooth terms uses the predictor
+#'     values of this observation (see option `projpred.smooth_fixed_basis` in
+#'     [internal-global-options]).
 #'     + `projpred_var` accepts an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj}
 #'     matrix of predictive variances (necessary for \pkg{projpred}'s internal
 #'     GLM fitter) in case of the traditional or the latent projection and an
@@ -1355,13 +1395,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- update(formula, paste(response_name[1], "~ ."))
   add_trms <- fml_extractions$additive_terms
   grp_trms <- fml_extractions$group_terms
+  data <- check_smooth_by_data(
+    add_trms, data, pop_terms = c(fml_extractions$individual_terms,
+                                  fml_extractions$interaction_terms),
+    grp_terms = grp_trms
+  )
   if (length(add_trms) > 0) {
     if (family$for_augdat) {
       stop("Currently, the augmented-data projection may not be combined with ",
            "additive models.")
-    } else if (getOption("projpred.warn_additive_experimental", TRUE) &&
-               !called_from_cvrefbuilder) {
-      warning("Support for additive models is still experimental.")
     }
   }
   # Terms of one grouping factor with the same brms ID are one correlated block
@@ -1744,11 +1786,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   model_data <- extract_model_data(object, newdata = NULL, extract_y = TRUE)
   weights <- model_data$weights
   offset <- model_data$offset
+  # The linear predictors with offsets of the latent projection (kept for
+  # `eta` below, which is the same matrix if there are no offsets):
+  eta_lat_offs <- NULL
   if (family$for_latent) {
-    y <- rowMeans(ref_predfun(
+    eta_lat_offs <- ref_predfun(
       object, excl_offs = FALSE,
       mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
-    ))
+    )
+    y <- rowMeans(eta_lat_offs)
     y_oscale <- model_data$y
     if (is.null(family$cats) &&
         (is.factor(y_oscale) || is.character(y_oscale) ||
@@ -1888,9 +1934,19 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   # augmented-rows matrix containing the probabilities for each of the response
   # categories (at each observation and each posterior draw).
   if (proper_model) {
-    eta <- ref_predfun(
-      object, mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
-    )
+    if (!is.null(eta_lat_offs) && all(offset == 0) &&
+        !getOption("projpred.mlvl_proj_ref_new", FALSE)) {
+      # Without offsets, the linear predictors without offsets are those with
+      # offsets, so do not call ref_predfun() again. (With global option
+      # `projpred.mlvl_proj_ref_new`, each call draws new group-level
+      # effects, so the calls differ.)
+      eta <- eta_lat_offs
+    } else {
+      eta <- ref_predfun(
+        object, mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
+      )
+    }
+    rm(eta_lat_offs)
     mu <- family$linkinv(eta)
   } else {
     if (family$family != "binomial") {
@@ -1994,6 +2050,13 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     class(refmodel) <- "refmodel"
   } else {
     class(refmodel) <- c("datafit", "refmodel")
+  }
+  if (family$for_latent) {
+    # The value of global option `projpred.mlvl_proj_ref_new` for `mu_offs`.
+    # loo_varsel() reuses `mu_offs` only if this value is `FALSE`: with
+    # `TRUE`, each ref_predfun() call draws new group-level effects.
+    attr(refmodel, "projpred_mlvl_proj_ref_new") <-
+      getOption("projpred.mlvl_proj_ref_new", FALSE)
   }
 
   return(refmodel)

@@ -288,6 +288,20 @@ mo_formula_env <- function(formula) {
   return(formula)
 }
 
+# The reverse of mo_formula_env() for formulas that projpred returns to the
+# user: if the environment of `formula` holds only projpred's mo(), give
+# `formula` the parent of that environment. The global environment stays (its
+# parent is a package on the search path).
+mo_formula_env_drop <- function(formula) {
+  env <- environment(formula)
+  if (is.environment(env) && !identical(env, globalenv()) &&
+      identical(ls(env, all.names = TRUE), "mo") &&
+      identical(get("mo", envir = env, inherits = FALSE), mo)) {
+    environment(formula) <- parent.env(env)
+  }
+  return(formula)
+}
+
 # The mo() calls in the expression `expr` (as a list, from left to right).
 mo_calls <- function(expr) {
   # A loop with a stack of calls, as in has_mo_call(). The arguments go on

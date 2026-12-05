@@ -126,6 +126,12 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
     if (offs_fit) {
       args_divmin$offset <- refmodel$offset
     }
+    # The weights of the projected draws (for clustered draws, the cluster
+    # weights) for the criteria that the fits on a fixed basis sum over the
+    # draws (see draw_wts()):
+    if (uses_divmin(refmodel) && !refmodel$family$for_augdat) {
+      args_divmin$projpred_wdraws <- p_ref$wdraws_prj
+    }
     if (mo_cons) {
       if (refmodel$family$for_augdat || !uses_divmin(refmodel)) {
         stop_mo_unsupported(paste(

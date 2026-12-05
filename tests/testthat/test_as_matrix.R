@@ -1,7 +1,10 @@
 test_that("as.matrix.projection() works", {
   skip_if_not(run_prj)
   for (tstsetup in kept_tst("prj", names(args_prj))) {
-    is_gamm4 <- inherits(get_prj(tstsetup)$outdmin[[1]], "gamm4")
+    # GAMM submodel fits: gamm4 fits or the fits on the fixed basis (see
+    # divmin_gamm_fixed()):
+    is_gamm4 <- inherits(get_prj(tstsetup)$outdmin[[1]], "gamm4") ||
+      inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")
     if (args_prj[[tstsetup]]$mod_nm == "gam" ||
         (args_prj[[tstsetup]]$mod_nm == "gamm" &&
          (is_gamm4 || inherits(get_prj(tstsetup)$outdmin[[1]], "gam")))) {
@@ -24,12 +27,17 @@ test_that("as.matrix.projection() works", {
         par_nms <- colnames(as.matrix(fit_ref))
         sm_rgx <- "^(s\\(|smooth_sd\\[)"
         # The SD of the null space (the last penalty of an s() term in
-        # mgcv::jagam()) has no projected value:
+        # mgcv::jagam()) has no projected value for the fits of mgcv::gam()
+        # (the fits on the fixed basis give the SDs of all blocks):
         sp_nms <- names(fit_ref$jam$sp)
         sp_ends <- cumsum(vapply(fit_ref$jam$smooth, function(sm) {
           length(sm$rank)
         }, integer(1)))
         null_sd_nms <- paste0("smooth_sd[", sp_nms[sp_ends], "]")
+        if (inherits(get_prj(tstsetup)$outdmin[[1]], "subfit_smooth") ||
+            inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")) {
+          null_sd_nms <- character()
+        }
       }
       sm_nms <- grep(sm_rgx, colnames(m), value = TRUE)
       # The reference models of the GAM setups have one smooth term:
@@ -285,7 +293,9 @@ test_that("as.matrix.projection() works", {
         if (inherits(fit_j, "clmm")) {
           vc_j <- ordinal::VarCorr(fit_j)$z.1
         } else {
-          vc_j <- lme4::VarCorr(fit_j)$z.1
+          # (The covariance matrices of the fits at one theta for all draws,
+          # see projpred_varcorr().)
+          vc_j <- projpred_varcorr(fit_j)$z.1
         }
         sds_j <- attr(vc_j, "stddev")
         if (length(sds_j) == 1) {
