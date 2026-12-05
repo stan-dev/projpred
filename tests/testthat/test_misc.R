@@ -217,6 +217,26 @@ test_that(paste(
     expand_forced_search_terms(force_search_terms(c("x1", fs)), trms_fs),
     force_search_terms(c("x1", fs), "x2")
   )
+  # the factor of a factor smooth is not a search term, but a forced factor
+  # smooth contains it
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("g", fs)), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_error(
+    expand_forced_search_terms(force_search_terms("g"), trms_fs),
+    "g are not terms of the reference model"
+  )
+  # a smooth term with a `by` factor: the `by` factor is forced with it
+  bys <- "s(x1, by = g)"
+  trms_by <- split_formula(y ~ s(x1, by = g) + x2, data = dat_s)
+  for (frc in list(bys, c("g", bys), c("x1", bys))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_by),
+      force_search_terms(c("g", bys), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
   # a non-syntactic variable name (default search terms written by hand, in the
   # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
   # split_formula() fails for such a smooth term)
