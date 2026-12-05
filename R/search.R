@@ -545,7 +545,7 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   therefore not search terms, also if you force them. The forced smooth
 #'   term then counts as one term in the submodel size. A forced smooth term
 #'   with a `by` factor also forces the `by` factor, as in the default search
-#'   terms. To search the nonlinear part of a smooth term, force the linear
+#'   terms (the `by` factor counts as a second term). To search the nonlinear part of a smooth term, force the linear
 #'   terms of its variables (and its `by` factor) instead. The smooth term
 #'   then enters the search after them, as in the default search.
 #'
@@ -660,7 +660,8 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
   }
   # The smooth terms of a `by` factor are centered for each level, so the
   # `by` factor is forced with them (as in the default search terms, see
-  # split_additive_term()).
+  # split_additive_term()). A `by` factor is never the factor of a factor
+  # smooth (see check_smooth_by_data()), so is_lin_smooth() does not apply.
   by_vars <- unique(unlist(lapply(smooths_forced, smooth_by)))
   forced <- Filter(Negate(is_lin_smooth), pieces_forced)
   by_new <- by_vars[!unquote_names(by_vars) %in% unquote_names(forced)]

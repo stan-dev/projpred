@@ -44,7 +44,7 @@ only the linear term of its factor). These linear terms are
 therefore not search terms, also if you force them. The forced smooth
 term then counts as one term in the submodel size. A forced smooth term
 with a \code{by} factor also forces the \code{by} factor, as in the default search
-terms. To search the nonlinear part of a smooth term, force the linear
+terms (the \code{by} factor counts as a second term). To search the nonlinear part of a smooth term, force the linear
 terms of its variables (and its \code{by} factor) instead. The smooth term
 then enters the search after them, as in the default search.
 }

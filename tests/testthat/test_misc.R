@@ -237,6 +237,29 @@ test_that(paste(
       info = paste(frc, collapse = ", ")
     )
   }
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c(bys, "g")), trms_by),
+    force_search_terms(c(bys, "g"), "x2")
+  )
+  # two smooth terms with the same `by` factor
+  expect_identical(
+    expand_forced_search_terms(
+      force_search_terms(c(bys, "s(x2, by = g)")),
+      split_formula(y ~ s(x1, by = g) + s(x2, by = g), data = dat_s)
+    ),
+    "g + s(x1, by = g) + s(x2, by = g)"
+  )
+  # a non-syntactic name of the `by` factor (default search terms written by
+  # hand, see below)
+  trms_nm_by <- c("1", "`my g`", "`my g` + s(x1, by = `my g`)", "x2", "x1")
+  for (frc in list("s(x1, by = `my g`)",
+                   c("`my g`", "s(x1, by = `my g`)"))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_nm_by),
+      force_search_terms(c("`my g`", "s(x1, by = `my g`)"), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
   # a non-syntactic variable name (default search terms written by hand, in the
   # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
   # split_formula() fails for such a smooth term)
@@ -299,6 +322,25 @@ test_that(paste(
   expect_identical(rk_s, c("s(x1)", "x2"))
   expect_identical(vs_s$nterms_all, 2L)
   expect_true(ranking_is_full(rk_s, vs_s$nterms_all))
+  # a forced smooth term with a `by` factor: the `by` factor is forced with it
+  dat$g <- gl(3, n / 3)
+  refm_by <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ s(x1, by = g) + x2,
+    family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  vs_by <- suppressWarnings(varsel(
+    refm_by, search_terms = force_search_terms("s(x1, by = g)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_by <- ranking(vs_by)$fulldata
+  expect_identical(rk_by, c("g + s(x1, by = g)", "x2"))
+  expect_identical(vs_by$nterms_all, 3L)
+  expect_true(ranking_is_full(rk_by, vs_by$nterms_all))
 })
 
 # rstanarm: special formulas ----------------------------------------------
