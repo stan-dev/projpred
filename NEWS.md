@@ -14,6 +14,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 ## Minor changes
 
 * For submodels with smooth terms, `as.matrix()` and `as_draws_matrix()` give the smooth terms in the basis and with the parameter names of a **brms** or `rstanarm::stan_gamm4()` reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: #131, #151, #152, #676)
+* `force_search_terms()` without `optional_terms` uses all other terms of the reference model as optional terms, for example `cv_varsel(fit, search_terms = force_search_terms("trt"))`. (GitHub: #346)
 * New `formula()` method for `projection` objects. It gives the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. (GitHub: #678)
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)
 * Tests: The test setup stops on an unexpected error, also when the error is known for another model type. A skipped test lists each dropped test setup. (GitHub: #565, #683)

@@ -511,10 +511,26 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   selected first.
 #' @param optional_terms A character vector of predictor terms that should be
 #'   subject to the variable selection after the inclusion of the "forced"
-#'   terms.
+#'   terms. If `NULL` (the default), [varsel()] and [cv_varsel()] take the
+#'   optional terms from their default `search_terms` (all terms of the
+#'   reference model). See section "Details".
+#'
+#' @details With `optional_terms = NULL`, [varsel()] and [cv_varsel()] make
+#'   the search terms from the elements of the default `search_terms`. They
+#'   remove the forced terms from each element and drop the elements that
+#'   then have no term. They also remove the terms that the forced terms
+#'   contain, for example `(1 | g)` if `(x1 | g)` is forced. If the reference
+#'   model has no intercept, the forced terms get `0`. A forced term that is
+#'   not a term of the reference model gives an error. A forced smooth term
+#'   also gives an error; force the linear terms of its variables instead. The
+#'   smooth term can then enter the search after them.
 #'
 #' @return A character vector that may be used as input for argument
-#'   `search_terms` of [varsel()] or [cv_varsel()].
+#'   `search_terms` of [varsel()] or [cv_varsel()]. If `optional_terms` is
+#'   `NULL`, the function returns `forced_terms` with class
+#'   `forced_search_terms`. Only [varsel()] and [cv_varsel()] make the search
+#'   terms from this object. Do not combine this object with other search
+#'   terms (for example with [c()]).
 #'
 #' @seealso [varsel()], [cv_varsel()]
 #'
@@ -544,12 +560,100 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #' # Now see, for example, `?print.vsel`, `?plot.vsel`, `?suggest_size.vsel`,
 #' # and `?ranking` for possible post-processing functions.
 #'
+#' # The same search terms without a list of the optional terms (varsel()
+#' # takes them from the reference model):
+#' search_terms_forced_dflt <- force_search_terms(paste0("X", 1:2))
+#'
 #' @export
-force_search_terms <- function(forced_terms, optional_terms) {
+force_search_terms <- function(forced_terms, optional_terms = NULL) {
   stopifnot(length(forced_terms) > 0)
+  if (is.null(optional_terms)) {
+    stopifnot(is.character(forced_terms))
+    return(structure(forced_terms, class = "forced_search_terms"))
+  }
   stopifnot(length(optional_terms) > 0)
   forced_terms <- paste(forced_terms, collapse = " + ")
   return(c(forced_terms, paste0(forced_terms, " + ", optional_terms)))
+}
+
+#' @export
+c.forced_search_terms <- function(...) {
+  stop("Give all forced terms in one call of force_search_terms().")
+}
+
+#' @export
+print.forced_search_terms <- function(x, ...) {
+  cat("Forced search terms (the optional terms come from the reference ",
+      "model):\n", sep = "")
+  print(unclass(x), ...)
+  return(invisible(x))
+}
+
+# The search terms of force_search_terms() with the forced terms `forced` (a
+# `forced_search_terms` object) and the default search terms `terms_dflt` (see
+# split_formula()). See section "Details" of force_search_terms().
+expand_forced_search_terms <- function(forced, terms_dflt) {
+  # the pieces of the forced terms (single terms); "1" and "0" are dropped
+  # (the reference model decides about the intercept, see below)
+  pieces_forced <- setdiff(unique(split_plus(unclass(forced))), c("1", "0"))
+  lbls_pieces <- lapply(pieces_forced, flat_term_labels)
+  no_lbl <- !lengths(lbls_pieces)
+  if (any(no_lbl)) {
+    stop("The forced term(s) ", paste(pieces_forced[no_lbl], collapse = ", "),
+         " are not predictor terms.")
+  }
+  if (!any(lengths(lbls_pieces) > 0)) {
+    stop("Give at least one forced predictor term.")
+  }
+  # all term labels of the default search terms (label by label: the labels
+  # of several group terms together are merged), which the forced terms must
+  # be in
+  terms_opt <- setdiff(terms_dflt, "1")
+  lbls_dflt <- unique(unlist(lapply(unique(split_plus(terms_opt)),
+                                    flat_term_labels)))
+  miss <- vapply(lbls_pieces, function(l) !all(l %in% lbls_dflt), logical(1))
+  if (any(miss)) {
+    stop("The forced term(s) ", paste(pieces_forced[miss], collapse = ", "),
+         " are not terms of the reference model. Use force_search_terms() ",
+         "with argument `optional_terms` for such terms.")
+  }
+  # A smooth term can enter the search only after the linear terms of its
+  # variables (see select_possible_terms_size()), and a forced block with a
+  # smooth term and these linear terms gives wrong submodel sizes in the next
+  # search steps:
+  is_smooth <- vapply(pieces_forced, function(piece) {
+    length(extract_terms_response(make_formula(piece))$additive_terms) > 0
+  }, logical(1))
+  if (any(is_smooth)) {
+    stop("force_search_terms() without `optional_terms` does not support ",
+         "forced smooth terms (", paste(pieces_forced[is_smooth],
+                                        collapse = ", "), "). Force the ",
+         "linear terms of their variables instead.")
+  }
+  forced <- pieces_forced
+  # a piece is optional if it changes the submodel of the forced terms (for
+  # example, "(1 | g)" does not change it if "(x1 | g)" is forced); the pieces
+  # without a term label ("0") are in the forced terms
+  trms_forced <- setdiff(forced, "0")
+  lbls_forced <- flat_term_labels(trms_forced)
+  optional <- unlist(lapply(terms_opt, function(trm) {
+    pieces <- Filter(function(piece) {
+      length(flat_term_labels(piece)) &&
+        !setequal(flat_term_labels(c(trms_forced, piece)), lbls_forced)
+    }, unique(split_plus(trm)))
+    if (!length(pieces)) {
+      return(NULL)
+    }
+    paste(pieces, collapse = " + ")
+  }))
+  optional <- unique(optional)
+  if (!"1" %in% terms_dflt) {
+    forced <- union(forced, "0")
+  }
+  if (!length(optional)) {
+    return(paste(forced, collapse = " + "))
+  }
+  return(force_search_terms(forced, optional))
 }
 
 search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
