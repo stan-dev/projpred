@@ -90,6 +90,63 @@ by projpred's internal default `div_minimizer` functions, see
     [`lme4::glmer()`](https://rdrr.io/pkg/lme4/man/glmer.html) (the
     returned object inherits from class `glmerMod`) for all other
     families. Exception: for the
+    [`gaussian()`](https://rdrr.io/r/stats/family.html) family with the
+    identity link (also in the latent projection), if all group-level
+    terms are random intercepts `(1 | <group>)`, projpred fits all
+    projected draws at once by penalized least squares (the returned
+    objects inherit from class `projpred_mlvl`). One penalty for each
+    grouping variable serves all draws; it minimizes the restricted
+    maximum likelihood (REML) criterion summed over the draws. With one
+    draw and without the ridge of argument `regul`, the fit is that of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html). The
+    group-level standard deviation of a draw (for new group levels and
+    for
+    [`as.matrix.projection()`](https://mc-stan.org/projpred/dev/reference/as.matrix.projection.md))
+    is the root mean square of its group-level effects plus their mean
+    conditional variance. projpred uses the fits described next (at one
+    relative covariance factor, or draw-wise fits of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html)) instead if
+    the submodel has `mo()` terms, offsets or no intercept, a grouping
+    that is not a variable name (for example `(1 | a:b)`), missing
+    values, a rank-deficient model matrix, more than 500 group levels in
+    total, a grouping variable with a level for each observation or no
+    degrees of freedom for the residual variance, if `...` contains
+    arguments of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html), if `regul`
+    is below `1e-6`, or if global option `projpred.mlvl_fixed_basis` is
+    `FALSE` (or global option `projpred.PQL` is `TRUE` or global option
+    `projpred.gaussian_not_as_generalized` is `FALSE`). For the other
+    submodels of the [`gaussian()`](https://rdrr.io/r/stats/family.html)
+    family with the identity link (also in the latent projection), for
+    example with group-level slopes `(x | <group>)` (correlated or not),
+    projpred finds one relative covariance factor (parameter `theta` of
+    lme4) for all projected draws: it minimizes the REML criterion of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html) summed over
+    the draws. Each draw gets the fit of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html) at this
+    factor (the returned objects inherit from class `lmerMod`). The
+    covariance matrix of the group-level effects of a term in a draw
+    (for new group levels and for
+    [`as.matrix.projection()`](https://mc-stan.org/projpred/dev/reference/as.matrix.projection.md))
+    is the mean of the outer products of the effects of the group levels
+    plus their mean conditional covariance matrix, as the SD of the fits
+    above. (The covariance matrix of
+    [`lme4::VarCorr()`](https://rdrr.io/pkg/nlme/man/VarCorr.html) has
+    no stable value if the submodel nearly reproduces the projected
+    draws.) projpred fits each draw with
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html) instead if
+    the submodel has offsets, missing values, more than 3000 group-level
+    coefficients or the monotonic projection of `mo()` terms, if `...`
+    contains arguments of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html), if lme4
+    stops for the design of the submodel (for example for a grouping
+    variable with a level for each observation), if the shared fit
+    fails, or if global option `projpred.mlvl_fixed_basis` is `FALSE`
+    (or global option `projpred.PQL` is `TRUE` or global option
+    `projpred.gaussian_not_as_generalized` is `FALSE`). The sums over
+    the projected draws (here, in the fits on a fixed basis above and in
+    the fits of additive submodels below) weight each draw by its weight
+    (for clustered draws, the cluster weight). Exception also for the
     [`binomial()`](https://rdrr.io/r/stats/family.html) family with the
     logit link and the
     [`poisson()`](https://rdrr.io/r/stats/family.html) family with the
@@ -176,7 +233,19 @@ by projpred's internal default `div_minimizer` functions, see
     family, projpred only supports `catCov = "free"` (see
     [`mclogit::mblogit()`](https://melff.github.io/mclogit/reference/mblogit.html)).
 
-- Submodel without multilevel but additive terms:
+- Submodel without multilevel but additive terms, with the
+  [`gaussian()`](https://rdrr.io/r/stats/family.html) family and the
+  identity link (also in the latent projection), without `mo()` terms,
+  offsets or arguments for
+  [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html) in `...`:
+  projpred's own penalized least-squares fit on a fixed basis (see
+  global option `projpred.smooth_fixed_basis` in section "Global
+  options"), for all projected draws at once (class `subfit_smooth`;
+  argument `regul` as for the GLM submodels). A `regul` below `1e-6` or
+  a missing value in the projected responses gives fits of
+  [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html) instead.
+
+- Other submodels without multilevel but additive terms:
   [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html) (the returned
   object inherits from class `gam`). projpred uses the default `method`
   of [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html). For the
@@ -194,7 +263,44 @@ by projpred's internal default `div_minimizer` functions, see
   [`poisson()`](https://rdrr.io/r/stats/family.html) family, projpred
   passes the same family as to
   [`lme4::glmer()`](https://rdrr.io/pkg/lme4/man/glmer.html) (see
-  above).
+  above). Exception: for the
+  [`gaussian()`](https://rdrr.io/r/stats/family.html) family with the
+  identity link (also in the latent projection), if all group-level
+  terms are random intercepts `(1 | <group>)` and each smooth term has
+  one penalty matrix (for example `s()` with one penalty matrix, not
+  `t2()`), projpred fits all projected draws at once by penalized least
+  squares on the smooth bases of
+  [`mgcv::smoothCon()`](https://rdrr.io/pkg/mgcv/man/smoothCon.html)
+  (for the data of the fit, without the observations with weight 0) and
+  the indicators of the group levels (the returned objects inherit from
+  class `projpred_gamm_fixed`). One penalty for each smooth term and
+  each grouping variable serves all draws; it minimizes the REML
+  criterion summed over the draws. With one draw and without the ridge
+  of argument `regul`, the fit is the REML fit of
+  [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html). For the
+  other submodels of this family and link (for example with group-level
+  slopes, `t2()` terms, no intercept or more than 500 group levels in
+  total, or if `regul` is below `1e-6` or the optimization of the
+  penalties fails), projpred finds one relative covariance factor for
+  all draws, as for the submodels without additive terms above, and each
+  draw gets the fit of
+  [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) at this
+  factor (the returned objects inherit from class `gamm4`; the
+  covariance matrices of the group-level effects are those above).
+  projpred fits each draw with
+  [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) instead
+  if the submodel has `mo()` terms, offsets, missing values, a
+  rank-deficient unpenalized part (the parametric terms and the null
+  spaces of the smooth terms) or more than 3000 group-level coefficients
+  (including the random columns of the smooth terms), if `...` contains
+  arguments of
+  [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) or
+  [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html), if gamm4 or
+  lme4 stops for the design of the submodel, if the shared fit fails, or
+  if global option `projpred.mlvl_fixed_basis` or
+  `projpred.smooth_fixed_basis` is `FALSE` (or global option
+  `projpred.PQL` is `TRUE` or global option
+  `projpred.gaussian_not_as_generalized` is `FALSE`).
 
 - Offsets: the submodels are fitted with the offsets of the reference
   model to its predicted means with offsets (for the augmented-data

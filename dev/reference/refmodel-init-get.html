@@ -358,8 +358,8 @@ supported. If a grouping factor has more than one group term, such as
 <code>(1 | g) + (0 + x | g)</code>, the submodels merge these terms into one term with
 correlations (here <code>(x | g)</code>), and <code>init_refmodel()</code> gives a warning (no
 warning if all these terms have the same <span class="pkg">brms</span> correlation ID).</p>
-<p>For additive models (still an experimental feature), only <code><a href="https://rdrr.io/pkg/mgcv/man/s.html" class="external-link">mgcv::s()</a></code> and
-<code><a href="https://rdrr.io/pkg/mgcv/man/t2.html" class="external-link">mgcv::t2()</a></code> are currently supported as smooth terms. Furthermore, these need
+<p>For additive models, only <code><a href="https://rdrr.io/pkg/mgcv/man/s.html" class="external-link">mgcv::s()</a></code> and <code><a href="https://rdrr.io/pkg/mgcv/man/t2.html" class="external-link">mgcv::t2()</a></code> are currently
+supported as smooth terms. Furthermore, these need
 to be called without any arguments apart from the predictor names (symbols).
 For example, for smoothing the effect of a predictor <code>x</code>, only <code>s(x)</code> or
 <code>t2(x)</code> are allowed. As another example, for smoothing the joint effect of
@@ -474,7 +474,11 @@ In case of the augmented-data projection, this dataset has
 numeric vector) or <code>NULL</code> (for using a vector of ones as weights). In
 LOO CV with <code>validate_search = TRUE</code>, the left-out observation gets
 weight 0. <code>div_minimizer</code> must then give the fit without this
-observation.</p></li>
+observation. The default <code>div_minimizer</code> gives this fit without the
+response of this observation. For Gaussian additive submodels without
+group-level terms, its fixed basis of the smooth terms uses the predictor
+values of this observation (see option <code>projpred.smooth_fixed_basis</code> in
+<a href="internal-global-options.html">internal-global-options</a>).</p></li>
 <li><p><code>projpred_var</code> accepts an \(N \times S_{\mathrm{prj}}\)
 matrix of predictive variances (necessary for <span class="pkg">projpred</span>'s internal
 GLM fitter) in case of the traditional or the latent projection and an

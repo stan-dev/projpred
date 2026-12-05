@@ -971,7 +971,7 @@ feature is currently not supported for the latent projection.
 
 On the side of the predictors, **projpred** not only supports linear
 main effects as shown in this vignette, but also interactions,
-multilevel[^20], and—as an experimental feature—additive[^21] terms.
+multilevel[^20], and additive[^21] terms.
 
 Transferring this vignette to such more complex problems is
 straightforward (also because this vignette employs a “typical”

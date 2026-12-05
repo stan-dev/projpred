@@ -300,7 +300,7 @@ into one term with correlations (here `(x | g)`), and `init_refmodel()`
 gives a warning (no warning if all these terms have the same brms
 correlation ID).
 
-For additive models (still an experimental feature), only
+For additive models, only
 [`mgcv::s()`](https://rdrr.io/pkg/mgcv/man/s.html) and
 [`mgcv::t2()`](https://rdrr.io/pkg/mgcv/man/t2.html) are currently
 supported as smooth terms. Furthermore, these need to be called without
@@ -452,7 +452,12 @@ prototypes:
     of a numeric vector) or `NULL` (for using a vector of ones as
     weights). In LOO CV with `validate_search = TRUE`, the left-out
     observation gets weight 0. `div_minimizer` must then give the fit
-    without this observation.
+    without this observation. The default `div_minimizer` gives this fit
+    without the response of this observation. For Gaussian additive
+    submodels without group-level terms, its fixed basis of the smooth
+    terms uses the predictor values of this observation (see option
+    `projpred.smooth_fixed_basis` in
+    [internal-global-options](https://mc-stan.org/projpred/dev/reference/internal-global-options.md)).
 
   - `projpred_var` accepts an \\N \times S\_{\mathrm{prj}}\\ matrix of
     predictive variances (necessary for projpred's internal GLM fitter)

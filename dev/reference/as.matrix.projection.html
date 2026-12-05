@@ -133,13 +133,18 @@ package: With <code>nm_scheme = "rstanarm"</code>, the columns
 group-level variances and covariances (per group, the lower triangle of
 the covariance matrix in column-major order). With <code>nm_scheme = "brms"</code>,
 the columns <code>sd_&lt;group&gt;__&lt;a&gt;</code> and <code>cor_&lt;group&gt;__&lt;a&gt;__&lt;b&gt;</code> contain the
-group-level standard deviations and correlations.</p>
+group-level standard deviations and correlations. For the fits of
+Gaussian submodels with random intercepts on a fixed basis (see section
+"Draw-wise divergence minimizers" of <a href="projpred-package.html">projpred-package</a>), the standard
+deviation of a projected draw is the root mean square of its group-level
+effects plus their mean conditional variance.</p>
 <p>In case of the augmented-data projection for a multilevel submodel
 of a <code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::categorical()</a></code> reference model, the multilevel parameters (and
 therefore also their names) slightly differ from those in the <span class="pkg">brms</span>
 reference model fit (see section "Augmented-data projection" in
 <code><a href="extend_family.html">extend_family()</a></code>'s documentation).</p>
-<p>For a submodel with smooth terms (fitted with <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code>), the columns
+<p>For a submodel with smooth terms (fitted on the fixed basis of global
+option <code>projpred.smooth_fixed_basis</code> or with <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code>), the columns
 of the smooth terms use the basis and the parameter names of the
 reference model fit if the fit gives them: a <span class="pkg">brms</span> fit with
 <code>nm_scheme = "brms"</code> (columns <code>bs_&lt;label&gt;_&lt;k&gt;</code>, <code>sds_&lt;label&gt;_&lt;k&gt;</code> and
@@ -149,8 +154,13 @@ goes into the intercept. The SD columns come from the smoothing parameters
 and the scale of each <code>gam()</code> fit (by default, <code>gam()</code> estimates the
 smoothing parameters with GCV, or with UBRE for a known scale), as in the
 mixed-model form of the smooth term, so they are point estimates for each
-projected draw. Otherwise, the columns of the smooth terms are the
-coefficients in the basis of <code>gam()</code>.</p>
+projected draw. For the fits on the fixed basis, one smoothing parameter
+serves all projected draws, so the SD of a block of coefficients is the
+root mean square of the coefficients of the block in each projected draw
+(in the basis of the reference model fit, where the coefficients of a
+block have the prior N(0, SD^2)); these fits also give the SDs of the
+null spaces of <code><a href="https://mc-stan.org/rstanarm/reference/stan_gamm4.html" class="external-link">rstanarm::stan_gamm4()</a></code>. Otherwise, the columns of the
+smooth terms are the coefficients in the basis of the submodel fit.</p>
 <p>For a submodel with smooth and group-level terms (fitted with
 <code><a href="https://rdrr.io/pkg/gamm4/man/gamm4.html" class="external-link">gamm4::gamm4()</a></code>), the columns of the smooth terms are as for a <code>gam()</code>
 submodel, and the group-level columns are as for a multilevel submodel.
