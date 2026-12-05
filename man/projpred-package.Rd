@@ -85,10 +85,14 @@ summed over the draws. With one draw and without the ridge of argument
 \code{regul}, the fit is that of \code{\link[lme4:lmer]{lme4::lmer()}}. The group-level standard
 deviation of a draw (for new group levels and for
 \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
-effects plus their mean conditional variance. \pkg{projpred} uses
+effects plus their mean conditional variance. In the monotonic
+projection of \code{mo()} terms (see section "Monotonic terms" in
+\code{\link[=init_refmodel]{init_refmodel()}}), a draw whose solution is not monotonic is solved
+again with the sign constraint, at the same penalties.
+\pkg{projpred} uses
 the fits described next (at one relative covariance factor, or
-draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has \code{mo()}
-terms, offsets or no
+draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has offsets
+or no
 intercept, a grouping that is not a variable name (for example
 \code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
 500 group levels in total, a grouping variable with a level for each
