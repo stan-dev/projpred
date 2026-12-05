@@ -1083,6 +1083,11 @@ throw_err <- function(e) {
 
 # A wrapper for capture.output() with `type = "message"`, but throwing error
 # messages appropriately (i.e., only messages and warnings are captured).
+# Messages and warnings are taken by calling handlers, which run before the
+# handlers of the caller and of a future worker, and are written to the message
+# stream in the format of `options(warn = 1)`. So the result is the same in the
+# main R session and on a parallel worker. Text that is written directly to the
+# message stream is captured as well.
 # Note: This function should only be used to filter out messages or warnings
 # (not to make downstream code dependent on catched messages or warnings), see
 # <https://github.com/stan-dev/loo/issues/227#issuecomment-1663499985>.
@@ -1091,8 +1096,31 @@ capt_mssgs_warns <- function(expr) {
     warn_orig <- options(warn = 1)
     on.exit(options(warn_orig))
   }
-  mssgs_warns_capt <- utils::capture.output(tryCatch(expr, error = throw_err),
-                                            type = "message")
+  mssgs_warns_capt <- utils::capture.output(
+    withCallingHandlers(
+      tryCatch(expr, error = throw_err),
+      warning = function(w) {
+        # With `warn >= 2` (the warning becomes an error) or without a muffle
+        # restart, R handles the warning as usual:
+        if (getOption("warn") >= 2 || is.null(findRestart("muffleWarning"))) {
+          return()
+        }
+        # With `warn < 0`, R ignores warnings:
+        if (getOption("warn") >= 0) {
+          cat(format_warn_capt(w), file = stderr(), sep = "\n")
+        }
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        if (is.null(findRestart("muffleMessage"))) {
+          return()
+        }
+        cat(conditionMessage(m), file = stderr(), sep = "")
+        invokeRestart("muffleMessage")
+      }
+    ),
+    type = "message"
+  )
   if (identical(Sys.getenv("RSTUDIO"), "1")) {
     # Some RStudio versions (observed in RStudio 2025.05.0+496) add special
     # characters/symbols, so remove them:
@@ -1100,6 +1128,25 @@ capt_mssgs_warns <- function(expr) {
   }
   mssgs_warns_capt <- setdiff(mssgs_warns_capt, "")
   return(mssgs_warns_capt)
+}
+
+# The text that R writes to the message stream for warning `w` with
+# `options(warn = 1)`, as in R's C function vwarningcall_dflt() (without the
+# truncation at `warning.length` and without the line of `showWarnCalls`):
+format_warn_capt <- function(w) {
+  msg <- conditionMessage(w)
+  call <- conditionCall(w)
+  if (is.null(call)) {
+    return(paste(gettext("Warning:", domain = "R"), msg))
+  }
+  dcall <- deparse(call, nlines = 1L)[1L]
+  head <- sprintf(gettext("Warning in %s :", domain = "R"), dcall)
+  wd <- nchar(dcall, type = "width", allowNA = TRUE) +
+    nchar(msg, type = "width", allowNA = TRUE)
+  if (!is.na(wd) && 18 + wd <= 75) {
+    return(paste(head, msg))
+  }
+  return(paste0(head, "\n  ", msg))
 }
 
 # Cache of the parts of a projection that depend only on the reference model and
