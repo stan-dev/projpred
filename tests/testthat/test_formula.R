@@ -664,22 +664,327 @@ test_that(paste(
 })
 
 test_that(paste(
-  "parse_additive_terms() fails for a named argument of s() or t2() at any",
-  "position"
+  "smooth_term_info() and smooth_args() separate the predictors of a smooth",
+  "term from its other arguments"
 ), {
-  for (st in c("s(x, by = g)", "s(by = g, x)", "s(k = 5, x)", "s(x = x1)",
-               "t2(x, z, k = 4)", "t2(k = 4, x, z)", "log(s(x, k = 5))",
-               "s(poly(x, degree = 2))")) {
-    expect_error(parse_additive_terms(c("z", st)),
-                 "arguments other than predictors are not allowed",
-                 info = st)
-  }
+  info <- smooth_term_info("t2(x, log(z), k = c(4, 6), bs = \"cr\")")
+  expect_identical(info$fun, "t2")
+  expect_identical(info$preds, list(quote(x), quote(log(z))))
+  expect_identical(info$args, list(k = quote(c(4, 6)), bs = "cr"))
+  expect_identical(smooth_term_info(quote(s(x)))$args, list())
+  expect_identical(smooth_args("s(x)"), "x")
+  expect_identical(smooth_args("s(x, z, k = 5)"), c("x", "z"))
+  expect_identical(smooth_args("s(k = 5, x)"), "x")
+  expect_identical(smooth_args("t2(log(z), x, bs = \"ps\")"),
+                   c("log(z)", "x"))
+})
+
+test_that(paste(
+  "parse_additive_terms() accepts the arguments `k` and `bs` of s() and t2()",
+  "and fails for other arguments and for values that are not allowed"
+), {
   expect_identical(parse_additive_terms(c("z", "s(x)", "t2(x, z)")),
                    c("s(x)", "t2(x, z)"))
   expect_identical(parse_additive_terms(c("s(log(z), x)", "s(X[, 1])")),
                    c("s(log(z), x)", "s(X[, 1])"))
-  expect_error(extract_terms_response(y ~ x + g + s(by = g, x)),
-               "arguments other than predictors are not allowed")
+  for (st in c("s(x, k = 3)", "s(k = 5, x)", "s(x, k = 5L)", "s(x, z, k = 4)",
+               "s(x, bs = \"tp\")", "s(x, bs = \"cr\")",
+               "s(x, bs = \"cr\", k = 3)", "s(x, bs = \"ps\", k = 4)",
+               "t2(x, z, k = 4)", "t2(k = 4, x, z)",
+               "t2(x, z, k = c(4, 6))", "t2(x, z, bs = \"ps\")",
+               "t2(x, z, bs = \"tp\", k = 3)",
+               "t2(x, z, bs = c(\"cr\", \"ps\"), k = c(3, 4))")) {
+    expect_identical(parse_additive_terms(c("z", st)), st, info = st)
+  }
+  expect_identical(
+    extract_terms_response(y ~ x + s(x,k=3) + (1 | g))$additive_terms,
+    "s(x, k = 3)"
+  )
+  expect_parse_error <- function(sts, msg) {
+    for (st in sts) {
+      expect_error(parse_additive_terms(c("z", st)), msg, fixed = TRUE,
+                   info = st)
+    }
+  }
+  # Other arguments:
+  for (arg in c("id = 1", "sp = 1", "fx = TRUE", "m = 2",
+                "xt = NULL", "pc = 0", "d = 1", "x = x1")) {
+    arg_nm <- sub(" =.*$", "", arg)
+    expect_parse_error(
+      c(paste0("s(x, ", arg, ")"), paste0("t2(", arg, ", x, z)")),
+      paste0("only the arguments `k`, `bs` and `by` are allowed apart from ",
+             "the predictors. The term `")
+    )
+    expect_parse_error(paste0("s(x, k = 5, ", arg, ")"),
+                       paste0("has the argument(s) `", arg_nm, "`."))
+  }
+  expect_identical(
+    extract_terms_response(y ~ x + g + s(by = g, x))$additive_terms,
+    "s(by = g, x)"
+  )
+  # A smooth term inside another call, and a named argument in a predictor:
+  expect_parse_error(c("log(s(x, k = 5))", "log(s(x))", "I(2 * t2(x, z))"),
+                     "A call to s() or t2() inside another call is not")
+  expect_parse_error(c("s(poly(x, degree = 2))", "t2(x, f(z, a = 1), k = 4)"),
+                     "has a call with a named argument as a predictor")
+  # A constant without a name:
+  expect_parse_error(c("s(x, 3)", "s(x, \"cr\")", "t2(x, z, 4)", "s(x, TRUE)",
+                       "s(x, NULL)"),
+                     "has an unnamed argument that is not a predictor")
+  expect_parse_error("s(k = 5)", "has no predictor")
+  expect_parse_error("s(x, k = 3, k = 4)", "has an argument more than once")
+  # Values of `k`:
+  expect_parse_error(
+    c("s(x, k = 2)", "s(x, k = kk)", "s(x, k = 3.5)", "s(x, k = c(3, 4))",
+      "s(x, k = -1)", "s(x, k = NA)", "s(x, k = \"3\")", "s(x, k = 1 + 2)"),
+    "argument `k` must be a whole number of at least 3 for the basis \"tp\","
+  )
+  expect_parse_error(
+    c("s(x, z, k = 3)", "s(x, bs = \"ps\", k = 3)"),
+    "argument `k` must be a whole number of at least 4 for the basis"
+  )
+  expect_parse_error(
+    c("t2(x, z, k = 2)", "t2(x, z, k = c(4, 2))", "t2(x, z, k = c(4, 6, 7))",
+      "t2(x, z, k = c(4, k2))", "t2(x, z, k = c(a = 4, 6))"),
+    paste("argument `k` must be a whole number of at least 3 for the basis",
+          "\"cr\" (or, with `c()`, one value for each of the 2 predictors)")
+  )
+  expect_parse_error(
+    c("t2(x, k = 2)", "t2(x, k = c(3, 3))"),
+    "of at least 3 for the basis \"cr\", not a variable"
+  )
+  expect_parse_error(
+    c("t2(x, z, bs = c(\"cr\", \"ps\"), k = 3)",
+      "t2(x, z, bs = c(\"cr\", \"ps\"), k = c(4, 3))"),
+    "of at least 3 or 4 for the basis \"cr\" or \"ps\""
+  )
+  # Values of `bs`:
+  expect_parse_error(
+    c("s(x, bs = \"ts\")", "s(x, bs = \"cs\")", "s(x, bs = \"cc\")",
+      "s(x, bs = \"re\")", "s(x, bs = bb)", "s(x, bs = c(\"cr\", \"ps\"))",
+      "s(x, bs = 1)", "t2(x, z, bs = \"ts\")",
+      "t2(x, z, bs = c(\"cr\", \"ps\", \"tp\"))",
+      "t2(x, z, bs = c(a = \"cr\", \"ps\"))"),
+    "argument `bs` must be one of the strings \"tp\", \"cr\", \"ps\""
+  )
+  expect_parse_error(c("s(x, z, bs = \"cr\")", "s(x, z, bs = \"ps\", k = 4)"),
+                     "needs a single predictor")
+})
+
+test_that(paste(
+  "parse_additive_terms() fails for smooth terms of the same predictors that",
+  "differ in `k` or `bs`"
+), {
+  for (sts in list(c("s(x)", "s(x, k = 3)"),
+                   c("s(x, k = 3)", "s(x,k=4)"),
+                   c("t2(x, z)", "z", "t2(x, z, bs = \"tp\")"))) {
+    expect_error(parse_additive_terms(sts),
+                 "have the same predictors. Smooth terms that differ only",
+                 fixed = TRUE, info = paste(sts, collapse = " + "))
+  }
+  expect_error(extract_terms_response(y ~ s(x) + s(x, bs = "cr")),
+               "The smooth terms `s(x)`, `s(x, bs = \"cr\")` have the same",
+               fixed = TRUE)
+  # Not the same term for mgcv:
+  for (sts in list(c("s(x)", "t2(x)"), c("s(x, z)", "s(z, x)"),
+                   c("s(x, k = 3)", "s(x,k=3)"),
+                   c("s(x, k = 3)", "s(z, k = 3)"))) {
+    expect_identical(parse_additive_terms(sts), sts,
+                     info = paste(sts, collapse = " + "))
+  }
+})
+
+test_that(paste(
+  "parse_additive_terms() finds smooth terms by their calls, and a smooth",
+  "term with a namespace gives an error"
+), {
+  funs <- c("s", "t2", "te", "ti")
+  expr <- quote(f(s(x), g(t2(y, z)), "te(1)", mgcv::ti(u), s))
+  expect_setequal(called_funs(expr, funs), c("s", "t2"))
+  expect_identical(called_funs(expr, funs, ns = TRUE), "ti")
+  expect_identical(called_funs(quote(x), funs), character(0))
+  # A call whose function is a call, and a function inside a list:
+  expect_identical(called_funs(quote(f(s(x))(y)), funs), "s")
+  expect_identical(called_funs(quote(x$s(1)), funs), character(0))
+  expect_error(parse_additive_terms("f(s(x))(y)"),
+               "A call to s() or t2() inside another call is not",
+               fixed = TRUE)
+  # A sum of many terms (a deep call tree):
+  sum_expr <- str2lang(paste(c(paste0("x", 1:5000), "s(z)"), collapse = " + "))
+  expect_identical(called_funs(sum_expr, funs), "s")
+
+  # The name of a smooth function inside a string is not a smooth term:
+  trms_str <- c("factor(f, levels = c(\"s(1)\", \"b\"))",
+                "relevel(f, ref = \"class t2(1)\")",
+                "relevel(f, ref = \"te(1) ti(2)\")")
+  expect_identical(parse_additive_terms(c(trms_str, "z")), character(0))
+  expect_identical(parse_additive_terms(c(trms_str, "t2(x, z)", "s(x)")),
+                   c("s(x)", "t2(x, z)"))
+  tt <- extract_terms_response(
+    y ~ relevel(f, ref = "class s(1)") + s(x, k = 4) + z
+  )
+  expect_identical(tt$additive_terms, "s(x, k = 4)")
+  expect_identical(tt$individual_terms,
+                   c("relevel(f, ref = \"class s(1)\")", "z"))
+  for (trm in c("te(x, z)", "ti(x, z)", "I(2 * te(x, z))")) {
+    expect_error(parse_additive_terms(c("z", trm)),
+                 "te() and ti() terms are not supported", fixed = TRUE,
+                 info = trm)
+  }
+
+  # With a namespace, the `:` would make the term an interaction:
+  for (fml in list(y ~ mgcv::s(x) + z, y ~ z + mgcv::t2(x, z, k = 4),
+                   y ~ mgcv::s(x, by = g), y ~ mgcv:::te(x, z))) {
+    expect_error(extract_terms_response(fml),
+                 "Smooth terms with a namespace are not supported",
+                 fixed = TRUE, info = paste(deparse(fml), collapse = ""))
+  }
+  # Other functions with a namespace do not give this error (only the absence
+  # of the error is tested, not the kind of term):
+  expect_no_error(extract_terms_response(y ~ splines::ns(x, 3) + z))
+})
+
+test_that("smooth_k_min() gives the smallest `k` that mgcv does not change", {
+  idx <- seq_len(80)
+  dat <- data.frame(x = sin(1.7 * idx), z = cos(2.3 * idx),
+                    w = sin(0.9 * idx + 1))
+  cases <- list(list("s", "tp", 1L), list("s", "tp", 2L), list("s", "tp", 3L),
+                list("s", "cr", 1L), list("s", "ps", 1L), list("t2", "cr", 2L),
+                list("t2", "tp", 2L), list("t2", "ps", 2L))
+  for (case in cases) {
+    info <- paste(case, collapse = ", ")
+    k_min <- smooth_k_min(case[[1]], case[[2]], case[[3]])
+    trm <- function(k) {
+      sprintf("%s(%s, bs = \"%s\", k = %d)", case[[1]],
+              paste(names(dat)[seq_len(case[[3]])], collapse = ", "),
+              case[[2]], k)
+    }
+    expect_identical(parse_additive_terms(trm(k_min)), trm(k_min), info = info)
+    expect_error(parse_additive_terms(trm(k_min - 1)),
+                 paste("at least", k_min, "for the basis"), fixed = TRUE,
+                 info = info)
+    # mgcv builds the basis with `k_min` and gives a warning or an error for
+    # `k_min - 1`:
+    build <- function(k) {
+      spec <- eval(str2lang(paste0("mgcv::", trm(k))))
+      mgcv::smoothCon(spec, data = dat, absorb.cons = TRUE)[[1]]
+    }
+    expect_warning(sm <- build(k_min), NA)
+    k_built <- if (case[[1]] == "t2") {
+      vapply(sm$margin, "[[", numeric(1), "bs.dim")
+    } else {
+      sm$bs.dim
+    }
+    expect_equal(unique(k_built), k_min, info = info)
+    cond <- tryCatch(build(k_min - 1), warning = identity, error = identity)
+    expect_s3_class(cond, "condition")
+  }
+})
+
+test_that(paste(
+  "split_formula() gives the predictors of smooth terms with `k` or `bs` as",
+  "linear terms"
+), {
+  expect_identical(
+    split_formula(y ~ x + s(x, k = 3) + t2(z, w, k = c(4, 6)) +
+                    s(log(v), bs = "cr")),
+    c("1", "s(x, k = 3)", "s(log(v), bs = \"cr\")", "t2(z, w, k = c(4, 6))",
+      "x", "log(v)", "z", "w")
+  )
+  # As without the arguments:
+  expect_identical(
+    split_formula(y ~ x + s(x) + t2(z, w) + s(log(v))),
+    c("1", "s(x)", "s(log(v))", "t2(z, w)", "x", "log(v)", "z", "w")
+  )
+})
+
+test_that(paste(
+  "split_formula() gives a group-level slope of a smooth predictor the",
+  "smooth term of the formula, with its `k` and `bs`"
+), {
+  st <- split_formula(y ~ s(x, k = 3) + t2(z, bs = "ps") + (x + z | g))
+  expect_identical(
+    st,
+    c("1", "s(x, k = 3)", "t2(z, bs = \"ps\")", "(1 | g)",
+      "s(x, k = 3) + (x | g)", "t2(z, bs = \"ps\") + (z | g)",
+      "s(x, k = 3) + (1 | g)", "t2(z, bs = \"ps\") + (1 | g)", "x", "z")
+  )
+  # Without `k` and `bs`: the smooth term of the formula, also for t2():
+  expect_identical(
+    split_formula(y ~ s(x) + t2(z) + (x + z | g)),
+    c("1", "s(x)", "t2(z)", "(1 | g)", "s(x) + (x | g)", "t2(z) + (z | g)",
+      "s(x) + (1 | g)", "t2(z) + (1 | g)", "x", "z")
+  )
+  # A predictor that only a smooth term of several predictors has:
+  expect_identical(
+    split_formula(y ~ t2(x, z, k = 4) + (x | g)),
+    c("1", "t2(x, z, k = 4)", "(1 | g)", "s(x) + (x | g)", "s(x) + (1 | g)",
+      "x", "z")
+  )
+  # The search terms give one formula (the smooth terms, `x`, `z` and the three
+  # terms of the group term), and the search uses them:
+  expect_identical(nterms_search_all(st), 7L)
+  expect_identical(select_possible_terms_size(character(), st, size = 2),
+                   c("(1 | g)", "x", "z"))
+  expect_identical(
+    select_possible_terms_size(c("x", "(1 | g)"), st, size = 4),
+    c("s(x, k = 3)", "z")
+  )
+  expect_identical(
+    select_possible_terms_size(c("x", "(1 | g)"), st, size = 5),
+    "s(x, k = 3) + (x | g)"
+  )
+})
+
+test_that(paste(
+  "the order rule of select_possible_terms_size() and smooth_covered_terms()",
+  "use the predictors of a smooth term with `k` or `bs`"
+), {
+  s_x <- "s(x, k = 3)"
+  t2_xz <- "t2(x, z, bs = \"cr\", k = c(4, 5))"
+  trms <- c("x", "z", s_x, t2_xz)
+  # A smooth term enters after the linear terms of its predictors:
+  expect_identical(select_possible_terms_size(character(), trms, size = 2),
+                   c("x", "z"))
+  expect_identical(select_possible_terms_size("x", trms, size = 3),
+                   c("z", s_x))
+  expect_identical(select_possible_terms_size(c("x", "z"), trms, size = 4),
+                   c(s_x, t2_xz))
+  expect_identical(select_possible_terms_size(c("x", s_x), trms, size = 4),
+                   "z")
+  # Without the linear terms in the search terms:
+  expect_identical(
+    select_possible_terms_size(character(), c("v", s_x, t2_xz), size = 2),
+    c("v", s_x, t2_xz)
+  )
+  # A search term gets the spacing of the term labels:
+  expect_identical(
+    select_possible_terms_size("x", c("x", "s(x,k=3)", "s(z,bs='cr')"),
+                               size = 3),
+    c(s_x, "s(z, bs = \"cr\")")
+  )
+  # A linear term does not enter after a smooth term of its variable:
+  expect_identical(
+    select_possible_terms_size(c(s_x, t2_xz), c("x", "z", "v"), size = 4),
+    "v"
+  )
+  # (Also for each predictor of a smooth term without `k` and `bs`.)
+  expect_identical(
+    select_possible_terms_size("t2(x, z)", c("x", "w", "t2(x, z)"), size = 3),
+    "w"
+  )
+  expect_identical(smooth_covered_terms(y ~ x + s(x, k = 3) + z), "x")
+  expect_identical(
+    smooth_covered_terms(y ~ x + z + v + t2(x, z, k = 4, bs = "ps")),
+    c("x", "z")
+  )
+  expect_identical(
+    labels(terms(flatten_formula(y ~ x + s(x, bs = "cr") + z + (1 | g),
+                                 duplicates = FALSE))),
+    c("z", "s(x, bs = \"cr\")", "1 | g")
+  )
+  expect_identical(count_terms_chosen(c("x", "s(x, k = 3)")), 3L)
+  expect_identical(nterms_search_all(c("x", "s(x, k = 3)", "z")), 3L)
 })
 
 test_that(paste(

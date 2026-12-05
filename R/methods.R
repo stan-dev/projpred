@@ -2411,7 +2411,8 @@ get_subparams.glmmPQL <- function(x, ...) {
 get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
-  group_vc_raw <- lme4::VarCorr(x)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  group_vc_raw <- projpred_varcorr(x)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
@@ -2483,7 +2484,7 @@ get_subparams.gamm4 <- function(x, ...) {
   # gives the smooth SDs.
   population_effects <- get_subparams.lm(x$gam, ...)
 
-  group_vc_raw <- lme4::VarCorr(x$mer)
+  group_vc_raw <- projpred_varcorr(x$mer, x$projpred_vc)
   sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
   is_grp <- !names(group_vc_raw) %in% sm_nms
   group_vc_raw <- unclass(group_vc_raw)[is_grp]
@@ -2607,7 +2608,11 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   group-level variances and covariances (per group, the lower triangle of
 #'   the covariance matrix in column-major order). With `nm_scheme = "brms"`,
 #'   the columns `sd_<group>__<a>` and `cor_<group>__<a>__<b>` contain the
-#'   group-level standard deviations and correlations.
+#'   group-level standard deviations and correlations. For the fits of
+#'   Gaussian submodels with random intercepts on a fixed basis (see section
+#'   "Draw-wise divergence minimizers" of [projpred-package]), the standard
+#'   deviation of a projected draw is the root mean square of its group-level
+#'   effects plus their mean conditional variance.
 #'
 #'   In case of the augmented-data projection for a multilevel submodel
 #'   of a [brms::categorical()] reference model, the multilevel parameters (and
@@ -2615,7 +2620,8 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   reference model fit (see section "Augmented-data projection" in
 #'   [extend_family()]'s documentation).
 #'
-#'   For a submodel with smooth terms (fitted with [mgcv::gam()]), the columns
+#'   For a submodel with smooth terms (fitted on the fixed basis of global
+#'   option `projpred.smooth_fixed_basis` or with [mgcv::gam()]), the columns
 #'   of the smooth terms use the basis and the parameter names of the
 #'   reference model fit if the fit gives them: a \pkg{brms} fit with
 #'   `nm_scheme = "brms"` (columns `bs_<label>_<k>`, `sds_<label>_<k>` and
@@ -2626,8 +2632,13 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   and the scale of each `gam()` fit (by default, `gam()` estimates the
 #'   smoothing parameters with GCV, or with UBRE for a known scale), as in the
 #'   mixed-model form of the smooth term, so they are point estimates for each
-#'   projected draw. Otherwise, the columns of the smooth terms are the
-#'   coefficients in the basis of `gam()`.
+#'   projected draw. For the fits on the fixed basis, one smoothing parameter
+#'   serves all projected draws, so the SD of a block of coefficients is the
+#'   root mean square of the coefficients of the block in each projected draw
+#'   (in the basis of the reference model fit, where the coefficients of a
+#'   block have the prior N(0, SD^2)); these fits also give the SDs of the
+#'   null spaces of [rstanarm::stan_gamm4()]. Otherwise, the columns of the
+#'   smooth terms are the coefficients in the basis of the submodel fit.
 #'
 #'   For a submodel with smooth and group-level terms (fitted with
 #'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
@@ -2719,7 +2730,11 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     gam_fits <- lapply(x$outdmin, function(fit_s) {
       structure(fit_s$gam, projpred_sp_zero = 1e10)
     })
-  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam"))) {
+  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "subfit_smooth")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "projpred_gamm_fixed"))) {
     gam_fits <- x$outdmin
   } else {
     gam_fits <- NULL
@@ -3080,7 +3095,14 @@ predictor_terms.projection <- function(object, ...) {
 #'   predictions. If you fit the submodel in another package, add the offsets
 #'   there.
 #'
-#'   The environment of the formula is that of the reference model formula.
+#'   The environment of the formula is that of the reference model formula,
+#'   with one exception. For `mo()` terms, \pkg{projpred} gives the reference
+#'   model formula an additional environment that holds only \pkg{projpred}'s
+#'   `mo()`. Its parent is the original environment (the global environment if
+#'   the formula had none). The formula gets the original environment, so `mo`
+#'   in the formula is the `mo()` that this environment finds (for example,
+#'   `brms::mo()`), or none. Thus \pkg{brms} can use the formula, but
+#'   [stats::model.frame()] cannot evaluate its `mo()` terms.
 #'
 #'   With `refit_prj = FALSE` in [project()], the submodel fits come from the
 #'   search. After an L1 search, these fits are the L1-penalized fits of the
@@ -3110,10 +3132,10 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #' @export
 formula.projection <- function(x, ...) {
-  return(flatten_formula(
+  return(mo_formula_env_drop(flatten_formula(
     make_formula(predictor_terms(x), formula = x[["refmodel"]][["formula"]]),
     duplicates = FALSE
-  ))
+  )))
 }
 
 #' Predictor ranking(s)
