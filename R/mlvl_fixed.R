@@ -49,8 +49,6 @@ mlvl_fixed_ok <- function(formula, dot_args) {
       is.null(mlvl_laplace_grps(formula))) {
     return(FALSE)
   }
-  # (mo() terms are accepted; divmin_mlvl_fixed() applies their sign
-  # constraint.)
   return(TRUE)
 }
 
@@ -94,6 +92,13 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
     return(TRUE)
   }
   nlev <- vapply(rt$flist, nlevels, integer(1))
+  # Monotonic projections of mo() terms with more group levels than
+  # divmin_mlvl_fixed() takes are draw-wise (the other cases that it leaves
+  # to lme4::lmer(), for example offsets, are not checked here):
+  if (has_mo_term(predictor_terms) && mo_monotone() &&
+      sum(nlev) > mlvl_laplace_max_levels) {
+    return(TRUE)
+  }
   return(nrow(rt$Zt) > slopes_fixed_max_q || any(nlev >= nrow(data)))
 }
 
@@ -134,11 +139,6 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
   # model matrix without the intercept):
   mo_groups <- NULL
   if (!is.null(mo_signs)) {
-    if (NROW(mo_signs) != ncol(y)) {
-      stop("Internal error: the number of rows of `mo_signs` differs from ",
-           "the number of projected draws. Please notify the package ",
-           "maintainer.")
-    }
     fr <- model.frame(reformulas::nobars(formulas[[1]]), data = data,
                       drop.unused.levels = TRUE)
     mo_groups <- mo_groups_x(fr, des$x)
@@ -239,9 +239,9 @@ mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0,
 # matrix, see mo_full_signs()). A draw whose solution has a sign group with
 # coefficients of both signs (see mo_binding()) is solved again at the same
 # `lambda` with the signs of the groups fixed (see mo_cons_signs()), by
-# bls_c() on the penalized system. `lambda` comes from the unconstrained
-# solutions. The residual variance of such a draw comes from its constrained
-# solution. The function stops if bls_c() does not converge.
+# bls_c() on the penalized system. `lambda` and the REML deviance come from
+# the unconstrained solutions. The residual variance of such a draw comes from
+# its constrained solution. The function stops if bls_c() does not converge.
 mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
                            mo_groups = NULL, mo_signs = NULL) {
   w <- des$w
