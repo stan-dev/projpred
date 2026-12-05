@@ -46,6 +46,9 @@ test_that(paste(
   st <- c("1", paste("g +", fs), paste("g +", fs, "+ x2"))
   expect_identical(select_possible_terms_size("1", st, 3), st[2])
   expect_identical(select_possible_terms_size(c("1", st[2]), st, 4), "x2")
+  # but not the linear terms of its other predictors
+  st <- c("1", fs, paste(fs, "+ x1"))
+  expect_identical(select_possible_terms_size(c("1", fs), st, 3), "x1")
 })
 
 test_that(paste(
