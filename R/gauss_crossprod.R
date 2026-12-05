@@ -145,8 +145,8 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
 # term with a factor `by` variable has one smooth for each level; its search
 # term also has the factor, and its columns are also outside the span of the
 # dummy columns of the factor. The same holds for the factor of a factor smooth
-# if this factor is a linear search term. `map` gives
-# the smooth term of each basis term. The bases of two smooth terms with a
+# if this factor is a linear search term. `map` gives the smooth term of each
+# basis term. The bases of two smooth terms with a
 # common variable overlap; then only the ridge term makes the system regular.
 # Returns `NULL` if no search term is a smooth term, with option
 # `projpred.smooth_fixed_basis = FALSE`, or in a case that is not covered:
@@ -240,8 +240,9 @@ smooth_search_basis <- function(refmodel, search_terms) {
     fac_k <- by_k %||% sm_facs[[k]]
     x_by <- NULL
     if (!is.null(fac_k)) {
-      # The dummy columns of the factor (the smooths of the levels do not span
-      # the level means; a factor smooth would contain them):
+      # The dummy columns of the factor (the smooths of the levels of a `by`
+      # factor do not span the level means; the basis of a factor smooth
+      # contains them, and the dummy columns remove them):
       x_by <- stats::model.matrix(~ f, data.frame(
         f = data[[unquote_names(fac_k)]]
       ))[, -1, drop = FALSE]

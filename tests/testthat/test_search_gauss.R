@@ -1347,6 +1347,8 @@ test_that(paste(
   sb <- smooth_search_basis(refm, search_terms)
   expect_identical(sb$search_terms[search_terms == fs],
                    paste("x1 + f +", nm))
+  # The factor in a search term with several terms: no fixed basis
+  expect_null(smooth_search_basis(refm, c("1", "f + x3", fs, "x1")))
   # With the intercept, `x1` and the dummy columns of `f`, the basis term spans
   # the space of the mgcv basis:
   x_fs <- mgcv::smoothCon(mgcv::s(x1, f, bs = "fs"), data = dat,
