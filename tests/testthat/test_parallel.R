@@ -512,18 +512,22 @@ test_that(paste(
     },
     .package = "projpred"
   )
+  # The group effects `u` keep the group SD of the submodels away from 0. At
+  # 0, the Laplace fit and its lme4 fallback can fail to converge:
+  u <- seq(-1, 1, length.out = 6)
   dat <- withr::with_seed(seed_tst, {
     d <- data.frame(x1 = rnorm(60), g = gl(6, 10))
-    d$y <- rpois(60, exp(0.5 * d$x1))
+    d$y <- rpois(60, exp(0.5 * d$x1 + u[d$g]))
     d
   })
   fit <- list(beta = rbind(seq(-0.1, 0.1, length.out = 8),
                            seq(0.4, 0.6, length.out = 8)),
-              data = dat)
+              u = u, data = dat)
   refm <- suppressWarnings(init_refmodel(
     fit, data = dat, formula = y ~ x1 + (1 | g), family = poisson(),
     ref_predfun = function(fit, newdata = NULL) {
-      cbind(1, (if (is.null(newdata)) fit$data else newdata)$x1) %*% fit$beta
+      nd <- if (is.null(newdata)) fit$data else newdata
+      cbind(1, nd$x1) %*% fit$beta + fit$u[nd$g]
     }
   ))
   # All messages and warnings of project():
