@@ -1086,13 +1086,18 @@ throw_err <- function(e) {
 # Note: This function should only be used to filter out messages or warnings
 # (not to make downstream code dependent on catched messages or warnings), see
 # <https://github.com/stan-dev/loo/issues/227#issuecomment-1663499985>.
-capt_mssgs_warns <- function(expr) {
+# With `suppress_warns = TRUE`, the warnings of `expr` are suppressed, so that
+# they also do not reach a calling handler (such as the one of testthat).
+capt_mssgs_warns <- function(expr, suppress_warns = FALSE) {
   if (getOption("warn") == 0) {
     warn_orig <- options(warn = 1)
     on.exit(options(warn_orig))
   }
-  mssgs_warns_capt <- utils::capture.output(tryCatch(expr, error = throw_err),
-                                            type = "message")
+  mssgs_warns_capt <- utils::capture.output(
+    tryCatch(if (suppress_warns) suppressWarnings(expr) else expr,
+             error = throw_err),
+    type = "message"
+  )
   if (identical(Sys.getenv("RSTUDIO"), "1")) {
     # Some RStudio versions (observed in RStudio 2025.05.0+496) add special
     # characters/symbols, so remove them:

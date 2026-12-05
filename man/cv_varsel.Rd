@@ -399,8 +399,8 @@ the submodels along the full-data predictor ranking, in the same way as
 the submodels along its own predictor ranking, and the plot shows these
 results instead. For a submodel size where the first terms of both
 rankings are the same set, the fold re-uses its own results. So the extra
-cost is mainly the projections of the other submodel sizes (in tests, 20
-\% to 60 \% more run time). With \code{method = "L1"} and \code{refit_prj = FALSE},
+cost is mainly the projections of the other submodel sizes. With
+\code{method = "L1"} and \code{refit_prj = FALSE},
 the submodels of the search are not projections, so \code{fulldata_path = TRUE} has no effect (with a warning), and the plot shows the fast
 PSIS-LOO results.
 

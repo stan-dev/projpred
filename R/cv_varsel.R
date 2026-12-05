@@ -125,8 +125,8 @@
 #'   the submodels along its own predictor ranking, and the plot shows these
 #'   results instead. For a submodel size where the first terms of both
 #'   rankings are the same set, the fold re-uses its own results. So the extra
-#'   cost is mainly the projections of the other submodel sizes (in tests, 20
-#'   % to 60 % more run time). With `method = "L1"` and `refit_prj = FALSE`,
+#'   cost is mainly the projections of the other submodel sizes. With
+#'   `method = "L1"` and `refit_prj = FALSE`,
 #'   the submodels of the search are not projections, so `fulldata_path =
 #'   TRUE` has no effect (with a warning), and the plot shows the fast
 #'   PSIS-LOO results.
@@ -824,9 +824,11 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
          "needed (because projpred relies on loo::psis() for PSIS-LOO CV).")
   }
   # Call loo::psis() and while doing so, catch messages and warnings via
-  # capt_mssgs_warns() to filter out some of them.
+  # capt_mssgs_warns() to filter out some of them (all of them without the
+  # diagnostics):
   mssgs_warns_capt <- capt_mssgs_warns(
-    psisloo <- loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA)
+    psisloo <- loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA),
+    suppress_warns = !warn_psis
   )
   # Filter out the Pareto k-value warning (we throw a customized one instead):
   mssgs_warns_capt <- grep(
@@ -1076,7 +1078,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                                       asNamespace("loo"))
       mssgs_warns_capt <- capt_mssgs_warns(
         sub_psisloo <- importance_sampling_func(lwref_lwdraws, cores = 1,
-                                                r_eff = NA)
+                                                r_eff = NA),
+        suppress_warns = !warn_psis_prj
       )
       # Filter out Pareto k-value warnings (we throw a customized one instead):
       mssgs_warns_capt <- grep(
