@@ -204,6 +204,19 @@ test_that(paste(
     ),
     force_search_terms("t2(x1, x2)", "x3")
   )
+  # a factor smooth contains only the linear term of its factor, so the linear
+  # term of its other variable is an optional term
+  dat_s$g <- gl(4, 5)
+  fs <- "s(x1, g, bs = \"fs\")"
+  trms_fs <- split_formula(y ~ s(x1, g, bs = "fs") + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(fs), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", fs)), trms_fs),
+    force_search_terms(c("x1", fs), "x2")
+  )
   # a non-syntactic variable name (default search terms written by hand, in the
   # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
   # split_formula() fails for such a smooth term)
