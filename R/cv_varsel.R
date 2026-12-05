@@ -811,10 +811,13 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   # one_obs() gets these objects through fun_with_objs(), so they must exist:
   perturb_seed <- NULL
   perturb_ll <- NULL
+  perturb_eta_range <- NULL
   if (is.finite(perturb_alpha)) {
     perturb_seed <- perturb_base_seed()
     # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
     perturb_ll <- loglik_forPSIS
+    # The range of `eta` is the same for all folds (see perturb_refmodel()):
+    perturb_eta_range <- range(refmodel$eta)
   }
 
   if (refmodel$family$for_latent) {
@@ -1197,7 +1200,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         if (is.finite(perturb_alpha)) {
           refmodel_search <- perturb_refmodel(
             refmodel_fold, i = i, ll = perturb_ll, lw_i = lw_i,
-            alpha = perturb_alpha,
+            alpha = perturb_alpha, eta_range = perturb_eta_range,
             seed = as.integer((as.numeric(perturb_seed) + i) %%
                                 .Machine$integer.max)
           )
@@ -1243,7 +1246,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     one_obs <- fun_with_objs(one_obs, c(
       "cl_pred", "cl_sel", "full_ref", "inds", "method", "n", "nclusters",
       "nclusters_pred", "ndraws", "ndraws_pred", "nloo", "nterms_max",
-      "penalty", "perturb_alpha", "perturb_ll", "perturb_seed", "refit_prj",
+      "penalty", "perturb_alpha", "perturb_ll", "perturb_eta_range",
+      "perturb_seed", "refit_prj",
       "refmodel", "search_control", "search_out_rks_was_null", "search_screen",
       "search_terms", "verbose"
     ))
