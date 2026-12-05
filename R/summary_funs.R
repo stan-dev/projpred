@@ -54,23 +54,26 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     lppd = apply(loglik, 1, log_weighted_mean_exp, wdraws)
   )
   if (family$for_latent) {
-    mu_oscale <- family$latent_ilink(t(mu), cl_ref = cl_ref,
-                                     wdraws_ref = wdraws_ref)
+    data_oscale <- latent_oscale_data(family, data_aux_test)
+    mu_oscale <- call_oscale(family$latent_ilink, t(mu), cl_ref = cl_ref,
+                             wdraws_ref = wdraws_ref, data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    loglik_oscale <- family$latent_ll_oscale(
+    loglik_oscale <- call_oscale(
+      family$latent_ll_oscale,
       mu_oscale, dis = dis, y_oscale = y_wobs_test$y_oscale,
       wobs = y_wobs_test$wobs,
       cens = eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
                                data_aux_test),
-      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
     )
     if (!is.matrix(loglik_oscale)) {
       stop("Unexpected structure for the output of `latent_ll_oscale`.")
     }
     mu_oscale <- latent_epred_apply(family, mu_oscale, dis = dis,
-                                    cl_ref = cl_ref, wdraws_ref = wdraws_ref)
+                                    cl_ref = cl_ref, wdraws_ref = wdraws_ref,
+                                    data_oscale = data_oscale)
     if (length(dim(mu_oscale)) == 3) {
       # In this case, `mu_oscale` is a 3-dimensional array (S x N x C), so
       # coerce it to an augmented-rows matrix:

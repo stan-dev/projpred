@@ -12,6 +12,7 @@ extend_family(
   latent_ll_oscale = NULL,
   latent_ppd_oscale = NULL,
   latent_epred = NULL,
+  latent_oscale_vars = NULL,
   augdat_y_unqs = NULL,
   augdat_link = NULL,
   augdat_ilink = NULL,
@@ -77,6 +78,12 @@ needed if the output of \code{latent_ilink} is not the expected value, for
 example the \code{meanlog} parameter of a log-normal distribution. If \code{NULL}
 (the default), the output of \code{latent_ilink} is used as the expected value.
 See also section "Latent projection" below.}
+
+\item{latent_oscale_vars}{Only relevant for the latent projection. \code{NULL}
+(the default) or a right-hand side formula (for example \code{~ ntrials}) of
+variables that the response-scale functions need for each observation,
+for example the numbers of trials of a beta-binomial model. See also
+section "Latent projection" below.}
 
 \item{augdat_y_unqs}{Only relevant for augmented-data projection, in which
 case this needs to be the character vector of unique response values (which
@@ -301,6 +308,21 @@ values. \pkg{projpred} uses them for the response-scale predictions of
 response-scale performance statistics \code{"mse"}, \code{"rmse"}, and \code{"R2"}. The
 functions \code{latent_ll_oscale} and \code{latent_ppd_oscale} still get the output of
 \code{latent_ilink}.
+
+If \code{latent_oscale_vars} is not \code{NULL}, \pkg{projpred} evaluates its terms in
+the data of the observations of each call: the original dataset (possibly
+subsetted to the observations of the call), \code{newdata}, or element \code{data} from
+\code{\link[=varsel]{varsel()}}'s argument \code{d_test}, whichever is applicable. It passes the values
+as a \code{data.frame} with one row per observation (in the order of the second
+dimension of \code{lpreds} or \code{ilpreds}) and one column per variable (named by
+\code{\link[=deparse1]{deparse1()}} of the variable, for example \code{ntrials} or \code{I(n1 + n2)}) to
+argument \code{data_oscale} of \code{latent_ilink}, \code{latent_ll_oscale},
+\code{latent_ppd_oscale}, and \code{latent_epred}, but only to the functions that
+have an argument \code{data_oscale} or \code{...}. With it, these functions can use
+values that
+differ between the observations, for example the numbers of trials of a
+beta-binomial model (the latent projection itself needs observation weights
+of 1, see \code{\link[=init_refmodel]{init_refmodel()}}).
 
 If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for \code{latent_ilink}, the
