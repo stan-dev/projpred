@@ -61,12 +61,15 @@ The following global options are for internal use:
   without multilevel terms (default `TRUE`). The basis of each smooth
   term comes from
   [`mgcv::smoothCon()`](https://rdrr.io/pkg/mgcv/man/smoothCon.html) for
-  the data of the reference model, and the same basis serves all
-  submodels and all folds of a cross-validation. In LOO CV with
-  `validate_search = TRUE`, the basis therefore also uses the predictor
-  values of the left-out observation (as the reference model fit that
-  PSIS-LOO uses), but not its response. The forward search ranks the
-  smooth terms by least-squares fits on this basis (from the
+  the data of the reference model, and the same basis serves all these
+  submodels and all folds of a LOO CV (except a fold whose left-out
+  observation has the only row of a level of a factor `by` variable:
+  there, the basis has no smooth for this level). The GAMM submodels
+  build their basis without the observations with weight 0. In LOO CV
+  with `validate_search = TRUE`, the basis therefore also uses the
+  predictor values of the left-out observation (as the reference model
+  fit that PSIS-LOO uses), but not its response. The forward search
+  ranks the smooth terms by least-squares fits on this basis (from the
   cross-products of option `projpred.search_gauss_crossprod`). The
   submodel fits (in the performance evaluation and in
   [`project()`](https://mc-stan.org/projpred/dev/reference/project.md))
@@ -74,8 +77,12 @@ The following global options are for internal use:
   [`mgcv::smoothCon()`](https://rdrr.io/pkg/mgcv/man/smoothCon.html) and
   one smoothing parameter for each penalty and all projected draws,
   chosen by the generalized cross-validation (GCV) score summed over the
-  draws. With `FALSE`, projpred fits each candidate submodel and each
-  projected draw with
+  draws (in submodels without group-level terms; the GAMM submodels use
+  the REML criterion, see section "Draw-wise divergence minimizers" of
+  [projpred-package](https://mc-stan.org/projpred/dev/reference/projpred-package.md)).
+  A smooth term with a factor `by` variable has one smooth (with its own
+  smoothing parameters) for each level of the factor. With `FALSE`,
+  projpred fits each candidate submodel and each projected draw with
   [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html). `FALSE` also
   turns off the fits on a fixed basis of the submodels with smooth terms
   and random intercepts and the fits at one relative covariance factor

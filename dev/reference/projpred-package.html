@@ -266,19 +266,20 @@ global option <code>mgcv.gam.method</code>.</p></li>
 family as to <code><a href="https://rdrr.io/pkg/lme4/man/glmer.html" class="external-link">lme4::glmer()</a></code> (see above). Exception: for the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">gaussian()</a></code>
 family with the identity link (also in the latent projection), if all
 group-level terms are random intercepts <code>(1 | &lt;group&gt;)</code> and each smooth
-term has one penalty matrix (for example <code>s()</code> with one penalty matrix,
-not <code>t2()</code>),
+term has one penalty matrix (for example <code>s()</code> with one penalty matrix;
+not <code>t2()</code> or <code>bs = "fs"</code>),
 <span class="pkg">projpred</span> fits all projected draws at once by penalized least squares
 on the smooth bases of <code><a href="https://rdrr.io/pkg/mgcv/man/smoothCon.html" class="external-link">mgcv::smoothCon()</a></code> (for the data of the fit, without
 the observations with weight 0) and the indicators of the group levels (the
 returned objects inherit from class <code>projpred_gamm_fixed</code>). One penalty for
-each smooth term and each grouping variable serves all draws; it minimizes
+each smooth (for a factor <code>by</code> variable, for each level) and each grouping
+variable serves all draws; it minimizes
 the REML criterion summed over the draws. With one draw and without the
 ridge of argument <code>regul</code>, the fit is the REML fit of <code><a href="https://rdrr.io/pkg/gamm4/man/gamm4.html" class="external-link">gamm4::gamm4()</a></code>.
 For the other submodels of this family and link (for example with
-group-level slopes, <code>t2()</code> terms, no intercept or more than 500 group
-levels in total, or if <code>regul</code> is below <code>1e-6</code> or the optimization of the
-penalties fails), <span class="pkg">projpred</span> finds
+group-level slopes, <code>t2()</code> terms, factor smooths (<code>bs = "fs"</code>), no
+intercept or more than 500 group levels in total, or if <code>regul</code> is below
+<code>1e-6</code> or the optimization of the penalties fails), <span class="pkg">projpred</span> finds
 one relative covariance factor for all draws, as for the submodels without
 additive terms above, and each draw gets the fit of <code><a href="https://rdrr.io/pkg/gamm4/man/gamm4.html" class="external-link">gamm4::gamm4()</a></code> at
 this factor (the returned objects inherit from class <code>gamm4</code>; the

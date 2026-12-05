@@ -44,7 +44,11 @@ whether projpred uses a fixed basis for the smooth terms of Gaussian
 submodels with the identity link (including the latent projection) without
 multilevel terms (default TRUE). The basis of each smooth term comes from
 mgcv::smoothCon() for the data of the reference model, and the same basis
-serves all submodels and all folds of a cross-validation. In LOO CV with
+serves all these submodels and all folds of a LOO CV (except a fold whose
+left-out observation has the only row of a level of a factor by
+variable: there, the basis has no smooth for this level). The GAMM
+submodels build their basis without the observations with weight 0. In LOO
+CV with
 validate_search = TRUE, the basis therefore also uses the predictor values
 of the left-out observation (as the reference model fit that PSIS-LOO uses),
 but not its response. The forward search
@@ -54,7 +58,11 @@ fits (in the performance evaluation and in project()) are penalized
 least-squares fits on this basis, with the penalties of
 mgcv::smoothCon() and one smoothing parameter for each penalty and all
 projected draws, chosen by the generalized cross-validation (GCV) score
-summed over the draws. With FALSE, projpred fits each candidate
+summed over the draws (in submodels without group-level terms; the GAMM
+submodels use the REML criterion, see section &quot;Draw-wise divergence
+minimizers&quot; of projpred-package). A smooth term with a factor
+by variable has one smooth (with its own smoothing parameters) for each
+level of the factor. With FALSE, projpred fits each candidate
 submodel and each projected draw with mgcv::gam(). FALSE also turns off
 the fits on a fixed basis of the submodels with smooth terms and random
 intercepts and the fits at one relative covariance factor of the other
@@ -117,7 +125,11 @@ whether projpred uses a fixed basis for the smooth terms of Gaussian
 submodels with the identity link (including the latent projection) without
 multilevel terms (default TRUE). The basis of each smooth term comes from
 mgcv::smoothCon() for the data of the reference model, and the same basis
-serves all submodels and all folds of a cross-validation. In LOO CV with
+serves all these submodels and all folds of a LOO CV (except a fold whose
+left-out observation has the only row of a level of a factor by
+variable: there, the basis has no smooth for this level). The GAMM
+submodels build their basis without the observations with weight 0. In LOO
+CV with
 validate_search = TRUE, the basis therefore also uses the predictor values
 of the left-out observation (as the reference model fit that PSIS-LOO uses),
 but not its response. The forward search
@@ -127,7 +139,11 @@ fits (in the performance evaluation and in project()) are penalized
 least-squares fits on this basis, with the penalties of
 mgcv::smoothCon() and one smoothing parameter for each penalty and all
 projected draws, chosen by the generalized cross-validation (GCV) score
-summed over the draws. With FALSE, projpred fits each candidate
+summed over the draws (in submodels without group-level terms; the GAMM
+submodels use the REML criterion, see section &quot;Draw-wise divergence
+minimizers&quot; of projpred-package). A smooth term with a factor
+by variable has one smooth (with its own smoothing parameters) for each
+level of the factor. With FALSE, projpred fits each candidate
 submodel and each projected draw with mgcv::gam(). FALSE also turns off
 the fits on a fixed basis of the submodels with smooth terms and random
 intercepts and the fits at one relative covariance factor of the other
@@ -254,7 +270,11 @@ whether <span class="pkg">projpred</span> uses a fixed basis for the smooth term
 submodels with the identity link (including the latent projection) without
 multilevel terms (default <code>TRUE</code>). The basis of each smooth term comes from
 <code><a href="https://rdrr.io/pkg/mgcv/man/smoothCon.html" class="external-link">mgcv::smoothCon()</a></code> for the data of the reference model, and the same basis
-serves all submodels and all folds of a cross-validation. In LOO CV with
+serves all these submodels and all folds of a LOO CV (except a fold whose
+left-out observation has the only row of a level of a factor <code>by</code>
+variable: there, the basis has no smooth for this level). The GAMM
+submodels build their basis without the observations with weight 0. In LOO
+CV with
 <code>validate_search = TRUE</code>, the basis therefore also uses the predictor values
 of the left-out observation (as the reference model fit that PSIS-LOO uses),
 but not its response. The forward search
@@ -264,7 +284,11 @@ fits (in the performance evaluation and in <code><a href="project.html">project(
 least-squares fits on this basis, with the penalties of
 <code><a href="https://rdrr.io/pkg/mgcv/man/smoothCon.html" class="external-link">mgcv::smoothCon()</a></code> and one smoothing parameter for each penalty and all
 projected draws, chosen by the generalized cross-validation (GCV) score
-summed over the draws. With <code>FALSE</code>, <span class="pkg">projpred</span> fits each candidate
+summed over the draws (in submodels without group-level terms; the GAMM
+submodels use the REML criterion, see section "Draw-wise divergence
+minimizers" of <a href="projpred-package.html">projpred-package</a>). A smooth term with a factor
+<code>by</code> variable has one smooth (with its own smoothing parameters) for each
+level of the factor. With <code>FALSE</code>, <span class="pkg">projpred</span> fits each candidate
 submodel and each projected draw with <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code>. <code>FALSE</code> also turns off
 the fits on a fixed basis of the submodels with smooth terms and random
 intercepts and the fits at one relative covariance factor of the other

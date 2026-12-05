@@ -44,6 +44,12 @@
 
 ### Minor changes
 
+- Smooth terms `s()` and `t2()` can have the arguments `k`, `bs`
+  (`"tp"`, `"cr"`, `"ps"`, and `"fs"` for a factor smooth in `s()`) and
+  a factor `by` variable, for example `s(x, k = 5)`, `s(x, by = f)` or
+  `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub:
+  [\#238](https://github.com/stan-dev/projpred/issues/238),
+  [\#693](https://github.com/stan-dev/projpred/issues/693))
 - For submodels with smooth terms,
   [`as.matrix()`](https://rdrr.io/r/base/matrix.html) and
   [`as_draws_matrix()`](https://mc-stan.org/posterior/reference/draws_matrix.html)
