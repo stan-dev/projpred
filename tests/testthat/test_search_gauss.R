@@ -1111,3 +1111,221 @@ test_that(paste(
   expect_identical(vs$summaries$sub[-n_out], vs_prj$summaries$sub[-n_out])
   expect_identical(vs$ce[-n_out], vs_prj$ce[-n_out])
 })
+
+test_that(paste(
+  "smooth_search_basis() and the cross-product search use the basis from the",
+  "arguments `k` and `bs` of a smooth term"
+), {
+  # (The submodel with all terms reproduces the reference model draws; the
+  # convergence check of the fits on the fixed basis can then fail.)
+  opts_old <- options(projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  s_x1 <- "s(x1, k = 4)"
+  t2_x23 <- "t2(x2, x3, bs = c(\"cr\", \"ps\"), k = c(3, 4))"
+  needs <- setNames(list("x1", c("x2", "x3")), c(s_x1, t2_x23))
+  terms_all <- c("x1", "x2", "x3", "f", names(needs))
+  refm <- refm_search_smooth(
+    as.formula(paste("y ~", s_x1, "+", t2_x23, "+ f")), n = 40
+  )
+  dat <- refm$fetch_data()
+  search_terms <- c("1", names(needs), "x1", "x2", "x3", "f")
+
+  # The basis terms: the mgcv basis for these arguments (3 and 11 columns)
+  # without the span of the linear terms.
+  nms <- paste0("projpred_smooth_basis_", 1:2)
+  sb <- smooth_search_basis(refm, search_terms)
+  expect_identical(sb$map, setNames(names(needs), nms))
+  x_sm <- lapply(names(needs), smooth_con_x, dat = dat)
+  expect_identical(vapply(x_sm, ncol, integer(1)), c(3L, 11L))
+  expect_identical(ncol(sb$data[[nms[1]]]), 2L)
+  expect_identical(ncol(sb$data[[nms[2]]]), 9L)
+  x_lin <- list(cbind(1, dat$x1), cbind(1, dat$x2, dat$x3))
+  for (j in 1:2) {
+    x_sb <- cbind(x_lin[[j]], sb$data[[nms[j]]])
+    x_mgcv <- cbind(1, x_sm[[j]])
+    expect_lt(max(abs(qr.resid(qr(x_sb), x_mgcv))), 1e-8,
+              label = paste("smooth", j))
+    expect_lt(max(abs(qr.resid(qr(x_mgcv), x_sb))), 1e-8,
+              label = paste("smooth", j))
+  }
+
+  # The ranking is that of least-squares fits on these bases:
+  p_ref <- get_refdist(refm, nclusters = 5)
+  blocks <- c(
+    list(x1 = dat$x1, x2 = dat$x2, x3 = dat$x3,
+         f = model.matrix(~ f, dat)[, -1]),
+    setNames(x_sm, names(needs))
+  )
+  out <- search_forward_gauss(
+    p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+    verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE
+  )
+  expect_false(is.null(out))
+  chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                      wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+  expect_true(smooth_after_linear(chosen, needs))
+  expect_identical(out$predictor_ranking, chosen)
+  # The fits of the submodel with all terms are fits on the fixed basis with
+  # the columns of these bases:
+  fits <- out$outdmins[[length(out$outdmins)]]
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  expect_identical(sort(unname(lengths(fits[[1]]$design$idxs))), c(3L, 11L))
+
+  # varsel() and cv_varsel() (LOO CV with validated search) use this search:
+  args_vs <- list(refm, nclusters = 3, nclusters_pred = 3, seed = 3317,
+                  verbose = FALSE)
+  res <- with_gauss_search_count(suppressWarnings(do.call(varsel, args_vs)))
+  expect_identical(res$n, 1L)
+  rk <- ranking(res$value)$fulldata
+  expect_setequal(rk, terms_all)
+  expect_true(smooth_after_linear(rk, needs))
+  nloo <- 4L
+  res_cv <- with_gauss_search_count(suppressWarnings(do.call(
+    cv_varsel, c(args_vs, list(cv_method = "LOO", validate_search = TRUE,
+                               nloo = nloo))
+  )))
+  expect_identical(res_cv$n, nloo + 1L)
+  expect_identical(ranking(res_cv$value)$fulldata, rk)
+  expect_true(all(is.finite(
+    performances(res_cv$value, deltas = FALSE)$submodels$elpd
+  )))
+})
+
+test_that(paste(
+  "smooth_search_basis() and the cross-product search take a smooth term with",
+  "a factor `by` variable"
+), {
+  # (The submodel with all terms reproduces the reference model draws; the
+  # convergence check of the fits on the fixed basis can then fail.)
+  opts_old <- options(projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  sm_by <- "s(x1, by = f)"
+  refm <- refm_search_smooth(y ~ f + s(x1, by = f) + x3, n = 60)
+  dat <- refm$fetch_data()
+  search_terms <- split_formula(refm$formula, data = dat)
+  expect_setequal(search_terms,
+                  c("1", "f", paste("f +", sm_by), "x1", "x3"))
+  nm <- "projpred_smooth_basis_1"
+  sb <- smooth_search_basis(refm, search_terms)
+  expect_identical(sb$map, setNames(sm_by, nm))
+  expect_identical(sb$search_terms[search_terms == paste("f +", sm_by)],
+                   paste("x1 + f +", nm))
+  # With the intercept, `x1` and the dummy columns of `f`, the basis term spans
+  # the space of the mgcv bases of the 3 levels (and the dummy columns), with
+  # the same number of columns:
+  x_by <- do.call(cbind, lapply(
+    mgcv::smoothCon(mgcv::s(x1, by = f), data = dat, absorb.cons = TRUE,
+                    modCon = 3),
+    `[[`, "X"
+  ))
+  x_f <- model.matrix(~ f, dat)
+  x_sb <- cbind(x_f, dat$x1, sb$data[[nm]])
+  x_mgcv <- cbind(x_f, x_by)
+  expect_identical(ncol(x_sb), ncol(x_mgcv))
+  expect_lt(max(abs(qr.resid(qr(x_sb), x_mgcv))), 1e-8)
+  expect_lt(max(abs(qr.resid(qr(x_mgcv), x_sb))), 1e-8)
+
+  # The ranking is that of least-squares fits on these bases; the smooth term
+  # enters after `x1` and `f`:
+  p_ref <- get_refdist(refm, nclusters = 5)
+  blocks <- list(x1 = dat$x1, x3 = dat$x3, f = x_f[, -1])
+  blocks[[sm_by]] <- x_by
+  needs <- setNames(list(c("x1", "f")), sm_by)
+  out <- search_forward_gauss(
+    p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+    verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE
+  )
+  expect_false(is.null(out))
+  chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                      wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+  expect_identical(out$predictor_ranking, chosen)
+  # The fits of the submodel with all terms are fits on the fixed basis with
+  # one smooth for each level:
+  fits <- out$outdmins[[length(out$outdmins)]]
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  expect_length(fits[[1]]$design$smooths, 3)
+
+  # varsel() and cv_varsel() (LOO CV with validated search) use this search:
+  args_vs <- list(refm, nclusters = 3, nclusters_pred = 3, seed = 3317,
+                  verbose = FALSE)
+  res <- with_gauss_search_count(suppressWarnings(do.call(varsel, args_vs)))
+  expect_identical(res$n, 1L)
+  rk <- ranking(res$value)$fulldata
+  expect_setequal(rk, names(blocks))
+  expect_true(smooth_after_linear(rk, needs))
+  nloo <- 3L
+  res_cv <- with_gauss_search_count(suppressWarnings(do.call(
+    cv_varsel, c(args_vs, list(cv_method = "LOO", validate_search = TRUE,
+                               nloo = nloo))
+  )))
+  expect_identical(res_cv$n, nloo + 1L)
+  expect_identical(ranking(res_cv$value)$fulldata, rk)
+})
+
+test_that(paste(
+  "the cross-product search leaves a fold to the draw-wise search if only the",
+  "observation with weight 0 has a level of a factor `by` variable"
+), {
+  opts_old <- options(projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  refm <- refm_search_smooth(y ~ f + s(x1, by = f) + x3, n = 60)
+  dat <- refm$fetch_data()
+  search_terms <- split_formula(refm$formula, data = dat)
+  p_ref <- get_refdist(refm, nclusters = 5)
+  args <- list(p_ref = p_ref, nterms_max = 4, verbose = FALSE,
+               search_terms = search_terms)
+  expect_false(is.null(do.call(search_forward_gauss,
+                               c(args, list(refmodel = refm)))))
+  # Observation 1 gets a level of its own and the weight 0; the columns of the
+  # smooth of this level are then 0 in all rows with a positive weight:
+  dat$f <- factor(as.character(dat$f), levels = c(levels(dat$f), "d"))
+  dat$f[1] <- "d"
+  refm$fetch_data <- function(...) dat
+  refm$wobs[1] <- 0
+  expect_null(do.call(search_forward_gauss, c(args, list(refmodel = refm))))
+})
+
+test_that(paste(
+  "smooth_search_basis() and the cross-product search take a factor smooth"
+), {
+  opts_old <- options(projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  fs <- "s(x1, f, bs = \"fs\")"
+  refm <- refm_search_smooth(as.formula(paste("y ~", fs, "+ x3")), n = 60)
+  dat <- refm$fetch_data()
+  search_terms <- split_formula(refm$formula, data = dat)
+  expect_setequal(search_terms, c("1", fs, "x1", "x3"))
+  nm <- "projpred_smooth_basis_1"
+  sb <- smooth_search_basis(refm, search_terms)
+  expect_identical(sb$map, setNames(fs, nm))
+  expect_identical(sb$search_terms[search_terms == fs], paste("x1 +", nm))
+  # With the intercept and `x1`, the basis term spans the space of the mgcv
+  # basis (which contains the constant), with the same number of columns:
+  x_fs <- mgcv::smoothCon(mgcv::s(x1, f, bs = "fs"), data = dat,
+                          absorb.cons = TRUE, modCon = 3)[[1]]$X
+  x_sb <- cbind(1, dat$x1, sb$data[[nm]])
+  expect_identical(ncol(x_sb), ncol(x_fs))
+  expect_lt(max(abs(qr.resid(qr(x_sb), x_fs))), 1e-8)
+  expect_lt(max(abs(qr.resid(qr(x_fs), x_sb))), 1e-8)
+
+  p_ref <- get_refdist(refm, nclusters = 5)
+  blocks <- list(x1 = dat$x1, x3 = dat$x3)
+  blocks[[fs]] <- x_fs
+  needs <- setNames(list("x1"), fs)
+  out <- search_forward_gauss(
+    p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+    verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE
+  )
+  expect_false(is.null(out))
+  chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                      wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+  expect_identical(out$predictor_ranking, chosen)
+  fits <- out$outdmins[[length(out$outdmins)]]
+  expect_s3_class(fits[[1]], "subfit_smooth")
+
+  args_vs <- list(refm, nclusters = 3, nclusters_pred = 3, seed = 3317,
+                  verbose = FALSE)
+  res <- with_gauss_search_count(suppressWarnings(do.call(varsel, args_vs)))
+  expect_identical(res$n, 1L)
+  expect_true(smooth_after_linear(ranking(res$value)$fulldata, needs))
+})

@@ -77,7 +77,9 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
       # Adjust for multilevel and/or additive terms if necessary (see PR #459
       # for an empirical derivation of the factors):
       has_mlvl <- any(grepl("\\|", search_terms))
-      has_smooth <- length(parse_additive_terms(search_terms)) > 0
+      has_smooth <- any(vapply(smooth_funs, function(fun) {
+        any(grepl(make_function_regexp(fun), search_terms))
+      }, logical(1)))
       if (has_mlvl && !has_smooth) {
         time_est_max <- time_est_max * 26.9
       } else if (!has_mlvl && has_smooth) {

@@ -141,7 +141,10 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
 # basis is a matrix column of `data` and one term of `search_terms`. A smooth
 # term can enter only after the linear terms of its variables that are search
 # terms (as in select_possible_terms_size()). Its columns are then the part of
-# the basis that the intercept and these linear terms do not span. `map` gives
+# the basis that the intercept and these linear terms do not span. A smooth
+# term with a factor `by` variable has one smooth for each level; its search
+# term also has the factor, and its columns are also outside the span of the
+# dummy columns of the factor. `map` gives
 # the smooth term of each basis term. The bases of two smooth terms with a
 # common variable overlap; then only the ridge term makes the system regular.
 # Returns `NULL` if no search term is a smooth term, with option
@@ -165,8 +168,14 @@ smooth_search_basis <- function(refmodel, search_terms) {
   if (!any(is_sm)) {
     return(NULL)
   }
+  # A smooth term with a factor `by` variable comes with the factor (see
+  # split_additive_term()):
   only_sm <- vapply(trms[is_sm], function(tt) {
-    length(tt$additive_terms) == 1 && length(tt$individual_terms) == 0 &&
+    by <- if (length(tt$additive_terms) == 1) {
+      unquote_names(smooth_by(tt$additive_terms))
+    }
+    length(tt$additive_terms) == 1 &&
+      identical(unquote_names(tt$individual_terms), by %||% character(0)) &&
       length(tt$interaction_terms) == 0 && length(tt$group_terms) == 0 &&
       length(tt$offset_terms) == 0 && isTRUE(tt$global_intercept)
   }, logical(1))
@@ -174,7 +183,10 @@ smooth_search_basis <- function(refmodel, search_terms) {
     return(NULL)
   }
   sm_labs <- vapply(trms[is_sm], `[[`, character(1), "additive_terms")
-  sm_vars <- lapply(sm_labs, function(lab) unquote_names(smooth_args(lab)))
+  sm_bys <- lapply(sm_labs, smooth_by)
+  sm_vars <- lapply(sm_labs, function(lab) {
+    unquote_names(smooth_lin_preds(lab))
+  })
   # A search term with several terms can give a step without candidates.
   # After such a step, the size of a candidate does not show that the linear
   # terms of a smooth term are chosen:
@@ -183,7 +195,8 @@ smooth_search_basis <- function(refmodel, search_terms) {
       return(tt$individual_terms)
     }
   }))
-  if (any(unquote_names(multi_lin) %in% unlist(sm_vars))) {
+  if (any(unquote_names(multi_lin) %in%
+          c(unlist(sm_vars), unquote_names(unlist(sm_bys))))) {
     return(NULL)
   }
   lin <- unique(unlist(lapply(trms[!is_sm], `[[`, "individual_terms")))
@@ -200,25 +213,37 @@ smooth_search_basis <- function(refmodel, search_terms) {
     sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE,
                                    modCon = 3),
                    error = function(e) NULL)
-    if (length(sm) != 1) {
+    # With a factor `by` variable, one smooth for each level (the columns of
+    # all levels form the basis):
+    by_k <- sm_bys[[k]]
+    n_sm <- if (is.null(by_k)) 1L else nlevels(data[[unquote_names(by_k)]])
+    if (length(sm) != n_sm || n_sm == 0) {
       return(NULL)
     }
-    b <- sm[[1]]$X
+    b <- do.call(cbind, lapply(sm, `[[`, "X"))
     if (!is.matrix(b) || nrow(b) != nrow(data) || !all(is.finite(b))) {
       return(NULL)
     }
     lin_k <- lin[unquote_names(lin) %in% sm_vars[[k]]]
-    if (length(lin_k) > 0) {
+    x_by <- NULL
+    if (!is.null(by_k)) {
+      # The dummy columns of the factor (the smooths of the levels do not span
+      # the level means):
+      x_by <- stats::model.matrix(~ f, data.frame(
+        f = data[[unquote_names(by_k)]]
+      ))[, -1, drop = FALSE]
+    }
+    if (length(lin_k) > 0 || !is.null(x_by)) {
       x_lin <- data[intersect(unquote_names(lin_k), names(data))]
       if (ncol(x_lin) != length(lin_k) ||
           !all(vapply(x_lin, is.numeric, logical(1)))) {
         return(NULL)
       }
-      # The part of the basis outside the span of the intercept and the linear
-      # terms, with orthogonal columns (a direction that the basis shares with
-      # the linear terms has a singular value near 0). The observation weights
-      # are not used: they do not change the span.
-      sv <- svd(qr.resid(qr(cbind(1, as.matrix(x_lin))), b), nv = 0)
+      # The part of the basis outside the span of the intercept, the linear
+      # terms and the factor, with orthogonal columns (a direction that the
+      # basis shares with these terms has a singular value near 0). The
+      # observation weights are not used: they do not change the span.
+      sv <- svd(qr.resid(qr(cbind(1, as.matrix(x_lin), x_by)), b), nv = 0)
       keep <- sv$d > 1e-7 * sv$d[1]
       if (!any(keep)) {
         return(NULL)
@@ -227,7 +252,8 @@ smooth_search_basis <- function(refmodel, search_terms) {
     }
     dimnames(b) <- NULL
     data[[nms[k]]] <- b
-    search_terms[which(is_sm)[k]] <- paste(c(lin_k, nms[k]), collapse = " + ")
+    search_terms[which(is_sm)[k]] <- paste(c(lin_k, by_k, nms[k]),
+                                           collapse = " + ")
     map[nms[k]] <- to_character_rhs(flatten_formula(make_formula(sm_labs[k])))
   }
   return(nlist(search_terms, data, map))

@@ -206,19 +206,20 @@
 #' family as to [lme4::glmer()] (see above). Exception: for the [gaussian()]
 #' family with the identity link (also in the latent projection), if all
 #' group-level terms are random intercepts `(1 | <group>)` and each smooth
-#' term has one penalty matrix (for example `s()` with one penalty matrix,
-#' not `t2()`),
+#' term has one penalty matrix (for example `s()` with one penalty matrix;
+#' not `t2()` or `bs = "fs"`),
 #' \pkg{projpred} fits all projected draws at once by penalized least squares
 #' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
 #' the observations with weight 0) and the indicators of the group levels (the
 #' returned objects inherit from class `projpred_gamm_fixed`). One penalty for
-#' each smooth term and each grouping variable serves all draws; it minimizes
+#' each smooth (for a factor `by` variable, for each level) and each grouping
+#' variable serves all draws; it minimizes
 #' the REML criterion summed over the draws. With one draw and without the
 #' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
 #' For the other submodels of this family and link (for example with
-#' group-level slopes, `t2()` terms, no intercept or more than 500 group
-#' levels in total, or if `regul` is below `1e-6` or the optimization of the
-#' penalties fails), \pkg{projpred} finds
+#' group-level slopes, `t2()` terms, factor smooths (`bs = "fs"`), no
+#' intercept or more than 500 group levels in total, or if `regul` is below
+#' `1e-6` or the optimization of the penalties fails), \pkg{projpred} finds
 #' one relative covariance factor for all draws, as for the submodels without
 #' additive terms above, and each draw gets the fit of [gamm4::gamm4()] at
 #' this factor (the returned objects inherit from class `gamm4`; the
@@ -508,7 +509,11 @@
 #' submodels with the identity link (including the latent projection) without
 #' multilevel terms (default `TRUE`). The basis of each smooth term comes from
 #' [mgcv::smoothCon()] for the data of the reference model, and the same basis
-#' serves all submodels and all folds of a cross-validation. In LOO CV with
+#' serves all these submodels and all folds of a LOO CV (except a fold whose
+#' left-out observation has the only row of a level of a factor `by`
+#' variable: there, the basis has no smooth for this level). The GAMM
+#' submodels build their basis without the observations with weight 0. In LOO
+#' CV with
 #' `validate_search = TRUE`, the basis therefore also uses the predictor values
 #' of the left-out observation (as the reference model fit that PSIS-LOO uses),
 #' but not its response. The forward search
@@ -518,7 +523,11 @@
 #' least-squares fits on this basis, with the penalties of
 #' [mgcv::smoothCon()] and one smoothing parameter for each penalty and all
 #' projected draws, chosen by the generalized cross-validation (GCV) score
-#' summed over the draws. With `FALSE`, \pkg{projpred} fits each candidate
+#' summed over the draws (in submodels without group-level terms; the GAMM
+#' submodels use the REML criterion, see section "Draw-wise divergence
+#' minimizers" of [projpred-package]). A smooth term with a factor
+#' `by` variable has one smooth (with its own smoothing parameters) for each
+#' level of the factor. With `FALSE`, \pkg{projpred} fits each candidate
 #' submodel and each projected draw with [mgcv::gam()]. `FALSE` also turns off
 #' the fits on a fixed basis of the submodels with smooth terms and random
 #' intercepts and the fits at one relative covariance factor of the other
