@@ -62,11 +62,7 @@ source(testthat::test_path("helpers", "fixtures.R"), local = TRUE)
 # models are supported (even non-generalized ones), these model names are not
 # really correct anymore. However, we keep them for simplicity.
 mod_nms <- c("glm", "glmm", "gam", "gamm")
-if (run_additive) {
-  # Suppress the warning for additive models (GAMs and GAMMs) stating that their
-  # implementation is currently only experimental:
-  options(projpred.warn_additive_experimental = FALSE)
-} else {
+if (!run_additive) {
   mod_nms <- setdiff(mod_nms, c("gam", "gamm"))
 }
 mod_nms <- setNames(nm = mod_nms)
