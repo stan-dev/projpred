@@ -330,32 +330,39 @@ test_that(paste(
                info = tstsetup)
 })
 
-test_that("extra arguments in s() or t2() terms fail", {
+test_that(paste(
+  "arguments other than `k` and `bs` in s() or t2() terms fail, and `k` and",
+  "`bs` are accepted"
+), {
   args_fit_i <- args_fit$rstanarm.gam.gauss.spclformul.with_wobs.without_offs
   skip_if_not(!is.null(args_fit_i))
   fit_fun_nm <- get_fit_fun_nm(args_fit_i)
-  fit_s <- suppressWarnings(do.call(
-    get(fit_fun_nm, asNamespace(args_fit_i$pkg_nm)),
-    c(list(formula = update(args_fit_i$formula,
-                            . ~ . - s(s.1) + s(s.1, bs = "cr"))),
+  fit_with <- function(trm_new) {
+    suppressWarnings(do.call(
+      get(fit_fun_nm, asNamespace(args_fit_i$pkg_nm)),
+      c(list(formula = update(
+        args_fit_i$formula,
+        as.formula(paste(". ~ . - s(s.1) +", trm_new))
+      )),
       excl_nonargs(args_fit_i, nms_excl_add = "formula"))
-  ))
-  expect_error(
-    refmod_s <- get_refmodel(fit_s),
-    "arguments other than predictors are not allowed",
-    info = paste0("rstanarm.gam.gauss.stdformul.with_wobs.without_offs", "__s")
-  )
-  fit_t2 <- suppressWarnings(do.call(
-    get(fit_fun_nm, asNamespace(args_fit_i$pkg_nm)),
-    c(list(formula = update(args_fit_i$formula,
-                            . ~ . - s(s.1) + t2(s.1, bs = "tp"))),
-      excl_nonargs(args_fit_i, nms_excl_add = "formula"))
-  ))
-  expect_error(
-    refmod_t2 <- get_refmodel(fit_t2),
-    "arguments other than predictors are not allowed",
-    info = paste0("rstanarm.gam.gauss.stdformul.with_wobs.without_offs", "__t2")
-  )
+    ))
+  }
+  # `m = 2` is the default penalty order of the "tp" basis, and the "cr" basis
+  # of t2() ignores it:
+  for (trm_new in c("s(s.1, m = 2)", "t2(s.1, m = 2)")) {
+    expect_error(
+      get_refmodel(fit_with(trm_new)),
+      "only the arguments `k`, `bs` and `by` are allowed apart from the",
+      fixed = TRUE, info = trm_new
+    )
+  }
+  for (trm_new in c("s(s.1, bs = \"cr\", k = 5)", "t2(s.1, bs = \"tp\")")) {
+    refmod_i <- suppressWarnings(get_refmodel(fit_with(trm_new)))
+    expect_true(
+      trm_new %in% extract_terms_response(refmod_i$formula)$additive_terms,
+      info = trm_new
+    )
+  }
 })
 
 test_that(paste(

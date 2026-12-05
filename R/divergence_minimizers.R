@@ -548,6 +548,62 @@ gam_shared_callback <- function(formulas, dot_args) {
   })
 }
 
+# For the factor smooths (`bs = "fs"`) of the `gam` fit `fit`: `newdata` with
+# the levels of the factor that the fit does not know set to the first level of
+# the fit (predict.gam() would give `NA`), and for each factor smooth with such
+# levels the rows `rows` and the coefficient positions `cols`. In these rows,
+# the factor smooth gets the contribution 0 (the prediction for an average
+# level, as on the fixed basis of divmin_smooth()).
+gam_fs_newdata <- function(fit, newdata) {
+  out <- list(newdata = newdata, zero = list())
+  if (is.null(newdata)) {
+    return(out)
+  }
+  for (sm in fit$smooth) {
+    if (!inherits(sm, "fs.interaction") || is.null(newdata[[sm$fterm]])) {
+      next
+    }
+    lvls <- as.character(newdata[[sm$fterm]])
+    rows <- which(!is.na(lvls) & !lvls %in% sm$flev)
+    lvls[rows] <- sm$flev[1]
+    # The levels of the fit (also without unknown rows: unused levels of
+    # `newdata` would give a warning of predict.gam()):
+    out$newdata[[sm$fterm]] <- factor(lvls, levels = sm$flev)
+    if (length(rows)) {
+      out$zero <- c(out$zero, list(list(rows = rows,
+                                        cols = sm$first.para:sm$last.para)))
+    }
+  }
+  return(out)
+}
+
+# predict.gam() with `type = "lpmatrix"`, with the contribution 0 of a factor
+# smooth for a level that the fit does not know (see gam_fs_newdata()).
+gam_lpmatrix <- function(fit, newdata) {
+  fs_nd <- gam_fs_newdata(fit, newdata)
+  x_lp <- stats::predict(fit, newdata = fs_nd$newdata, type = "lpmatrix")
+  for (z in fs_nd$zero) {
+    x_lp[z$rows, z$cols] <- 0
+  }
+  return(x_lp)
+}
+
+# predict.gam() (linear predictor), with the contribution 0 of a factor smooth
+# for a level that the fit does not know (see gam_fs_newdata()).
+gam_predict <- function(fit, newdata) {
+  fs_nd <- gam_fs_newdata(fit, newdata)
+  prd <- stats::predict(fit, newdata = fs_nd$newdata)
+  if (length(fs_nd$zero)) {
+    x_lp <- stats::predict(fit, newdata = fs_nd$newdata, type = "lpmatrix")
+    coefs <- stats::coef(fit)
+    for (z in fs_nd$zero) {
+      prd[z$rows] <- prd[z$rows] -
+        drop(x_lp[z$rows, z$cols, drop = FALSE] %*% coefs[z$cols])
+    }
+  }
+  return(prd)
+}
+
 # Linear predictors of `gam` fits (without group-level terms) of the same
 # submodel for `newdata`, from one linear-predictor matrix (predict.gam() with
 # `type = "lpmatrix"`) for all draws, instead of one predict.gam() call per
@@ -562,7 +618,7 @@ subprd_gam_direct <- function(fits, newdata) {
   if (!gam_same_submodel(fits)) {
     return(NULL)
   }
-  x_lp <- stats::predict(fits[[1]], newdata = newdata, type = "lpmatrix")
+  x_lp <- gam_lpmatrix(fits[[1]], newdata)
   prd <- x_lp %*% do.call(cbind, lapply(fits, stats::coef))
   dimnames(prd) <- list(rownames(x_lp), NULL)
   return(prd)
@@ -635,7 +691,7 @@ subprd_gamm4_direct <- function(fits, newdata) {
     return(NULL)
   }
   # The population-level part first, as in predict.gamm4():
-  x_lp <- stats::predict(gams[[1]], newdata = newdata, type = "lpmatrix")
+  x_lp <- gam_lpmatrix(gams[[1]], newdata)
   prep <- gamm4_re_prep(fit_1, newdata = newdata, ranef_tmp = ranefs[[1]])
   bs <- do.call(cbind, Map(function(fit, ranef_s) {
     gamm4_re_b(fit, prep = prep, ranef_tmp = ranef_s)
@@ -953,6 +1009,12 @@ lost_levels <- function(data, keep, formula) {
   fml_fixed <- reformulas::nobars(formula)
   bars <- reformulas::findbars(formula)
   grp_nms <- unlist(lapply(bars, function(bar) all.vars(bar[[3]])))
+  # The factors of the factor smooths (`bs = "fs"`) are left out, too: a level
+  # that the fit does not know gets the contribution 0 of the factor smooth
+  # (see gam_fs_newdata()):
+  add_trms <- extract_terms_response(formula)$additive_terms
+  grp_nms <- c(grp_nms,
+               unquote_names(unlist(lapply(add_trms, smooth_fs_factor))))
   # The population-level part and the left-hand sides of the group-level terms
   # (lme4::mkNewReTrms() stops for a level that the fit does not know):
   rhs_all <- as.call(c(
@@ -3408,6 +3470,8 @@ subprd <- function(fits, newdata) {
                 allow.new.levels = TRUE) +
           repair_re(fit, newdata = newdata)
       )
+    } else if (inherits(fit, "gam") && !inherits(fit, "gamm4")) {
+      return(gam_predict(fit, newdata = newdata))
     } else {
       return(predict(fit, newdata = newdata))
     }
@@ -3804,7 +3868,7 @@ predict.gamm4 <- function(object, newdata = NULL, ...) {
   if (is.null(newdata)) {
     newdata <- object$gam$model
   }
-  gamm_pred <- as.vector(predict(object$gam, newdata = newdata))
+  gamm_pred <- as.vector(gam_predict(object$gam, newdata = newdata))
   if (!is.null(object$random)) {
     gamm_pred <- gamm_pred + repair_re(object, newdata = newdata)
   }

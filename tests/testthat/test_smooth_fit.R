@@ -1,7 +1,8 @@
 # A Gaussian reference model with smooth terms (draws from the approximate
 # posterior of a mgcv::gam() fit; no Stan fit is necessary).
 refm_smooth_fit <- function(n = 60, ndraws = 20, seed = 7311,
-                            latent = FALSE) {
+                            latent = FALSE,
+                            fml = y ~ s(x1) + t2(x2, x3) + f) {
   set.seed(seed)
   dat <- data.frame(x1 = runif(n), x2 = runif(n), x3 = rnorm(n),
                     f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
@@ -9,7 +10,6 @@ refm_smooth_fit <- function(n = 60, ndraws = 20, seed = 7311,
   dat$z <- 10 * dat$x3 + 5
   eta <- sin(2 * pi * dat$x1) + 2 * (dat$x2 - 0.5)^2 + 0.3 * dat$x3 +
     c(a = 0, b = 0.5, c = -0.5)[as.character(dat$f)]
-  fml <- y ~ s(x1) + t2(x2, x3) + f
   if (latent) {
     dat$y <- rbinom(n, 1, plogis(2 * eta))
     fam <- binomial()
@@ -105,6 +105,71 @@ test_that(paste(
                  tolerance = 1e-10)
     expect_identical(formula(fits[[1]]), fits[[1]]$formula)
   }
+})
+
+test_that(paste(
+  "the fits on the fixed basis have the basis dimension and the basis type",
+  "from the arguments `k` and `bs` of the smooth terms"
+), {
+  # The submodel with all terms reproduces the reference model draws. Its
+  # smoothing parameters are then near 0, and the convergence check of the
+  # fitter can fail:
+  opts_old <- options(projpred.check_convergence = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  s_x1 <- "s(x1, k = 4)"
+  t2_x23 <- "t2(x2, x3, bs = c(\"cr\", \"ps\"), k = c(3, 4))"
+  refm <- refm_smooth_fit(
+    fml = as.formula(paste("y ~", s_x1, "+", t2_x23, "+ f"))
+  )
+  p_ref <- get_refdist(refm, nclusters = 4)
+  fits <- proj_to_submodl(predictor_terms = c("1", s_x1, t2_x23, "f"),
+                          p_ref = p_ref, refmodel = refm,
+                          verbose = FALSE)$outdmin
+  expect_length(fits, 4)
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  des <- fits[[1]]$design
+  dat <- refm$fetch_data()
+  x <- smooth_design_x(des, dat)
+  # The intercept, 2 columns of `f`, and the columns of the smooth terms: `k`
+  # (for t2(), the product of its values) minus 1 for the constraint.
+  expect_identical(unname(lengths(des$idxs)), c(3L, 11L))
+  expect_identical(ncol(x), 17L)
+  expect_s3_class(des$smooths[[1]], "tprs.smooth")
+  expect_equal(des$smooths[[1]]$bs.dim, 4)
+  mrgs <- des$smooths[[2]]$margin
+  expect_identical(vapply(mrgs, function(mrg) class(mrg)[1], character(1)),
+                   c("cr.smooth", "pspline.smooth"))
+  expect_equal(vapply(mrgs, `[[`, numeric(1), "bs.dim"), c(3, 4))
+  # The columns are the basis of mgcv for these arguments:
+  for (j in 1:2) {
+    spec <- eval(str2lang(c(s_x1, t2_x23)[j]),
+                 list(s = mgcv::s, t2 = mgcv::t2))
+    x_mgcv <- mgcv::smoothCon(spec, data = dat, absorb.cons = TRUE,
+                              modCon = 3)[[1]]$X
+    expect_equal(unname(x[, des$idxs[[j]]]), unname(x_mgcv),
+                 tolerance = 1e-10, info = paste("smooth", j))
+  }
+  # One penalty of s() and three of t2(). The coefficients solve the
+  # penalized least-squares problem of each draw:
+  expect_length(fits[[1]]$sp, 4)
+  pen <- matrix(0, ncol(x) - 1, ncol(x) - 1)
+  k <- 0
+  for (j in seq_along(des$smooths)) {
+    idx <- des$idxs[[j]] - 1L
+    for (s_k in des$smooths[[j]]$S) {
+      k <- k + 1
+      pen[idx, idx] <- pen[idx, idx] + fits[[1]]$sp[k] * s_k
+    }
+  }
+  for (s in seq_along(fits)) {
+    expect_equal(unname(coef(fits[[s]])),
+                 unname(pls_direct(x, p_ref$mu[, s], refm$wobs, pen)),
+                 tolerance = 1e-6, info = paste("draw", s))
+  }
+  nd <- dat[c(2, 5, 9), ]
+  expect_equal(subprd(fits, nd),
+               x[c(2, 5, 9), ] %*% do.call(cbind, lapply(fits, coef)),
+               tolerance = 1e-10, ignore_attr = TRUE)
 })
 
 test_that(paste(

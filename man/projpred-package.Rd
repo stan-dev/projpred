@@ -201,19 +201,20 @@ global option \code{mgcv.gam.method}.
 family as to \code{\link[lme4:glmer]{lme4::glmer()}} (see above). Exception: for the \code{\link[=gaussian]{gaussian()}}
 family with the identity link (also in the latent projection), if all
 group-level terms are random intercepts \verb{(1 | <group>)} and each smooth
-term has one penalty matrix (for example \code{s()} with one penalty matrix,
-not \code{t2()}),
+term has one penalty matrix (for example \code{s()} with one penalty matrix;
+not \code{t2()} or \code{bs = "fs"}),
 \pkg{projpred} fits all projected draws at once by penalized least squares
 on the smooth bases of \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} (for the data of the fit, without
 the observations with weight 0) and the indicators of the group levels (the
 returned objects inherit from class \code{projpred_gamm_fixed}). One penalty for
-each smooth term and each grouping variable serves all draws; it minimizes
+each smooth (for a factor \code{by} variable, for each level) and each grouping
+variable serves all draws; it minimizes
 the REML criterion summed over the draws. With one draw and without the
 ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 For the other submodels of this family and link (for example with
-group-level slopes, \code{t2()} terms, no intercept or more than 500 group
-levels in total, or if \code{regul} is below \code{1e-6} or the optimization of the
-penalties fails), \pkg{projpred} finds
+group-level slopes, \code{t2()} terms, factor smooths (\code{bs = "fs"}), no
+intercept or more than 500 group levels in total, or if \code{regul} is below
+\code{1e-6} or the optimization of the penalties fails), \pkg{projpred} finds
 one relative covariance factor for all draws, as for the submodels without
 additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} at
 this factor (the returned objects inherit from class \code{gamm4}; the
