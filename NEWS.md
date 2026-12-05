@@ -23,7 +23,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. A linear term that can enter only after its smooth term is now dropped from `search_terms`, with a message. (GitHub: #???)
+* The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #???)
 
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 
