@@ -348,9 +348,11 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   offset <- mdat$offset
   pred_sub <- proj_mu(proj, newdata = newdata, offset = offset,
                       transform = transform)
-  data_oscale <- latent_oscale_data(proj$refmodel$family,
-                                    newdata %||% proj$refmodel$fetch_data())
+  # (only the response-scale functions need these variables)
+  data_oscale <- NULL
   if (proj$refmodel$family$for_latent && transform) {
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
     pred_sub <- call_oscale(
       proj$refmodel$family$latent_ilink,
       t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,

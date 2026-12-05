@@ -745,7 +745,8 @@ test_that("extend_family() and the predictions check `latent_epred`", {
 # differ between the observations, with fixed draws. The response-scale
 # functions get the numbers of trials in `data_oscale` (`latent_oscale_vars`).
 # They also get the response, so that `latent_ll_oscale` can check that the
-# rows of `data_oscale` belong to the observations of `y_oscale`.
+# rows of `data_oscale` belong to the observations of `y_oscale`. The K-fold
+# "refits" keep the draws of the full-data fit.
 cre_ref_trials <- function() {
   withr::local_seed(5310)
   n <- 40
@@ -784,15 +785,22 @@ cre_ref_trials <- function() {
     matrix(rbinom(length(ilpreds_resamp), ntr, ilpreds_resamp / ntr),
            nrow(ilpreds_resamp))
   }
-  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
-  ref <- init_refmodel(
-    fit, data = dat, formula = y ~ x1 + x2, family = binomial(),
-    ref_predfun = ref_predfun, dis = rep(1, S), latent = TRUE,
-    latent_ilink = ilink, latent_ll_oscale = ll, latent_ppd_oscale = ppd,
-    latent_oscale_vars = ~ ntr + y
-  )
-  list(ref = ref, dat = dat, fit = fit, ref_predfun = ref_predfun,
-       eta = ref_predfun(fit))
+  init_ref_trials <- function(fit) {
+    init_refmodel(
+      fit, data = fit$data, formula = y ~ x1 + x2, family = binomial(),
+      ref_predfun = ref_predfun, dis = rep(1, S), latent = TRUE,
+      latent_ilink = ilink, latent_ll_oscale = ll, latent_ppd_oscale = ppd,
+      latent_oscale_vars = ~ ntr + y,
+      cvfun = function(folds) {
+        lapply(seq_len(max(folds)), function(k) {
+          list(beta = fit$beta, data = dat[folds != k, , drop = FALSE])
+        })
+      },
+      cvrefbuilder = function(cvfit) init_ref_trials(cvfit)
+    )
+  }
+  list(ref = init_ref_trials(fit), dat = dat, fit = fit,
+       ref_predfun = ref_predfun, eta = ref_predfun(fit))
 }
 
 # The response-scale log-likelihood (S x N) and expected counts (S x N) of
@@ -804,6 +812,12 @@ ll_trials <- function(eta, dat) {
   list(ll = dbinom(y_mat, ntr, p, log = TRUE), mu = ntr * p)
 }
 
+# The pointwise log posterior predictive density of a log-likelihood matrix
+# (S x N) with equally weighted draws:
+lppd_trials <- function(ll) {
+  log(colMeans(exp(ll)))
+}
+
 test_that("extend_family() checks `latent_oscale_vars`", {
   ilink <- function(lpreds, cl_ref, wdraws_ref, data_oscale) lpreds
   expect_error(
@@ -811,19 +825,16 @@ test_that("extend_family() checks `latent_oscale_vars`", {
     "Argument `latent_oscale_vars` can only be used for the latent projection.",
     fixed = TRUE
   )
-  expect_error(
-    extend_family(poisson(), latent = TRUE, latent_ilink = ilink,
-                  latent_oscale_vars = "ntr"),
-    "Argument `latent_oscale_vars` needs to be `NULL` or a right-hand side",
-    fixed = TRUE
-  )
-  expect_error(
-    extend_family(poisson(), latent = TRUE, latent_ilink = ilink,
-                  latent_oscale_vars = ntr ~ x),
-    "Argument `latent_oscale_vars` needs to be `NULL` or a right-hand side",
-    fixed = TRUE
-  )
-  # Without a function with an argument `data_oscale`:
+  msg_formula <- paste("Argument `latent_oscale_vars` needs to be `NULL` or a",
+                       "right-hand side formula")
+  for (vars in list("ntr", ntr ~ x, ~ ., ~ 1)) {
+    expect_error(
+      extend_family(poisson(), latent = TRUE, latent_ilink = ilink,
+                    latent_oscale_vars = vars),
+      msg_formula, fixed = TRUE, info = deparse1(vars)
+    )
+  }
+  # Without a function with an argument `data_oscale` (or `...`):
   expect_error(
     extend_family(poisson(), latent = TRUE, latent_oscale_vars = ~ ntr),
     "Argument `latent_oscale_vars` needs a response-scale function with an",
@@ -832,16 +843,26 @@ test_that("extend_family() checks `latent_oscale_vars`", {
   fam <- extend_family(poisson(), latent = TRUE, latent_ilink = ilink,
                        latent_oscale_vars = ~ ntr)
   expect_identical(fam$latent_oscale_vars, ~ ntr)
+  ilink_dots <- function(lpreds, cl_ref, wdraws_ref, ...) lpreds
+  fam_dots <- extend_family(poisson(), latent = TRUE, latent_ilink = ilink_dots,
+                            latent_oscale_vars = ~ ntr)
+  expect_identical(fam_dots$latent_oscale_vars, ~ ntr)
   expect_null(extend_family(poisson(), latent = TRUE)$latent_oscale_vars)
 })
 
-test_that("latent_oscale_data() evaluates the terms in the data", {
-  fam <- list(latent_oscale_vars = ~ ntr + I(2 * ntr))
-  dat <- data.frame(ntr = c(3, 1, 7), x = 1:3)
-  d <- latent_oscale_data(fam, dat)
+test_that("latent_oscale_data() evaluates the variables in the data", {
+  dat <- data.frame(ntr = c(3, 1, 7), a = c(1, 2, 3), b = c(5, 6, 7))
+  d <- latent_oscale_data(list(latent_oscale_vars = ~ ntr + I(2 * ntr)), dat)
   expect_identical(names(d), c("ntr", "I(2 * ntr)"))
   expect_identical(d$ntr, c(3, 1, 7))
   expect_equal(d[["I(2 * ntr)"]], c(6, 2, 14), ignore_attr = TRUE)
+  # The variables of an interaction and of offset() (not the terms):
+  d_ab <- latent_oscale_data(
+    list(latent_oscale_vars = ~ a * b + offset(ntr)), dat
+  )
+  expect_identical(names(d_ab), c("a", "b", "offset(ntr)"))
+  expect_identical(d_ab$b, c(5, 6, 7))
+  expect_identical(d_ab[["offset(ntr)"]], c(3, 1, 7))
   # A variable of the formula environment with one value is repeated for all
   # observations:
   fam_c <- list(latent_oscale_vars = local({
@@ -849,12 +870,39 @@ test_that("latent_oscale_data() evaluates the terms in the data", {
     ~ ntr + ntr_const
   }))
   expect_identical(latent_oscale_data(fam_c, dat)$ntr_const, c(4, 4, 4))
+  # Without `latent_oscale_vars`, `data` is not evaluated:
   expect_null(latent_oscale_data(list(), stop("not evaluated")))
-  expect_error(latent_oscale_data(list(latent_oscale_vars = ~ nmiss), dat),
-               "Could not evaluate the term `nmiss` of `latent_oscale_vars`",
-               fixed = TRUE)
+  expect_error(
+    latent_oscale_data(list(latent_oscale_vars = ~ nmiss), dat),
+    "Could not evaluate the variable `nmiss` of `latent_oscale_vars`",
+    fixed = TRUE
+  )
   expect_error(latent_oscale_data(list(latent_oscale_vars = ~ c(1, 2)), dat),
                "has 2 values for 3 observations", fixed = TRUE)
+})
+
+test_that(paste(
+  "call_oscale() and latent_epred_apply() pass `data_oscale` only to",
+  "functions with argument `data_oscale` or `...`"
+), {
+  d <- data.frame(ntr = c(2, 4))
+  f_plain <- function(x) x
+  f_arg <- function(x, data_oscale) x * data_oscale$ntr
+  f_dots <- function(x, ...) x * list(...)$data_oscale$ntr
+  expect_identical(call_oscale(f_plain, c(1, 1), data_oscale = d), c(1, 1))
+  expect_identical(call_oscale(f_arg, c(1, 1), data_oscale = d), c(2, 4))
+  expect_identical(call_oscale(f_dots, c(1, 1), data_oscale = d), c(2, 4))
+  expect_identical(call_oscale(f_plain, c(1, 1)), c(1, 1))
+  # `latent_epred` with `data_oscale` (S x N = 1 x 2):
+  fam <- list(latent_epred = function(ilpreds, dis, cl_ref, wdraws_ref,
+                                      data_oscale) {
+    ilpreds * matrix(data_oscale$ntr, nrow(ilpreds), 2, byrow = TRUE)
+  })
+  expect_identical(
+    latent_epred_apply(fam, matrix(c(0.5, 0.25), 1), dis = 1, cl_ref = 1,
+                       data_oscale = d),
+    matrix(c(1, 1), 1)
+  )
 })
 
 test_that(paste(
@@ -868,7 +916,7 @@ test_that(paste(
   expect_equal(unname(predict(r_t$ref, type = "response")),
                unname(colMeans(ref_oscale$mu)))
   expect_equal(unname(predict(r_t$ref, ynew = dat$y)),
-               unname(log(colMeans(exp(ref_oscale$ll)))))
+               unname(lppd_trials(ref_oscale$ll)))
   # proj_linpred(), with the training data and with `newdata` in another
   # order:
   prj <- project(r_t$ref, predictor_terms = "x1", ndraws = 30,
@@ -882,6 +930,12 @@ test_that(paste(
   pl_nd <- proj_linpred(prj, newdata = dat[idx, ], transform = TRUE)
   expect_equal(unname(pl_nd$pred), unname(sub_oscale$mu[, idx]))
   expect_equal(unname(pl_nd$lpd), unname(sub_oscale$ll[, idx]))
+  # The latent scale does not need the variables of `latent_oscale_vars`:
+  nd_lat <- dat[idx, c("x1", "x2")]
+  expect_equal(unname(proj_linpred(prj, newdata = nd_lat)$pred),
+               unname(pl_lat[, idx]))
+  expect_equal(unname(predict(r_t$ref, newdata = nd_lat, type = "link")),
+               unname(rowMeans(r_t$eta[idx, ])))
   # proj_predict(): counts between 0 and the number of trials:
   pp <- proj_predict(prj, newdata = dat[idx, ], nresample_clusters = 50,
                      .seed = 1)
@@ -891,7 +945,8 @@ test_that(paste(
 
 test_that(paste(
   "`latent_oscale_vars` gives the response-scale functions the data of the",
-  "observations: varsel() (also with `d_test`) and cv_varsel() with LOO"
+  "observations: varsel() (also with `d_test`) and cv_varsel() with LOO and",
+  "K-fold CV"
 ), {
   skip_on_cran()
   r_t <- cre_ref_trials()
@@ -902,7 +957,7 @@ test_that(paste(
   expect_equal(unname(vs$summaries$ref$oscale$mu),
                unname(colMeans(ref_oscale$mu)))
   expect_equal(unname(vs$summaries$ref$oscale$lppd),
-               unname(log(colMeans(exp(ref_oscale$ll)))))
+               unname(lppd_trials(ref_oscale$ll)))
   for (k in seq_along(vs$summaries$sub)) {
     expect_true(all(is.finite(vs$summaries$sub[[k]]$oscale$lppd)),
                 info = paste("size:", k - 1))
@@ -921,23 +976,29 @@ test_that(paste(
   expect_equal(unname(vs_t$summaries$ref$oscale$mu),
                unname(colMeans(new_oscale$mu)))
   expect_equal(unname(vs_t$summaries$ref$oscale$lppd),
-               unname(log(colMeans(exp(new_oscale$ll)))))
-  # LOO CV, also with subsampling (`nloo`); `latent_ll_oscale` stops if the
-  # rows of `data_oscale` do not belong to the observations:
-  # (subsampled LOO CV needs `validate_search = TRUE`)
-  for (vsel in c(FALSE, TRUE)) {
-    for (nloo in if (vsel) c(40, 15) else 40) {
-      info_cv <- paste("validate_search:", vsel, "nloo:", nloo)
-      cvvs <- muffle_pareto(cv_varsel(
-        r_t$ref, cv_method = "LOO", validate_search = vsel, nloo = nloo,
-        nterms_max = 2, nclusters_pred = 10, seed = 1, verbose = FALSE
-      ))
-      expect_true(all(is.finite(cvvs$summaries$ref$oscale$lppd)),
-                  info = info_cv)
-      expect_true(all(is.finite(cvvs$summaries$ref$oscale$mu)),
-                  info = info_cv)
-      smmry <- summary(cvvs, stats = "elpd")$perf_sub
-      expect_true(all(is.finite(smmry$elpd)), info = info_cv)
-    }
+               unname(lppd_trials(new_oscale$ll)))
+  # LOO CV, also with subsampling (`nloo`, which needs `validate_search =
+  # TRUE`), and K-fold CV; `latent_ll_oscale` stops if the rows of
+  # `data_oscale` do not belong to the observations:
+  cv_args <- list(
+    list(cv_method = "LOO", validate_search = FALSE),
+    list(cv_method = "LOO", validate_search = TRUE),
+    list(cv_method = "LOO", validate_search = TRUE, nloo = 15),
+    list(cv_method = "kfold", K = 2, validate_search = FALSE),
+    list(cv_method = "kfold", K = 2, validate_search = TRUE)
+  )
+  for (args_j in cv_args) {
+    info_cv <- paste(names(args_j), args_j, sep = " = ", collapse = ", ")
+    cvvs <- muffle_pareto(do.call(cv_varsel, c(
+      list(r_t$ref, nterms_max = 2, nclusters_pred = 10, seed = 1,
+           verbose = FALSE),
+      args_j
+    )))
+    expect_true(all(is.finite(cvvs$summaries$ref$oscale$lppd)),
+                info = info_cv)
+    expect_true(all(is.finite(cvvs$summaries$ref$oscale$mu)),
+                info = info_cv)
+    smmry <- summary(cvvs, stats = "elpd")$perf_sub
+    expect_true(all(is.finite(smmry$elpd)), info = info_cv)
   }
 })

@@ -627,8 +627,12 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
   ## ref_predfun returns eta = link(mu)
   eta <- refmodel$ref_predfun(refmodel$fit, newdata = newdata,
                               excl_offs = FALSE)
-  data_oscale <- latent_oscale_data(refmodel$family,
-                                    newdata %||% refmodel$fetch_data())
+  # (only the response-scale functions need these variables)
+  data_oscale <- NULL
+  if (refmodel$family$for_latent && type == "response") {
+    data_oscale <- latent_oscale_data(refmodel$family,
+                                      newdata %||% refmodel$fetch_data())
+  }
 
   if (is.null(ynew)) {
     if (type == "link") {

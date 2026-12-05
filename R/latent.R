@@ -104,19 +104,22 @@ latent_ppd_oscale_NA <- function(ilpreds_resamp,
 
 # The variables of `family$latent_oscale_vars` (see extend_family()) evaluated
 # in `data` (one row per observation of the call), as a `data.frame` with one
-# column per term. `NULL` if the family has no `latent_oscale_vars`; then
-# `data` is not evaluated.
+# column per variable (for example `ntr` or `I(n1 + n2)`, named as written).
+# `NULL` if the family has no `latent_oscale_vars`; then `data` is not
+# evaluated.
 latent_oscale_data <- function(family, data) {
   vars <- family$latent_oscale_vars
   if (is.null(vars)) {
     return(NULL)
   }
-  lbls <- labels(stats::terms(vars))
-  out <- lapply(lbls, function(lbl) {
+  var_exprs <- as.list(attr(stats::terms(vars), "variables"))[-1]
+  lbls <- vapply(var_exprs, deparse1, character(1))
+  out <- lapply(seq_along(var_exprs), function(j) {
+    lbl <- lbls[j]
     val <- tryCatch(
-      eval(str2lang(lbl), data, environment(vars)),
+      eval(var_exprs[[j]], data, environment(vars)),
       error = function(e) {
-        stop("Could not evaluate the term `", lbl, "` of ",
+        stop("Could not evaluate the variable `", lbl, "` of ",
              "`latent_oscale_vars` in the data (also `newdata` or ",
              "`d_test$data` need its variables): ", conditionMessage(e),
              call. = FALSE)
@@ -126,8 +129,9 @@ latent_oscale_data <- function(family, data) {
       val <- rep(val, nrow(data))
     }
     if (length(val) != nrow(data)) {
-      stop("The term `", lbl, "` of `latent_oscale_vars` has ", length(val),
-           " values for ", nrow(data), " observations.", call. = FALSE)
+      stop("The variable `", lbl, "` of `latent_oscale_vars` has ",
+           length(val), " values for ", nrow(data), " observations.",
+           call. = FALSE)
     }
     return(val)
   })
@@ -137,9 +141,10 @@ latent_oscale_data <- function(family, data) {
 
 # Calls `fun` (one of the response-scale functions of the latent projection)
 # with the arguments in `...`, and with argument `data_oscale` if it is not
-# `NULL` and `fun` has an argument of that name.
+# `NULL` and `fun` has an argument `data_oscale` or `...`.
 call_oscale <- function(fun, ..., data_oscale = NULL) {
-  if (!is.null(data_oscale) && "data_oscale" %in% methods::formalArgs(fun)) {
+  if (!is.null(data_oscale) &&
+      any(c("data_oscale", "...") %in% methods::formalArgs(fun))) {
     return(fun(..., data_oscale = data_oscale))
   }
   return(fun(...))
