@@ -104,7 +104,8 @@ latent_ppd_oscale_NA <- function(ilpreds_resamp,
 
 # The variables of `family$latent_oscale_vars` (see extend_family()) evaluated
 # in `data` (one row per observation of the call), as a `data.frame` with one
-# column per variable (for example `ntr` or `I(n1 + n2)`, named as written).
+# column per variable (for example `ntr` or `I(n1 + n2)`, named by
+# deparse1()).
 # `NULL` if the family has no `latent_oscale_vars`; then `data` is not
 # evaluated.
 latent_oscale_data <- function(family, data) {
