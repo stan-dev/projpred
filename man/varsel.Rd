@@ -155,7 +155,11 @@ formula and, for each smooth term, the linear terms of its variables. A
 smooth term can enter the search only after the linear terms of its
 variables that are search terms without a smooth term; the smooth term then
 adds the nonlinear part. To search a smooth term without its linear terms,
-leave these linear terms out of \code{search_terms}.}
+leave these linear terms out of \code{search_terms}. If a linear term of custom
+\code{search_terms} can enter the search only after its smooth term, where it
+adds nothing, the forward search drops it from the elements that also
+have the smooth term, with a message. Element \code{args_search} of the output
+then holds the changed \code{search_terms}.}
 
 \item{search_screen}{Only relevant for forward search. \code{NULL} (default) for
 the plain forward search, or a single positive integer m for a screened

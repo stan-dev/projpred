@@ -94,7 +94,11 @@
 #'   smooth term can enter the search only after the linear terms of its
 #'   variables that are search terms without a smooth term; the smooth term then
 #'   adds the nonlinear part. To search a smooth term without its linear terms,
-#'   leave these linear terms out of `search_terms`.
+#'   leave these linear terms out of `search_terms`. If a linear term of custom
+#'   `search_terms` can enter the search only after its smooth term, where it
+#'   adds nothing, the forward search drops it from the elements that also
+#'   have the smooth term, with a message. Element `args_search` of the output
+#'   then holds the changed `search_terms`.
 #' @param search_screen Only relevant for forward search. `NULL` (default) for
 #'   the plain forward search, or a single positive integer m for a screened
 #'   forward search: in each step, a cheap criterion ranks the candidates, and
@@ -714,6 +718,9 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   }
   if (!method %in% c("L1", "forward")) {
     stop("Unexpected value for argument `method`.")
+  }
+  if (method == "forward" && !search_terms_was_null) {
+    search_terms <- drop_unreachable_linear(search_terms)
   }
   # Unsupported cases of monotonic projections of mo() terms, before the
   # search starts:
