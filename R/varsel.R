@@ -90,10 +90,12 @@
 #'   The intercept (`"1"`) is always included internally via `union()`, so
 #'   there's no difference between including it explicitly or omitting it. The
 #'   default `search_terms` considers all the terms in the reference model's
-#'   formula and, for each smooth term, the linear terms of its variables. A
-#'   smooth term can enter the search only after the linear terms of its
-#'   variables that are search terms without a smooth term; the smooth term then
-#'   adds the nonlinear part. To search a smooth term without its linear terms,
+#'   formula and, for each smooth term, the linear terms of its variables
+#'   (except the factor of a factor smooth) and its `by` factor. A smooth term
+#'   can enter the search only after those linear terms of its variables
+#'   (including the factor of a factor smooth and the `by` factor) that are
+#'   search terms without a smooth term; the smooth term then adds the
+#'   nonlinear part. To search a smooth term without its linear terms,
 #'   leave these linear terms out of `search_terms`.
 #' @param search_screen Only relevant for forward search. `NULL` (default) for
 #'   the plain forward search, or a single positive integer m for a screened

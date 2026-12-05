@@ -1339,12 +1339,15 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   }
   # The predictors of the chosen smooth terms:
   additive <- unlist(lapply(terms_chosen$additive_terms, smooth_covered_preds))
-  # A smooth term can enter only after the linear terms of its variables if
-  # these linear terms are search terms (without a smooth term). With the bases
-  # that projpred allows, a smooth term contains the linear term, so the smooth
-  # term then adds the nonlinear part (a factor smooth adds penalized effects
-  # of the levels), and a submodel has the same size on all search paths.
-  # Names are compared without backticks, as smooth_args() gives them:
+  # A smooth term can enter only after the linear terms of its variables (also
+  # the factor of a factor smooth and the `by` factor) if these linear terms
+  # are search terms (without a smooth term). With the bases that projpred
+  # allows, a smooth term contains the linear term, so the smooth term then
+  # adds the nonlinear part (a factor smooth adds penalized effects of the
+  # levels), and a submodel has the same size on all search paths. A factor
+  # smooth contains the main effect of its factor, so the factor could not
+  # enter after it. Names are compared without backticks, as smooth_args()
+  # gives them:
   linear_search <- unique(unquote_names(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
     if (length(tt$additive_terms) > 0) {
@@ -1359,7 +1362,7 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     linear <- terms_new$individual_terms
     smooth_vars <- unquote_names(unlist(lapply(
       terms_new$additive_terms,
-      function(trm) c(smooth_lin_preds(trm), smooth_by(trm))
+      function(trm) c(smooth_args(trm), smooth_by(trm))
     )))
     if (!all(intersect(smooth_vars, linear_search) %in%
                unquote_names(c(terms_chosen$individual_terms,

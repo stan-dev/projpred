@@ -775,6 +775,17 @@ test_that(paste(
   expect_setequal(select_possible_terms_size("1", st, size = 2), c("x", "z"))
   expect_setequal(select_possible_terms_size(c("1", "x"), st, size = 3),
                   c("s(x)", fs_sb, "z"))
+  # If the factor is a linear search term, the factor smooth also enters after
+  # the factor (which the factor smooth contains):
+  st_id <- split_formula(as.formula(paste("y ~ id + x +", fs_sb)))
+  expect_setequal(st_id, c("1", "id", fs_sb, "x"))
+  expect_identical(select_possible_terms_size(c("1", "x"), st_id, size = 3),
+                   "id")
+  expect_identical(select_possible_terms_size(c("1", "id"), st_id, size = 3),
+                   "x")
+  expect_identical(
+    select_possible_terms_size(c("1", "x", "id"), st_id, size = 4), fs_sb
+  )
 })
 
 test_that(paste(
