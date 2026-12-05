@@ -366,6 +366,14 @@ test_that(paste(
   refm_custom <- refm
   refm_custom$div_minimizer <- function(...) NULL
   expect_true(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_custom))
+  # Monotonic projections of mo() terms: on the fixed basis only with random
+  # intercepts (see divmin_mlvl_fixed()):
+  for (mono in c(TRUE, FALSE)) {
+    withr::with_options(list(projpred.mo_monotone = mono), {
+      expect_false(mlvl_uses_lmer(c("mo(x1)", "(1 | g)"), refm))
+      expect_identical(mlvl_uses_lmer(c("mo(x1)", "(x1 | g)"), refm), mono)
+    })
+  }
   # More group levels than mlvl_laplace_max_levels (the fits at one theta
   # cover them), and more group-level coefficients than slopes_fixed_max_q:
   # (About 1740 of the 2000 levels occur in the data.)

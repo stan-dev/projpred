@@ -1089,8 +1089,10 @@ test_that(paste(
   b_lat <- prj_coefs(prj_lat)[, cols_x]
   expect_all_true_tst(is_mono(b_lat))
   expect_gt(sum(rowSums(abs(b_lat)) > 0), 0)
-  # Multilevel reference model (the full model is projected with lme4), GLM
-  # submodel. `g` has no effect, so lme4 warns about the full-model fits:
+  # Multilevel reference model (the full model is projected on the fixed
+  # basis, see divmin_mlvl_fixed()), GLM submodel. (With the draw-wise fits of
+  # lme4::lmer(), lme4 warns about the full-model fits because `g` has no
+  # effect.)
   skip_if_not_installed("lme4")
   refm_ml <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g), sd_g = 0.7,
                             c_h = 0.5)
@@ -1132,10 +1134,10 @@ test_that(paste(
   "conditions and predict new data"
 ), {
   skip_if_not_installed("lme4")
-  # (The submodels include the full model, for which projpred warns.) The
-  # unconstrained reference fits are the draw-wise fits of lme4::lmer(), as
-  # the constrained fits (without the option, the unconstrained fits are those
-  # at one theta for all draws, see slopes_fixed_setup()):
+  # (The submodels include the full model, for which projpred warns.) This
+  # test is for the draw-wise fits of lme4::lmer() (without the option, the
+  # fits are those on the fixed basis, see divmin_mlvl_fixed() and the next
+  # test):
   opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.mlvl_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
@@ -1185,6 +1187,111 @@ test_that(paste(
     pwrss <- sum(w * (y - fitted(fit))^2) + sum(u^2)
     expect_equal(sigma(fit)^2, pwrss / (nrow(X) - ncol(X)), tolerance = 1e-10)
   }
+  # Predictions for new data equal the predictions for the same training
+  # observations:
+  nd <- refm$fetch_data()[c(3, 8, 20, 41), ]
+  pred_train <- proj_linpred(prj)$pred
+  pred_new <- proj_linpred(prj, newdata = nd)$pred
+  expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
+               tolerance = 1e-10)
+})
+
+test_that(paste(
+  "the monotonic fits on the fixed basis satisfy the KKT conditions at the",
+  "shared penalty (with negative signs and observation weights)"
+), {
+  set.seed(3)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
+  y_mat <- eta + matrix(rnorm(n * 3, sd = 0.4), n, 3)
+  x_mat <- model.matrix(mo_formula_env(~ mo(x)), data = dat)
+  fml <- mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g))
+  cases <- list(pos = list(sgn = 1, w = rep(1, n)),
+                neg_w = list(sgn = -1, w = runif(n, 0.5, 2)))
+  for (nm in names(cases)) {
+    sgn <- cases[[nm]]$sgn
+    w <- cases[[nm]]$w
+    for (s in 1:3) dat[[paste0(".y.", s)]] <- sgn * y_mat[, s]
+    dm <- function(signs) {
+      divmin(formula = fml, data = dat, family = extend_family(gaussian()),
+             weights = w, projpred_var = matrix(NA, n, 3),
+             projpred_ws_aug = matrix(NA, n, 3), verbose_divmin = FALSE,
+             projpred_mo_signs = signs, regul = 1e-6)
+    }
+    fits_unc <- dm(NULL)
+    cnt <- count_calls(
+      dm(matrix(sgn, 3, 1, dimnames = list(NULL, "mo(x)#"))), "mo_lmer_cons"
+    )
+    fits <- cnt$value
+    expect_identical(cnt$n_all, 0, info = nm)
+    expect_all_true_tst(vapply(c(fits, fits_unc), inherits, logical(1),
+                               "projpred_mlvl"), info = nm)
+    lam <- fits[[1]]$optinfo$lambda[["g"]]
+    expect_identical(lam, fits_unc[[1]]$optinfo$lambda[["g"]], info = nm)
+    n_bound <- 0
+    for (s in 1:3) {
+      info_s <- paste(nm, s)
+      b <- coef(fits[[s]])
+      b_unc <- coef(fits_unc[[s]])
+      expect_false(all(sgn * b_unc[-1] >= 0), info = info_s)
+      expect_all_true_tst(sgn * b[-1] >= 0, info = info_s)
+      u <- fits[[s]]$ranef$g
+      r <- dat[[paste0(".y.", s)]] - drop(x_mat %*% b) -
+        unname(u[as.character(dat$g)])
+      # The gradient of sum(w * r^2) + lam * sum(u^2) (divided by -2) with
+      # respect to the coefficients and the group-level effects:
+      grad_b <- drop(crossprod(x_mat, w * r))
+      grad_u <- tapply(w * r, dat$g, sum)[names(u)] - lam * u
+      scl <- max(abs(crossprod(x_mat, w * dat[[paste0(".y.", s)]])))
+      bound <- c(FALSE, b[-1] == 0)
+      n_bound <- n_bound + sum(bound)
+      expect_lt(max(abs(grad_b[!bound])) / scl, 1e-5)
+      expect_lt(max(abs(grad_u)) / scl, 1e-5)
+      # A coefficient at the bound does not decrease the criterion in the
+      # direction of its sign:
+      expect_all_true_tst(sgn * grad_b[bound] / scl < 1e-5, info = info_s)
+      # The residual variance of the constrained solution:
+      expect_equal(unname(fits[[s]]$optinfo$sigma2),
+                   (sum(w * r^2) + lam * sum(u^2)) / (n - ncol(x_mat)),
+                   tolerance = 1e-5, info = info_s)
+    }
+    expect_gt(n_bound, 0)
+  }
+})
+
+test_that(paste(
+  "monotonic projections onto Gaussian random-intercept submodels use the",
+  "fits on the fixed basis and predict new data"
+), {
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
+                      projpred.mo_monotone = TRUE)
+  on.exit(options(opts_old), add = TRUE)
+  cols_x <- paste0("mo(x)", 1:4)
+  trms <- c("mo(x)", "z", "(1 | g)")
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g), sd_g = 0.7,
+                          c_h = 0.5, eff_x = c(0, 0.4, 0.8, 1.2, 1.6),
+                          dip_mean = -0.4, dip_sd = 0.4)
+  cnt <- count_calls(
+    project(refm, predictor_terms = trms, ndraws = 10, verbose = FALSE),
+    "mo_lmer_cons"
+  )
+  prj <- cnt$value
+  expect_identical(cnt$n_all, 0)
+  expect_all_true_tst(vapply(prj$outdmin, inherits, logical(1),
+                             "projpred_mlvl"))
+  coefs <- t(vapply(prj$outdmin, coef, numeric(6)))
+  expect_all_true_tst(is_mono(coefs[, cols_x]))
+  options(projpred.mo_monotone = FALSE)
+  prj_unc <- project(refm, predictor_terms = trms, ndraws = 10,
+                     verbose = FALSE)
+  coefs_unc <- t(vapply(prj_unc$outdmin, coef, numeric(6)))
+  binding <- !is_mono(coefs_unc[, cols_x])
+  expect_gt(sum(binding), 0)
+  expect_lt(sum(binding), 10)
+  # Draws without a binding constraint keep the unconstrained solution:
+  expect_equal(coefs[!binding, ], coefs_unc[!binding, ], tolerance = 1e-12)
   # Predictions for new data equal the predictions for the same training
   # observations:
   nd <- refm$fetch_data()[c(3, 8, 20, 41), ]
@@ -1713,7 +1820,9 @@ test_that(paste(
       }
       expect_no_warning(fits <- divmin_w0(fml, gaussian(), signs = signs))
       for (fit in fits) {
-        b_mo <- lme4::fixef(fit)[-1]
+        # The fits on the fixed basis (see divmin_mlvl_fixed()):
+        expect_s3_class(fit, "projpred_mlvl")
+        b_mo <- coef(fit)[-1]
         if (mono) {
           expect_all_true_tst(b_mo >= -1e-8, info = info_txt)
         } else {
@@ -1721,8 +1830,7 @@ test_that(paste(
         }
       }
       if (!mono) {
-        # The unconstrained fits are those at one theta for all draws (see
-        # slopes_fixed_setup()); they equal the fits for the data without
+        # The unconstrained fits equal the fits for the data without
         # observation n:
         dat_rm <- droplevels(dat[-n, ])
         fits_rm <- divmin(formula = mo_formula_env(as.formula(fml)),
@@ -1731,12 +1839,10 @@ test_that(paste(
                           projpred_var = matrix(NA, n - 1, 2),
                           projpred_ws_aug = matrix(NA, n - 1, 2),
                           verbose_divmin = FALSE)
-        expect_false(is.null(attr(fits[[1]], "projpred_vc")), info = info_txt)
-        expect_equal(lme4::fixef(fits[[1]]), lme4::fixef(fits_rm[[1]]),
-                     tolerance = 1e-8, info = info_txt)
-        expect_equal(lme4::getME(fits[[1]], "theta"),
-                     lme4::getME(fits_rm[[1]], "theta"), tolerance = 1e-8,
+        expect_equal(coef(fits[[1]]), coef(fits_rm[[1]]), tolerance = 1e-8,
                      info = info_txt)
+        expect_equal(fits[[1]]$optinfo$lambda, fits_rm[[1]]$optinfo$lambda,
+                     tolerance = 1e-8, info = info_txt)
         # The draw-wise fits of lme4::lmer() (global option
         # `projpred.mlvl_fixed_basis = FALSE`) equal lme4::lmer() for the data
         # without observation n:

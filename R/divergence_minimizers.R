@@ -269,11 +269,13 @@ divmin <- function(
     prll_prj_trigger <- getOption("projpred.parallel_proj_trigger", Inf)
   }
   # Gaussian submodels with random intercepts only: all draws on a fixed basis
-  # (see divmin_mlvl_fixed()):
-  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
+  # (see divmin_mlvl_fixed(); also for the monotonic projection of mo()
+  # terms):
+  if (has_grp && !has_add) {
     outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
                                  do_check_conv = do_check_conv,
-                                 wdraws = projpred_wdraws)
+                                 wdraws = projpred_wdraws,
+                                 mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
