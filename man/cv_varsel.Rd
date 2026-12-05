@@ -399,10 +399,9 @@ the submodels along the full-data predictor ranking, in the same way as
 the submodels along its own predictor ranking, and the plot shows these
 results instead. For a submodel size where the first terms of both
 rankings are the same set, the fold re-uses its own results. So the extra
-cost is mainly the projections of the other submodel sizes. With
-\code{method = "L1"} and \code{refit_prj = FALSE},
-the submodels of the search are not projections, so \code{fulldata_path = TRUE} has no effect (with a warning), and the plot shows the fast
-PSIS-LOO results.
+cost is mainly the projections of the other submodel sizes. With \code{method = "L1"} and \code{refit_prj = FALSE}, the submodels of the search are not
+projections, so \code{fulldata_path = TRUE} has no effect (with a warning), and
+the plot shows the fast PSIS-LOO results.
 
 PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls
