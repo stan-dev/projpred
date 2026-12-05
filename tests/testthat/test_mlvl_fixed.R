@@ -380,6 +380,14 @@ test_that(paste(
   refm_big <- refm_mlvl_fixed(n_g = 2000, n = 4100, ndraws = 2)
   expect_false(mlvl_uses_lmer(c("x1", "(1 | g)"), refm_big))
   expect_true(mlvl_uses_lmer(c("x1", "(x1 | g)"), refm_big))
+  # Monotonic projections of mo() terms with more group levels than the fits
+  # on the fixed basis take are draw-wise:
+  for (mono in c(TRUE, FALSE)) {
+    withr::with_options(list(projpred.mo_monotone = mono), {
+      expect_identical(mlvl_uses_lmer(c("mo(x1)", "(1 | g)"), refm_big),
+                       mono)
+    })
+  }
 })
 
 test_that("a population-level predictor on a small scale keeps its effect", {

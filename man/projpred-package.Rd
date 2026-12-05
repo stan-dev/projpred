@@ -88,7 +88,8 @@ deviation of a draw (for new group levels and for
 effects plus their mean conditional variance. In the monotonic
 projection of \code{mo()} terms (see section "Monotonic terms" in
 \code{\link[=init_refmodel]{init_refmodel()}}), a draw whose solution is not monotonic is solved
-again with the sign constraint, at the same penalties.
+again with the sign constraint, at the same penalties. If this solution
+fails, each draw gets the constrained fit of \code{\link[lme4:lmer]{lme4::lmer()}}.
 \pkg{projpred} uses
 the fits described next (at one relative covariance factor, or
 draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has offsets
