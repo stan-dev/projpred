@@ -171,7 +171,9 @@ divmin <- function(
   # all draws (and divmin_multi() can fit them, also for a single draw). For
   # the monotonic projection of mo() terms, divmin_multi() gives the
   # unconstrained fits, and the draws whose fit is not monotonic are fitted
-  # again below. The messages of each draw come from the fit that is kept.
+  # again below (for the Gaussian family with the identity link, solved
+  # exactly by glm_ridge_gauss_mo()). The messages of each draw come from the
+  # fit that is kept.
   # The draws to fit below (all, except after divmin_multi()):
   draws_todo <- seq_along(formulas)
   outdmin_pre <- NULL
@@ -207,7 +209,8 @@ divmin <- function(
         }, logical(1)))
         # Gaussian submodels with the identity link: the binding draws exactly,
         # with one setup for all draws (see glm_ridge_gauss_mo(); these fits
-        # have no messages):
+        # have no messages). (`projpred_mo_force` comes only with `nb_phi`,
+        # and then divmin_multi() does not run; the check is a safeguard.)
         outdmin_mo <- NULL
         if (length(draws_todo) > 0 && !any(mo_force)) {
           outdmin_mo <- glm_ridge_gauss_mo(
@@ -1576,7 +1579,9 @@ glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
                                  nrow = ncol(x_std))
   c_mat <- crossprod(x_w, y * sqrt_w)
   # (A singular system goes to fit_glm_ridge_callback(), as in
-  # glm_ridge_gauss_multi().)
+  # glm_ridge_gauss_multi(). If solve() failed there but chol() succeeds here,
+  # the unconstrained fits come from glm_ridge_native_multi(); the problem
+  # solved here is the same.)
   if (is.null(tryCatch(chol(q_mat), error = function(e) NULL)) ||
       !all(is.finite(c_mat))) {
     return(NULL)
