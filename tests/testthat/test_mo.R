@@ -733,6 +733,62 @@ test_that("multilevel and additive submodels with mo() terms work", {
   }
 })
 
+test_that(paste(
+  "Gaussian additive submodels with mo() terms use the fits on the fixed",
+  "basis"
+), {
+  skip_if_not_installed("mgcv")
+  sim <- mo_sim()
+  nd <- mo_newdata(sim)
+  opts_old <- options(projpred.mo_monotone = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  refm <- mo_refm(sim, y_gauss ~ mo(x) + mo(f) + s(z))
+  dat <- refm$fetch_data()
+  w <- refm$wobs
+  p_ref <- get_refdist(refm, nclusters = 4)
+  cases <- list(x = list(trm = "mo(x)", cols = paste0("mo(x)", 1:4),
+                         ind = outer(dat$x, 1:4, ">=")),
+                f = list(trm = "mo(f)", cols = c("mo(f)mid", "mo(f)hi"),
+                         ind = outer(as.integer(dat$f), 2:3, ">=")))
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    fits <- proj_to_submodl(predictor_terms = c("1", cs$trm, "s(z)"),
+                            p_ref = p_ref, refmodel = refm,
+                            verbose = FALSE)$outdmin
+    expect_s3_class(fits[[1]], "subfit_smooth")
+    des <- fits[[1]]$design
+    x <- smooth_design_x(des, dat)
+    # The mo() columns are the cumulative indicators of the levels:
+    expect_identical(unname(colnames(x)[1 + seq_along(cs$cols)]), cs$cols,
+                     info = nm)
+    expect_equal(unname(x[, cs$cols]), 1 * cs$ind, info = nm)
+    # The coefficients solve the penalized least-squares problem of each draw
+    # at the shared smoothing parameters, with the ridge of glm_ridge():
+    pen <- matrix(0, ncol(x) - 1, ncol(x) - 1)
+    k <- 0
+    for (j in seq_along(des$smooths)) {
+      idx <- des$idxs[[j]] - 1L
+      for (s_k in des$smooths[[j]]$S) {
+        k <- k + 1
+        pen[idx, idx] <- pen[idx, idx] + fits[[1]]$sp[k] * s_k
+      }
+    }
+    xc <- sweep(x[, -1], 2, colSums(x[, -1] * w) / sum(w))
+    sd2 <- nrow(x) / (nrow(x) - 1) * colSums(xc^2 * w) / sum(w)
+    a_mat <- crossprod(x, x * w)
+    a_mat[-1, -1] <- a_mat[-1, -1] + pen + diag(1e-4 * sd2, length(sd2))
+    for (s in seq_along(fits)) {
+      b_direct <- solve(a_mat, crossprod(x, p_ref$mu[, s] * w))
+      expect_equal(unname(coef(fits[[s]])), unname(drop(b_direct)),
+                   tolerance = 1e-6, info = nm)
+    }
+    # New data with fewer levels give the predictions of the training rows:
+    expect_equal(unname(subprd(fits, nd)),
+                 unname(subprd(fits, dat)[rows_of(nd), ]), tolerance = 1e-10,
+                 info = nm)
+  }
+})
+
 # Monotonic projections ---------------------------------------------------
 
 # A reference model with an effect `eff_x` of the integer `x` (levels 0, ...,
@@ -1770,10 +1826,34 @@ test_that(paste(
       paste0("cbind(.p.1, .p.2) ~ mo(", x_nm, ") + (1 | g)"), binomial()
     ))
     expect_pred_nb(fits, x_nm, info = paste("glmer", x_nm))
+    # The fits on the fixed basis keep observation n (see divmin_smooth()):
     fits <- divmin_w0(paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)"),
                       gaussian())
+    expect_s3_class(fits[[1]], "subfit_smooth")
+    expect_pred_nb(fits, x_nm, info = paste("smooth", x_nm))
+    withr::with_options(list(projpred.smooth_fixed_basis = FALSE), {
+      fits <- divmin_w0(paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)"),
+                        gaussian())
+    })
+    expect_s3_class(fits[[1]], "gam")
     expect_pred_nb(fits, x_nm, info = paste("gam", x_nm))
   }
+  # On the fixed basis, a numeric variable that occurs also outside mo() is
+  # not recoded either. The mo() column of its lost level varies only in
+  # observation n and gets the coefficient 0, so the prediction for
+  # observation n is that of its neighboring level:
+  fits <- divmin_w0("cbind(.y.1, .y.2) ~ mo(x) + x:z + s(z)", gaussian())
+  expect_s3_class(fits[[1]], "subfit_smooth")
+  expect_null(attr(fits, "projpred_lost_lvls"))
+  expect_identical(unname(coef(fits[[1]])["mo(x)5"]), 0)
+  nd <- dat[rep(n, 2), ]
+  nd$x[2] <- 4L
+  prd <- subprd(fits, nd)
+  expect_all_true_tst(is.finite(prd))
+  # (`x:z` differs between the two rows:)
+  b_xz <- vapply(fits, function(fit) coef(fit)[["x:z"]], numeric(1))
+  expect_equal(unname(prd[1, ] - prd[2, ]), unname(b_xz * nd$z[1]),
+               tolerance = 1e-10)
   # Augmented-data projection (MASS::polr()), unconstrained:
   skip_if_not_installed("MASS")
   ncat <- 3

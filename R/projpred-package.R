@@ -187,7 +187,7 @@
 #'     [mclogit::mblogit()]).
 #' * Submodel without multilevel but additive terms, with the [gaussian()]
 #' family and the identity link (also in the latent projection), without
-#' `mo()` terms, offsets or arguments for [mgcv::gam()] in `...`:
+#' offsets or arguments for [mgcv::gam()] in `...`:
 #' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
 #' global option `projpred.smooth_fixed_basis` in section "Global options"),
 #' for all projected draws at once (class `subfit_smooth`; argument `regul`

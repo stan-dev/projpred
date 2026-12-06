@@ -303,7 +303,8 @@ group-level terms and in additive multilevel models.
 If no observation has a value inside the range of an integer \code{x}, the
 indicator of this value equals the indicator of the next value. In LOO CV
 with validated search, this also occurs if only the left-out observation
-has the value. The GLM submodel fitter handles equal indicators.
+has the value. The GLM submodel fitter and the fits of additive submodels
+on a fixed basis handle equal indicators.
 \code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one of them with a warning, and the
 predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid this, use an ordered factor
 without unused levels.
