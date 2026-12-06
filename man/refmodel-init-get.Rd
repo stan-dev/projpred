@@ -291,7 +291,13 @@ without unused levels. The same holds for \code{mo(x, degree = 1)}: a knot
 without observations between its two neighboring knots gives two equal
 basis functions (for example, the default knot at an unused value inside
 the range of an integer \code{x}). For both degrees, knots outside the range of
-\code{x} give basis functions that are constant in the data.
+\code{x} give basis functions that are constant in the data. With
+\code{degree = 2}, the basis has one function per knot. So if each value of \code{x}
+in the data is a knot (the default for an ordered factor and for an integer
+with at most 11 values from the minimum to the maximum), the basis functions
+and the intercept are linearly dependent. The GLM submodel fitter handles
+this. \code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one basis function with a
+message. To avoid this, use fewer knots than values (argument \code{knots}).
 
 By default (global option \code{projpred.mo_monotone = TRUE}), the projected
 effect of each \code{mo()} term is monotonic: the coefficients of its indicators

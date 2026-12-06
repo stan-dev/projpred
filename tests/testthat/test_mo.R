@@ -2076,10 +2076,14 @@ test_that(paste(
   }
   # Monotonic splines of an ordered factor: the lost level is dropped before
   # the fit (no basis function without observations, so no warning) and
-  # recoded at the prediction. Multilevel and additive submodels:
+  # recoded at the prediction. Multilevel and additive submodels. (With
+  # `degree = 2` and a knot at each level, the basis functions and the
+  # intercept are linearly dependent, see section "Monotonic terms" in
+  # init_refmodel(); so `degree = 2` uses 2 knots.)
   for (degree in 1:2) {
     for (x_nm in c("xo", "xm")) {
-      trm <- paste0("mo(", x_nm, ", degree = ", degree, ")")
+      trm <- paste0("mo(", x_nm, ", degree = ", degree,
+                    if (degree == 2) ", knots = 2", ")")
       info_txt <- paste(trm, c("lmer", "lmer mono", "gam"))
       fml_lmer <- paste0("cbind(.y.1, .y.2) ~ ", trm, " + (1 | g)")
       expect_no_warning(fits <- divmin_w0(fml_lmer, gaussian()))

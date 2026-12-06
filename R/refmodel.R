@@ -220,7 +220,13 @@
 #' without observations between its two neighboring knots gives two equal
 #' basis functions (for example, the default knot at an unused value inside
 #' the range of an integer `x`). For both degrees, knots outside the range of
-#' `x` give basis functions that are constant in the data.
+#' `x` give basis functions that are constant in the data. With
+#' `degree = 2`, the basis has one function per knot. So if each value of `x`
+#' in the data is a knot (the default for an ordered factor and for an integer
+#' with at most 11 values from the minimum to the maximum), the basis functions
+#' and the intercept are linearly dependent. The GLM submodel fitter handles
+#' this. [lme4::lmer()] and [lme4::glmer()] drop one basis function with a
+#' message. To avoid this, use fewer knots than values (argument `knots`).
 #'
 #' By default (global option `projpred.mo_monotone = TRUE`), the projected
 #' effect of each `mo()` term is monotonic: the coefficients of its indicators
