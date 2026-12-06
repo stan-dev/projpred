@@ -29,35 +29,33 @@
 #'   this needs to be the inverse-link function. If the original response family
 #'   was the [binomial()] (also [brms::bernoulli()]) or the [poisson()] family,
 #'   then `latent_ilink` can be `NULL`, in which case an internal default will
-#'   be used. Can also be `NULL`
-#'   in all other cases, but then an internal default based on `family$linkinv`
-#'   will be used which might not work for all families. See also section
-#'   "Latent projection" below.
+#'   be used. Can also be `NULL` in all other cases, but then an internal
+#'   default based on `family$linkinv` will be used which might not work for all
+#'   families. See also section "Latent projection" below.
 #' @param latent_ll_oscale Only relevant for the latent projection, in which
 #'   case this needs to be the function computing response-scale (not
 #'   latent-scale) log-likelihood values. If `!is.null(family$cats)` (after
 #'   taking `latent_y_unqs` into account) or if the original response family was
 #'   the [binomial()] (also [brms::bernoulli()]) or the [poisson()] family, then
 #'   `latent_ll_oscale` can be `NULL`, in which case an internal default will be
-#'   used. Can also be `NULL`
-#'   in all other cases, but then downstream functions will have limited
-#'   functionality (a message thrown by [extend_family()] will state what
-#'   exactly won't be available). See also section "Latent projection" below.
+#'   used. Can also be `NULL` in all other cases, but then downstream functions
+#'   will have limited functionality (a message thrown by [extend_family()] will
+#'   state what exactly won't be available). See also section "Latent
+#'   projection" below.
 #' @param latent_ppd_oscale Only relevant for the latent projection, in which
 #'   case this needs to be the function sampling response values given latent
 #'   predictors that have been transformed to response scale using
 #'   `latent_ilink`. If `!is.null(family$cats)` (after taking `latent_y_unqs`
-#'   into account) or if the original response family was the [binomial()]
-#'   (also [brms::bernoulli()]) or the [poisson()] family, then
-#'   `latent_ppd_oscale` can be `NULL`, in which
-#'   case an internal default will be used. Can also be `NULL` in all other
-#'   cases, but then downstream functions will have limited functionality (a
-#'   message thrown by [extend_family()] will state what exactly won't be
-#'   available). See also section "Latent projection" below. Note that although
-#'   this function has the abbreviation "PPD" in its name (which stands for
-#'   "posterior predictive distribution"), \pkg{projpred} currently only uses it
-#'   in [proj_predict()], i.e., for sampling from what would better be termed
-#'   posterior-projection predictive distribution (PPPD).
+#'   into account) or if the original response family was the [binomial()] (also
+#'   [brms::bernoulli()]) or the [poisson()] family, then `latent_ppd_oscale`
+#'   can be `NULL`, in which case an internal default will be used. Can also be
+#'   `NULL` in all other cases, but then downstream functions will have limited
+#'   functionality (a message thrown by [extend_family()] will state what
+#'   exactly won't be available). See also section "Latent projection" below.
+#'   Note that although this function has the abbreviation "PPD" in its name
+#'   (which stands for "posterior predictive distribution"), \pkg{projpred}
+#'   currently only uses it in [proj_predict()], i.e., for sampling from what
+#'   would better be termed posterior-projection predictive distribution (PPPD).
 #' @param latent_epred Only relevant for the latent projection. Must be `NULL`
 #'   if `family$cats` is not `NULL` (after taking `latent_y_unqs` into
 #'   account). If not `NULL`, this needs to be the function computing the
@@ -72,22 +70,20 @@
 #'   for example the numbers of trials of a beta-binomial model. See also
 #'   section "Latent projection" below.
 #' @param latent_lost Only relevant for the latent projection. How the
-#'   response-scale results of a submodel take into account the latent signal
-#'   of the reference model that the submodel does not predict (the lost
-#'   signal). With `"draws"`, the response-scale functions integrate over a
-#'   Gaussian noise term on the latent scale whose variance is the weighted mean
-#'   squared lost signal of each projected draw (or cluster), plus the variance
-#'   of the latent reference model predictions within the cluster. With
-#'   `"mean"`, the
+#'   response-scale results of a submodel take into account the latent signal of
+#'   the reference model that the submodel does not predict (the lost signal).
+#'   With `"draws"`, the response-scale functions integrate over a Gaussian
+#'   noise term on the latent scale whose variance is the weighted mean squared
+#'   lost signal of each projected draw (or cluster), plus the variance of the
+#'   latent reference model predictions within the cluster. With `"mean"`, the
 #'   variance comes from the posterior means of the latent predictions of the
 #'   reference model and the submodel (one value for all projected draws). With
 #'   `"none"`, the response-scale results do not take the lost signal into
 #'   account. If `NULL` (the default), `"none"` is used for an original
 #'   [gaussian()], log-normal or Student-t (\pkg{brms} family `student`) family
 #'   with the identity link (their projected dispersion parameter holds the lost
-#'   signal), and
-#'   `getOption("projpred.latent_lost", "draws")` otherwise. See also section
-#'   "Latent projection" below.
+#'   signal), and `getOption("projpred.latent_lost", "draws")` otherwise. See
+#'   also section "Latent projection" below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
 #'   case this needs to be the character vector of unique response values (which
 #'   will be assigned to `family$cats` internally) or may be left at `NULL` if
@@ -297,30 +293,24 @@
 #' of 1, see [init_refmodel()]).
 #'
 #' For a submodel with a lost signal (see argument `latent_lost`),
-#' \pkg{projpred} calls these functions with `lpreds` shifted by multiples of
-#' the SD of the lost signal of each projected draw, at the nodes of a
-#' Gauss-Hermite quadrature (`getOption("projpred.latent_lost_nodes", 10)`
-#' nodes), and combines their outputs. The likelihood (`latent_ll_oscale`) is
-#' integrated with adaptive Gauss-Hermite quadrature: Newton steps find the mode
-#' of the integrand for each draw and observation, and the nodes are placed
-#' there. The expected values (`latent_epred`, or `latent_ilink` if
-#' `latent_epred` is `NULL`) are the mean over the nodes, and
-#' `latent_ppd_oscale` gets a random node for each draw and observation. The
-#' lost signal is the same for all trials (or copies) of one observation, so
-#' `latent_ll_oscale` gets the observation weights inside the integral.
+#' \pkg{projpred} integrates the response-scale results over the lost signal
+#' with Gauss-Hermite quadrature (adaptive for `latent_ll_oscale`). It calls
+#' these functions with `lpreds` shifted to the nodes; the expected values are
+#' the mean over the nodes, and `latent_ppd_oscale` gets a random node for each
+#' draw and observation. The lost signal is the same for all trials (or copies)
+#' of one observation, so `latent_ll_oscale` gets the observation weights inside
+#' the integral.
 #'
-#' For the log likelihood, `latent_ilink` and `latent_ll_oscale` get the
-#' shifted `lpreds` of several nodes in one call, side by side as columns, and
-#' in the adaptive passes only the observations that need them. So the columns
-#' of `lpreds` and `ilpreds` can be in any order, and an observation can occur
-#' more than once; `y_oscale`, `wobs`, `cens` and `data_oscale` hold the
-#' corresponding elements (rows for a matrix `cens` and for `data_oscale`). The
-#' functions must compute each column only from that column and the
-#' corresponding elements of `y_oscale`, `wobs`, `cens` and `data_oscale`.
-#' Functions that use only their arguments in this way need no change. If
-#' `latent_ll_oscale` uses argument `dis` as the SD of the latent Gaussian
-#' distribution, set `latent_lost = "none"`, because the projected `dis`
-#' already holds the lost signal.
+#' `latent_ilink` and `latent_ll_oscale` can get several nodes in one call, side
+#' by side as columns, and only some of the observations, also more than once.
+#' `y_oscale`, `wobs`, `cens` and `data_oscale` then hold the corresponding
+#' elements (rows for a matrix `cens` and for `data_oscale`). Each column of the
+#' output must therefore depend only on the same column of `lpreds` or `ilpreds`
+#' and on the corresponding elements of these arguments. Functions that use only
+#' their arguments in this way need no change. If `latent_ll_oscale` uses
+#' argument `dis` as the SD of the latent Gaussian distribution, set
+#' `latent_lost = "none"`, because the projected `dis` already holds the lost
+#' signal.
 #'
 #' If the bodies of these functions involve parameter draws from the
 #' reference model which have not been projected (e.g., for `latent_ilink`, the
