@@ -823,11 +823,15 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
          "needed (because projpred relies on loo::psis() for PSIS-LOO CV).")
   }
   # Call loo::psis() and while doing so, catch messages and warnings via
-  # capt_mssgs_warns() to filter out some of them (all of them without the
-  # diagnostics):
+  # capt_mssgs_warns() to filter out some of them. Without the diagnostics,
+  # suppressWarnings() drops all warnings, so that they also do not reach a
+  # calling handler (such as the one of testthat):
   mssgs_warns_capt <- capt_mssgs_warns(
-    psisloo <- loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA),
-    suppress_warns = !warn_psis
+    psisloo <- if (warn_psis) {
+      loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA)
+    } else {
+      suppressWarnings(loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA))
+    }
   )
   # Filter out the Pareto k-value warning (we throw a customized one instead):
   mssgs_warns_capt <- grep(
@@ -1075,10 +1079,15 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       }
       importance_sampling_func <- get(importance_sampling_nm,
                                       asNamespace("loo"))
+      # (Without the diagnostics, all warnings are dropped, see above.)
       mssgs_warns_capt <- capt_mssgs_warns(
-        sub_psisloo <- importance_sampling_func(lwref_lwdraws, cores = 1,
-                                                r_eff = NA),
-        suppress_warns = !warn_psis_prj
+        sub_psisloo <- if (warn_psis_prj) {
+          importance_sampling_func(lwref_lwdraws, cores = 1, r_eff = NA)
+        } else {
+          suppressWarnings(
+            importance_sampling_func(lwref_lwdraws, cores = 1, r_eff = NA)
+          )
+        }
       )
       # Filter out Pareto k-value warnings (we throw a customized one instead):
       mssgs_warns_capt <- grep(
