@@ -545,9 +545,10 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   therefore not search terms, also if you force them. The forced smooth
 #'   term then counts as one term in the submodel size. A forced smooth term
 #'   with a `by` factor also forces the `by` factor, as in the default search
-#'   terms (the `by` factor counts as a second term). To search the nonlinear part of a smooth term, force the linear
-#'   terms of its variables (and its `by` factor) instead. The smooth term
-#'   then enters the search after them, as in the default search.
+#'   terms (the `by` factor counts as a second term). To search the nonlinear
+#'   part of a smooth term, force the linear terms of its variables (and its
+#'   `by` factor) instead. The smooth term then enters the search after them,
+#'   as in the default search.
 #'
 #' @return A character vector that may be used as input for argument
 #'   `search_terms` of [varsel()] or [cv_varsel()]. If `optional_terms` is
