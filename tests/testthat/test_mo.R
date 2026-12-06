@@ -994,19 +994,102 @@ test_that(paste(
   )
   # The joint solve ran (for the submodel and for the full model):
   expect_identical(cnt_joint$n, 2)
-  cnt_refit <- count_calls(
-    project(refm, predictor_terms = prj_trms, ndraws = 20, verbose = FALSE),
-    "mo_cons_args"
+  # The binding draws are solved again exactly (see glm_ridge_gauss_mo()),
+  # with no call of glm_ridge():
+  n_exact <- integer()
+  gauss_mo_orig <- glm_ridge_gauss_mo
+  cnt_exact <- count_calls(with_mocked_bindings(
+    project(refm, predictor_terms = prj_trms, ndraws = 20,
+            thresh_conv = 1e-12, verbose = FALSE),
+    glm_ridge_gauss_mo = function(outdmin, draws, ...) {
+      out <- gauss_mo_orig(outdmin, draws, ...)
+      if (!is.null(out)) n_exact <<- c(n_exact, length(draws))
+      out
+    }
+  ), "mo_cons_args")
+  expect_length(n_exact, 1)
+  expect_gt(n_exact, 0)
+  expect_lt(n_exact, 20)
+  expect_identical(cnt_exact$n, 0)
+  b_exact <- prj_coefs(cnt_exact$value)
+  expect_all_true_tst(is_mono(b_exact[, paste0("mo(x)", 1:4)]))
+  expect_identical(
+    sum(vapply(cnt_exact$value$outdmin, function(o) {
+      isTRUE(o$mo_constrained)
+    }, logical(1))),
+    n_exact
   )
-  # Only the binding draws were fitted again:
-  expect_gt(cnt_refit$n, 0)
-  expect_lt(cnt_refit$n, 20)
+  # Without the exact solution, the binding draws get the constrained fits of
+  # glm_ridge():
+  cnt_refit <- count_calls(with_mocked_bindings(
+    project(refm, predictor_terms = prj_trms, ndraws = 20,
+            thresh_conv = 1e-12, verbose = FALSE),
+    glm_ridge_gauss_mo = function(...) NULL
+  ), "mo_cons_args")
+  expect_equal(cnt_refit$n, n_exact)
+  expect_equal(b_exact, prj_coefs(cnt_refit$value), tolerance = 1e-8)
+  expect_equal(vapply(cnt_exact$value$outdmin, "[[", numeric(1), "alpha"),
+               vapply(cnt_refit$value$outdmin, "[[", numeric(1), "alpha"),
+               tolerance = 1e-8)
+  # Without the joint solve (all draws draw-wise):
   prj_dw <- with_mocked_bindings(
-    project(refm, predictor_terms = prj_trms, ndraws = 20, verbose = FALSE),
+    project(refm, predictor_terms = prj_trms, ndraws = 20,
+            thresh_conv = 1e-12, verbose = FALSE),
     glm_ridge_gauss_multi = function(...) NULL
   )
-  expect_equal(prj_coefs(cnt_joint$value), prj_coefs(prj_dw),
-               tolerance = 1e-10)
+  expect_equal(b_exact, prj_coefs(prj_dw), tolerance = 1e-8)
+})
+
+test_that(paste(
+  "the exact solution of the binding Gaussian draws equals the constrained",
+  "glm_ridge() fits (two sign groups, observation weights, latent family),",
+  "and offsets keep glm_ridge()"
+), {
+  set.seed(3)
+  n <- 150
+  S <- 4
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    f = factor(sample(c("a", "b"), n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] -
+    (dat$f == "b") * c(0, 1.2, 0.5, 1.5, 2.2)[dat$x + 1]
+  for (s in seq_len(S)) {
+    dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  }
+  fml <- mo_formula_env(cbind(.y.1, .y.2, .y.3, .y.4) ~ mo(x) * f)
+  signs <- matrix(c(1, -1), S, 2, byrow = TRUE,
+                  dimnames = list(NULL, c("mo(x)#", "mo(x):fb#1")))
+  w <- runif(n, 0.5, 2)
+  dm <- function(family, ...) {
+    divmin(formula = fml, data = dat, family = family, weights = w,
+           projpred_var = matrix(NA, n, S),
+           projpred_ws_aug = matrix(NA, n, S), verbose_divmin = FALSE,
+           projpred_mo_signs = signs, thresh_conv = 1e-12, ...)
+  }
+  coefs <- function(fits) {
+    t(vapply(fits, function(o) c(o$alpha, drop(o$beta)), numeric(10)))
+  }
+  fams <- list(gaussian = extend_family(gaussian()),
+               latent = extend_family(binomial(), latent = TRUE))
+  for (nm in names(fams)) {
+    cnt <- count_calls(dm(fams[[nm]]), "fit_glm_ridge_callback")
+    expect_identical(cnt$n, 0, info = nm)
+    b <- coefs(cnt$value)
+    expect_true(all(vapply(cnt$value, function(o) isTRUE(o$mo_constrained),
+                           logical(1))), info = nm)
+    # The signs of the two groups:
+    expect_all_true_tst(b[, 2:5] >= 0, info = nm)
+    expect_all_true_tst(b[, 7:10] <= 0, info = nm)
+    fits_r <- with_mocked_bindings(dm(fams[[nm]]),
+                                   glm_ridge_gauss_mo = function(...) NULL)
+    expect_equal(b, coefs(fits_r), tolerance = 1e-8, info = nm)
+  }
+  # With offsets, glm_ridge() fits the binding draws:
+  cnt_offs <- count_calls(dm(fams$gaussian, offset = rep(0.1, n)),
+                          "fit_glm_ridge_callback")
+  expect_gt(cnt_offs$n, 0)
+  b_offs <- coefs(cnt_offs$value)
+  expect_all_true_tst(b_offs[, 2:5] >= -1e-8)
+  expect_all_true_tst(b_offs[, 7:10] <= 1e-8)
 })
 
 test_that(paste(
@@ -1016,12 +1099,15 @@ test_that(paste(
   # tasks in this R session (`.backend = NULL`).
   n_par <- 0L
   par_lapply_orig <- get("par_lapply", envir = asNamespace("projpred"))
+  # (Without the exact solution of the binding Gaussian draws, which needs no
+  # draw-wise fits, see glm_ridge_gauss_mo().)
   testthat::local_mocked_bindings(
     par_backend = function(...) "future",
     par_lapply = function(..., .backend) {
       n_par <<- n_par + 1L
       par_lapply_orig(..., .backend = NULL)
     },
+    glm_ridge_gauss_mo = function(...) NULL,
     .package = "projpred"
   )
   opts_old <- options(projpred.parallel_proj_trigger = Inf)
