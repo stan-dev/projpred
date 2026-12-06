@@ -205,6 +205,23 @@ divmin <- function(
           mo_binding(sub$beta, shared_x$x, shared_x$mo_groups,
                      scale = scale_x)
         }, logical(1)))
+        # Gaussian submodels with the identity link: the binding draws exactly,
+        # with one setup for all draws (see glm_ridge_gauss_mo(); these fits
+        # have no messages):
+        outdmin_mo <- NULL
+        if (length(draws_todo) > 0 && !any(mo_force)) {
+          outdmin_mo <- glm_ridge_gauss_mo(
+            outdmin, draws = draws_todo, formulas = formulas,
+            shared_x = shared_x, dot_args = list(...),
+            mo_signs = projpred_mo_signs
+          )
+        }
+        if (!is.null(outdmin_mo)) {
+          mssgs_warns_capts_pre[draws_todo] <-
+            rep(list(character()), length(draws_todo))
+          outdmin <- outdmin_mo
+          draws_todo <- integer(0)
+        }
         if (length(draws_todo) == 0) {
           # As in divmin_multi():
           warn_prj_drawwise(mssgs_warns_capts_pre,
@@ -1510,6 +1527,93 @@ glm_ridge_gauss_multi <- function(formulas, shared_x, dot_args, y = NULL) {
                    contrasts = shared_x$contrasts),
               class = "subfit")
   }))
+}
+
+# The monotonic projection of mo() terms for Gaussian submodels with the
+# identity link (also in the latent projection), after the unconstrained fits
+# `outdmin` of glm_ridge_gauss_multi(). The draws `draws` (indices of
+# `outdmin`) are solved again with the signs of the sign groups fixed (see
+# mo_cons_signs(); `mo_signs` is the S x G matrix of divmin()). This is the
+# problem that fit_glm_ridge_callback() solves with glm_ridge() and the sign
+# constraint, here solved exactly by bls_c() on the standardized weighted
+# cross-products of glm_ridge_gauss_multi(), with one setup for all draws.
+# Returns `NULL` (then divmin() uses fit_glm_ridge_callback()) for the cases
+# that glm_ridge_gauss_multi() does not cover, or if bls_c() does not
+# converge.
+glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
+                               mo_signs) {
+  family <- dot_args$family
+  if (is.null(family) || family$family != "gaussian" ||
+      family$link != "identity") {
+    return(NULL)
+  }
+  # As in glm_ridge_gauss_multi():
+  args_glm_ridge <- intersect(names(dot_args), methods::formalArgs(glm_ridge))
+  if (!all(args_glm_ridge %in% c("family", "weights", "thresh"))) {
+    return(NULL)
+  }
+  groups <- shared_x$mo_groups
+  x <- shared_x$x
+  if (length(groups) == 0 || ncol(x) == 0) {
+    return(NULL)
+  }
+  weights <- dot_args$weights %||% rep(1.0, nrow(x))
+  regul <- dot_args$regul %||% 1e-4
+  if (length(weights) != nrow(x) || anyNA(weights)) {
+    return(NULL)
+  }
+  resp_nms <- vapply(formulas[draws], function(fml) as.character(fml[[2]]),
+                     character(1))
+  y <- as.matrix(dot_args$data[resp_nms])
+  transf <- standardization(x, center = TRUE, scale = TRUE, weights = weights)
+  if (any(transf$scale == 0)) {
+    return(NULL)
+  }
+  x_std <- cbind(1, t((t(x) - transf$shift) / transf$scale))
+  sqrt_w <- sqrt(weights)
+  x_w <- x_std * sqrt_w
+  q_mat <- crossprod(x_w) + diag(c(0, rep(regul, ncol(x))),
+                                 nrow = ncol(x_std))
+  c_mat <- crossprod(x_w, y * sqrt_w)
+  # (A singular system goes to fit_glm_ridge_callback(), as in
+  # glm_ridge_gauss_multi().)
+  if (is.null(tryCatch(chol(q_mat), error = function(e) NULL)) ||
+      !all(is.finite(c_mat))) {
+    return(NULL)
+  }
+  # The constrained columns (after the intercept column):
+  cons <- unlist(groups, use.names = FALSE) + 1L
+  for (i in seq_along(draws)) {
+    s <- draws[i]
+    sub <- outdmin[[s]]
+    beta <- as.vector(sub$beta)
+    signs_s <- NULL
+    if (ncol(mo_signs) > 0) {
+      signs_s <- stats::setNames(mo_signs[s, ], colnames(mo_signs))
+    }
+    s_g <- mo_cons_signs(beta, groups, signs_s)
+    # Flip the signs of the constrained columns so that all bounds are >= 0
+    # (as in gauss_mo_fix()). The start is the unconstrained solution on the
+    # standardized scale:
+    flip <- rep(1, ncol(x_std))
+    flip[cons] <- rep(s_g, lengths(groups))
+    b_init <- flip * c(sub$alpha + sum(transf$shift * beta),
+                       beta * transf$scale)
+    b_init[cons] <- pmax(b_init[cons], 0)
+    res <- bls_c(q_mat * tcrossprod(flip), flip * c_mat[, i], cons, b_init)
+    if (!isTRUE(res$converged)) {
+      return(NULL)
+    }
+    b <- flip * as.vector(res$b)
+    beta_s <- b[-1] / transf$scale
+    sub$beta[] <- beta_s
+    sub$alpha <- b[1] - sum(transf$shift * beta_s)
+    # The fit has the sign constraint of mo() terms (as in
+    # fit_glm_ridge_callback()):
+    sub$mo_constrained <- TRUE
+    outdmin[[s]] <- sub
+  }
+  return(outdmin)
 }
 
 # Fits all draw-wise submodels of fit_glm_ridge_callback() in one C++ call, for
