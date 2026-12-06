@@ -357,7 +357,29 @@ extend_family <- function(family,
     family <- nb_canonical_name(family)
     extend_family_specific <- paste0("extend_family_", tolower(family$family))
     if (!exists(extend_family_specific, mode = "function")) {
-      stop("Family '", family$family, "' is not supported by projpred.")
+      # This point is reached only without the latent projection (which
+      # replaces the family with gaussian() above) and without the
+      # augmented-data projection.
+      fam_nm <- family$family
+      augdat_txt <- paste("the augmented-data projection (arguments",
+                          "`augdat_link` and `augdat_ilink`)")
+      if (identical(fam_nm, "categorical")) {
+        msg <- paste0("Family 'categorical' is supported only by ",
+                      augdat_txt, ".")
+      } else if (isTRUE(fam_nm %in% c("cumulative", "cumulative_rstanarm"))) {
+        msg <- paste0("Family '", fam_nm, "' is supported only by the ",
+                      "latent projection (`latent = TRUE`) and ", augdat_txt,
+                      ".")
+      } else if (isTRUE(fam_nm %in% fams_linkinv_mean())) {
+        msg <- paste0("Family '", fam_nm, "' is supported only by the ",
+                      "latent projection. Use `latent = TRUE`.")
+      } else {
+        msg <- paste0("Family '", fam_nm, "' is not supported by the ",
+                      "traditional projection. The latent projection ",
+                      "(`latent = TRUE`) can work; see the vignette \"Latent ",
+                      "projection predictive feature selection\".")
+      }
+      stop(wrap_msg(msg, first_offset = nchar("Error: ")), call. = FALSE)
     }
     extend_family_specific <- get(extend_family_specific, mode = "function")
     family <- extend_family_specific(family)
@@ -384,14 +406,15 @@ extend_family <- function(family,
           }
         } else {
           if (!family$family_oscale %in% fams_linkinv_mean()) {
-            message("Defining `latent_ilink` as a function which calls ",
-                    "`family$linkinv`, but there is no guarantee that this ",
-                    "will work for all families. If relying on ",
-                    "`family$linkinv` is not appropriate or if this raises an ",
-                    "error in downstream functions, supply a custom ",
-                    "`latent_ilink` function (which is also allowed to return ",
-                    "only `NA`s if response-scale post-processing is not ",
-                    "needed).")
+            message(wrap_msg(
+              "Defining `latent_ilink` as a function which calls ",
+              "`family$linkinv`, but there is no guarantee that this will ",
+              "work for all families. If relying on `family$linkinv` is not ",
+              "appropriate or if this raises an error in downstream ",
+              "functions, supply a custom `latent_ilink` function (which is ",
+              "also allowed to return only `NA`s if response-scale ",
+              "post-processing is not needed)."
+            ))
           }
           latent_ilink <- function(lpreds, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref))) {
@@ -408,13 +431,15 @@ extend_family <- function(family,
           latent_ll_oscale <- latent_ll_oscale_poiss
         } else {
           latent_ll_oscale <- latent_ll_oscale_NA
-          message("`latent_ll_oscale` was `NULL` and a suitable internal ",
-                  "default could not be found (other than a function ",
-                  "returning only `NA`s). Thus, cv_varsel() with `cv_method = ",
-                  "\"LOO\"` won't be usable. Furthermore, some features of ",
-                  "predict.refmodel(), summary.vsel(), print.vsel(), ",
-                  "plot.vsel(), suggest_size.vsel(), and proj_linpred() won't ",
-                  "work on response scale (only on latent scale).")
+          message(wrap_msg(
+            "`latent_ll_oscale` was `NULL` and a suitable internal default ",
+            "could not be found (other than a function returning only ",
+            "`NA`s). Thus, cv_varsel() with `cv_method = \"LOO\"` won't be ",
+            "usable. Furthermore, some features of predict.refmodel(), ",
+            "summary.vsel(), print.vsel(), plot.vsel(), suggest_size.vsel(), ",
+            "and proj_linpred() won't work on response scale (only on latent ",
+            "scale)."
+          ))
         }
       }
       # Check for argument `dis` because it was added in v2.9.0 and hence after
@@ -436,10 +461,12 @@ extend_family <- function(family,
           latent_ppd_oscale <- latent_ppd_oscale_poiss
         } else {
           latent_ppd_oscale <- latent_ppd_oscale_NA
-          message("`latent_ppd_oscale` was `NULL` and a suitable internal ",
-                  "default could not be found (other than a function ",
-                  "returning only `NA`s). Thus, proj_predict() won't work on ",
-                  "response scale (only on latent scale).")
+          message(wrap_msg(
+            "`latent_ppd_oscale` was `NULL` and a suitable internal default ",
+            "could not be found (other than a function returning only ",
+            "`NA`s). Thus, proj_predict() won't work on response scale (only ",
+            "on latent scale)."
+          ))
         }
       }
       # Check for argument `dis_resamp` because it was added in v2.9.0 and hence

@@ -1081,6 +1081,23 @@ throw_err <- function(e) {
   stop(e)
 }
 
+# Pastes the arguments in `...` and wraps the result to lines that fit the
+# console width (stop(), warning() and message() do not wrap). Each code span
+# (text in backticks) stays on one line, so the backticks must be balanced.
+# `first_offset` is the number of characters that R prints before the first
+# line, for example `nchar("Error: ")` for `stop(call. = FALSE)`.
+wrap_msg <- function(..., first_offset = 0L) {
+  msg <- paste0(...)
+  nbsp <- "\u00a0"
+  spans <- gregexpr("`[^`]*`", msg)
+  regmatches(msg, spans) <- lapply(regmatches(msg, spans), gsub,
+                                   pattern = " ", replacement = nbsp,
+                                   fixed = TRUE)
+  msg <- strwrap(msg, initial = strrep(" ", first_offset))
+  msg[1] <- substring(msg[1], first_offset + 1L)
+  return(gsub(nbsp, " ", paste(msg, collapse = "\n"), fixed = TRUE))
+}
+
 # A wrapper for capture.output() with `type = "message"`, but throwing error
 # messages appropriately (i.e., only messages and warnings are captured).
 # Note: This function should only be used to filter out messages or warnings
