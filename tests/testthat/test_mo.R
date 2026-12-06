@@ -715,17 +715,29 @@ test_that("multilevel and additive submodels with mo() terms work", {
                 trms = c("mo(x)", "z", "(1 | g)"), family = gaussian()),
     glmm_binom = list(fml = y_binom ~ mo(x) + z + (1 | g),
                       trms = c("mo(x)", "z", "(1 | g)"), family = binomial()),
+    smooth_fixed = list(fml = y_gauss ~ mo(x) + s(z),
+                        trms = c("mo(x)", "s(z)"), family = gaussian(),
+                        cls = "subfit_smooth"),
+    # The fits of mgcv::gam(), which sets the environment of its terms to
+    # .GlobalEnv (see makepredictcall.mo_basis()):
     gam = list(fml = y_gauss ~ mo(x) + s(z), trms = c("mo(x)", "s(z)"),
-               family = gaussian())
+               family = gaussian(), cls = "gam",
+               opts = list(projpred.smooth_fixed_basis = FALSE))
   )
   for (nm in names(cases)) {
     refm <- mo_refm(sim, cases[[nm]]$fml, family = cases[[nm]]$family)
-    prj <- muffle_warning(muffle_warning(muffle_warning(
-      project(refm, predictor_terms = cases[[nm]]$trms, ndraws = 25,
-              seed = 3906, verbose = FALSE),
-      "Model failed to converge"
-    ), "Model is nearly unidentifiable"),
-    "maximum number of function evaluations exceeded")
+    opts_nm <- if (is.null(cases[[nm]]$opts)) list() else cases[[nm]]$opts
+    prj <- withr::with_options(opts_nm, muffle_warning(
+      muffle_warning(muffle_warning(
+        project(refm, predictor_terms = cases[[nm]]$trms, ndraws = 25,
+                seed = 3906, verbose = FALSE),
+        "Model failed to converge"
+      ), "Model is nearly unidentifiable"),
+      "maximum number of function evaluations exceeded"
+    ))
+    if (!is.null(cases[[nm]]$cls)) {
+      expect_s3_class(prj$outdmin[[1]], cases[[nm]]$cls)
+    }
     pred_train <- proj_linpred(prj)$pred
     pred_new <- proj_linpred(prj, newdata = nd)$pred
     expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
@@ -740,8 +752,7 @@ test_that(paste(
   skip_if_not_installed("mgcv")
   sim <- mo_sim()
   nd <- mo_newdata(sim)
-  opts_old <- options(projpred.mo_monotone = FALSE)
-  on.exit(options(opts_old), add = TRUE)
+  withr::local_options(projpred.mo_monotone = FALSE)
   refm <- mo_refm(sim, y_gauss ~ mo(x) + mo(f) + s(z))
   dat <- refm$fetch_data()
   w <- refm$wobs
@@ -763,7 +774,8 @@ test_that(paste(
                      info = nm)
     expect_equal(unname(x[, cs$cols]), 1 * cs$ind, info = nm)
     # The coefficients solve the penalized least-squares problem of each draw
-    # at the shared smoothing parameters, with the ridge of glm_ridge():
+    # at the shared smoothing parameters, with the ridge of glm_ridge() (the
+    # definition of `sd2` and the default `regul = 1e-4`):
     pen <- matrix(0, ncol(x) - 1, ncol(x) - 1)
     k <- 0
     for (j in seq_along(des$smooths)) {
@@ -787,6 +799,14 @@ test_that(paste(
                  unname(subprd(fits, dat)[rows_of(nd), ]), tolerance = 1e-10,
                  info = nm)
   }
+  # The latent projection:
+  refm_lat <- suppressMessages(mo_refm(sim, y_binom ~ mo(x) + s(z),
+                                       family = binomial(), latent = TRUE))
+  prj_lat <- project(refm_lat, predictor_terms = c("mo(x)", "s(z)"),
+                     nclusters = 3, verbose = FALSE)
+  expect_s3_class(prj_lat$outdmin[[1]], "subfit_smooth")
+  expect_identical(grep("^mo\\(", names(coef(prj_lat$outdmin[[1]])),
+                        value = TRUE), paste0("mo(x)", 1:4))
 })
 
 # Monotonic projections ---------------------------------------------------
@@ -1826,17 +1846,23 @@ test_that(paste(
       paste0("cbind(.p.1, .p.2) ~ mo(", x_nm, ") + (1 | g)"), binomial()
     ))
     expect_pred_nb(fits, x_nm, info = paste("glmer", x_nm))
-    # The fits on the fixed basis keep observation n (see divmin_smooth()):
-    fits <- divmin_w0(paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)"),
-                      gaussian())
+  }
+  # Gaussian additive submodels (unconstrained). The fits on the fixed basis
+  # keep observation n (see divmin_smooth()), but their mo() columns are those
+  # of mgcv::gam() for the data without observation n:
+  mo_nms <- function(fit) grep("^mo\\(", names(coef(fit)), value = TRUE)
+  for (x_nm in names(lost_nb)) {
+    fml <- paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)")
+    fits <- divmin_w0(fml, gaussian())
     expect_s3_class(fits[[1]], "subfit_smooth")
     expect_pred_nb(fits, x_nm, info = paste("smooth", x_nm))
     withr::with_options(list(projpred.smooth_fixed_basis = FALSE), {
-      fits <- divmin_w0(paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z)"),
-                        gaussian())
+      fits_gam <- divmin_w0(fml, gaussian())
     })
-    expect_s3_class(fits[[1]], "gam")
-    expect_pred_nb(fits, x_nm, info = paste("gam", x_nm))
+    expect_s3_class(fits_gam[[1]], "gam")
+    expect_pred_nb(fits_gam, x_nm, info = paste("gam", x_nm))
+    expect_identical(mo_nms(fits[[1]]), mo_nms(fits_gam[[1]]), info = x_nm)
+    expect_length(mo_nms(fits[[1]]), if (x_nm == "xm") 2 else 3)
   }
   # On the fixed basis, a numeric variable that occurs also outside mo() is
   # not recoded either. The mo() column of its lost level varies only in
