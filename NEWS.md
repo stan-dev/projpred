@@ -13,6 +13,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* Smooth terms `s()` and `t2()` can have the arguments `k`, `bs` (`"tp"`, `"cr"`, `"ps"`, and `"fs"` for a factor smooth in `s()`) and a factor `by` variable, for example `s(x, k = 5)`, `s(x, by = f)` or `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub: #238, #693)
 * For submodels with smooth terms, `as.matrix()` and `as_draws_matrix()` give the smooth terms in the basis and with the parameter names of a **brms** or `rstanarm::stan_gamm4()` reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: #131, #151, #152, #676)
 * New `formula()` methods for `projection` and `vsel` objects. They give the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. `formula(vs, nterms = k)` needs no projection. (GitHub: #678)
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)
@@ -20,8 +21,13 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Tests: Use edition 3 of testthat. Checks that all elements are `TRUE` now show the failing positions. (GitHub: #565, #682)
 * `Student_t()` is deprecated. Its projection has stopped with an error since projpred 2.1.0. For a Student-t reference model, use the latent projection; the latent-projection vignette has a new example. (GitHub: #3)
 * Support for monotonic terms `mo()` (as in **brms**). By default, the projected effect of each `mo()` term is monotonic (global option `projpred.mo_monotone`). New function `mo_effects()` gives these effects in the **brms** parametrization. (GitHub: #557, #591)
+* `cv_varsel()` with LOO CV, validated search and weight perturbation is faster for the Gaussian family and the latent projection. (GitHub: #699)
+* The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
+* New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
 
 ## Bug fixes
+
+* `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
 
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 

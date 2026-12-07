@@ -348,9 +348,15 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   offset <- mdat$offset
   pred_sub <- proj_mu(proj, newdata = newdata, offset = offset,
                       transform = transform)
+  # (only the response-scale functions need these variables)
+  data_oscale <- NULL
   if (proj$refmodel$family$for_latent && transform) {
-    pred_sub <- proj$refmodel$family$latent_ilink(
-      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    pred_sub <- call_oscale(
+      proj$refmodel$family$latent_ilink,
+      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+      data_oscale = data_oscale
     )
     if (length(dim(pred_sub)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
@@ -377,11 +383,12 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   lpd_out <- compute_lpd(ynew = ynew, newdata = newdata, pred_sub = pred_sub,
                          proj = proj, weights = weights,
-                         transformed = transform)
+                         transformed = transform, data_oscale = data_oscale)
   if (proj$refmodel$family$for_latent && transform) {
     pred_sub <- latent_epred_apply(proj$refmodel$family, pred_sub,
                                    dis = proj$dis, cl_ref = proj$cl_ref,
-                                   wdraws_ref = proj$wdraws_ref)
+                                   wdraws_ref = proj$wdraws_ref,
+                                   data_oscale = data_oscale)
     if (all(is.na(pred_sub))) {
       message(
         "`latent_ilink` (or `latent_epred`) returned only `NA`s, so the ",
@@ -444,7 +451,8 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   return(nlist(pred = pred_sub, lpd = lpd_out))
 }
 
-compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed) {
+compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
+                        data_oscale = NULL) {
   if (!is.null(ynew)) {
     ## compute also the log-density
     target <- get_standard_y(ynew, weights, proj$refmodel$family)
@@ -479,12 +487,14 @@ compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed) {
       pred_sub <- proj$refmodel$family$linkinv(pred_sub)
     }
     if (proj$refmodel$family$for_latent && transformed) {
-      ll_oscale_out <- proj$refmodel$family$latent_ll_oscale(
+      ll_oscale_out <- call_oscale(
+        proj$refmodel$family$latent_ll_oscale,
         pred_sub, dis = proj$dis, y_oscale = ynew, wobs = weights,
         cens = eval_el2_not_null(attr(proj$refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  newdata %||% proj$refmodel$fetch_data()),
-        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+        data_oscale = data_oscale
       )
       if (!is.matrix(ll_oscale_out)) {
         stop("Unexpected structure for the output of `latent_ll_oscale`.")
@@ -587,8 +597,12 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   cats_aug <- proj$refmodel$family$cats
   if (proj$refmodel$family$for_latent && resp_oscale) {
-    mu_oscale <- proj$refmodel$family$latent_ilink(t(mu), cl_ref = proj$cl_ref,
-                                                   wdraws_ref = proj$wdraws_ref)
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
+                             cl_ref = proj$cl_ref,
+                             wdraws_ref = proj$wdraws_ref,
+                             data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
@@ -597,10 +611,11 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
     } else {
       mu_oscale_resamp <- mu_oscale[draw_inds, , drop = FALSE]
     }
-    pppd_out <- proj$refmodel$family$latent_ppd_oscale(
+    pppd_out <- call_oscale(
+      proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
       cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
-      idxs_prjdraws = draw_inds
+      idxs_prjdraws = draw_inds, data_oscale = data_oscale
     )
     if (!is.matrix(pppd_out)) {
       stop("Unexpected structure for the output of `latent_ppd_oscale`.")
@@ -2411,7 +2426,8 @@ get_subparams.glmmPQL <- function(x, ...) {
 get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
-  group_vc_raw <- lme4::VarCorr(x)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  group_vc_raw <- projpred_varcorr(x)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
@@ -2483,7 +2499,7 @@ get_subparams.gamm4 <- function(x, ...) {
   # gives the smooth SDs.
   population_effects <- get_subparams.lm(x$gam, ...)
 
-  group_vc_raw <- lme4::VarCorr(x$mer)
+  group_vc_raw <- projpred_varcorr(x$mer, x$projpred_vc)
   sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
   is_grp <- !names(group_vc_raw) %in% sm_nms
   group_vc_raw <- unclass(group_vc_raw)[is_grp]
@@ -2607,7 +2623,11 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   group-level variances and covariances (per group, the lower triangle of
 #'   the covariance matrix in column-major order). With `nm_scheme = "brms"`,
 #'   the columns `sd_<group>__<a>` and `cor_<group>__<a>__<b>` contain the
-#'   group-level standard deviations and correlations.
+#'   group-level standard deviations and correlations. For the fits of
+#'   Gaussian submodels with random intercepts on a fixed basis (see section
+#'   "Draw-wise divergence minimizers" of [projpred-package]), the standard
+#'   deviation of a projected draw is the root mean square of its group-level
+#'   effects plus their mean conditional variance.
 #'
 #'   In case of the augmented-data projection for a multilevel submodel
 #'   of a [brms::categorical()] reference model, the multilevel parameters (and
@@ -2615,7 +2635,8 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   reference model fit (see section "Augmented-data projection" in
 #'   [extend_family()]'s documentation).
 #'
-#'   For a submodel with smooth terms (fitted with [mgcv::gam()]), the columns
+#'   For a submodel with smooth terms (fitted on the fixed basis of global
+#'   option `projpred.smooth_fixed_basis` or with [mgcv::gam()]), the columns
 #'   of the smooth terms use the basis and the parameter names of the
 #'   reference model fit if the fit gives them: a \pkg{brms} fit with
 #'   `nm_scheme = "brms"` (columns `bs_<label>_<k>`, `sds_<label>_<k>` and
@@ -2626,8 +2647,13 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   and the scale of each `gam()` fit (by default, `gam()` estimates the
 #'   smoothing parameters with GCV, or with UBRE for a known scale), as in the
 #'   mixed-model form of the smooth term, so they are point estimates for each
-#'   projected draw. Otherwise, the columns of the smooth terms are the
-#'   coefficients in the basis of `gam()`.
+#'   projected draw. For the fits on the fixed basis, one smoothing parameter
+#'   serves all projected draws, so the SD of a block of coefficients is the
+#'   root mean square of the coefficients of the block in each projected draw
+#'   (in the basis of the reference model fit, where the coefficients of a
+#'   block have the prior N(0, SD^2)); these fits also give the SDs of the
+#'   null spaces of [rstanarm::stan_gamm4()]. Otherwise, the columns of the
+#'   smooth terms are the coefficients in the basis of the submodel fit.
 #'
 #'   For a submodel with smooth and group-level terms (fitted with
 #'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
@@ -2719,7 +2745,11 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     gam_fits <- lapply(x$outdmin, function(fit_s) {
       structure(fit_s$gam, projpred_sp_zero = 1e10)
     })
-  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam"))) {
+  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "subfit_smooth")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "projpred_gamm_fixed"))) {
     gam_fits <- x$outdmin
   } else {
     gam_fits <- NULL

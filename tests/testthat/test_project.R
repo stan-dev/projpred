@@ -406,6 +406,10 @@ test_that(paste(
   }
 
   refmod <- refmod_tst(y ~ x1 + (1 | g))
+  # The fits on the fixed basis have a finite optimum also for the full model:
+  expect_no_warning(prj_tst(refmod, c("x1", "(1 | g)")), message = warn_full)
+  # The warning applies to the fits of lme4::lmer():
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   warns <- capture_warnings(prj_tst(refmod, c("x1", "(1 | g)")))
   expect_match(warns, warn_full, all = FALSE)
   expect_match(warns, "sqrt(q / (n - p))", fixed = TRUE, all = FALSE)
@@ -417,6 +421,86 @@ test_that(paste(
   refmod <- refmod_tst(y ~ s(x1) + (1 | g))
   expect_warning(prj_tst(refmod, c("s(x1)", "(1 | g)")), warn_full)
   expect_no_warning(prj_tst(refmod, c("x1", "(1 | g)")), message = warn_full)
+})
+
+test_that(paste(
+  "project() accepts `predictor_terms` in another notation than the term",
+  "labels (spacing, order of the variables of an interaction)"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE)
+  withr::local_seed(8421)
+  n <- 50L
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), f = gl(2, 25))
+  dat$y <- dat$x1^2 + dat$x1 * dat$x2 + rnorm(n, sd = 0.3)
+  # Simulated reference model draws (no model fit is necessary):
+  ndraws <- 6L
+  mu <- (dat$x1^2 + dat$x1 * dat$x2) +
+    matrix(rnorm(n * ndraws, sd = 0.1), n, ndraws)
+  refmod <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat,
+    formula = y ~ poly(x1, 2) + x2 + I(x2^2) + f + x1:x2, family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  prj_tst <- function(object, predictor_terms, ...) {
+    project(object, predictor_terms = predictor_terms, ndraws = 3,
+            seed = 1234, verbose = 0, ...)
+  }
+  lp <- function(prj) proj_linpred(prj, .seed = 5678)$pred
+  # The term labels. (terms() gives the interaction the label `x2:x1`, because
+  # `x2` is the first of the two variables in the formula.)
+  trms <- c("poly(x1, 2)", "x2:x1", "I(x2^2)")
+  prj_ref <- prj_tst(refmod, trms)
+  expect_identical(prj_ref$predictor_terms, trms)
+  expect_no_warning(
+    prj <- prj_tst(refmod, c("poly(x1,2)", "x1:x2", "I(x2 ^ 2)"))
+  )
+  expect_identical(prj$predictor_terms, trms)
+  expect_equal(lp(prj), lp(prj_ref))
+
+  # A term that is not in the formula is ignored with a warning, as before
+  # (also a string that is not R code):
+  for (trm_bad in c("x3", "poly(x1,3)", "x1 +")) {
+    expect_warning(
+      prj_bad <- prj_tst(refmod, c("poly(x1,2)", trm_bad)),
+      paste0("could not be found in the table of possible predictor terms: ",
+             "`c(\"", trm_bad, "\")`"),
+      fixed = TRUE, info = trm_bad
+    )
+    expect_identical(prj_bad$predictor_terms, "poly(x1, 2)", info = trm_bad)
+  }
+
+  # A `vsel` object: the terms of the ranking in another notation use the
+  # submodel fits of the search.
+  vs <- varsel(refmod, method = "forward", nclusters = 2, nclusters_pred = 2,
+               refit_prj = FALSE, seed = 1234, verbose = 0)
+  rk <- ranking(vs)$fulldata
+  # The start of the ranking up to an element with a space and the element
+  # with the interaction (an element can be a sum, for example
+  # `x1 + x1:x2`). The other notation: no spaces, the interaction reversed.
+  k_sp <- grep(" ", rk, fixed = TRUE)[1]
+  k_int <- grep("x1:x2", rk, fixed = TRUE)[1]
+  expect_false(anyNA(c(k_sp, k_int)))
+  rk_k <- rk[seq_len(max(k_sp, k_int))]
+  trms_vs <- gsub(" ", "", rk_k, fixed = TRUE)
+  trms_vs <- sub("x1:x2", "x2:x1", trms_vs, fixed = TRUE)
+  expect_gte(sum(trms_vs != rk_k), 2L)
+  expect_true(any(grepl("x2:x1", trms_vs, fixed = TRUE)))
+  expect_no_warning(
+    prj_vs <- project(vs, predictor_terms = trms_vs, refit_prj = FALSE,
+                      verbose = 0)
+  )
+  expect_identical(prj_vs$predictor_terms, rk_k)
+  # (The submodel fits of the search are fits of clusters.)
+  lp_cl <- function(prj) {
+    proj_linpred(prj, .seed = 5678, allow_nonconst_wdraws_prj = TRUE)$pred
+  }
+  expect_equal(lp_cl(prj_vs),
+               lp_cl(project(vs, predictor_terms = rk_k, refit_prj = FALSE,
+                             verbose = 0)))
 })
 
 test_that("non-clustered projection does not require a seed", {
