@@ -96,9 +96,13 @@ fml_fwd <- y ~ x + (1 | g) + (0 + x + z | g) + (1 | h)
 fml_rev <- y ~ x + (1 | h) + (1 | g) + (0 + x + z | g)
 fml_dv <- y ~ x + (1 | g) + (x + z || g) + (1 | h)
 nd_rt <- data.frame(x = c(0.5, -1), z = c(2, 1), g = "gNEW", h = c("h1", "h2"))
+# `fml_dv` has two intercept terms of g, so the convergence checks of lme4 can
+# warn; the tests do not need converged fits:
 fit_rt <- function(fml) {
   withr::with_options(list(lme4.doublevert.default = "split"), {
-    suppressMessages(lme4::lmer(fml, data = dat_rt))
+    suppressMessages(lme4::lmer(
+      fml, data = dat_rt, control = lme4::lmerControl(calc.derivs = FALSE)
+    ))
   })
 }
 flist_rt <- function(fit, newdata) {
