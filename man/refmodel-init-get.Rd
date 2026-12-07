@@ -336,23 +336,32 @@ parametrization of \pkg{brms}.
 
 Monotonic projections are supported for forward search. They are supported
 for submodels without group-level and smooth terms (with the default
-submodel fitter) and for multilevel submodels with the \code{\link[=gaussian]{gaussian()}} family
-(also in the latent projection). They are not supported for L1 search, the
-augmented-data projection, custom divergence minimizers, reference models
-with smooth terms, multilevel submodels with another family, terms with more
-than one \code{mo()} call, and \code{mo()} calls inside other calls.
+submodel fitter), for multilevel submodels with the \code{\link[=gaussian]{gaussian()}} family
+(also in the latent projection), and for additive submodels with a fit on
+a fixed basis (the \code{\link[=gaussian]{gaussian()}} family with the identity link, also in the
+latent projection, without group-level terms or with random intercepts
+only; see section "Draw-wise divergence minimizers" in \code{?projpred}). The
+constrained fit of an additive submodel keeps the smoothing parameters of
+the unconstrained fit. They are not supported for L1 search, the
+augmented-data projection, custom divergence minimizers, multilevel
+submodels without smooth terms with another family, terms with more than
+one \code{mo()} call, and \code{mo()} calls inside other calls. An additive submodel
+without a fit on a fixed basis (for example with a \code{\link[mgcv:t2]{mgcv::t2()}} term and
+group-level terms, with group-level slopes, or with another family) gets
+the unconstrained projection.
 
 Global option \code{projpred.mo_monotone} has three values:
 \itemize{
-\item \code{NA} (the default, also if the option is not set): monotonic projections,
-except for reference models with smooth terms. For these, the
+\item \code{NA} (the default, also if the option is not set): monotonic
+projections. For an additive submodel without a fit on a fixed basis, the
 coefficients of the indicators are not constrained, and \pkg{projpred}
-gives a message. For the other unsupported cases in reference models
-without smooth terms, \pkg{projpred} throws an error before the search or
-the projection starts.
-\item \code{TRUE}: monotonic projections. \pkg{projpred} throws an error before the
-search or the projection starts for all cases that are not supported,
-also for reference models with smooth terms.
+gives one message per call of \code{\link[=varsel]{varsel()}}, \code{\link[=cv_varsel]{cv_varsel()}} or \code{\link[=project]{project()}}
+that names these submodels. For the other unsupported cases,
+\pkg{projpred} throws an error before the search or the projection
+starts.
+\item \code{TRUE}: monotonic projections. \pkg{projpred} throws an error for all
+cases that are not supported, also for an additive submodel without a fit
+on a fixed basis (this error comes when the submodel is projected).
 \item \code{FALSE}: the coefficients of the indicators are not constrained (so the
 projected effect of \code{x} is not necessarily monotonic), and all these
 cases are supported. \pkg{projpred} gives no message.

@@ -346,8 +346,9 @@
 #'
 #' Global option `projpred.mo_monotone` (`NA`, `TRUE`, or `FALSE`; default
 #' `NA`) controls whether the projected effects of monotonic terms `mo()` are
-#' monotonic. With the default, they are monotonic except for reference models
-#' with smooth terms. See section "Monotonic terms" in [init_refmodel()] and
+#' monotonic. With the default, they are monotonic; an additive submodel
+#' without a fit on a fixed basis gets an unconstrained projection and a
+#' message. See section "Monotonic terms" in [init_refmodel()] and
 #' [mo_effects()].
 #'
 #' # Multilevel models: "Integrating out" group-level effects

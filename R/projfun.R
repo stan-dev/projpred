@@ -141,14 +141,16 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
       }
       trms_sub <- extract_terms_response(fml_divmin)
       has_grp <- length(trms_sub$group_terms) > 0
-      if (length(trms_sub$additive_terms) > 0 ||
-          (has_grp && !mo_lmm_supported(refmodel$family)) ||
-          (!has_grp && !identical(getOption("projpred.glm_fitter",
-                                            "fit_glm_ridge_callback"),
-                                  "fit_glm_ridge_callback"))) {
+      # (Additive submodels: divmin() uses the fits on the fixed basis or the
+      # unconstrained projection, see mo_smooth_fallback().)
+      if (length(trms_sub$additive_terms) == 0 &&
+          ((has_grp && !mo_lmm_supported(refmodel$family)) ||
+           (!has_grp && !identical(getOption("projpred.glm_fitter",
+                                             "fit_glm_ridge_callback"),
+                                   "fit_glm_ridge_callback")))) {
         stop_mo_unsupported(paste0(
-          "additive submodels, other submodel fitters than the default one, ",
-          "and ", mo_lmm_unsupported_why()
+          "other submodel fitters than the default one, and ",
+          mo_lmm_unsupported_why()
         ))
       }
       # The signs of the mo() terms in the projection onto the full model, for

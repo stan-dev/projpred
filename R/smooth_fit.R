@@ -124,7 +124,16 @@ smooth_design <- function(formula, data) {
               idxs = idxs, coef_nms = coef_nms)
   x <- cbind(x_par, do.call(cbind, x_sm))
   colnames(x) <- coef_nms
-  return(list(des = des, x = x))
+  # (`mf` and `x_par`: for the sign groups of the mo() terms, see
+  # smooth_mo_groups().)
+  return(list(des = des, x = x, mf = mf, x_par = x_par))
+}
+
+# The sign groups of the mo() terms (see mo_groups_x()) of the design `dsg`
+# (output of smooth_design()), as columns of its model matrix without the
+# intercept column (the parametric columns come first).
+smooth_mo_groups <- function(dsg) {
+  return(mo_groups_x(dsg$mf, dsg$x_par))
 }
 
 # The model matrix (with the intercept column) of the design `des` (see
@@ -192,9 +201,10 @@ smooth_design_x <- function(des, newdata) {
 # The penalized least-squares fits of all draws, or `NULL` if divmin_smooth()
 # does not apply. `formulas` are the formulas of the draws (see divmin()),
 # `dot_args` the other arguments of divmin() and `wdraws` the weights of the
-# draws (see draw_wts()).
+# draws (see draw_wts()). `mo_signs` (argument `projpred_mo_signs` of divmin())
+# gives the monotonic projection of mo() terms (see smooth_pls()).
 divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
-                          wdraws = NULL) {
+                          wdraws = NULL, mo_signs = NULL) {
   if (!smooth_fit_ok(dot_args)) {
     return(NULL)
   }
@@ -237,8 +247,17 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
   if (anyNA(y)) {
     return(NULL)
   }
+  mo_groups <- NULL
+  if (!is.null(mo_signs)) {
+    # (Cases that mo_sign_groups() does not support keep the other fitters.)
+    mo_groups <- tryCatch(smooth_mo_groups(dsg), error = function(e) NULL)
+    if (is.null(mo_groups)) {
+      return(NULL)
+    }
+  }
   fit <- smooth_pls(dsg$x, y, w, des = dsg$des, regul = regul,
-                    wd = draw_wts(wdraws, ncol(y)))
+                    wd = draw_wts(wdraws, ncol(y)), mo_groups = mo_groups,
+                    mo_signs = mo_signs)
   if (is.null(fit)) {
     return(NULL)
   }
@@ -259,7 +278,15 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
 # (mean 1; see draw_wts()). Returns the coefficients (one
 # column per draw), `sp`, the effective degrees of freedom `edf` and
 # `converged`, or `NULL` if the system is singular.
-smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
+# Monotonic projection of mo() terms: `mo_groups` are the sign groups (see
+# smooth_mo_groups()) and `mo_signs` the signs from the full model (an S x G
+# matrix, see mo_full_signs()). Each draw whose unconstrained solution has a
+# sign group with coefficients of both signs is solved again at the same
+# smoothing parameters with the signs fixed (see mlvl_fixed_mo_fix()). `sp`
+# and `edf` come from the unconstrained solutions. Returns `NULL` if a
+# constrained solution fails.
+smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y)),
+                       mo_groups = NULL, mo_signs = NULL) {
   sum_w <- sum(w)
   n_pos <- sum(w > 0)
   x_noi <- x[, -1, drop = FALSE]
@@ -388,6 +415,33 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y))) {
   f <- solve_rho(best$par)
   if (is.null(f) || !is.finite(best$objective)) {
     return(NULL)
+  }
+  if (length(mo_groups) > 0) {
+    # The sign groups in the kept columns (a dropped column has the
+    # coefficient 0):
+    grp_k <- lapply(mo_groups, function(g) {
+      m <- match(g, which(keep))
+      m[!is.na(m)]
+    })
+    has_cols <- lengths(grp_k) > 0
+    if (any(has_cols)) {
+      a_mat <- base
+      for (k in seq_along(pens)) {
+        a_mat <- a_mat + exp(best$par[k]) * pens[[k]]
+      }
+      f_mo <- tryCatch(
+        mlvl_fixed_mo_fix(list(b = f$b, dpen = yy, a_mat = a_mat),
+                          mo_groups = grp_k[has_cols],
+                          keys = attr(mo_groups, "keys")[has_cols],
+                          mo_signs = mo_signs, c_mat = c_mat, yy = yy,
+                          sd_k = sqrt(sd2[keep])),
+        error = function(e) NULL
+      )
+      if (is.null(f_mo)) {
+        return(NULL)
+      }
+      f$b <- f_mo$b
+    }
   }
   beta <- matrix(0, ncol(x_noi), ncol(y))
   beta[keep, ] <- f$b

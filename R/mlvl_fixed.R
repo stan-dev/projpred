@@ -400,30 +400,63 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
 # as indices of the rows of `f$b`, `keys` their keys (see mo_sign_groups()),
 # `mo_signs` the signs from the full model (S x G, possibly with 0 columns),
 # `c_mat` and `yy` the cross-products and the total sums of squares of
-# mlvl_fixed_pls(), and `sd_k` the scales of the columns. As in
+# mlvl_fixed_pls(), and `sd_k` the scales of the columns. The other columns
+# (F) are profiled out: with the columns C of the sign groups, the problem of
+# b_C has the matrix A_CC - A_CF A_FF^-1 A_FC and the vector
+# c_C - A_CF A_FF^-1 c_F, and b_F = A_FF^-1 (c_F - A_FC b_C). As in
 # gauss_mo_fix(), mo_bls_draw() solves the problem of each draw with a
-# binding constraint on the scale of the standardized columns. Returns `f`
+# binding constraint on the scale of the standardized columns. The reduced
+# system is small, and a penalty at its upper bound (a smooth term that is
+# linear in the projected draws) does not make it ill-conditioned. Returns `f`
 # with the constrained solutions and their penalized residual sums of squares.
 mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
   attr(mo_groups, "keys") <- keys
   sd_k[!(sd_k > 0)] <- 1
-  q_std <- f$a_mat / tcrossprod(sd_k)
+  a_mat <- f$a_mat
+  cols_c <- unlist(mo_groups, use.names = FALSE)
+  cols_f <- setdiff(seq_len(ncol(a_mat)), cols_c)
+  # The sign groups as positions in `cols_c`:
+  groups_c <- split(seq_along(cols_c),
+                    rep(seq_along(mo_groups), lengths(mo_groups)))
+  names(groups_c) <- NULL
+  attr(groups_c, "keys") <- keys
+  q_red <- a_mat[cols_c, cols_c, drop = FALSE]
+  v_mat <- NULL
+  if (length(cols_f) > 0) {
+    r_f <- chol(a_mat[cols_f, cols_f, drop = FALSE])
+    w_fc <- backsolve(r_f, a_mat[cols_f, cols_c, drop = FALSE],
+                      transpose = TRUE)
+    q_red <- q_red - crossprod(w_fc)
+    v_mat <- backsolve(r_f, c_mat[cols_f, , drop = FALSE], transpose = TRUE)
+  }
+  sd_c <- sd_k[cols_c]
+  q_std <- q_red / tcrossprod(sd_c)
   for (s in seq_len(ncol(f$b))) {
     b_s <- f$b[, s]
     if (!mo_binding(b_s, x = NULL, groups = mo_groups, scale = sd_k)) {
       next
     }
-    b_c <- mo_bls_draw(q_std, c_mat[, s] / sd_k, sd_k * b_s, beta = b_s,
-                       groups = mo_groups,
-                       signs_full = mo_signs_row(mo_signs, s))
-    if (is.null(b_c)) {
+    c_red <- c_mat[cols_c, s]
+    if (!is.null(v_mat)) {
+      c_red <- c_red - drop(crossprod(w_fc, v_mat[, s]))
+    }
+    b_cs <- mo_bls_draw(q_std, c_red / sd_c, sd_c * b_s[cols_c],
+                        beta = b_s[cols_c], groups = groups_c,
+                        signs_full = mo_signs_row(mo_signs, s))
+    if (is.null(b_cs)) {
       stop("The bounded least-squares solution of the monotonic projection ",
            "did not converge.")
     }
-    b_c <- b_c / sd_k
-    f$b[, s] <- b_c
-    f$dpen[s] <- max(yy[s] - 2 * sum(b_c * c_mat[, s]) +
-                       sum(b_c * drop(f$a_mat %*% b_c)),
+    b_new <- numeric(length(b_s))
+    b_new[cols_c] <- b_cs / sd_c
+    if (length(cols_f) > 0) {
+      b_new[cols_f] <- backsolve(
+        r_f, v_mat[, s] - drop(w_fc %*% b_new[cols_c])
+      )
+    }
+    f$b[, s] <- b_new
+    f$dpen[s] <- max(yy[s] - 2 * sum(b_new * c_mat[, s]) +
+                       sum(b_new * drop(a_mat %*% b_new)),
                      1e-10 * yy[s], 1e-300)
   }
   return(f)

@@ -52,9 +52,10 @@ gamm_fixed_ok <- function(formula, dot_args) {
 # draws (see divmin()) and `dot_args` the other arguments of divmin(), after
 # the removal of the rows with weight 0 (a group level that only such rows
 # have is a new level in the predictions). `wdraws` are the weights of the
-# draws (see draw_wts()).
+# draws (see draw_wts()). `mo_signs` (argument `projpred_mo_signs` of divmin())
+# gives the monotonic projection of mo() terms (see gamm_fixed_pls()).
 divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
-                              wdraws = NULL) {
+                              wdraws = NULL, mo_signs = NULL) {
   if (!gamm_fixed_ok(formulas[[1]], dot_args)) {
     return(NULL)
   }
@@ -146,11 +147,21 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
     }, numeric(1)),
     as.numeric(nlev)
   )
+  # The sign groups of the mo() terms (the parametric columns come first in
+  # the model matrix, see smooth_mo_groups()):
+  mo_groups <- NULL
+  if (!is.null(mo_signs)) {
+    mo_groups <- tryCatch(smooth_mo_groups(dsg), error = function(e) NULL)
+    if (is.null(mo_groups)) {
+      return(NULL)
+    }
+  }
   fit <- tryCatch(
     gamm_fixed_pls(cbind(dsg$x, z), y, w, pens = pens, ranks = ranks,
                    n_grp_pens = length(fac),
                    regul = dot_args$regul %||% 1e-4,
-                   wd = draw_wts(wdraws, ncol(y))),
+                   wd = draw_wts(wdraws, ncol(y)), mo_groups = mo_groups,
+                   mo_signs = mo_signs),
     error = function(e) NULL
   )
   if (is.null(fit)) {
@@ -189,9 +200,14 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
 # coefficients `coefs` (with the intercept; one column per draw), the
 # variances `tau2` of the group-level effects (as in mlvl_fixed_pls(); one row
 # per grouping variable), `lambda`, the residual variances `sigma2`,
-# `convergence` (0 or 1) and `message`.
+# `convergence` (0 or 1) and `message`. Monotonic projection of mo() terms:
+# `mo_groups` (sign groups, as columns of `x` without the intercept) and
+# `mo_signs` as in mlvl_fixed_pls(); `lambda` comes from the unconstrained
+# REML criterion, and the residual variance of a constrained draw from its
+# constrained solution (see mlvl_fixed_mo_fix()).
 gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
-                           wd = rep(1, ncol(y))) {
+                           wd = rep(1, ncol(y)), mo_groups = NULL,
+                           mo_signs = NULL) {
   n <- nrow(x)
   n_s <- ncol(y)
   sum_w <- sum(w)
@@ -281,6 +297,19 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
     })
   }), recursive = FALSE)
   lower <- any(vapply(steps, crit, numeric(1)) < best$objective - 0.01 / n)
+  if (length(mo_groups) > 0) {
+    a_mat <- base
+    for (k in seq_along(pens)) {
+      a_mat <- a_mat + exp(best$par[k]) * pens[[k]]
+    }
+    f_mo <- mlvl_fixed_mo_fix(list(b = f$b, dpen = f$dpen, a_mat = a_mat),
+                              mo_groups = mo_groups,
+                              keys = attr(mo_groups, "keys"),
+                              mo_signs = mo_signs, c_mat = c_mat, yy = yy,
+                              sd_k = sqrt(sd2))
+    f$b <- f_mo$b
+    f$dpen <- f_mo$dpen
+  }
   sigma2 <- f$dpen / (n - p0)
   grp_pens <- utils::tail(pens, n_grp_pens)
   tau2 <- do.call(rbind, lapply(grp_pens, function(pen) {

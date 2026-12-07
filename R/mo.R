@@ -387,15 +387,15 @@ mo_monotone_opt <- function() {
 
 # Are the projections of the mo() terms of `refmodel` monotonic (global option
 # `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
-# monotonic except for reference models with smooth terms.
+# monotonic; an additive submodel without a fit on a fixed basis then gets the
+# unconstrained projection and a message (see mo_smooth_fallback()).
 mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
-  # (Also if `opt` does not need it, so that a call without `refmodel` fails
-  # in all tests.)
+  # (`refmodel` is evaluated so that a call without it fails in all tests.)
   force(refmodel)
   if (!is.na(opt)) {
     return(opt)
   }
-  return(!formula_contains_additive_terms(refmodel$formula))
+  return(TRUE)
 }
 
 # The variables of the terms among the term labels `trms` that are a mo() call
@@ -457,9 +457,6 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   # Without a linear term next to a mo() or smooth term of the same variable,
   # as in the submodel fits (see smooth_covered_terms()):
   fml_full <- flatten_formula(subset$formula, duplicates = FALSE)
-  if (formula_contains_additive_terms(fml_full)) {
-    stop_mo_unsupported("reference models with smooth terms")
-  }
   args_divmin$formula <- fml_full
   args_divmin$data <- subset$data
   args_divmin$projpred_mo_signs <- NULL
@@ -493,15 +490,41 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   }
   # The sign groups of the population-level part of the full model:
   fml_fixed <- reformulas::nobars(fml_full)
-  fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
-                               env = environment(fml_full))
-  # Use the data that the multilevel fitter of divmin() gets, so that the
-  # column names match the fits:
+  trms_full <- extract_terms_response(fml_full)
+  has_add <- length(trms_full$additive_terms) > 0
+  if (has_add) {
+    # The parametric terms in the order of smooth_design() (model.frame()
+    # cannot evaluate s() and t2()):
+    trms_par <- c(trms_full$individual_terms, trms_full$interaction_terms)
+    rhs_par <- if (length(trms_par)) {
+      paste(trms_par, collapse = " + ")
+    } else {
+      "1"
+    }
+    fml_rhs <- stats::as.formula(paste("~", rhs_par),
+                                 env = environment(fml_full))
+  } else {
+    fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
+                                 env = environment(fml_full))
+  }
+  # Use the data that the fitter of divmin() gets, so that the column names
+  # match the fits: without the rows with weight 0 for multilevel models, and
+  # with their lost levels recoded for additive models without group-level
+  # terms (see divmin_smooth()):
   data_groups <- subset$data
-  if (length(extract_terms_response(fml_full)$group_terms) > 0) {
-    rm_w0 <- data_without_weight0(data_groups, args_divmin$weights, fml_full)
+  w_div <- args_divmin$weights
+  if (length(trms_full$group_terms) > 0) {
+    rm_w0 <- data_without_weight0(data_groups, w_div, fml_full)
     if (!is.null(rm_w0)) {
       data_groups <- rm_w0$data
+    }
+  } else if (has_add && length(w_div) == nrow(data_groups) && any(w_div == 0)) {
+    lost_lvls <- lost_levels(data_groups, keep = w_div != 0,
+                             formula = fml_full)
+    if (length(lost_lvls)) {
+      data_groups <- drop_lost_levels(
+        recode_lost_levels(data_groups, lost_lvls), lost_lvls
+      )
     }
   }
   fr <- model.frame(fml_rhs, data = data_groups, drop.unused.levels = TRUE)
@@ -534,6 +557,10 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
 mo_fit_coefs <- function(fit) {
   if (inherits(fit, "subfit")) {
     return(stats::setNames(as.vector(fit$beta), rownames(fit$beta)))
+  }
+  if (inherits(fit, "gamm4")) {
+    # (The fits of gamm4::gamm4(), also at one relative covariance factor.)
+    return(stats::coef(fit$gam))
   }
   if (inherits(fit, "merMod")) {
     b <- lme4::fixef(fit, add.dropped = TRUE)
@@ -681,6 +708,45 @@ n_mo_calls <- function(expr) {
   return(sum(vapply(as.list(expr)[-1L], n_mo_calls, integer(1))))
 }
 
+# The additive submodels (right-hand sides of their formulas) whose monotonic
+# projection fell back to the unconstrained one in the current call of
+# varsel(), cv_varsel() or project() (see mo_smooth_fallback() and
+# mo_fallback_message()).
+mo_fallback_env <- new.env(parent = emptyenv())
+
+# The fallback of divmin() for a monotonic projection onto the additive
+# submodel `formula` that has no fit on the fixed basis (see divmin_smooth()
+# and divmin_gamm_fixed()): with global option `projpred.mo_monotone = TRUE`
+# an error, otherwise (default) the unconstrained projection, and the
+# submodel is recorded for one message at the end of the call. Returns `NULL`
+# (the new `projpred_mo_signs` of divmin()).
+mo_smooth_fallback <- function(formula) {
+  rhs <- deparse_combine(formula[[length(formula)]])
+  if (isTRUE(mo_monotone_opt())) {
+    stop_mo_unsupported(paste0(
+      "the additive submodel `", rhs, "`, which has no fit on a fixed basis"
+    ))
+  }
+  mo_fallback_env$rhs <- unique(c(mo_fallback_env$rhs, rhs))
+  return(NULL)
+}
+
+# Resets the record of mo_smooth_fallback() (`start = TRUE`, at the start of
+# varsel(), cv_varsel() or project()) or gives one message that names the
+# recorded submodels (`start = FALSE`, at the end).
+mo_fallback_message <- function(start = FALSE) {
+  rhs <- mo_fallback_env$rhs
+  mo_fallback_env$rhs <- NULL
+  if (start || length(rhs) == 0) {
+    return(invisible(NULL))
+  }
+  message("The projected effects of the mo() terms are not constrained to ",
+          "be monotonic in the following additive submodel(s), which have ",
+          "no fit on a fixed basis: ",
+          paste0("`", rhs, "`", collapse = ", "), ".")
+  return(invisible(NULL))
+}
+
 # Throws an error that monotonic projections of mo() terms do not support
 # `why`.
 stop_mo_unsupported <- function(why) {
@@ -715,24 +781,18 @@ has_nested_mo <- function(expr) {
 # submodels (elements can be sums, as in `search_terms`); `method` is the
 # search method (`NULL` for project()). For a search, the check is
 # conservative: a group term with a non-Gaussian family stops it also if no
-# submodel combines the group term with a mo() term. With the default of
-# global option `projpred.mo_monotone`, a reference model with smooth terms
-# gives unconstrained projections and a message instead.
+# submodel combines the group term with a mo() term. Additive submodels are
+# not checked here: without a fit on a fixed basis, they get the
+# unconstrained projection and a message (see mo_smooth_fallback()). The
+# function also resets the record of mo_smooth_fallback().
 check_mo_monotone <- function(refmodel, terms_, method = NULL) {
+  mo_fallback_message(start = TRUE)
   exprs <- split_term_exprs(terms_)
   is_mo <- vapply(exprs, has_mo_call, logical(1))
   if (!any(is_mo)) {
     return(invisible(TRUE))
   }
-  opt <- mo_monotone_opt()
-  if (!mo_monotone(refmodel, opt = opt)) {
-    if (is.na(opt)) {
-      message("The projected effects of the mo() terms are not constrained ",
-              "to be monotonic: monotonic projections do not support ",
-              "reference models with smooth terms. Use ",
-              "`options(projpred.mo_monotone = FALSE)` to turn off this ",
-              "message.")
-    }
+  if (!mo_monotone(refmodel)) {
     return(invisible(TRUE))
   }
   fml_ref <- refmodel$formula
@@ -744,8 +804,6 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
     "the augmented-data projection (the latent projection is supported)"
   } else if (!uses_divmin(refmodel)) {
     "custom divergence minimizers"
-  } else if (formula_contains_additive_terms(refmodel$formula)) {
-    "reference models with smooth terms"
   } else if ((!is.null(method) || !has_grp) &&
              !identical(getOption("projpred.glm_fitter",
                                   "fit_glm_ridge_callback"),

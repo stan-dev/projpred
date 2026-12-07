@@ -75,24 +75,34 @@ divmin <- function(
     )
     projpred_random <- formula_random$random
   }
-  if (!is.null(projpred_mo_signs) &&
+  # (Additive submodels get the monotonic projection on the fixed basis, see
+  # below.)
+  if (!is.null(projpred_mo_signs) && !has_add &&
       !identical(sdivmin, fit_glm_ridge_callback) &&
       !(identical(sdivmin, fit_glmer_callback) &&
         mo_lmm_supported(list(...)$family))) {
     stop_mo_unsupported(paste0(
-      "additive submodels, other submodel fitters than the default one, ",
-      "and ", mo_lmm_unsupported_why()
+      "other submodel fitters than the default one, and ",
+      mo_lmm_unsupported_why()
     ))
   }
   formulas <- validate_response_formula(formula)
   # Gaussian additive submodels without group-level terms: all draws on a
-  # fixed basis (see divmin_smooth()):
-  if (has_add && !has_grp && is.null(projpred_mo_signs)) {
+  # fixed basis (see divmin_smooth()), also for the monotonic projection of
+  # mo() terms:
+  if (has_add && !has_grp) {
     outdmin <- divmin_smooth(formulas, dot_args = list(...),
                              do_check_conv = do_check_conv,
-                             wdraws = projpred_wdraws)
+                             wdraws = projpred_wdraws,
+                             mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No fit on the fixed basis: the unconstrained projection (see
+      # mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      projpred_mo_force <- NULL
     }
   }
   if (!is.null(projpred_mo_signs) &&
@@ -302,14 +312,22 @@ divmin <- function(
     }
   }
   # Gaussian additive submodels with random intercepts: all draws on a fixed
-  # basis (see divmin_gamm_fixed()):
-  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+  # basis (see divmin_gamm_fixed(); also for the monotonic projection of mo()
+  # terms):
+  if (has_grp && has_add) {
     outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
                                  do_check_conv = do_check_conv,
-                                 wdraws = projpred_wdraws)
+                                 wdraws = projpred_wdraws,
+                                 mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No fit on the fixed basis: the unconstrained projection (see
+      # mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      mo_args <- vector("list", length(formulas))
     }
   }
   # Other Gaussian multilevel submodels (for example with group-level slopes),

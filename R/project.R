@@ -377,6 +377,9 @@ project <- function(
       ndraws = ndraws, nclusters = nclusters, return_submodls = TRUE,
       verbose = verbose + (1L * as.logical(verbose)), ...
     )
+    # The additive submodels with unconstrained projections of mo() terms (see
+    # mo_smooth_fallback()):
+    mo_fallback_message()
   }
   if (any(is_ref_size)) {
     # Clusters of draws are not draws of the reference model, so `nclusters`

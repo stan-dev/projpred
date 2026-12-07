@@ -596,6 +596,9 @@ varsel.refmodel <- function(
               refit_prj,
               projpred_version = utils::packageVersion("projpred"))
   class(vs) <- "vsel"
+  # The additive submodels with unconstrained projections of mo() terms (see
+  # mo_smooth_fallback()):
+  mo_fallback_message()
 
   return(vs)
 }
