@@ -71,15 +71,15 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fam <- refmodel$family
   has_add <- formula_contains_additive_terms(fml)
   bars <- reformulas::findbars(fml)
+  # The monotonic projection of mo() terms gives draw-wise fits. With smooth
+  # terms, the projections of mo() terms are unconstrained (see
+  # check_mo_monotone()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
       isTRUE(fam$for_augdat) || length(bars) == 0 ||
-      # (The monotonic projection of mo() terms gives draw-wise fits. With
-      # smooth terms, the projections of mo() terms are unconstrained, see
-      # check_mo_monotone().)
       (has_mo_term(predictor_terms) && mo_monotone(refmodel))) {
     return(TRUE)
   }

@@ -940,16 +940,35 @@ test_that(paste(
     # training rows:
     for (grp in c("(1 | g)", "(z | g)")) {
       info <- paste(x_nm, grp)
-      fits <- suppressWarnings(divmin_tst(as.formula(
+      fits <- muffle_warning(divmin_tst(as.formula(
         paste("cbind(.y.1, .y.2) ~", rhs, "+", grp)
-      )))
-      cls <- if (grp == "(1 | g)") "projpred_gamm_fixed" else "gamm4"
-      expect_true(inherits(fits[[1]], cls), info = info)
+      )), "CHOLMOD warning")
+      if (grp == "(1 | g)") {
+        expect_true(inherits(fits[[1]], "projpred_gamm_fixed"), info = info)
+      } else {
+        # The gamm4::gamm4() fits at one shared factor (not the draw-wise
+        # fits, which have no element `projpred_vc`):
+        expect_true(inherits(fits[[1]], "gamm4"), info = info)
+        expect_false(is.null(fits[[1]]$projpred_vc), info = info)
+        expect_identical(lme4::getME(fits[[1]]$mer, "theta"),
+                         lme4::getME(fits[[2]]$mer, "theta"), info = info)
+      }
       expect_equal(unname(subprd(fits, nd)),
                    unname(subprd(fits, dat)[rows_of(nd), ]),
                    tolerance = 1e-8, info = info)
     }
   }
+  # An integer value inside the range that no row has gives two equal mo()
+  # columns. The unpenalized part is then rank-deficient, and the fit on the
+  # fixed basis does not apply:
+  dat$xe <- ifelse(dat$x == 2L, 1L, dat$x)
+  expect_null(divmin_gamm_fixed(
+    validate_response_formula(mo_formula_env(
+      cbind(.y.1, .y.2) ~ mo(xe) + z + s(w) + (1 | g)
+    )),
+    dot_args = list(data = dat, family = extend_family(gaussian()),
+                    weights = rep(1, nrow(dat)))
+  ))
 })
 
 # Monotonic projections ---------------------------------------------------
@@ -1778,8 +1797,17 @@ test_that(paste(
   me_m <- mo_effects(out_m$value)
   expect_identical(posterior::variables(me_m), vars_me)
   b_m <- t(vapply(out_m$value$outdmin, function(o) {
-    mo_fit_coefs(o)[cols_x]
+    o$coefficients[cols_x]
   }, numeric(4)))
+  # as.matrix() of these projections has the mo() coefficients:
+  m_m <- as.matrix(out_m$value)
+  expect_all_true_tst(is.finite(m_m))
+  for (j in seq_along(cols_x)) {
+    expect_true(any(vapply(seq_len(ncol(m_m)), function(k) {
+      isTRUE(all.equal(unname(m_m[, k]), unname(b_m[, j]),
+                       tolerance = 1e-10))
+    }, logical(1))), info = cols_x[j])
+  }
   expect_equal(posterior::extract_variable(me_m, "bsp_mox"),
                unname(rowSums(b_m) / 4), tolerance = 1e-10)
   expect_equal(posterior::extract_variable(me_m, "simo_mox1[2]"),
