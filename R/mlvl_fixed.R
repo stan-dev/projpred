@@ -258,18 +258,21 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
   q_k <- lengths(blocks_k)
   # The number of population-level coefficients (with the intercept):
   p0 <- 1L + sum(keep[seq_len(p_fix)])
-  solve_rho <- function(rho, with_inv = FALSE) {
+  # With A = R'R, c' A^(-1) c = ||z||^2 for z = R'^(-1) c, so the criterion
+  # needs only z; the coefficients b = R^(-1) z only for `with_b = TRUE`:
+  solve_rho <- function(rho, with_inv = FALSE, with_b = TRUE) {
     a_mat <- base
     for (k in seq_along(blocks_k)) {
       bk <- blocks_k[[k]]
       diag(a_mat)[bk] <- diag(a_mat)[bk] + exp(rho[k])
     }
     r <- chol(a_mat)
-    b <- backsolve(r, forwardsolve(t(r), c_mat))
+    z <- backsolve(r, c_mat, transpose = TRUE)
     # The penalized residual sums of squares (with the ridge); below 1e-10 of
     # the total sums of squares, they are rounding noise:
-    dpen <- pmax(yy - colSums(b * c_mat), 1e-10 * yy, 1e-300)
-    list(b = b, dpen = dpen, logdet = 2 * sum(log(diag(r))),
+    dpen <- pmax(yy - colSums(z^2), 1e-10 * yy, 1e-300)
+    list(b = if (with_b) backsolve(r, z), dpen = dpen,
+         logdet = 2 * sum(log(diag(r))),
          ainv = if (with_inv) {
            d_inv <- diag(chol2inv(r))
            vapply(blocks_k, function(bk) mean(d_inv[bk]), numeric(1))
@@ -288,7 +291,7 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
     if (!is.null(crit_eig)) {
       return(crit_eig(rho))
     }
-    f <- tryCatch(solve_rho(rho), error = function(e) NULL)
+    f <- tryCatch(solve_rho(rho, with_b = FALSE), error = function(e) NULL)
     if (is.null(f)) {
       return(Inf)
     }
