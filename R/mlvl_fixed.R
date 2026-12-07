@@ -399,14 +399,12 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
 # `mo_signs` the signs from the full model (S x G, possibly with 0 columns),
 # `c_mat` and `yy` the cross-products and the total sums of squares of
 # mlvl_fixed_pls(), and `sd_k` the scales of the columns. As in
-# gauss_mo_fix(), bls_c() solves the problem on the scale of the standardized
-# columns, with the signs of the constrained columns flipped so that all
-# bounds are >= 0. Returns `f` with the constrained solutions and their
-# penalized residual sums of squares.
+# gauss_mo_fix(), mo_bls_draw() solves the problem of each draw with a
+# binding constraint on the scale of the standardized columns. Returns `f`
+# with the constrained solutions and their penalized residual sums of squares.
 mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
   attr(mo_groups, "keys") <- keys
   sd_k[!(sd_k > 0)] <- 1
-  cons <- unlist(mo_groups, use.names = FALSE)
   q_std <- f$a_mat / tcrossprod(sd_k)
   for (s in seq_len(ncol(f$b))) {
     b_s <- f$b[, s]
@@ -417,18 +415,13 @@ mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
     if (!is.null(mo_signs) && ncol(mo_signs) > 0) {
       signs_s <- stats::setNames(mo_signs[s, ], colnames(mo_signs))
     }
-    s_g <- mo_cons_signs(b_s, mo_groups, signs_s)
-    flip <- rep(1, length(b_s))
-    flip[cons] <- rep(s_g, lengths(mo_groups))
-    b_init <- flip * sd_k * b_s
-    b_init[cons] <- pmax(b_init[cons], 0)
-    res <- bls_c(q_std * tcrossprod(flip), flip * c_mat[, s] / sd_k, cons,
-                 b_init)
-    if (!isTRUE(res$converged)) {
+    b_c <- mo_bls_draw(q_std, c_mat[, s] / sd_k, sd_k * b_s, beta = b_s,
+                       groups = mo_groups, signs_full = signs_s)
+    if (is.null(b_c)) {
       stop("The bounded least-squares solution of the monotonic projection ",
            "did not converge.")
     }
-    b_c <- flip * as.vector(res$b) / sd_k
+    b_c <- b_c / sd_k
     f$b[, s] <- b_c
     f$dpen[s] <- max(yy[s] - 2 * sum(b_c * c_mat[, s]) +
                        sum(b_c * drop(f$a_mat %*% b_c)),

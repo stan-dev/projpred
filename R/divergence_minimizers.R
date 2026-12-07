@@ -1538,7 +1538,7 @@ glm_ridge_gauss_multi <- function(formulas, shared_x, dot_args, y = NULL) {
 # `outdmin`) are solved again with the signs of the sign groups fixed (see
 # mo_cons_signs(); `mo_signs` is the S x G matrix of divmin()). This is the
 # problem that fit_glm_ridge_callback() solves with glm_ridge() and the sign
-# constraint, here solved exactly by bls_c() on the standardized weighted
+# constraint, here solved exactly by mo_bls_draw() on the standardized weighted
 # cross-products of glm_ridge_gauss_multi(), with one setup for all draws.
 # Returns `NULL` (then divmin() uses fit_glm_ridge_callback()) for the cases
 # that glm_ridge_gauss_multi() does not cover, or if bls_c() does not
@@ -1586,8 +1586,6 @@ glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
       !all(is.finite(c_mat))) {
     return(NULL)
   }
-  # The constrained columns (after the intercept column):
-  cons <- unlist(groups, use.names = FALSE) + 1L
   for (i in seq_along(draws)) {
     s <- draws[i]
     sub <- outdmin[[s]]
@@ -1596,20 +1594,16 @@ glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
     if (ncol(mo_signs) > 0) {
       signs_s <- stats::setNames(mo_signs[s, ], colnames(mo_signs))
     }
-    s_g <- mo_cons_signs(beta, groups, signs_s)
-    # Flip the signs of the constrained columns so that all bounds are >= 0
-    # (as in gauss_mo_fix()). The start is the unconstrained solution on the
-    # standardized scale:
-    flip <- rep(1, ncol(x_std))
-    flip[cons] <- rep(s_g, lengths(groups))
-    b_init <- flip * c(sub$alpha + sum(transf$shift * beta),
-                       beta * transf$scale)
-    b_init[cons] <- pmax(b_init[cons], 0)
-    res <- bls_c(q_mat * tcrossprod(flip), flip * c_mat[, i], cons, b_init)
-    if (!isTRUE(res$converged)) {
+    # The start is the unconstrained solution on the standardized scale. The
+    # constrained columns come after the intercept column (`offset = 1`):
+    b <- mo_bls_draw(q_mat, c_mat[, i],
+                     c(sub$alpha + sum(transf$shift * beta),
+                       beta * transf$scale),
+                     beta = beta, groups = groups, signs_full = signs_s,
+                     offset = 1L)
+    if (is.null(b)) {
       return(NULL)
     }
-    b <- flip * as.vector(res$b)
     beta_s <- b[-1] / transf$scale
     sub$beta[] <- beta_s
     sub$alpha <- b[1] - sum(transf$shift * beta_s)

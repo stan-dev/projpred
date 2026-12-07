@@ -578,6 +578,32 @@ mo_cons_signs <- function(beta, groups, signs_full) {
   }, numeric(1)))
 }
 
+# The constrained solution of one draw of a Gaussian monotonic projection:
+# min 0.5 * b' q_std b - c_std' b on the scale of the standardized columns,
+# with the coefficients of each sign group of `groups` constrained to the sign
+# from mo_cons_signs() (with the unconstrained coefficients `beta` and the
+# signs `signs_full` from the full model). The elements of `groups` index
+# `beta`; in `q_std`, `c_std` and `b_start`, these columns are at
+# `offset + groups` (for example `offset = 1` for an intercept column first).
+# `b_start` (the start, usually the unconstrained solution) is on the
+# standardized scale, too. The constrained columns are flipped so that all
+# bounds of bls_c() are >= 0. Returns the solution on the standardized scale,
+# or `NULL` if bls_c() does not converge.
+mo_bls_draw <- function(q_std, c_std, b_start, beta, groups, signs_full,
+                        offset = 0L) {
+  s_g <- mo_cons_signs(beta, groups, signs_full)
+  cons <- unlist(groups, use.names = FALSE) + offset
+  flip <- rep(1, length(c_std))
+  flip[cons] <- rep(s_g, lengths(groups))
+  b_init <- flip * b_start
+  b_init[cons] <- pmax(b_init[cons], 0)
+  res <- bls_c(q_std * tcrossprod(flip), flip * c_std, cons, b_init)
+  if (!isTRUE(res$converged)) {
+    return(NULL)
+  }
+  return(flip * as.vector(res$b))
+}
+
 # Additional arguments of glm_ridge() for the constrained fit, given the
 # unconstrained fit `fit` with the model matrix `x` (without intercept
 # column). The start is the unconstrained solution (on the scale of the
