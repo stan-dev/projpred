@@ -78,4 +78,88 @@ test_that("subprd_mer_direct() returns `NULL` for other cases", {
   expect_null(subprd_mer_direct(fits_2, dat_mp))
 })
 
+# Two group-level terms of g (7 levels) and one of h (4 levels), in formula
+# order `fml_rest` (fit order: the same) or `fml_rev` (fit order: the reverse).
+# In new data with one level of g and two levels of h, the order of the terms
+# is the reverse of the formula order for `fml_rest` and the formula order for
+# `fml_rev` (see re_term_ord()).
+dat_rt <- withr::with_seed(5, {
+  n <- 140
+  d <- data.frame(x = rnorm(n), z = rnorm(n),
+                  g = factor(paste0("g", sample(7, n, replace = TRUE))),
+                  h = factor(paste0("h", sample(4, n, replace = TRUE))))
+  d$y <- d$x + rnorm(7)[d$g] + d$x * rnorm(7)[d$g] + d$z * rnorm(7)[d$g] +
+    rnorm(4)[d$h] + rnorm(n, 0, 0.3)
+  d
+})
+fml_rest <- y ~ x + (1 | g) + (0 + x + z | g) + (1 | h)
+fml_rev <- y ~ x + (1 | h) + (1 | g) + (0 + x + z | g)
+nd_rt <- data.frame(x = c(0.5, -1), z = c(2, 1), g = "gNEW", h = c("h1", "h2"))
+flist_rt <- function(fit, newdata) {
+  lme4::mkNewReTrms(fit, newdata = newdata,
+                    re.form = ("lme4" %:::% "reOnly")(formula(fit)),
+                    allow.new.levels = TRUE)$flist
+}
+
+test_that(paste(
+  "re_newdata_term_cnms() gives the coefficient names of the group-level",
+  "terms of new data in the order of lme4::mkNewReTrms()"
+), {
+  cnms_i <- "(Intercept)"
+  cnms_xz <- c("x", "z")
+  fit <- lme4::lmer(fml_rest, data = dat_rt)
+  expect_identical(fit@cnms, list(g = cnms_i, g = cnms_xz, h = cnms_i))
+  expect_identical(re_newdata_term_cnms(fit, flist_rt(fit, nd_rt)),
+                   list(h = cnms_i, g = cnms_xz, g = cnms_i))
+  # Three levels of g and two of h give the order of the fit:
+  nd_3 <- data.frame(x = 1, z = 1, g = c("g1", "g2", "gNEW"),
+                     h = c("h1", "h2", "h2"))
+  expect_identical(re_newdata_term_cnms(fit, flist_rt(fit, nd_3)), fit@cnms)
+  fit_rev <- lme4::lmer(fml_rev, data = dat_rt)
+  expect_identical(fit_rev@cnms, list(g = cnms_xz, g = cnms_i, h = cnms_i))
+  expect_identical(re_newdata_term_cnms(fit_rev, flist_rt(fit_rev, nd_rt)),
+                   list(h = cnms_i, g = cnms_i, g = cnms_xz))
+  # `NULL` cases: grouping factors of new data that do not match the formula,
+  # and two terms of the fit with the same grouping variable and the same
+  # coefficient names:
+  flist_new <- flist_rt(fit, nd_rt)
+  flist_bad <- flist_new
+  attr(flist_bad, "assign") <- rev(attr(flist_bad, "assign"))
+  expect_null(re_newdata_term_cnms(fit, flist_bad))
+  expect_null(re_newdata_term_cnms(fit, flist_new["g"]))
+  fit_dup <- fit
+  fit_dup@cnms[[2]] <- cnms_i
+  expect_null(re_newdata_term_cnms(fit_dup, flist_new))
+})
+
+test_that(paste(
+  "repair_re() draws the effects of a new level of a grouping variable with",
+  "the covariance matrix of the right term if new data has another order of",
+  "the terms of that grouping variable than the fit"
+), {
+  withr::local_options(projpred.mlvl_pred_new = FALSE)
+  for (fml_nm in c("fml_rest", "fml_rev")) {
+    fit <- lme4::lmer(get(fml_nm), data = dat_rt)
+    vc <- lme4::VarCorr(fit)
+    k_i <- which(vapply(fit@cnms, identical, logical(1), "(Intercept)") &
+                   names(fit@cnms) == "g")
+    k_xz <- which(lengths(fit@cnms) == 2)
+    # The draws come in the order of the terms of g in new data, one rmvnorm()
+    # call per term. The existing levels of h get zero.
+    b_g <- withr::with_seed(3, {
+      if (fml_nm == "fml_rest") {
+        b_xz <- mvtnorm::rmvnorm(1, sigma = vc[[k_xz]][, , drop = FALSE])
+        b_i <- mvtnorm::rmvnorm(1, sigma = vc[[k_i]][, , drop = FALSE])
+      } else {
+        b_i <- mvtnorm::rmvnorm(1, sigma = vc[[k_i]][, , drop = FALSE])
+        b_xz <- mvtnorm::rmvnorm(1, sigma = vc[[k_xz]][, , drop = FALSE])
+      }
+      c(b_i, b_xz)
+    })
+    re_exp <- b_g[1] + b_g[2] * nd_rt$x + b_g[3] * nd_rt$z
+    re_prd <- withr::with_seed(3, repair_re(fit, newdata = nd_rt))
+    expect_equal(unname(re_prd), re_exp, tolerance = 1e-12, info = fml_nm)
+  }
+})
+
 if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)

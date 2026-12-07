@@ -4047,7 +4047,8 @@ repair_re.merMod <- function(object, newdata) {
   term_rows <- re_term_rows(
     term_vnms = names(flist_new)[asgn_new],
     term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
-    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b)
+    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b),
+    term_cnms = re_newdata_term_cnms(object, flist_new = flist_new)
   )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
@@ -4276,12 +4277,11 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
 # term. `term_vnms` are the grouping variables of the terms in this order and
 # `term_lvls` their levels; `fit_cnms` are the terms of the fit (element `cnms`
 # of an lme4 fit). With the coefficient names `term_cnms` of the terms (as
-# element `cnms` of mkNewReTrms_man()), a term is the term of the fit with the
-# same grouping variable and the same coefficient names. Without them (from
-# lme4::mkNewReTrms(), which uses the same functions as the fit for the same
-# terms), the terms of one grouping variable come in the same order as in the
-# fit. (The fits of gamm4::gamm4() can have another order of the terms of one
-# grouping variable than the group-level formula of mkNewReTrms_man().)
+# element `cnms` of mkNewReTrms_man() or from re_newdata_term_cnms()), a term is
+# the term of the fit with the same grouping variable and the same coefficient
+# names. Without them, the i-th term of a grouping variable is the i-th term of
+# that grouping variable in the fit. (The order of the terms of one grouping
+# variable can differ between the fit and new data, see re_term_ord().)
 # Returns one element per term: the index `k` of the term in the fit, its
 # grouping variable `vnm` and the row indices as a matrix with one row per
 # coefficient and one column per level. Returns `NULL` if a term has no match
@@ -4320,6 +4320,52 @@ re_term_rows <- function(term_vnms, term_lvls, fit_cnms, n_rows,
     return(NULL)
   }
   return(out)
+}
+
+# The order of the group-level terms that reformulas::mkReTrms() gives, from the
+# numbers of levels `nl` of the grouping factors of the terms in formula order.
+# The order depends on the data: the terms of one grouping variable are in
+# formula order if `nl` does not increase, else in reverse formula order.
+re_term_ord <- function(nl) {
+  if (any(diff(nl) > 0)) {
+    return(rev(order(nl)))
+  }
+  return(seq_along(nl))
+}
+
+# The coefficient names (as element `cnms` of an lme4 fit) of the group-level
+# terms of the lme4 fit `object` in the order of the terms for new data, with
+# the grouping factors `flist_new` of lme4::mkNewReTrms() for the new data.
+# Returns `NULL` if the terms of the formula do not match the terms of the fit
+# or of `flist_new`, or if two terms of the fit have the same grouping variable
+# and the same coefficient names.
+re_newdata_term_cnms <- function(object, flist_new) {
+  bars <- reformulas::findbars(("lme4" %:::% "reOnly")(formula(object)))
+  vnms <- vapply(bars, function(bar) deparse_combine(bar[[3]]), character(1))
+  fit_cnms <- object@cnms
+  keys <- paste(names(fit_cnms), vapply(fit_cnms, paste, character(1),
+                                        collapse = "\r"), sep = "\n")
+  if (length(vnms) == 0 || length(vnms) != length(fit_cnms) ||
+      anyDuplicated(keys) || !all(vnms %in% names(object@flist)) ||
+      !all(vnms %in% names(flist_new))) {
+    return(NULL)
+  }
+  n_lvls <- function(flist) {
+    vapply(vnms, function(vnm) length(levels(flist[[vnm]])), integer(1))
+  }
+  # Term k of the fit is term ord_fit[k] of the formula:
+  ord_fit <- re_term_ord(n_lvls(object@flist))
+  if (!identical(unname(vnms[ord_fit]), names(fit_cnms))) {
+    return(NULL)
+  }
+  cnms_fml <- vector("list", length(vnms))
+  cnms_fml[ord_fit] <- fit_cnms
+  ord_new <- re_term_ord(n_lvls(flist_new))
+  if (!identical(unname(vnms[ord_new]),
+                 names(flist_new)[attr(flist_new, "assign")])) {
+    return(NULL)
+  }
+  return(setNames(cnms_fml[ord_new], vnms[ord_new]))
 }
 
 # The group-level effects `b` (see re_term_rows()) with draws from the
