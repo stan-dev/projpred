@@ -220,7 +220,7 @@ additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gam
 this factor (the returned objects inherit from class \code{gamm4}; the
 covariance matrices of the group-level effects are those above).
 \pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
-submodel has \code{mo()} terms, offsets, missing values, a rank-deficient
+submodel has offsets, missing values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
 terms) or more than 3000 group-level coefficients (including the random
 columns of the smooth terms), if \code{...} contains arguments of

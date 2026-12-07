@@ -210,16 +210,24 @@ test_that(paste(
   sim <- mo_sim(n = 120, S = 20)
   nd <- mo_newdata(sim)
   refm <- mo_refm(sim, y_gauss ~ mo(x) + z + s(w) + (1 | g))
-  prj <- muffle_warning(
-    project(refm, predictor_terms = c("mo(x)", "z", "s(w)", "(1 | g)"),
-            ndraws = 4, seed = 3906, verbose = FALSE),
-    "CHOLMOD warning"
-  )
-  expect_s3_class(prj$outdmin[[1]], "gamm4")
-  pred_train <- proj_linpred(prj, .seed = 1)$pred
-  pred_new <- proj_linpred(prj, newdata = nd, .seed = 1)$pred
-  expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
-               tolerance = 1e-8)
+  # The fits on the fixed basis (see divmin_gamm_fixed()) and the draw-wise
+  # fits of gamm4::gamm4():
+  for (fixed in c(TRUE, FALSE)) {
+    prj <- withr::with_options(
+      list(projpred.mlvl_fixed_basis = fixed),
+      muffle_warning(
+        project(refm, predictor_terms = c("mo(x)", "z", "s(w)", "(1 | g)"),
+                ndraws = 4, seed = 3906, verbose = FALSE),
+        "CHOLMOD warning"
+      )
+    )
+    expect_s3_class(prj$outdmin[[1]],
+                    if (fixed) "projpred_gamm_fixed" else "gamm4")
+    pred_train <- proj_linpred(prj, .seed = 1)$pred
+    pred_new <- proj_linpred(prj, newdata = nd, .seed = 1)$pred
+    expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
+                 tolerance = 1e-8, info = paste("fixed:", fixed))
+  }
 })
 
 test_that(paste(
@@ -883,6 +891,65 @@ test_that(paste(
   expect_s3_class(prj_lat$outdmin[[1]], "subfit_smooth")
   expect_identical(grep("^mo\\(", names(coef(prj_lat$outdmin[[1]])),
                         value = TRUE), paste0("mo(x)", 1:4))
+})
+
+test_that(paste(
+  "Gaussian additive multilevel submodels with mo() terms use the fits on",
+  "the fixed basis or the fits at one relative covariance factor"
+), {
+  skip_if_not_installed("gamm4")
+  withr::local_options(projpred.mo_monotone = FALSE)
+  sim <- mo_sim(n = 200)
+  dat <- sim$dat
+  nd <- mo_newdata(sim)
+  dat$.y.1 <- dat$y_gauss + sin(2 * dat$w)
+  dat$.y.2 <- dat$.y.1 + rnorm(nrow(dat), sd = 0.2)
+  divmin_tst <- function(fml, ...) {
+    n_draws <- length(validate_response_formula(fml))
+    divmin(formula = mo_formula_env(fml), data = dat,
+           family = extend_family(gaussian()), weights = rep(1, nrow(dat)),
+           projpred_var = matrix(NA, nrow(dat), n_draws),
+           projpred_ws_aug = matrix(NA, nrow(dat), n_draws),
+           verbose_divmin = FALSE, ...)
+  }
+  for (x_nm in c("x", "f")) {
+    # With one draw and a small ridge, the fit on the fixed basis gives the
+    # predictions of the REML fit of gamm4::gamm4():
+    rhs <- paste0("mo(", x_nm, ") + z + s(w)")
+    fit <- divmin_tst(as.formula(paste(".y.1 ~", rhs, "+ (1 | g)")),
+                      regul = 1e-6)[[1]]
+    expect_s3_class(fit, "projpred_gamm_fixed")
+    fit_g <- muffle_warning(
+      gamm4::gamm4(mo_formula_env(as.formula(paste(".y.1 ~", rhs))),
+                   random = ~ (1 | g), data = dat, REML = TRUE),
+      "CHOLMOD warning"
+    )
+    expect_equal(unname(drop(predict(fit, newdata = dat))),
+                 unname(stats::fitted(fit_g$mer)), tolerance = 1e-4,
+                 info = x_nm)
+    expect_equal(unname(fit$optinfo$sigma2), stats::sigma(fit_g$mer)^2,
+                 tolerance = 1e-4, info = x_nm)
+    expect_identical(
+      grep("^mo\\(", names(coef(fit)), value = TRUE),
+      grep("^mo\\(", names(stats::coef(fit_g$gam)), value = TRUE),
+      info = x_nm
+    )
+    # Two draws, also with a group-level slope (fits at one relative
+    # covariance factor, see slopes_fixed_setup()). New data with fewer levels
+    # of the mo() term (and known groups) give the predictions of the same
+    # training rows:
+    for (grp in c("(1 | g)", "(z | g)")) {
+      info <- paste(x_nm, grp)
+      fits <- suppressWarnings(divmin_tst(as.formula(
+        paste("cbind(.y.1, .y.2) ~", rhs, "+", grp)
+      )))
+      cls <- if (grp == "(1 | g)") "projpred_gamm_fixed" else "gamm4"
+      expect_true(inherits(fits[[1]], cls), info = info)
+      expect_equal(unname(subprd(fits, nd)),
+                   unname(subprd(fits, dat)[rows_of(nd), ]),
+                   tolerance = 1e-8, info = info)
+    }
+  }
 })
 
 # Monotonic projections ---------------------------------------------------
@@ -1648,8 +1715,9 @@ test_that(paste(
   expect_identical(out_k$n, 1L)
   expect_identical(nrow(ranking(out_k$value)$foldwise), 2L)
 
-  # An additive multilevel reference model (gamm4::gamm4() submodels; their
-  # fits to the small data can give CHOLMOD warnings):
+  # An additive multilevel reference model (submodels on the fixed basis, see
+  # divmin_gamm_fixed(); the gamm4::gamm4() fits of the other submodels to the
+  # small data can give CHOLMOD warnings):
   refm_m <- mo_refm(sim, y_gauss ~ mo(x) + z + s(w) + (1 | g))
   trms_m <- c("mo(x)", "z", "s(w)", "(1 | g)")
   muffle_chol <- function(expr) muffle_warning(expr, "CHOLMOD warning")
@@ -1658,7 +1726,7 @@ test_that(paste(
   }
   out_m <- n_msg(muffle_chol(prj_m()))
   expect_identical(out_m$n, 1L)
-  expect_s3_class(out_m$value$outdmin[[1]], "gamm4")
+  expect_s3_class(out_m$value$outdmin[[1]], "projpred_gamm_fixed")
   options(projpred.mo_monotone = TRUE)
   expect_error(prj_m(), "do not support reference models with smooth terms")
   options(projpred.mo_monotone = NULL)
@@ -1681,7 +1749,7 @@ test_that(paste(
   out_ml <- n_msg(muffle_chol(project(refm_ml, predictor_terms = trms_m,
                                       ndraws = 4, verbose = FALSE)))
   expect_identical(out_ml$n, 1L)
-  expect_s3_class(out_ml$value$outdmin[[1]], "gamm4")
+  expect_s3_class(out_ml$value$outdmin[[1]], "projpred_gamm_fixed")
   expect_all_true_tst(is.finite(proj_linpred(out_ml$value)$pred))
 
   # mo_effects() for the projections with smooth terms (GAM and GAMM):
@@ -1693,7 +1761,7 @@ test_that(paste(
   me_m <- mo_effects(out_m$value)
   expect_identical(posterior::variables(me_m), vars_me)
   b_m <- t(vapply(out_m$value$outdmin, function(o) {
-    stats::coef(o$gam)[cols_x]
+    mo_fit_coefs(o)[cols_x]
   }, numeric(4)))
   expect_equal(posterior::extract_variable(me_m, "bsp_mox"),
                unname(rowSums(b_m) / 4), tolerance = 1e-10)
@@ -2290,18 +2358,37 @@ test_that(paste(
       paste0("cbind(.p.1, .p.2) ~ mo(", x_nm, ") + (1 | g)"), binomial()
     ))
     expect_pred_nb(fits, x_nm, info = paste("glmer", x_nm))
-    # Additive multilevel submodels (gamm4::gamm4()):
-    info_gamm <- paste("gamm", x_nm)
-    fits <- muffle_warning(divmin_w0(
-      paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z) + (1 | g)"),
-      gaussian()
-    ), "CHOLMOD warning")
+    # Additive multilevel submodels on the fixed basis (see
+    # divmin_gamm_fixed()). They equal the fits for the data without
+    # observation n:
+    info_gamm <- paste("gamm fixed", x_nm)
+    fml_gamm <- paste0("cbind(.y.1, .y.2) ~ mo(", x_nm, ") + s(z) + (1 | g)")
+    fits <- divmin_w0(fml_gamm, gaussian())
+    expect_true(all(vapply(fits, inherits, logical(1),
+                           what = "projpred_gamm_fixed")), info = info_gamm)
+    dat_rm <- droplevels(dat[-n, ])
+    fits_rm <- divmin(formula = mo_formula_env(as.formula(fml_gamm)),
+                      data = dat_rm, family = extend_family(gaussian()),
+                      weights = rep(1, n - 1),
+                      projpred_var = matrix(NA, n - 1, 2),
+                      projpred_ws_aug = matrix(NA, n - 1, 2),
+                      verbose_divmin = FALSE)
+    expect_equal(coef(fits[[1]]), coef(fits_rm[[1]]), tolerance = 1e-8,
+                 info = info_gamm)
+    expect_pred_nb(fits, x_nm, info = info_gamm)
+    # The draw-wise fits of gamm4::gamm4() (global option
+    # `projpred.mlvl_fixed_basis = FALSE`) equal gamm4::gamm4() for the data
+    # without observation n:
+    info_gamm <- paste("gamm4", x_nm)
+    withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
+      fits <- muffle_warning(divmin_w0(fml_gamm, gaussian()),
+                             "CHOLMOD warning")
+    })
     expect_true(all(vapply(fits, inherits, logical(1), what = "gamm4")),
                 info = info_gamm)
-    # The fit for the data without observation n:
     fit_rm <- muffle_warning(gamm4::gamm4(
       mo_formula_env(as.formula(paste0(".y.1 ~ mo(", x_nm, ") + s(z)"))),
-      random = ~ (1 | g), data = droplevels(dat[-n, ])
+      random = ~ (1 | g), data = dat_rm
     ), "CHOLMOD warning")
     expect_equal(stats::coef(fits[[1]]$gam), stats::coef(fit_rm$gam),
                  tolerance = 1e-4, info = info_gamm)

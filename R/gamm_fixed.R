@@ -41,9 +41,10 @@ gamm_fixed_ok <- function(formula, dot_args) {
       is.null(mlvl_laplace_grps(formula))) {
     return(FALSE)
   }
-  # mo() terms keep the fits of gamm4::gamm4():
-  trm_labs <- labels(terms(reformulas::nobars(formula)))
-  return(!(length(trm_labs) && has_mo_term(trm_labs)))
+  # (mo() terms are covered: divmin() calls divmin_gamm_fixed() only for
+  # unconstrained projections, and the rows with weight 0 are removed before,
+  # so the levels of the mo() terms are those of the other rows.)
+  return(TRUE)
 }
 
 # The penalized least-squares fits of all draws, or `NULL` if
