@@ -49,9 +49,7 @@ mlvl_fixed_ok <- function(formula, dot_args) {
       is.null(mlvl_laplace_grps(formula))) {
     return(FALSE)
   }
-  # mo() terms keep the fits of lme4::lmer():
-  trm_labs <- labels(terms(reformulas::nobars(formula)))
-  return(!(length(trm_labs) && has_mo_term(trm_labs)))
+  return(TRUE)
 }
 
 # Whether the projection onto the Gaussian multilevel submodel with the
@@ -71,16 +69,17 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fam <- refmodel$family
   has_add <- formula_contains_additive_terms(fml)
   bars <- reformulas::findbars(fml)
-  # The monotonic projection of mo() terms gives draw-wise fits. With smooth
-  # terms, the projections of mo() terms are unconstrained (see
-  # check_mo_monotone()).
+  # Monotonic projections of mo() terms are on the fixed basis only for random
+  # intercepts (see divmin_mlvl_fixed()). With smooth terms, the projections of
+  # mo() terms are unconstrained (see check_mo_monotone()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
       isTRUE(fam$for_augdat) || length(bars) == 0 ||
-      (has_mo_term(predictor_terms) && mo_monotone(refmodel))) {
+      (has_mo_term(predictor_terms) && mo_monotone(refmodel) &&
+         is.null(mlvl_laplace_grps(fml)))) {
     return(TRUE)
   }
   # The limits of slopes_fixed_setup() on the group-level coefficients:
@@ -94,6 +93,13 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
     return(TRUE)
   }
   nlev <- vapply(rt$flist, nlevels, integer(1))
+  # Monotonic projections of mo() terms with more group levels than
+  # divmin_mlvl_fixed() takes are draw-wise (the other cases that it leaves
+  # to lme4::lmer(), for example offsets, are not checked here):
+  if (has_mo_term(predictor_terms) && mo_monotone(refmodel) &&
+      sum(nlev) > mlvl_laplace_max_levels) {
+    return(TRUE)
+  }
   return(nrow(rt$Zt) > slopes_fixed_max_q || any(nlev >= nrow(data)))
 }
 
@@ -101,9 +107,12 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
 # divmin_mlvl_fixed() does not apply. `formulas` are the formulas of the
 # draws (see divmin()) and `dot_args` the other arguments of divmin(), after
 # the removal of the rows with weight 0. `wdraws` are the weights of the draws
-# (see draw_wts()).
+# (see draw_wts()). `mo_signs` (argument `projpred_mo_signs` of divmin(), an
+# S x G matrix) gives the monotonic projection of mo() terms: the draws whose
+# solution has a sign group with coefficients of both signs are solved again
+# with the signs fixed (see mlvl_fixed_pls()).
 divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
-                              wdraws = NULL) {
+                              wdraws = NULL, mo_signs = NULL) {
   if (!mlvl_fixed_ok(formulas[[1]], dot_args)) {
     return(NULL)
   }
@@ -127,8 +136,17 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
       any(des$nlev >= nrow(des$x))) {
     return(NULL)
   }
+  # The sign groups of the mo() terms (as columns of the population-level
+  # model matrix without the intercept):
+  mo_groups <- NULL
+  if (!is.null(mo_signs)) {
+    fr <- model.frame(reformulas::nobars(formulas[[1]]), data = data,
+                      drop.unused.levels = TRUE)
+    mo_groups <- mo_groups_x(fr, des$x)
+  }
   fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4,
-                                 wd = draw_wts(wdraws, ncol(y))),
+                                 wd = draw_wts(wdraws, ncol(y)),
+                                 mo_groups = mo_groups, mo_signs = mo_signs),
                   error = function(e) NULL)
   if (is.null(fit)) {
     return(NULL)
@@ -216,7 +234,18 @@ mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0,
 # `lambda`, the residual variances `sigma2`, the REML deviance (mean over the
 # draws), `convergence` (0 or 1) and `message`. Stops if the system is
 # singular for all values of `lambda`.
-mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
+#
+# Monotonic projection of mo() terms: `mo_groups` are the sign groups (see
+# mo_groups_x()) and `mo_signs` the signs from the full model (an S x G
+# matrix, see mo_full_signs()). A draw whose solution has a sign group with
+# coefficients of both signs (see mo_binding()) is solved again at the same
+# `lambda` with the signs of the groups fixed (see mo_cons_signs()), by
+# mo_bls_draw() (see mlvl_fixed_mo_fix()). `lambda` and the REML deviance come
+# from the unconstrained solutions. The residual variance of such a draw comes
+# from its constrained solution. The function stops if bls_c() does not
+# converge.
+mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
+                           mo_groups = NULL, mo_signs = NULL) {
   w <- des$w
   n <- nrow(des$x)
   n_s <- ncol(y)
@@ -276,7 +305,8 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
          ainv = if (with_inv) {
            d_inv <- diag(chol2inv(r))
            vapply(blocks_k, function(bk) mean(d_inv[bk]), numeric(1))
-         })
+         },
+         a_mat = if (with_inv) a_mat)
   }
   # One grouping variable: the criterion (see crit() below) from one
   # eigendecomposition (see mlvl_fixed_crit_eig()):
@@ -335,6 +365,13 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
     })
   }), recursive = FALSE)
   lower <- any(vapply(steps, crit, numeric(1)) < best$objective - 0.01 / n)
+  if (length(mo_groups) > 0) {
+    f <- mlvl_fixed_mo_fix(f, mo_groups = lapply(mo_groups, match,
+                                                 which(keep)),
+                           keys = attr(mo_groups, "keys"),
+                           mo_signs = mo_signs, c_mat = c_mat, yy = yy,
+                           sd_k = sqrt(sd2[keep]))
+  }
   coefs <- matrix(0, ncol(xz), n_s)
   coefs[keep, ] <- f$b
   sigma2 <- f$dpen / (n - p0)
@@ -356,6 +393,40 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y))) {
       best$message
     }
   ))
+}
+
+# The monotonic projection of mo() terms in mlvl_fixed_pls(). `f` is the
+# output of solve_rho() there (with `a_mat`), `mo_groups` are the sign groups
+# as indices of the rows of `f$b`, `keys` their keys (see mo_sign_groups()),
+# `mo_signs` the signs from the full model (S x G, possibly with 0 columns),
+# `c_mat` and `yy` the cross-products and the total sums of squares of
+# mlvl_fixed_pls(), and `sd_k` the scales of the columns. As in
+# gauss_mo_fix(), mo_bls_draw() solves the problem of each draw with a
+# binding constraint on the scale of the standardized columns. Returns `f`
+# with the constrained solutions and their penalized residual sums of squares.
+mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
+  attr(mo_groups, "keys") <- keys
+  sd_k[!(sd_k > 0)] <- 1
+  q_std <- f$a_mat / tcrossprod(sd_k)
+  for (s in seq_len(ncol(f$b))) {
+    b_s <- f$b[, s]
+    if (!mo_binding(b_s, x = NULL, groups = mo_groups, scale = sd_k)) {
+      next
+    }
+    b_c <- mo_bls_draw(q_std, c_mat[, s] / sd_k, sd_k * b_s, beta = b_s,
+                       groups = mo_groups,
+                       signs_full = mo_signs_row(mo_signs, s))
+    if (is.null(b_c)) {
+      stop("The bounded least-squares solution of the monotonic projection ",
+           "did not converge.")
+    }
+    b_c <- b_c / sd_k
+    f$b[, s] <- b_c
+    f$dpen[s] <- max(yy[s] - 2 * sum(b_c * c_mat[, s]) +
+                       sum(b_c * drop(f$a_mat %*% b_c)),
+                     1e-10 * yy[s], 1e-300)
+  }
+  return(f)
 }
 
 # The weights of the projected draws in the criteria that the fits on a fixed
