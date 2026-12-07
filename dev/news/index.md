@@ -93,6 +93,10 @@
   gives these effects in the **brms** parametrization. (GitHub:
   [\#557](https://github.com/stan-dev/projpred/issues/557),
   [\#591](https://github.com/stan-dev/projpred/issues/591))
+- [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
+  with LOO CV, validated search and weight perturbation is faster for
+  the Gaussian family and the latent projection. (GitHub:
+  [\#699](https://github.com/stan-dev/projpred/issues/699))
 - The latent projection accepts the **brms** families `beta_binomial()`,
   `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again,
   with observation weights of 1. Without user-supplied response-scale

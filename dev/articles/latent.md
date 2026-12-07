@@ -291,7 +291,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     20.901   0.011   5.979 
+     11.065   0.010   3.079 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -414,7 +414,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-          5.979      67.704 
+          3.079      41.839 
 
 ``` r
 
@@ -926,9 +926,6 @@ cvvs_weib <- cv_varsel(
 ```
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
-
-    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
-    In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
 can come from the short MCMC run of this vignette. In a real analysis,
