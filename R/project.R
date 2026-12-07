@@ -230,6 +230,19 @@ project <- function(
   }
 
   stopifnot(is.null(predictor_terms) || is.vector(predictor_terms, "character"))
+  if (!is.null(predictor_terms)) {
+    # The table of possible predictor terms:
+    if (!is.null(object$predictor_ranking)) {
+      vars <- object$predictor_ranking
+    } else {
+      vars <- split_formula(refmodel$formula, data = refmodel$fetch_data(),
+                            add_lower_terms = FALSE)
+      vars <- setdiff(vars, "1")
+    }
+    # A term in another notation (spacing, order of the variables of an
+    # interaction) gets the notation of the table:
+    predictor_terms <- match_term_notation(predictor_terms, vars)
+  }
   if (!refit_prj &&
       !is.null(predictor_terms) &&
       any(
@@ -250,17 +263,8 @@ project <- function(
       verbose <- verbose + 1L
     }
 
-    # The table of possible predictor terms:
-    if (!is.null(object$predictor_ranking)) {
-      vars <- object$predictor_ranking
-    } else {
-      vars <- split_formula(refmodel$formula, data = refmodel$fetch_data(),
-                            add_lower_terms = FALSE)
-      vars <- setdiff(vars, "1")
-    }
-
     # Reduce `predictor_terms` to those predictor terms that can be found in the
-    # table of possible predictor terms:
+    # table of possible predictor terms (`vars`, see above):
     if (!all(predictor_terms %in% vars)) {
       warning(
         "The following element(s) of `predictor_terms` could not be found in ",
@@ -349,6 +353,7 @@ project <- function(
         (refmodel$family$family == "gaussian" ||
          refmodel$family$for_latent) &&
         formula_contains_group_terms(make_formula(prd_trms_max)) &&
+        mlvl_uses_lmer(prd_trms_max, refmodel) &&
         is_full_projection(prd_trms_max, object = object,
                            refmodel = refmodel)) {
       warning(warn_instable_full_text())
