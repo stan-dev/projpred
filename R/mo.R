@@ -586,9 +586,10 @@ mo_cons_signs <- function(beta, groups, signs_full) {
 # `beta`; in `q_std`, `c_std` and `b_start`, these columns are at
 # `offset + groups` (for example `offset = 1` for an intercept column first).
 # `b_start` (the start, usually the unconstrained solution) is on the
-# standardized scale, too. The constrained columns are flipped so that all
-# bounds of bls_c() are >= 0. Returns the solution on the standardized scale,
-# or `NULL` if bls_c() does not converge.
+# standardized scale, too, with the original signs; the function moves it into
+# the bounds. The constrained columns are flipped so that all bounds of bls_c()
+# are >= 0. Returns the solution on the standardized scale, or `NULL` if
+# bls_c() does not converge.
 mo_bls_draw <- function(q_std, c_std, b_start, beta, groups, signs_full,
                         offset = 0L) {
   s_g <- mo_cons_signs(beta, groups, signs_full)
@@ -602,6 +603,16 @@ mo_bls_draw <- function(q_std, c_std, b_start, beta, groups, signs_full,
     return(NULL)
   }
   return(flip * as.vector(res$b))
+}
+
+# Row `s` of the S x G matrix `mo_signs` of the signs from the full model (see
+# mo_full_signs()), named with the keys of the groups (as mo_cons_signs()
+# needs it), or `NULL` if `mo_signs` is `NULL` or has no columns.
+mo_signs_row <- function(mo_signs, s) {
+  if (is.null(mo_signs) || ncol(mo_signs) == 0) {
+    return(NULL)
+  }
+  return(stats::setNames(mo_signs[s, ], colnames(mo_signs)))
 }
 
 # Additional arguments of glm_ridge() for the constrained fit, given the

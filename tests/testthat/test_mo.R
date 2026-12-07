@@ -2287,6 +2287,52 @@ test_that(paste(
                q_direct[out$fixed], tolerance = 1e-10)
 })
 
+test_that(paste(
+  "if mo_bls_draw() fails, the Gaussian monotonic projections fall back to",
+  "the other fits with the monotonicity constraint"
+), {
+  withr::local_options(projpred.mo_monotone = TRUE)
+  local_mocked_bindings(mo_bls_draw = function(...) NULL)
+  # Cross-product path: gauss_mo_fix() gives `NULL`:
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
+  p_ref <- mo_add_cache(get_refdist(refm, nclusters = 8), refm)
+  args_divmin <- list(family = refm$family, weights = refm$wobs,
+                      projpred_var = p_ref$var, projpred_ws_aug = p_ref$mu,
+                      verbose_divmin = FALSE)
+  signs_full <- mo_full_signs(p_ref, refm, args_divmin)
+  des <- gauss_crossprod_design(refm, c("mo(x)", "z"), regul = 1e-4)
+  c_mat <- crossprod(des$x_c, p_ref$mu * des$wobs)
+  beta_unc <- solve(des$a_full, c_mat)
+  expect_null(gauss_mo_fix(beta_unc, seq_len(ncol(des$x_c)), des, c_mat,
+                           function() signs_full))
+  # GLM path: the binding draws get the constrained fits of glm_ridge():
+  refm <- mo_nonmono_refm(eff_x = c(0, 0.4, 0.8, 1.2, 1.6), dip_mean = -0.4,
+                          dip_sd = 0.4)
+  cnt <- count_calls(
+    project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 20,
+            verbose = FALSE),
+    "mo_cons_args"
+  )
+  expect_gt(cnt$n, 0)
+  expect_all_true_tst(is_mono(prj_coefs(cnt$value)[, paste0("mo(x)", 1:4)]))
+  # Fixed basis of random-intercept submodels: each draw gets the constrained
+  # fit of lme4::lmer():
+  set.seed(3)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  cnt <- count_calls(divmin(
+    formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
+    data = dat, family = extend_family(gaussian()), weights = rep(1, n),
+    projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
+    verbose_divmin = FALSE,
+    projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+  ), "mo_lmer_cons")
+  expect_identical(cnt$n_all, 3)
+})
+
 # A reference model `y ~ mo(x) + z + w` with `S` draws for the monotonic
 # projection with offsets. The offsets increase with `x`, so a fit to the means
 # without the offsets gives the opposite sign of the effect of `x` in the full
