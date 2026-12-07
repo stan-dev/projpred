@@ -322,7 +322,85 @@ test_that("re_row_groups() gives the grouping variable of each row", {
     re_row_groups(c("1", "1"), grps = c("g", "h"),
                   lvls = list(g = "1", h = "1"),
                   ncs = list(c(0L, 1L), c(1L, 2L))),
-    "Unexpected rows"
+    "cannot find the grouping variable of each row"
+  )
+})
+
+# Two terms with different numbers of coefficients for each of `g` and `h`.
+# With all coefficient numbers of a grouping variable possible, the rows of
+# new data with one level "1" of both have several splits.
+fml_2x2 <- y1 ~ x + (1 | g) + (0 + x + z | g) + (1 | h) + (0 + x + z | h)
+fit_2x2 <- function(d) {
+  suppressMessages(lme4::lmer(
+    fml_2x2, data = d, control = lme4::lmerControl(calc.derivs = FALSE)
+  ))
+}
+# New data from the codes `gi` and `hi`:
+nd_codes <- function(d, version, gi, hi) {
+  nd <- d[rep(1, length(hi)), ]
+  nd$gi <- gi
+  nd$hi <- hi
+  shared_codes(nd, version)
+}
+
+test_that(paste(
+  "lme4 submodels with two terms of each grouping variable predict for",
+  "shared level names in one-row new data and in another order of the terms"
+), {
+  vrsns <- c("prefix", "shared")
+  dats <- lapply(setNames(nm = vrsns), dat_shared)
+  fits <- lapply(dats, fit_2x2)
+  # One row with level 1 of `g` and `h` (existing levels; the order of the
+  # terms of the fit), and one level of `g` with two levels of `h` (the
+  # reverse order of the terms):
+  nd_args <- list(one_row = list(gi = 1L, hi = 1L),
+                  reord = list(gi = 1L, hi = c(1L, 2L)),
+                  reord_new = list(gi = 8L, hi = c(1L, 8L)))
+  for (nd_nm in names(nd_args)) {
+    nds <- lapply(setNames(nm = vrsns), function(vrsn) {
+      do.call(nd_codes, c(list(dats[[vrsn]], vrsn), nd_args[[nd_nm]]))
+    })
+    re_new <- lme4::mkNewReTrms(
+      fits$shared, newdata = nds$shared,
+      re.form = ("lme4" %:::% "reOnly")(formula(fits$shared)),
+      allow.new.levels = TRUE
+    )
+    n_h <- length(nd_args[[nd_nm]]$hi)
+    grps_exp <- if (nd_nm == "one_row") {
+      rep(c("g", "h"), each = 3)
+    } else {
+      rep(c("h", "g"), c(3 * n_h, 3))
+    }
+    expect_identical(re_row_groups_mer(re_new, fits$shared), grps_exp,
+                     info = nd_nm)
+    if (nd_nm != "reord_new") {
+      # The fast path and predict.merMod():
+      prd_direct <- subprd_mer_direct(list(fits$shared), nds$shared)
+      expect_identical(is.null(prd_direct), nd_nm == "reord", info = nd_nm)
+      expect_equal(
+        unname(drop(subprd(list(fits$shared), nds$shared))),
+        unname(predict(fits$shared, newdata = nds$shared, re.form = NULL)),
+        tolerance = 1e-12, info = nd_nm
+      )
+    }
+    # The same predictions as for disjoint level names, also with draws:
+    for (pred_new in c(FALSE, TRUE)) {
+      prds <- lapply(vrsns, function(vrsn) {
+        withr::with_options(list(projpred.mlvl_pred_new = pred_new), {
+          withr::with_seed(11, subprd(list(fits[[vrsn]]), nds[[vrsn]]))
+        })
+      })
+      expect_equal(unname(prds[[2]]), unname(prds[[1]]), tolerance = 1e-10,
+                   info = paste0(nd_nm, ", pred_new: ", pred_new))
+    }
+  }
+  # Without the indices of the terms, the rows of the one-row new data have
+  # several splits:
+  nd_one <- nd_codes(dats$shared, "shared", gi = 1L, hi = 1L)
+  with_mocked_bindings(
+    expect_error(repair_re(fits$shared, newdata = nd_one),
+                 "cannot find the grouping variable of each row"),
+    re_newdata_term_k = function(...) NULL
   )
 })
 

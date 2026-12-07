@@ -3559,7 +3559,8 @@ subprd_mer_direct <- function(fits, newdata) {
   }
   grps_fit <- re_row_groups(rownames(zt_fit), grps = names(cnms_1),
                             lvls = flist_1, ncs = as.list(lengths(cnms_1)))
-  idx_b <- match(occ_key(re_row_groups_mer(re_new, fit_1), rownames(zt_new)),
+  grps_new <- re_row_groups_mer(re_new, fit_1, term_k = seq_along(cnms_1))
+  idx_b <- match(occ_key(grps_new, rownames(zt_new)),
                  occ_key(grps_fit, rownames(zt_fit)))
   if (anyNA(idx_b)) {
     return(NULL)
@@ -3893,7 +3894,9 @@ predict.gamm4 <- function(object, newdata = NULL, ...) {
 # coefficient, with the coefficients varying fastest. Argument `rnms` holds the
 # row names of `Zt`, `grps` the grouping variable of each term, `lvls` the
 # levels of each grouping variable (a named list) and `ncs` (a list) the
-# possible numbers of coefficients of each term. The function tries all
+# possible numbers of coefficients of each term. With one number per term (the
+# fits and mkNewReTrms_man(), and lme4::mkNewReTrms() with the output of
+# re_newdata_term_k()), the function only checks `rnms`. Else it tries all
 # combinations of these numbers. It stops if no combination agrees with `rnms`
 # or if the combinations that agree give different grouping variables.
 re_row_groups <- function(rnms, grps, lvls, ncs) {
@@ -3922,9 +3925,17 @@ re_row_groups <- function(rnms, grps, lvls, ncs) {
   row_grps <- unique(lapply(blocks_from(1L, 0L), function(lens) {
     rep(grps, lens)
   }))
-  if (length(row_grps) != 1) {
+  if (length(row_grps) == 0) {
     stop("Unexpected rows of the group-level design matrix. Please notify ",
          "the package maintainer.")
+  }
+  if (length(row_grps) > 1) {
+    stop("projpred cannot find the grouping variable of each row of the ",
+         "group-level design matrix for `newdata`: grouping variables share ",
+         "level names, and the terms of a grouping variable have different ",
+         "numbers of coefficients. Please give the grouping variables ",
+         "disjoint level names, and report this at ",
+         "<https://github.com/stan-dev/projpred/issues/>.")
   }
   return(row_grps[[1]])
 }
@@ -3936,16 +3947,23 @@ re_row_groups_man <- function(prep) {
 }
 
 # re_row_groups() for the output `prep` of lme4::mkNewReTrms() for the fit
-# `object`. This output has no `cnms`, so the possible numbers of coefficients
-# of a term come from the terms of the fit with the same grouping variable.
-re_row_groups_mer <- function(prep, object) {
+# `object`. This output has no `cnms`. The number of coefficients of a term is
+# that of its term in the fit (`term_k`, see re_newdata_term_k()). Without
+# `term_k`, the possible numbers of coefficients of a term come from the terms
+# of the fit with the same grouping variable.
+re_row_groups_mer <- function(prep, object,
+                              term_k = re_newdata_term_k(object, prep$flist)) {
   flist <- prep$flist
   stopifnot(!is.null(flist), !is.null(attr(flist, "assign")))
   grps <- names(flist)[attr(flist, "assign")]
   cnms_fit <- lme4::getME(object, "cnms")
-  ncs <- lapply(grps, function(grp) {
-    unique(lengths(cnms_fit[names(cnms_fit) == grp]))
-  })
+  if (!is.null(term_k)) {
+    ncs <- as.list(lengths(cnms_fit)[term_k])
+  } else {
+    ncs <- lapply(grps, function(grp) {
+      unique(lengths(cnms_fit[names(cnms_fit) == grp]))
+    })
+  }
   lvls <- lapply(flist, function(x) levels(factor(x)))
   re_row_groups(rownames(prep$Zt), grps = grps, lvls = lvls, ncs = ncs)
 }
@@ -4097,15 +4115,15 @@ repair_re.merMod <- function(object, newdata) {
                                    re.form = re_fml,
                                    allow.new.levels = TRUE)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
-  # Grouping variables can share level names, so the rows are selected by the
-  # grouping variable and the level:
-  row_grps <- re_row_groups_mer(ranefs_prep, object)
-
-  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
-  VarCorr_tmp <- projpred_varcorr(object)
   flist_new <- ranefs_prep$flist
   asgn_new <- attr(flist_new, "assign")
   term_k <- re_newdata_term_k(object, flist_new = flist_new)
+  # Grouping variables can share level names, so the rows are selected by the
+  # grouping variable and the level:
+  row_grps <- re_row_groups_mer(ranefs_prep, object, term_k = term_k)
+
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object)
   term_rows <- re_term_rows(
     term_vnms = names(flist_new)[asgn_new],
     term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
