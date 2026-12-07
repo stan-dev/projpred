@@ -389,6 +389,9 @@ mo_monotone_opt <- function() {
 # `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
 # monotonic except for reference models with smooth terms.
 mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
+  # (Also if `opt` does not need it, so that a call without `refmodel` fails
+  # in all tests.)
+  force(refmodel)
   if (!is.na(opt)) {
     return(opt)
   }
