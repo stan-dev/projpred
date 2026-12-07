@@ -734,6 +734,32 @@ test_that("formula() of a `vsel` uses the first `nterms` ranked terms", {
   )
 })
 
+test_that(paste(
+  "formula() of a `vsel` and of a `projection` drop the linear terms that a",
+  "`by` smooth or a factor smooth covers"
+), {
+  fs_trm <- "s(x1, f, bs = \"fs\")"
+  fml_ref <- as.formula(paste("y ~ x1 + f + s(x1, by = f) +", fs_trm))
+  formula_both <- function(rk) {
+    fml_vs <- formula(structure(
+      list(predictor_ranking = rk, refmodel = list(formula = fml_ref)),
+      class = "vsel"
+    ), nterms = length(rk))
+    fml_prj <- formula(structure(
+      list(predictor_terms = rk, refmodel = list(formula = fml_ref)),
+      class = "projection"
+    ))
+    expect_equal(fml_vs, fml_prj, info = paste(rk, collapse = ", "))
+    return(fml_vs)
+  }
+  # A `by` smooth covers `x1`, not its factor `f`:
+  expect_equal(formula_both(c("x1", "f", "s(x1, by = f)")),
+               y ~ f + s(x1, by = f))
+  # A factor smooth covers only its factor `f`:
+  expect_equal(formula_both(c("x1", "f", fs_trm)),
+               as.formula(paste("y ~ x1 +", fs_trm)))
+})
+
 # Checks that formula() of the `vsel` objects (getter `get_vsel`) gives the
 # formulas of the projections of type `prj_type` (getter `get_prj_fun`, made
 # by project() with the arguments `args_prj`):

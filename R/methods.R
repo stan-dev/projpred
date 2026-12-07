@@ -3092,7 +3092,10 @@ predictor_terms.projection <- function(object, ...) {
 #'   * The group-level terms of one grouping factor are merged into one term.
 #'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
 #'   * A linear main-effect term is dropped if the submodel also has a smooth
-#'   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`.
+#'   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`,
+#'   and `x1 + f + s(x1, by = f)` becomes `f + s(x1, by = f)`. A factor smooth
+#'   covers only its factor: `x1 + f + s(x1, f, bs = "fs")` becomes
+#'   `x1 + s(x1, f, bs = "fs")`.
 #'
 #'   The term labels of the formula can differ from [predictor_terms()] in the
 #'   order of the variables of an interaction (for example, `x2:x1` instead of
