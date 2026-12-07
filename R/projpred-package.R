@@ -96,17 +96,15 @@
 #'     [init_refmodel()]), a draw whose solution is not monotonic is solved
 #'     again with the sign constraint, at the same penalties. If this solution
 #'     fails, each draw gets the constrained fit of [lme4::lmer()].
-#'     \pkg{projpred} uses
-#'     the fits described next (at one relative covariance factor, or
-#'     draw-wise fits of [lme4::lmer()]) instead if the submodel has offsets
-#'     or no
-#'     intercept, a grouping that is not a variable name (for example
-#'     `(1 | a:b)`), missing values, a rank-deficient model matrix, more than
-#'     500 group levels in total, a grouping variable with a level for each
-#'     observation or no degrees of freedom for the residual variance, if
-#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
-#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE` (or global
-#'     option `projpred.PQL` is `TRUE` or global option
+#'     \pkg{projpred} uses the fits described next (at one relative covariance
+#'     factor, or draw-wise fits of [lme4::lmer()]) instead if the submodel has
+#'     offsets or no intercept, a grouping that is not a variable name (for
+#'     example `(1 | a:b)`), missing values, a rank-deficient model matrix,
+#'     more than 500 group levels in total, a grouping variable with a level
+#'     for each observation or no degrees of freedom for the residual
+#'     variance, if `...` contains arguments of [lme4::lmer()], if `regul` is
+#'     below `1e-6`, or if global option `projpred.mlvl_fixed_basis` is
+#'     `FALSE` (or global option `projpred.PQL` is `TRUE` or global option
 #'     `projpred.gaussian_not_as_generalized` is `FALSE`).
 #'     For the other submodels of the [gaussian()] family with the identity
 #'     link (also in the latent projection), for example with group-level

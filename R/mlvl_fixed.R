@@ -239,9 +239,10 @@ mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0,
 # matrix, see mo_full_signs()). A draw whose solution has a sign group with
 # coefficients of both signs (see mo_binding()) is solved again at the same
 # `lambda` with the signs of the groups fixed (see mo_cons_signs()), by
-# bls_c() on the penalized system. `lambda` and the REML deviance come from
-# the unconstrained solutions. The residual variance of such a draw comes from
-# its constrained solution. The function stops if bls_c() does not converge.
+# mo_bls_draw() (see mlvl_fixed_mo_fix()). `lambda` and the REML deviance come
+# from the unconstrained solutions. The residual variance of such a draw comes
+# from its constrained solution. The function stops if bls_c() does not
+# converge.
 mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
                            mo_groups = NULL, mo_signs = NULL) {
   w <- des$w
@@ -411,12 +412,9 @@ mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
     if (!mo_binding(b_s, x = NULL, groups = mo_groups, scale = sd_k)) {
       next
     }
-    signs_s <- NULL
-    if (!is.null(mo_signs) && ncol(mo_signs) > 0) {
-      signs_s <- stats::setNames(mo_signs[s, ], colnames(mo_signs))
-    }
     b_c <- mo_bls_draw(q_std, c_mat[, s] / sd_k, sd_k * b_s, beta = b_s,
-                       groups = mo_groups, signs_full = signs_s)
+                       groups = mo_groups,
+                       signs_full = mo_signs_row(mo_signs, s))
     if (is.null(b_c)) {
       stop("The bounded least-squares solution of the monotonic projection ",
            "did not converge.")

@@ -1588,17 +1588,13 @@ glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
     s <- draws[i]
     sub <- outdmin[[s]]
     beta <- as.vector(sub$beta)
-    signs_s <- NULL
-    if (ncol(mo_signs) > 0) {
-      signs_s <- stats::setNames(mo_signs[s, ], colnames(mo_signs))
-    }
     # The start is the unconstrained solution on the standardized scale. The
     # constrained columns come after the intercept column (`offset = 1`):
     b <- mo_bls_draw(q_mat, c_mat[, i],
                      c(sub$alpha + sum(transf$shift * beta),
                        beta * transf$scale),
-                     beta = beta, groups = groups, signs_full = signs_s,
-                     offset = 1L)
+                     beta = beta, groups = groups,
+                     signs_full = mo_signs_row(mo_signs, s), offset = 1L)
     if (is.null(b)) {
       return(NULL)
     }

@@ -90,17 +90,15 @@ projection of \code{mo()} terms (see section "Monotonic terms" in
 \code{\link[=init_refmodel]{init_refmodel()}}), a draw whose solution is not monotonic is solved
 again with the sign constraint, at the same penalties. If this solution
 fails, each draw gets the constrained fit of \code{\link[lme4:lmer]{lme4::lmer()}}.
-\pkg{projpred} uses
-the fits described next (at one relative covariance factor, or
-draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has offsets
-or no
-intercept, a grouping that is not a variable name (for example
-\code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
-500 group levels in total, a grouping variable with a level for each
-observation or no degrees of freedom for the residual variance, if
-\code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
-or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global
-option \code{projpred.PQL} is \code{TRUE} or global option
+\pkg{projpred} uses the fits described next (at one relative covariance
+factor, or draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has
+offsets or no intercept, a grouping that is not a variable name (for
+example \code{(1 | a:b)}), missing values, a rank-deficient model matrix,
+more than 500 group levels in total, a grouping variable with a level
+for each observation or no degrees of freedom for the residual
+variance, if \code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is
+below \code{1e-6}, or if global option \code{projpred.mlvl_fixed_basis} is
+\code{FALSE} (or global option \code{projpred.PQL} is \code{TRUE} or global option
 \code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
 For the other submodels of the \code{\link[=gaussian]{gaussian()}} family with the identity
 link (also in the latent projection), for example with group-level

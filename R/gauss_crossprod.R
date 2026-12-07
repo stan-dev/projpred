@@ -326,7 +326,7 @@ gauss_mo_fix <- function(beta, cols, des, c_mat, signs_fun,
   for (s in fixed) {
     b <- mo_bls_draw(q_std, c_mat[cols, s] / sd_cols, sd_cols * beta[, s],
                      beta = beta[, s], groups = grps,
-                     signs_full = if (ncol(signs_full) > 0) signs_full[s, ])
+                     signs_full = mo_signs_row(signs_full, s))
     if (is.null(b)) {
       return(NULL)
     }
