@@ -93,8 +93,25 @@
   gives these effects in the **brms** parametrization. (GitHub:
   [\#557](https://github.com/stan-dev/projpred/issues/557),
   [\#591](https://github.com/stan-dev/projpred/issues/591))
+- The latent projection accepts the **brms** families `beta_binomial()`,
+  `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again,
+  with observation weights of 1. Without user-supplied response-scale
+  functions, the response-scale results are `NA`. (GitHub:
+  [\#697](https://github.com/stan-dev/projpred/issues/697))
+- New argument `latent_oscale_vars` of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md):
+  the response-scale functions of the latent projection get variables of
+  each observation, for example numbers of trials that differ between
+  observations. (GitHub:
+  [\#697](https://github.com/stan-dev/projpred/issues/697))
 
 ### Bug fixes
+
+- [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
+  ignored (with a warning) an element of `predictor_terms` in a notation
+  other than that of the term label, for example `"poly(x,2)"` for
+  `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term.
+  (GitHub: [\#696](https://github.com/stan-dev/projpred/issues/696))
 
 - With subsampled LOO (`nloo` below the number of observations) and
   unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and

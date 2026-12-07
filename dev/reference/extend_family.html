@@ -84,6 +84,7 @@ init_refmodel(), so you will rarely need to call it yourself."><meta property="o
 <span>  latent_ll_oscale <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_ppd_oscale <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_epred <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  latent_oscale_vars <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_y_unqs <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_link <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_ilink <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -166,6 +167,14 @@ needed if the output of <code>latent_ilink</code> is not the expected value, for
 example the <code>meanlog</code> parameter of a log-normal distribution. If <code>NULL</code>
 (the default), the output of <code>latent_ilink</code> is used as the expected value.
 See also section "Latent projection" below.</p></dd>
+
+
+<dt id="arg-latent-oscale-vars">latent_oscale_vars<a class="anchor" aria-label="anchor" href="#arg-latent-oscale-vars"></a></dt>
+<dd><p>Only relevant for the latent projection. <code>NULL</code>
+(the default) or a right-hand side formula (for example <code>~ ntrials</code>) of
+variables that the response-scale functions need for each observation,
+for example the numbers of trials of a beta-binomial model. See also
+section "Latent projection" below.</p></dd>
 
 
 <dt id="arg-augdat-y-unqs">augdat_y_unqs<a class="anchor" aria-label="anchor" href="#arg-augdat-y-unqs"></a></dt>
@@ -349,6 +358,19 @@ values. <span class="pkg">projpred</span> uses them for the response-scale predi
 response-scale performance statistics <code>"mse"</code>, <code>"rmse"</code>, and <code>"R2"</code>. The
 functions <code>latent_ll_oscale</code> and <code>latent_ppd_oscale</code> still get the output of
 <code>latent_ilink</code>.</p>
+<p>If <code>latent_oscale_vars</code> is not <code>NULL</code>, <span class="pkg">projpred</span> evaluates its terms in
+the data of the observations of each call: the original dataset (possibly
+subsetted to the observations of the call), <code>newdata</code>, or element <code>data</code> from
+<code><a href="varsel.html">varsel()</a></code>'s argument <code>d_test</code>, whichever is applicable. It passes the values
+as a <code>data.frame</code> with one row per observation (in the order of the second
+dimension of <code>lpreds</code> or <code>ilpreds</code>) and one column per variable (named by
+<code><a href="https://rdrr.io/r/base/deparse.html" class="external-link">deparse1()</a></code> of the variable, for example <code>ntrials</code> or <code>I(n1 + n2)</code>) to
+argument <code>data_oscale</code> of <code>latent_ilink</code>, <code>latent_ll_oscale</code>,
+<code>latent_ppd_oscale</code>, and <code>latent_epred</code>, but only to the functions that have
+an argument <code>data_oscale</code> or <code>...</code>. With it, these functions can use values
+that differ between the observations, for example the numbers of trials of a
+beta-binomial model (the latent projection itself needs observation weights
+of 1, see <code><a href="refmodel-init-get.html">init_refmodel()</a></code>).</p>
 <p>If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for <code>latent_ilink</code>, the
 thresholds in an ordinal model), <code><a href="cl_agg.html">cl_agg()</a></code> is provided as a helper function

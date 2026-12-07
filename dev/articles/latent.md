@@ -291,7 +291,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     18.689   0.013   5.084 
+     20.901   0.011   5.979 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -414,7 +414,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-          5.084      67.266 
+          5.979      67.704 
 
 ``` r
 
@@ -723,7 +723,7 @@ cvvs_student <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (3 / 100) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (2 / 100) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 The functions above use the draws of \\\sigma\\ and \\\nu\\ from the
@@ -927,7 +927,7 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (1 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -985,8 +985,7 @@ prj_weib <- project(refm_weib, predictor_terms = predictors_final_weib)
 prj_predict_weib <- proj_predict(prj_weib)
 ```
 
-    Warning in proj$refmodel$family$latent_ppd_oscale(mu_oscale_resamp, dis_resamp
-    = proj$dis[draw_inds], : The draws from this `latent_ppd_oscale` function are
+    Warning in fun(...): The draws from this `latent_ppd_oscale` function are
     uncensored.
 
 ``` r
@@ -1131,10 +1130,10 @@ cvvs_lnorm <- cv_varsel(
 
     Warning: Some Pareto k diagnostic values are too high. See help('pareto-k-diagnostic') for details.
 
-    Warning: Some (3 / 500) Pareto k's for the reference model's PSIS-LOO weights
+    Warning: Some (2 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (8 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (9 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1185,8 +1184,7 @@ prj_lnorm <- project(refm_lnorm, predictor_terms = predictors_final_lnorm)
 prj_predict_lnorm <- proj_predict(prj_lnorm)
 ```
 
-    Warning in proj$refmodel$family$latent_ppd_oscale(mu_oscale_resamp, dis_resamp
-    = proj$dis[draw_inds], : The draws from this `latent_ppd_oscale` function are
+    Warning in fun(...): The draws from this `latent_ppd_oscale` function are
     uncensored.
 
 ``` r
