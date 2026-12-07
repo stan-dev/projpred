@@ -1619,6 +1619,10 @@ test_that(paste(
   refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g))
   # The monotonic projection of mo() terms gives draw-wise lmer() fits:
   expect_true(mlvl_uses_lmer(c("mo(x)", "(1 | g)"), refm))
+  # The unconstrained projections with smooth terms give fits on the fixed
+  # basis (see divmin_gamm_fixed()):
+  refm_s <- mo_nonmono_refm(fml = y ~ mo(x) + s(z) + (1 | g))
+  expect_false(mlvl_uses_lmer(c("mo(x)", "s(z)", "(1 | g)"), refm_s))
   options(projpred.mo_monotone = FALSE)
   expect_false(mlvl_uses_lmer(c("mo(x)", "(1 | g)"), refm))
 })
