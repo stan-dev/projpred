@@ -3,7 +3,8 @@
 # With `mc.cores` > 1, rstan forks this R session for the chains (e.g., in the
 # K-fold refits). After the future.mirai workers below, this session holds
 # nanonext objects, and NNG aborts a forked child (SIGILL) when the child's
-# gc() finalizes one of them. So the refits of this file do not fork:
+# gc() finalizes one of them. So the refits of this file do not fork. (Then
+# parallelly::availableCores() gives 1 here, so give tests explicit `workers`.)
 withr::local_options(mc.cores = 1L)
 
 # The plans of the future package for the parallel tests: a PSOCK cluster
@@ -1159,13 +1160,8 @@ test_that(paste(
   fit_expr$call$formula <- str2lang(paste(deparse(formula(fit_expr)),
                                           collapse = " "))
   refm_expr <- suppressWarnings(get_refmodel(fit_expr))
-  cvfits_expr <- try(suppressWarnings(run_cvfun(refm_expr, K = K_tst,
-                                                seed = seed3_tst)),
-                     silent = TRUE)
-  if (inherits(cvfits_expr, "try-error")) {
-    skip(paste("The K-fold refits failed:",
-               conditionMessage(attr(cvfits_expr, "condition"))))
-  }
+  cvfits_expr <- suppressWarnings(run_cvfun(refm_expr, K = K_tst,
+                                            seed = seed3_tst))
   fml_fold <- projpred:::get_kfold(refm_expr, K = K_tst, cvfits = cvfits_expr,
                                    verbose = FALSE)[[1]]$refmodel$formula
   expect_false(identical(environment(fml_fold),
