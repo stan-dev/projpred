@@ -1811,18 +1811,51 @@ test_that(paste(
                            ndraws = 10, verbose = FALSE))
   expect_identical(out_lin$n, 0L)
   expect_all_true_tst(is_mono(prj_coefs(out_lin$value)[, cols_x]))
-  out_add <- n_msg(suppressWarnings(project(
+  # (No projection onto the full model for a submodel that falls back.)
+  cnt_add <- count_calls(n_msg(suppressWarnings(project(
     refm_b, predictor_terms = c("mo(x)", "s(z)"), ndraws = 10,
     verbose = FALSE
-  )))
+  ))), "mo_full_signs")
+  expect_identical(cnt_add$n_all, 0)
+  out_add <- cnt_add$value
   expect_identical(out_add$n, 1L)
   expect_s3_class(out_add$value$outdmin[[1]], "gam")
-  out_loo <- n_msg(suppressWarnings(cv_varsel(
-    refm_b, cv_method = "LOO", validate_search = TRUE, nloo = 3,
-    nclusters = 1, nclusters_pred = 2, seed = 3906, verbose = FALSE
-  )))
-  expect_lte(out_loo$n, 1L)
+  # (The submodel with both search terms is projected, also as the full model,
+  # so each fold has a fallback; the call gives one message.)
+  withr::with_options(list(projpred.full_size_ref = FALSE), {
+    out_loo <- n_msg(suppressWarnings(cv_varsel(
+      refm_b, cv_method = "LOO", validate_search = TRUE, nloo = 3,
+      search_terms = c("mo(x)", "s(z)"), nclusters = 1, nclusters_pred = 2,
+      seed = 3906, verbose = FALSE
+    )))
+  })
+  expect_identical(out_loo$n, 1L)
   expect_identical(nrow(ranking(out_loo$value)$foldwise), 100L)
+
+  # A non-Gaussian additive multilevel reference model: project() of a
+  # submodel with smooth terms falls back with one message, without the
+  # projection onto the full model. A projected submodel with mo() and a group
+  # term but without smooth terms stops, and so does a search:
+  muffle_chol <- function(expr) muffle_warning(expr, "CHOLMOD warning")
+  refm_bg <- mo_nonmono_refm(binomial(), fml = y ~ mo(x) + s(z) + (1 | g),
+                             sd_g = 0.7)
+  cnt_bg <- count_calls(n_msg(muffle_chol(suppressWarnings(project(
+    refm_bg, predictor_terms = c("mo(x)", "s(z)", "(1 | g)"), ndraws = 4,
+    verbose = FALSE
+  )))), "mo_full_signs")
+  expect_identical(cnt_bg$n_all, 0)
+  expect_identical(cnt_bg$value$n, 1L)
+  expect_s3_class(cnt_bg$value$value$outdmin[[1]], "gamm4")
+  expect_error(project(refm_bg, predictor_terms = c("mo(x)", "(1 | g)"),
+                       ndraws = 4, verbose = FALSE),
+               "non-Gaussian family")
+  expect_error(varsel(refm_bg, verbose = FALSE), "non-Gaussian family")
+  # The submodels of project() for a `vsel` object are the first terms of the
+  # ranking:
+  trms_r <- c("mo(x)", "(1 | g)", "s(z)")
+  expect_true(mo_grp_without_smooth(trms_r, c(2, 3)))
+  expect_false(mo_grp_without_smooth(trms_r, 3))
+  expect_false(mo_grp_without_smooth(trms_r, 1))
 
   # The search with a smooth term among the search terms: the cross-product
   # search ranks on the fixed basis of the smooth term with the sign groups
@@ -1845,7 +1878,6 @@ test_that(paste(
   # submodels without mo() terms:
   refm_t <- mo_nonmono_refm(fml = y ~ mo(x) + t2(z, w) + (1 | g), sd_g = 0.7)
   trms_t <- c("mo(x)", "t2(z, w)", "(1 | g)")
-  muffle_chol <- function(expr) muffle_warning(expr, "CHOLMOD warning")
   withr::with_options(list(projpred.full_size_ref = FALSE), {
     vs_t <- muffle_chol(suppressMessages(varsel(
       refm_t, search_terms = trms_t, nclusters = 1, nclusters_pred = 2,

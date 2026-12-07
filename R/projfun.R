@@ -153,10 +153,18 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
           mo_lmm_unsupported_why()
         ))
       }
-      # The signs of the mo() terms in the projection onto the full model, for
-      # the monotonicity constraint:
-      args_divmin$projpred_mo_signs <- mo_full_signs(p_ref, refmodel,
-                                                     args_divmin)
+      if (length(trms_sub$additive_terms) > 0 &&
+          !mo_additive_fixed_ok(fml_divmin, args_divmin, has_grp)) {
+        # No constrained fit on a fixed basis for this additive submodel (for
+        # example for another family): the unconstrained projection, without
+        # the projection onto the full model (see mo_smooth_fallback()):
+        mo_smooth_fallback(fml_divmin)
+      } else {
+        # The signs of the mo() terms in the projection onto the full model,
+        # for the monotonicity constraint:
+        args_divmin$projpred_mo_signs <- mo_full_signs(p_ref, refmodel,
+                                                       args_divmin)
+      }
     }
     if (nb_alt) {
       outdmin <- nb_alternate(args_divmin, p_ref = p_ref, refmodel = refmodel)

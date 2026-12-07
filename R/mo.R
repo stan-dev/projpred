@@ -387,7 +387,8 @@ mo_monotone_opt <- function() {
 
 # Are the projections of the mo() terms of `refmodel` monotonic (global option
 # `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
-# monotonic; an additive submodel without a fit on a fixed basis then gets the
+# monotonic; an additive submodel without a constrained fit on a fixed basis
+# then gets the
 # unconstrained projection and a message (see mo_smooth_fallback()).
 mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
   # (`refmodel` is evaluated so that a call without it fails in all tests.)
@@ -712,7 +713,8 @@ n_mo_calls <- function(expr) {
 mo_fallback_env <- new.env(parent = emptyenv())
 
 # The fallback of divmin() for a monotonic projection onto the additive
-# submodel `formula` that has no fit on the fixed basis (see divmin_smooth()
+# submodel `formula` that has no constrained fit on the fixed basis (see
+# divmin_smooth()
 # and divmin_gamm_fixed()): with global option `projpred.mo_monotone = TRUE`
 # an error, otherwise (default) the unconstrained projection, and the
 # submodel is recorded for one message at the end of the call. On a parallel
@@ -729,12 +731,29 @@ mo_smooth_fallback <- function(formula) {
     ))
   }
   mo_fallback_record(rhs)
-  signalCondition(structure(
-    class = c("projpred_mo_fallback", "condition"),
-    list(message = paste0("Unconstrained projection of `", rhs, "`."),
-         call = NULL, rhs = rhs)
-  ))
+  # (Only in the tasks of par_lapply(), so that handlers of the user do not
+  # see the condition in a sequential run.)
+  if (isTRUE(getOption("projpred.par_worker"))) {
+    signalCondition(structure(
+      class = c("projpred_mo_fallback", "condition"),
+      list(message = paste0("Unconstrained projection of `", rhs, "`."),
+           call = NULL, rhs = rhs)
+    ))
+  }
   return(NULL)
+}
+
+# Can the additive submodel `formula` get a fit on a fixed basis with the
+# arguments `args` of divmin() (`has_grp`: group-level terms; see
+# smooth_fit_ok() and gamm_fixed_ok())? `FALSE` means that the monotonic
+# projection falls back to the unconstrained one. `TRUE` does not exclude a
+# fallback in divmin() (for example if the optimization fails).
+mo_additive_fixed_ok <- function(formula, args, has_grp) {
+  dot_args <- args[setdiff(names(args), "formula")]
+  if (has_grp) {
+    return(gamm_fixed_ok(formula, dot_args))
+  }
+  return(smooth_fit_ok(dot_args))
 }
 
 # The error handler of the fits on a fixed basis with sign constraints: `NULL`
@@ -821,7 +840,7 @@ has_nested_mo <- function(expr) {
 # search method (`NULL` for project()). For a search, the check is
 # conservative: a group term with a non-Gaussian family stops it also if no
 # submodel combines the group term with a mo() term. Additive submodels are
-# not checked here: without a fit on a fixed basis, they get the
+# not checked here: without a constrained fit on a fixed basis, they get the
 # unconstrained projection and a message (see mo_smooth_fallback()). For
 # project(), `nterms` gives the sizes of the projected submodels (the first
 # elements of `terms_`; `NULL`: all of `terms_`), and the stop for group

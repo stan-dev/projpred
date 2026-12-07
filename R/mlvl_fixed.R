@@ -70,14 +70,17 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   has_add <- formula_contains_additive_terms(fml)
   bars <- reformulas::findbars(fml)
   # Monotonic projections of mo() terms are on the fixed basis only for random
-  # intercepts (see divmin_mlvl_fixed() and divmin_gamm_fixed()).
+  # intercepts (see divmin_mlvl_fixed() and divmin_gamm_fixed()). Without
+  # smooth terms, other group-level terms give the constrained lmer() fits;
+  # with smooth terms, they give the unconstrained fits at one relative
+  # covariance factor (see mo_smooth_fallback()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
       isTRUE(fam$for_augdat) || length(bars) == 0 ||
-      (has_mo_term(predictor_terms) && mo_monotone(refmodel) &&
+      (has_mo_term(predictor_terms) && mo_monotone(refmodel) && !has_add &&
          is.null(mlvl_laplace_grps(fml)))) {
     return(TRUE)
   }

@@ -343,7 +343,8 @@ are shown in the main R session.
 Global option \code{projpred.mo_monotone} (\code{NA}, \code{TRUE}, or \code{FALSE}; default
 \code{NA}) controls whether the projected effects of monotonic terms \code{mo()} are
 monotonic. With the default, they are monotonic; an additive submodel
-without a fit on a fixed basis gets an unconstrained projection and a
+without a constrained fit on a fixed basis gets an unconstrained projection
+and a
 message. See section "Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and
 \code{\link[=mo_effects]{mo_effects()}}.
 }

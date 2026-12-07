@@ -1574,6 +1574,9 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
   if (is.null(opts[["projpred.mo_monotone"]])) {
     opts["projpred.mo_monotone"] <- list(NA)
   }
+  # The tasks signal the fallbacks of the monotonic projection for the record
+  # of this R session (see mo_smooth_fallback()):
+  opts["projpred.par_worker"] <- list(TRUE)
   seeds <- if (.rng) par_rng_streams(n)
   task <- list(fun = .FUN, args = list(...), opts = opts)
   if (is.null(.backend)) {

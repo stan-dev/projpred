@@ -324,7 +324,7 @@ divmin <- function(
       return(outdmin)
     }
     if (!is.null(projpred_mo_signs)) {
-      # No fit on the fixed basis: the unconstrained projection (see
+      # No constrained fit on the fixed basis: the unconstrained projection (see
       # mo_smooth_fallback()):
       projpred_mo_signs <- mo_smooth_fallback(formula)
       mo_args <- vector("list", length(formulas))
