@@ -238,9 +238,10 @@
 #' indicator of this value equals the indicator of the next value. In LOO CV
 #' with validated search, this also occurs if only the left-out observation
 #' has the value. The GLM submodel fitter handles equal indicators.
-#' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, and the
-#' predictions of [MASS::polr()] fail. To avoid this, use an ordered factor
-#' without unused levels.
+#' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, the
+#' fits of [gamm4::gamm4()] (submodels with group-level and smooth terms)
+#' stop with an error, and the predictions of [MASS::polr()] fail. To avoid
+#' this, use an ordered factor without unused levels.
 #'
 #' In a monotonic projection (see global option `projpred.mo_monotone` below),
 #' the projected effect of each `mo()` term is monotonic: the coefficients of

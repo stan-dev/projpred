@@ -309,9 +309,10 @@ If no observation has a value inside the range of an integer \code{x}, the
 indicator of this value equals the indicator of the next value. In LOO CV
 with validated search, this also occurs if only the left-out observation
 has the value. The GLM submodel fitter handles equal indicators.
-\code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one of them with a warning, and the
-predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid this, use an ordered factor
-without unused levels.
+\code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one of them with a warning, the
+fits of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} (submodels with group-level and smooth terms)
+stop with an error, and the predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid
+this, use an ordered factor without unused levels.
 
 In a monotonic projection (see global option \code{projpred.mo_monotone} below),
 the projected effect of each \code{mo()} term is monotonic: the coefficients of
