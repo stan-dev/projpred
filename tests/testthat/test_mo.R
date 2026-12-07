@@ -2285,7 +2285,13 @@ test_that(paste(
   "the other fits with the monotonicity constraint"
 ), {
   withr::local_options(projpred.mo_monotone = TRUE)
-  local_mocked_bindings(mo_bls_draw = function(...) NULL)
+  # The mock counts its calls, so that each part shows that the fallback comes
+  # from the failure of mo_bls_draw():
+  n_bls <- 0
+  local_mocked_bindings(mo_bls_draw = function(...) {
+    n_bls <<- n_bls + 1
+    NULL
+  })
   # Cross-product path: gauss_mo_fix() gives `NULL`:
   refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
   p_ref <- mo_add_cache(get_refdist(refm, nclusters = 8), refm)
@@ -2301,11 +2307,13 @@ test_that(paste(
   # GLM path: the binding draws get the constrained fits of glm_ridge():
   refm <- mo_nonmono_refm(eff_x = c(0, 0.4, 0.8, 1.2, 1.6), dip_mean = -0.4,
                           dip_sd = 0.4)
+  n_bls <- 0
   cnt <- count_calls(
     project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 20,
             verbose = FALSE),
     "mo_cons_args"
   )
+  expect_gt(n_bls, 0)
   expect_gt(cnt$n, 0)
   expect_all_true_tst(is_mono(prj_coefs(cnt$value)[, paste0("mo(x)", 1:4)]))
   # Fixed basis of random-intercept submodels: each draw gets the constrained
@@ -2316,6 +2324,7 @@ test_that(paste(
                     g = factor(sample(1:8, n, TRUE)))
   eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
   for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  n_bls <- 0
   cnt <- count_calls(divmin(
     formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
     data = dat, family = extend_family(gaussian()), weights = rep(1, n),
@@ -2323,6 +2332,8 @@ test_that(paste(
     verbose_divmin = FALSE,
     projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
   ), "mo_lmer_cons")
+  # The fixed basis ran and had a binding draw:
+  expect_gt(n_bls, 0)
   expect_identical(cnt$n_all, 3)
 })
 

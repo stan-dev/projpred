@@ -607,7 +607,9 @@ mo_bls_draw <- function(q_std, c_std, b_start, beta, groups, signs_full,
 
 # Row `s` of the S x G matrix `mo_signs` of the signs from the full model (see
 # mo_full_signs()), named with the keys of the groups (as mo_cons_signs()
-# needs it), or `NULL` if `mo_signs` is `NULL` or has no columns.
+# needs it), or `NULL` if `mo_signs` is `NULL` or has no columns. Not for the
+# arguments of the draw-wise fits in divmin(): there, a matrix without columns
+# must give a value that is not `NULL`.
 mo_signs_row <- function(mo_signs, s) {
   if (is.null(mo_signs) || ncol(mo_signs) == 0) {
     return(NULL)
