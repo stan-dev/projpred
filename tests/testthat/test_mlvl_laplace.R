@@ -549,6 +549,46 @@ test_that(paste(
 })
 
 test_that(paste(
+  "subprd_mlvl() gives the predictions of the single fits, with one model",
+  "matrix for draws with the same design and one per draw otherwise"
+), {
+  d <- dat_mlvl()
+  d$f <- factor(paste0("f", rep(1:3, length.out = nrow(d))))
+  fits <- lapply(c(0, 0.3, -0.2), function(shift) {
+    d$y_s <- plogis(d$eta + shift + 0.2 * (d$f == "f2"))
+    fit_mlvl_tst(y_s ~ x + f + (1 | g) + (1 | h), d, binomial())
+  })
+  expect_true(all(vapply(fits, inherits, logical(1), "projpred_mlvl")))
+  # A fit with other population-level terms:
+  d$y_s <- plogis(d$eta)
+  fit_other <- fit_mlvl_tst(y_s ~ z + (1 | g) + (1 | h), d, binomial())
+  nd <- d[1:8, ]
+  nd$g <- factor(c(paste0("g", 1:6), "g_new1", "g_new2"))
+  # Counts the model matrices:
+  n_mm <- 0L
+  subprd_mlvl_x_orig <- subprd_mlvl_x
+  local_mocked_bindings(
+    subprd_mlvl_x = function(...) {
+      n_mm <<- n_mm + 1L
+      subprd_mlvl_x_orig(...)
+    }
+  )
+  cases <- list(same = fits, mixed = c(fits[1:2], list(fit_other)))
+  n_mm_expected <- c(same = 1L, mixed = 3L)
+  for (nm in names(cases)) {
+    n_mm <- 0L
+    prd <- withr::with_seed(7, subprd_mlvl(cases[[nm]], nd))
+    n_mm_joint <- n_mm
+    prd_single <- withr::with_seed(7, do.call(cbind, lapply(
+      cases[[nm]], function(fit) subprd_mlvl(list(fit), nd)
+    )))
+    dimnames(prd_single) <- dimnames(prd)
+    expect_equal(prd, prd_single, tolerance = 1e-12, info = nm)
+    expect_identical(n_mm_joint, n_mm_expected[[nm]], info = nm)
+  }
+})
+
+test_that(paste(
   "cv_varsel() with LOO validated search and weight perturbation uses",
   "mlvl_laplace() with non-integer observation weights"
 ), {
