@@ -77,7 +77,8 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
       isTRUE(fam$for_augdat) || length(bars) == 0 ||
-      (has_mo_term(predictor_terms) && (has_add || mo_monotone()))) {
+      (has_mo_term(predictor_terms) &&
+         (has_add || mo_monotone(refmodel)))) {
     return(TRUE)
   }
   # The limits of slopes_fixed_setup() on the group-level coefficients:

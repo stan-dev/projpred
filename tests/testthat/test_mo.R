@@ -1611,6 +1611,19 @@ test_that(paste(
 })
 
 test_that(paste(
+  "mlvl_uses_lmer() takes the default of global option",
+  "`projpred.mo_monotone` from the reference model"
+), {
+  opts_old <- options(projpred.mo_monotone = NULL)
+  on.exit(options(opts_old), add = TRUE)
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g))
+  # The monotonic projection of mo() terms gives draw-wise lmer() fits:
+  expect_true(mlvl_uses_lmer(c("mo(x)", "(1 | g)"), refm))
+  options(projpred.mo_monotone = FALSE)
+  expect_false(mlvl_uses_lmer(c("mo(x)", "(1 | g)"), refm))
+})
+
+test_that(paste(
   "with the default of global option `projpred.mo_monotone`, reference",
   "models with smooth terms give unconstrained projections and one message"
 ), {
