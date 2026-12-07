@@ -182,7 +182,7 @@ uses the other of these two links. For the \code{\link[brms:categorical]{brms::c
 }
 \item Submodel without multilevel but additive terms, with the \code{\link[=gaussian]{gaussian()}}
 family and the identity link (also in the latent projection), without
-\code{mo()} terms, offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
+offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
 \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
 global option \code{projpred.smooth_fixed_basis} in section "Global options"),
 for all projected draws at once (class \code{subfit_smooth}; argument \code{regul}

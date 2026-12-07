@@ -1005,6 +1005,8 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # neighboring level, as recode_lost_levels() does. For a lost middle level,
 # two indicator columns are equal, and the prediction is near the midpoint of
 # the predictions for the two neighboring levels.
+# The fits on the fixed basis of divmin_smooth() also keep the rows with
+# weight 0, but recode their lost levels with these functions (see there).
 lost_levels <- function(data, keep, formula) {
   fml_fixed <- reformulas::nobars(formula)
   bars <- reformulas::findbars(formula)
@@ -1056,7 +1058,10 @@ lost_levels <- function(data, keep, formula) {
     if (x_nm %in% mo_vars) {
       if (is.numeric(x) && x_nm %in% vars_no_mo) {
         # Do not recode, because a recoded value would change the terms
-        # outside mo(). Then mo() throws an error at the prediction:
+        # outside mo(). Then mo() throws an error at the prediction of the
+        # fitters that remove the rows with weight 0. On the fixed basis of
+        # divmin_smooth(), the column of the lost level gets the coefficient
+        # 0:
         return(NULL)
       }
       return(lost_levels_mo(x, keep))

@@ -55,11 +55,9 @@ smooth_design <- function(formula, data) {
     return(NULL)
   }
   par_trms <- c(trms$individual_terms, trms$interaction_terms)
-  # mo() terms keep the fits of mgcv::gam(), which handle their lost levels in
-  # a LOO CV (see lost_levels_mo()):
-  if (length(par_trms) && has_mo_term(par_trms)) {
-    return(NULL)
-  }
+  # The environment of `formula` gives projpred's mo() (see mo_formula_env()),
+  # and the terms of the model frame store the levels of the mo() terms for
+  # new data (see makepredictcall.mo_basis()):
   tt <- terms(as.formula(
     paste("~", if (length(par_trms)) paste(par_trms, collapse = " + ") else 1),
     env = environment(formula)
@@ -213,7 +211,11 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
   # these rows get a level of the other rows, and the predictions recode the
   # lost levels (see recode_lost_levels()). The rows stay in the data, so that
   # the smooth bases are those of all rows. A recoded row of a factor `by`
-  # variable goes into the smooth of its new level.
+  # variable goes into the smooth of its new level. A lost level of a mo()
+  # variable becomes a neighboring level (see lost_levels_mo()), so the mo()
+  # columns are those of the other rows. A numeric mo() variable that also
+  # occurs outside mo() is not recoded; a mo() column that only the rows with
+  # weight 0 vary gets the coefficient 0 (see smooth_pls()).
   lost_lvls <- NULL
   if (any(w == 0)) {
     lost_lvls <- lost_levels(data, keep = w != 0, formula = formulas[[1]])
