@@ -33,9 +33,9 @@ For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
   ..., beta_D} of the levels of a \code{mo()} term, \eqn{b = \sum_k \beta_k / D}{b
   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
   beta_k / sum(beta)}. If all coefficients are 0, \code{zeta} is \code{NA}. In a
-monotonic projection (the default for reference models without smooth
-terms; global option \code{projpred.mo_monotone}), all coefficients of a term
-have the same sign, so \code{zeta} is on the simplex.
+monotonic projection (the default; global option \code{projpred.mo_monotone}),
+all coefficients of a term have the same sign, so \code{zeta} is on the
+simplex.
 In an unconstrained projection, elements of \code{zeta} can be negative or
 larger than 1.
 

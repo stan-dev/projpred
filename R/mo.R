@@ -508,12 +508,13 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
                                  env = environment(fml_full))
   }
   # Use the data that the fitter of divmin() gets, so that the column names
-  # match the fits: without the rows with weight 0 for multilevel models, and
-  # with their lost levels recoded for additive models without group-level
-  # terms (see divmin_smooth()):
+  # match the fits: with the lost levels of the rows with weight 0 recoded for
+  # the fits on the fixed basis of divmin_smooth(), and without these rows for
+  # the other multilevel and additive fitters (see divmin()):
   data_groups <- subset$data
   w_div <- args_divmin$weights
-  if (length(trms_full$group_terms) > 0) {
+  if (!inherits(outdmin[[1]], "subfit_smooth") &&
+      (length(trms_full$group_terms) > 0 || has_add)) {
     rm_w0 <- data_without_weight0(data_groups, w_div, fml_full)
     if (!is.null(rm_w0)) {
       data_groups <- rm_w0$data
@@ -557,10 +558,6 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
 mo_fit_coefs <- function(fit) {
   if (inherits(fit, "subfit")) {
     return(stats::setNames(as.vector(fit$beta), rownames(fit$beta)))
-  }
-  if (inherits(fit, "gamm4")) {
-    # (The fits of gamm4::gamm4(), also at one relative covariance factor.)
-    return(stats::coef(fit$gam))
   }
   if (inherits(fit, "merMod")) {
     b <- lme4::fixef(fit, add.dropped = TRUE)
@@ -718,17 +715,43 @@ mo_fallback_env <- new.env(parent = emptyenv())
 # submodel `formula` that has no fit on the fixed basis (see divmin_smooth()
 # and divmin_gamm_fixed()): with global option `projpred.mo_monotone = TRUE`
 # an error, otherwise (default) the unconstrained projection, and the
-# submodel is recorded for one message at the end of the call. Returns `NULL`
+# submodel is recorded for one message at the end of the call. On a parallel
+# worker, the record of the worker does not reach the main R session, so the
+# function also signals a condition of class `projpred_mo_fallback`, which
+# future relays to par_lapply() (no effect without a handler). Returns `NULL`
 # (the new `projpred_mo_signs` of divmin()).
 mo_smooth_fallback <- function(formula) {
   rhs <- deparse_combine(formula[[length(formula)]])
   if (isTRUE(mo_monotone_opt())) {
     stop_mo_unsupported(paste0(
-      "the additive submodel `", rhs, "`, which has no fit on a fixed basis"
+      "the additive submodel `", rhs, "`, which has no constrained fit on a ",
+      "fixed basis"
     ))
   }
-  mo_fallback_env$rhs <- unique(c(mo_fallback_env$rhs, rhs))
+  mo_fallback_record(rhs)
+  signalCondition(structure(
+    class = c("projpred_mo_fallback", "condition"),
+    list(message = paste0("Unconstrained projection of `", rhs, "`."),
+         call = NULL, rhs = rhs)
+  ))
   return(NULL)
+}
+
+# The error handler of the fits on a fixed basis with sign constraints: `NULL`
+# (the caller then takes another fitter, see mo_smooth_fallback()), except for
+# an internal error, which is thrown again.
+null_unless_internal <- function(e) {
+  if (grepl("^Internal error", conditionMessage(e))) {
+    stop(e)
+  }
+  return(NULL)
+}
+
+# Adds the submodels `rhs` (right-hand sides of their formulas) to the record
+# of mo_smooth_fallback().
+mo_fallback_record <- function(rhs) {
+  mo_fallback_env$rhs <- unique(c(mo_fallback_env$rhs, rhs))
+  return(invisible(NULL))
 }
 
 # Resets the record of mo_smooth_fallback() (`start = TRUE`, at the start of
@@ -742,9 +765,25 @@ mo_fallback_message <- function(start = FALSE) {
   }
   message("The projected effects of the mo() terms are not constrained to ",
           "be monotonic in the following additive submodel(s), which have ",
-          "no fit on a fixed basis: ",
+          "no constrained fit on a fixed basis: ",
           paste0("`", rhs, "`", collapse = ", "), ".")
   return(invisible(NULL))
+}
+
+# Does one of the submodels with the first `nterms` elements of the predictor
+# terms `terms_` (one submodel per element of `nterms`) have a mo() term and a
+# group-level term, but no smooth term? (For a non-Gaussian family, such a
+# submodel cannot get the monotonic projection, see check_mo_monotone().)
+mo_grp_without_smooth <- function(terms_, nterms) {
+  return(any(vapply(nterms, function(k) {
+    trms <- utils::head(terms_, k)
+    if (length(trms) == 0) {
+      return(FALSE)
+    }
+    tt <- extract_terms_response(make_formula(trms))
+    has_mo_term(trms) && length(tt$group_terms) > 0 &&
+      length(tt$additive_terms) == 0
+  }, logical(1))))
 }
 
 # Throws an error that monotonic projections of mo() terms do not support
@@ -783,10 +822,12 @@ has_nested_mo <- function(expr) {
 # conservative: a group term with a non-Gaussian family stops it also if no
 # submodel combines the group term with a mo() term. Additive submodels are
 # not checked here: without a fit on a fixed basis, they get the
-# unconstrained projection and a message (see mo_smooth_fallback()). The
-# function also resets the record of mo_smooth_fallback().
-check_mo_monotone <- function(refmodel, terms_, method = NULL) {
-  mo_fallback_message(start = TRUE)
+# unconstrained projection and a message (see mo_smooth_fallback()). For
+# project(), `nterms` gives the sizes of the projected submodels (the first
+# elements of `terms_`; `NULL`: all of `terms_`), and the stop for group
+# terms with a non-Gaussian family applies only to a submodel without smooth
+# terms.
+check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL) {
   exprs <- split_term_exprs(terms_)
   is_mo <- vapply(exprs, has_mo_call, logical(1))
   if (!any(is_mo)) {
@@ -812,7 +853,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
           "`projpred.glm_fitter`)")
   } else if (identical(method, "L1")) {
     "L1 search (forward search is supported)"
-  } else if (has_grp && !mo_lmm_supported(refmodel$family)) {
+  } else if (has_grp && !mo_lmm_supported(refmodel$family) &&
+             (!is.null(method) ||
+              mo_grp_without_smooth(terms_, nterms %||% length(terms_)))) {
     mo_lmm_unsupported_why()
   } else if (any(vapply(exprs[is_mo], n_mo_calls, integer(1)) > 1L)) {
     "terms with more than one mo() call"
@@ -847,9 +890,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #'   ..., beta_D} of the levels of a `mo()` term, \eqn{b = \sum_k \beta_k / D}{b
 #'   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
 #'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In a
-#'   monotonic projection (the default for reference models without smooth
-#'   terms; global option `projpred.mo_monotone`), all coefficients of a term
-#'   have the same sign, so `zeta` is on the simplex.
+#'   monotonic projection (the default; global option `projpred.mo_monotone`),
+#'   all coefficients of a term have the same sign, so `zeta` is on the
+#'   simplex.
 #'   In an unconstrained projection, elements of `zeta` can be negative or
 #'   larger than 1.
 #'

@@ -351,6 +351,9 @@ cv_varsel.refmodel <- function(
     parallel = getOption("projpred.parallel_cv", FALSE),
     ...
 ) {
+  # A new record of the fallbacks of the monotonic projection (see
+  # mo_smooth_fallback()):
+  mo_fallback_message(start = TRUE)
   if (!missing(lambda_min_ratio)) {
     warning("Argument `lambda_min_ratio` is deprecated. Please specify ",
             "control arguments for the search via argument `search_control`. ",

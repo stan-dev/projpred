@@ -1714,12 +1714,155 @@ test_that(paste(
       if (grp) {
         grad_u <- tapply(w * r, dat$g, sum)[names(u)] - lam_g * u
         expect_lt(max(abs(grad_u)) / scl, 1e-5)
+        # The residual variance comes from the constrained solution: its
+        # penalized residual sum of squares divided by n - p0 (p0: the
+        # unpenalized dimensions, here the columns of `x_mat` minus the rank
+        # of the penalty of s(z)):
+        sm <- des$smooths[[1]]
+        rk <- sm$rank %||% qr(sm$S[[1]])$rank
+        dpen <- sum(w * r^2) + sum(b * drop(pen %*% b)) + lam_g * sum(u^2)
+        expect_equal(unname(fits[[s]]$optinfo$sigma2),
+                     dpen / (n - (ncol(x_mat) - rk)), tolerance = 1e-5,
+                     info = info_s)
+        expect_gte(fits[[s]]$optinfo$sigma2,
+                   fits_unc[[s]]$optinfo$sigma2 * (1 - 1e-8))
       }
       expect_all_true_tst(sgn[bound] * grad_b[bound] / scl < 1e-5,
                           info = info_s)
     }
     expect_gt(n_bound, 0)
   }
+})
+
+test_that(paste(
+  "monotonic projections of additive submodels handle a dropped column, a",
+  "penalty at its bound, non-Gaussian families and the search with smooth",
+  "terms, and the fallback message comes once per call"
+), {
+  skip_if_not_installed("mgcv")
+  opts_old <- options(projpred.mo_monotone = NULL,
+                      projpred.warn_instable_projections = FALSE,
+                      projpred.warn_additive_experimental = FALSE,
+                      projpred.warn_psis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  cols_x <- paste0("mo(x)", 1:4)
+  msg <- "not constrained to be monotonic"
+  # The messages that contain `msg` while `expr` runs, and the value:
+  n_msg <- function(expr) {
+    msgs <- character()
+    val <- withCallingHandlers(expr, message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    })
+    list(n = sum(grepl(msg, msgs, fixed = TRUE)), value = val)
+  }
+
+  # A column without variance in the rows with positive weight before the
+  # mo() columns: smooth_pls() drops it, and the sign groups move with it:
+  set.seed(6)
+  n <- 120
+  dat <- data.frame(x = sample(0:4, n, TRUE), z = runif(n, -2, 2),
+                    v = c(rep(0, n - 1), 1))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + sin(1.5 * dat$z)
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.3)
+  w <- c(rep(1, n - 1), 0)
+  signs <- matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+  dm <- function(rhs) {
+    divmin(formula = mo_formula_env(as.formula(paste(
+      "cbind(.y.1, .y.2, .y.3) ~", rhs
+    ))), data = dat, family = extend_family(gaussian()), weights = w,
+    projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
+    verbose_divmin = FALSE, projpred_mo_signs = signs)
+  }
+  fits_v <- dm("v + mo(x) + s(z)")
+  fits_0 <- dm("mo(x) + s(z)")
+  expect_s3_class(fits_v[[1]], "subfit_smooth")
+  for (s in 1:3) {
+    expect_identical(unname(coef(fits_v[[s]])[["v"]]), 0)
+    expect_equal(coef(fits_v[[s]])[cols_x], coef(fits_0[[s]])[cols_x],
+                 tolerance = 1e-8)
+    expect_all_true_tst(coef(fits_v[[s]])[cols_x] >= 0)
+  }
+
+  # A GAMM whose smooth term is linear in the projected draws (its penalty at
+  # the upper bound): the constrained solve on the system of the mo() columns
+  # (see mlvl_fixed_mo_fix()) gives no warning of the linear algebra (the
+  # solve on the full system gave "system is close to singular"):
+  refm_g <- mo_nonmono_refm(fml = y ~ mo(x) + s(z) + w + (1 | g), sd_g = 0.7)
+  out_g <- capture.output(
+    prj_g <- project(refm_g, predictor_terms = c("mo(x)", "s(z)", "w",
+                                                 "(1 | g)"),
+                     nclusters = 10, verbose = FALSE),
+    type = "message"
+  )
+  expect_false(any(grepl("singular", out_g)))
+  expect_s3_class(prj_g$outdmin[[1]], "projpred_gamm_fixed")
+  b_g <- t(vapply(prj_g$outdmin, function(o) coef(o)[cols_x], numeric(4)))
+  expect_all_true_tst(is_mono(b_g))
+  expect_true(any(abs(b_g) < 1e-12))
+
+  # A non-Gaussian reference model with smooth terms: the GLM submodels are
+  # monotonic, an additive submodel (no fit on a fixed basis for this family)
+  # gets the unconstrained projection with one message, and the LOO CV with
+  # validated search (signs from the gam() fit of the full model, with rows
+  # of weight 0) runs:
+  refm_b <- mo_nonmono_refm(binomial(), fml = y ~ mo(x) + s(z) + w)
+  out_lin <- n_msg(project(refm_b, predictor_terms = c("mo(x)", "w"),
+                           ndraws = 10, verbose = FALSE))
+  expect_identical(out_lin$n, 0L)
+  expect_all_true_tst(is_mono(prj_coefs(out_lin$value)[, cols_x]))
+  out_add <- n_msg(suppressWarnings(project(
+    refm_b, predictor_terms = c("mo(x)", "s(z)"), ndraws = 10,
+    verbose = FALSE
+  )))
+  expect_identical(out_add$n, 1L)
+  expect_s3_class(out_add$value$outdmin[[1]], "gam")
+  out_loo <- n_msg(suppressWarnings(cv_varsel(
+    refm_b, cv_method = "LOO", validate_search = TRUE, nloo = 3,
+    nclusters = 1, nclusters_pred = 2, seed = 3906, verbose = FALSE
+  )))
+  expect_lte(out_loo$n, 1L)
+  expect_identical(nrow(ranking(out_loo$value)$foldwise), 100L)
+
+  # The search with a smooth term among the search terms: the cross-product
+  # search ranks on the fixed basis of the smooth term with the sign groups
+  # of the mo() term (see smooth_search_basis() and gauss_mo_fix()), as the
+  # draw-wise search:
+  refm_s <- mo_nonmono_refm(fml = y ~ mo(x) + s(z) + w)
+  vs_s <- function() {
+    varsel(refm_s, nclusters = 1, nclusters_pred = 2, seed = 3906,
+           verbose = FALSE)
+  }
+  cnt <- count_calls(vs_s(), "gauss_mo_fix")
+  expect_gt(cnt$n_all, 0)
+  withr::with_options(list(projpred.search_gauss_crossprod = FALSE), {
+    vs_dw <- vs_s()
+  })
+  expect_identical(ranking(cnt$value)$fulldata, ranking(vs_dw)$fulldata)
+
+  # The fallback message of a t2() GAMM: one message for each call that
+  # projects, none for project() with the fits of the search and none for
+  # submodels without mo() terms:
+  refm_t <- mo_nonmono_refm(fml = y ~ mo(x) + t2(z, w) + (1 | g), sd_g = 0.7)
+  trms_t <- c("mo(x)", "t2(z, w)", "(1 | g)")
+  muffle_chol <- function(expr) muffle_warning(expr, "CHOLMOD warning")
+  withr::with_options(list(projpred.full_size_ref = FALSE), {
+    vs_t <- muffle_chol(suppressMessages(varsel(
+      refm_t, search_terms = trms_t, nclusters = 1, nclusters_pred = 2,
+      seed = 3906, verbose = FALSE
+    )))
+  })
+  out_prj0 <- n_msg(project(vs_t, nterms = 3, refit_prj = FALSE,
+                            verbose = FALSE))
+  expect_identical(out_prj0$n, 0L)
+  out_pl <- n_msg(muffle_chol(proj_linpred(vs_t, nterms = 3, ndraws = 4,
+                                           verbose = FALSE)))
+  expect_identical(out_pl$n, 1L)
+  out_nomo <- n_msg(muffle_chol(project(
+    refm_t, predictor_terms = c("t2(z, w)", "(1 | g)"), nclusters = 2,
+    verbose = FALSE
+  )))
+  expect_identical(out_nomo$n, 0L)
 })
 
 test_that(paste(
@@ -2153,7 +2296,7 @@ test_that(paste(
   })
   expect_identical(out_vs_t$n, 1L)
   options(projpred.mo_monotone = TRUE)
-  expect_error(prj_t(), "which has no fit on a fixed basis")
+  expect_error(prj_t(), "which has no constrained fit on a fixed basis")
   options(projpred.mo_monotone = NULL)
 
   # mo_effects() for the projections with smooth terms (GAM and GAMM):

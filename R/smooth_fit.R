@@ -250,7 +250,8 @@ divmin_smooth <- function(formulas, dot_args, do_check_conv = TRUE,
   mo_groups <- NULL
   if (!is.null(mo_signs)) {
     # (Cases that mo_sign_groups() does not support keep the other fitters.)
-    mo_groups <- tryCatch(smooth_mo_groups(dsg), error = function(e) NULL)
+    mo_groups <- tryCatch(smooth_mo_groups(dsg),
+                          error = null_unless_internal)
     if (is.null(mo_groups)) {
       return(NULL)
     }
@@ -435,7 +436,7 @@ smooth_pls <- function(x, y, w, des, regul, wd = rep(1, ncol(y)),
                           keys = attr(mo_groups, "keys")[has_cols],
                           mo_signs = mo_signs, c_mat = c_mat, yy = yy,
                           sd_k = sqrt(sd2[keep])),
-        error = function(e) NULL
+        error = null_unless_internal
       )
       if (is.null(f_mo)) {
         return(NULL)

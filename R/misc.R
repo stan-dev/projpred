@@ -1608,7 +1608,13 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
       seed = NULL, envir = baseenv()
     )))
   }
-  res <- future::value(futs)
+  # future relays the conditions of the workers here. The fallbacks of the
+  # monotonic projection (see mo_smooth_fallback()) go into the record of
+  # this R session:
+  res <- withCallingHandlers(
+    future::value(futs),
+    projpred_mo_fallback = function(cond) mo_fallback_record(cond$rhs)
+  )
   done <- TRUE
   return(do.call(c, unname(res)))
 }

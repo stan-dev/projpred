@@ -172,6 +172,9 @@ project <- function(
     verbose = getOption("projpred.verbose", as.integer(interactive())),
     ...
 ) {
+  # A new record of the fallbacks of the monotonic projection (see
+  # mo_smooth_fallback()):
+  mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
   if (!missing(solution_terms)) {
@@ -367,7 +370,8 @@ project <- function(
     if (refit_prj) {
       # Unsupported cases of monotonic projections of mo() terms:
       check_mo_monotone(refmodel,
-                        terms_ = utils::head(predictor_terms, nterms_max))
+                        terms_ = utils::head(predictor_terms, nterms_max),
+                        nterms = nterms_prj)
     }
     submodls[!is_ref_size] <- perf_eval(
       search_path = list(predictor_ranking = predictor_terms,

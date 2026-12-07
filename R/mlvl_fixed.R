@@ -70,8 +70,7 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   has_add <- formula_contains_additive_terms(fml)
   bars <- reformulas::findbars(fml)
   # Monotonic projections of mo() terms are on the fixed basis only for random
-  # intercepts (see divmin_mlvl_fixed()). With smooth terms, the projections of
-  # mo() terms are unconstrained (see check_mo_monotone()).
+  # intercepts (see divmin_mlvl_fixed() and divmin_gamm_fixed()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||

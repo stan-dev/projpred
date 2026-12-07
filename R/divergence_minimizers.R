@@ -87,6 +87,12 @@ divmin <- function(
     ))
   }
   formulas <- validate_response_formula(formula)
+  if (!is.null(projpred_mo_signs) &&
+      NROW(projpred_mo_signs) != length(formulas)) {
+    stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
+         "from the number of projected draws. Please notify the package ",
+         "maintainer.")
+  }
   # Gaussian additive submodels without group-level terms: all draws on a
   # fixed basis (see divmin_smooth()), also for the monotonic projection of
   # mo() terms:
@@ -99,17 +105,11 @@ divmin <- function(
       return(outdmin)
     }
     if (!is.null(projpred_mo_signs)) {
-      # No fit on the fixed basis: the unconstrained projection (see
-      # mo_smooth_fallback()):
+      # No constrained fit on the fixed basis: the unconstrained projection
+      # (see mo_smooth_fallback()):
       projpred_mo_signs <- mo_smooth_fallback(formula)
       projpred_mo_force <- NULL
     }
-  }
-  if (!is.null(projpred_mo_signs) &&
-      NROW(projpred_mo_signs) != length(formulas)) {
-    stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
-         "from the number of projected draws. Please notify the package ",
-         "maintainer.")
   }
   # `projpred_mo_force` (logical, one element per draw): fit these draws with
   # the sign constraint also if their unconstrained fit is monotonic (see

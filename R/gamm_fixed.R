@@ -41,9 +41,9 @@ gamm_fixed_ok <- function(formula, dot_args) {
       is.null(mlvl_laplace_grps(formula))) {
     return(FALSE)
   }
-  # (mo() terms are covered: divmin() calls divmin_gamm_fixed() only for
-  # unconstrained projections, and the rows with weight 0 are removed before,
-  # so the levels of the mo() terms are those of the other rows.)
+  # (mo() terms are covered, also with the monotonicity constraint (see
+  # gamm_fixed_pls()). The rows with weight 0 are removed before, so the levels
+  # of the mo() terms are those of the other rows.)
   return(TRUE)
 }
 
@@ -151,7 +151,8 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
   # the model matrix, see smooth_mo_groups()):
   mo_groups <- NULL
   if (!is.null(mo_signs)) {
-    mo_groups <- tryCatch(smooth_mo_groups(dsg), error = function(e) NULL)
+    mo_groups <- tryCatch(smooth_mo_groups(dsg),
+                          error = null_unless_internal)
     if (is.null(mo_groups)) {
       return(NULL)
     }
@@ -162,7 +163,7 @@ divmin_gamm_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
                    regul = dot_args$regul %||% 1e-4,
                    wd = draw_wts(wdraws, ncol(y)), mo_groups = mo_groups,
                    mo_signs = mo_signs),
-    error = function(e) NULL
+    error = null_unless_internal
   )
   if (is.null(fit)) {
     return(NULL)
