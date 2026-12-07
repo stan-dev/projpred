@@ -348,8 +348,7 @@
 #' `NA`) controls whether the projected effects of monotonic terms `mo()` are
 #' monotonic. With the default, they are monotonic; an additive submodel
 #' without a constrained fit on a fixed basis gets an unconstrained projection
-#' and a
-#' message. See section "Monotonic terms" in [init_refmodel()] and
+#' and a message. See section "Monotonic terms" in [init_refmodel()] and
 #' [mo_effects()].
 #'
 #' # Multilevel models: "Integrating out" group-level effects

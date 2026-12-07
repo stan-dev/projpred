@@ -1192,8 +1192,18 @@ test_that(paste(
       local_par_workers(backend)
     }
     mo_fallback_message(start = TRUE)
-    out <- par_lapply(1:4, fun,
-                      .backend = if (backend != "none") par_backend())
+    if (backend == "none") {
+      # Without workers, the tasks run in this R session and signal no
+      # condition (the record is written directly):
+      expect_no_condition(
+        out <- par_lapply(1:4, fun, .backend = NULL),
+        class = "projpred_mo_fallback"
+      )
+    } else {
+      out <- par_lapply(1:4, fun, .backend = par_backend())
+    }
+    # The internal option of the workers does not stay in this R session:
+    expect_null(getOption("projpred.par_worker"))
     expect_identical(unlist(out), 1:4, info = backend)
     expect_setequal(mo_fallback_env$rhs, rhs_exp)
     expect_message(mo_fallback_message(), "`a3 + s(z)`", fixed = TRUE)

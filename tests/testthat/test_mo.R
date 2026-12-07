@@ -1820,6 +1820,12 @@ test_that(paste(
   out_add <- cnt_add$value
   expect_identical(out_add$n, 1L)
   expect_s3_class(out_add$value$outdmin[[1]], "gam")
+  # The fallback signals its condition only on parallel workers (see
+  # mo_smooth_fallback()), not in this R session:
+  expect_no_condition(suppressMessages(suppressWarnings(project(
+    refm_b, predictor_terms = c("mo(x)", "s(z)"), ndraws = 10,
+    verbose = FALSE
+  ))), class = "projpred_mo_fallback")
   # (The submodel with both search terms is projected, also as the full model,
   # so each fold has a fallback; the call gives one message.)
   withr::with_options(list(projpred.full_size_ref = FALSE), {

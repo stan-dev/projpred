@@ -388,8 +388,8 @@ mo_monotone_opt <- function() {
 # Are the projections of the mo() terms of `refmodel` monotonic (global option
 # `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
 # monotonic; an additive submodel without a constrained fit on a fixed basis
-# then gets the
-# unconstrained projection and a message (see mo_smooth_fallback()).
+# then gets the unconstrained projection and a message (see
+# mo_smooth_fallback()).
 mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
   # (`refmodel` is evaluated so that a call without it fails in all tests.)
   force(refmodel)
@@ -714,14 +714,14 @@ mo_fallback_env <- new.env(parent = emptyenv())
 
 # The fallback of divmin() for a monotonic projection onto the additive
 # submodel `formula` that has no constrained fit on the fixed basis (see
-# divmin_smooth()
-# and divmin_gamm_fixed()): with global option `projpred.mo_monotone = TRUE`
-# an error, otherwise (default) the unconstrained projection, and the
-# submodel is recorded for one message at the end of the call. On a parallel
-# worker, the record of the worker does not reach the main R session, so the
-# function also signals a condition of class `projpred_mo_fallback`, which
-# future relays to par_lapply() (no effect without a handler). Returns `NULL`
-# (the new `projpred_mo_signs` of divmin()).
+# divmin_smooth() and divmin_gamm_fixed()): with global option
+# `projpred.mo_monotone = TRUE` an error, otherwise (default) the
+# unconstrained projection, and the submodel is recorded for one message at
+# the end of the call. The record of a parallel worker does not reach the main
+# R session, so on a worker (option `projpred.par_worker`, see par_lapply())
+# the function also signals a condition of class `projpred_mo_fallback`,
+# which future relays to par_lapply(). Returns `NULL` (the new
+# `projpred_mo_signs` of divmin()).
 mo_smooth_fallback <- function(formula) {
   rhs <- deparse_combine(formula[[length(formula)]])
   if (isTRUE(mo_monotone_opt())) {

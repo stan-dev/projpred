@@ -347,10 +347,10 @@ augmented-data projection, custom divergence minimizers, multilevel
 submodels without smooth terms with another family, terms with more than
 one \code{mo()} call, and \code{mo()} calls inside other calls. An additive submodel
 without a constrained fit on a fixed basis (for example with a \code{\link[mgcv:t2]{mgcv::t2()}}
-term and
-group-level terms, with group-level slopes, or with another family) gets
-the unconstrained projection. With group-level terms and another family
-than \code{\link[=gaussian]{gaussian()}} (not in the latent projection), \code{\link[=varsel]{varsel()}} and
+term and group-level terms, with group-level slopes, or with another
+family) gets the unconstrained projection. With group-level terms and
+another family than \code{\link[=gaussian]{gaussian()}} (not in the latent projection), \code{\link[=varsel]{varsel()}}
+and
 \code{\link[=cv_varsel]{cv_varsel()}} stop, because the search can reach a multilevel submodel
 without smooth terms; \code{\link[=project]{project()}} stops only if it projects such a
 submodel.
@@ -359,15 +359,16 @@ Global option \code{projpred.mo_monotone} has three values:
 \itemize{
 \item \code{NA} (the default, also if the option is not set): monotonic
 projections. For an additive submodel without a constrained fit on a
-fixed basis, the
-coefficients of the indicators are not constrained, and \pkg{projpred}
+fixed basis, the coefficients of the indicators are not constrained, and
+\pkg{projpred}
 gives one message per call of \code{\link[=varsel]{varsel()}}, \code{\link[=cv_varsel]{cv_varsel()}} or \code{\link[=project]{project()}}
 that names these submodels. For the other unsupported cases,
 \pkg{projpred} throws an error before the search or the projection
 starts.
 \item \code{TRUE}: monotonic projections. \pkg{projpred} throws an error for all
-cases that are not supported, also for an additive submodel without a fit
-on a fixed basis (this error comes when the submodel is projected).
+cases that are not supported, also for an additive submodel without a
+constrained fit on a fixed basis (this error comes when the submodel is
+projected).
 \item \code{FALSE}: the coefficients of the indicators are not constrained (so the
 projected effect of \code{x} is not necessarily monotonic), and all these
 cases are supported. \pkg{projpred} gives no message.

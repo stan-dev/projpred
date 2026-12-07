@@ -98,7 +98,7 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   # Monotonic projections of mo() terms with more group levels than
   # divmin_mlvl_fixed() takes are draw-wise (the other cases that it leaves
   # to lme4::lmer(), for example offsets, are not checked here):
-  if (has_mo_term(predictor_terms) && mo_monotone(refmodel) &&
+  if (has_mo_term(predictor_terms) && mo_monotone(refmodel) && !has_add &&
       sum(nlev) > mlvl_laplace_max_levels) {
     return(TRUE)
   }

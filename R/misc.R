@@ -1574,9 +1574,8 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
   if (is.null(opts[["projpred.mo_monotone"]])) {
     opts["projpred.mo_monotone"] <- list(NA)
   }
-  # The tasks signal the fallbacks of the monotonic projection for the record
-  # of this R session (see mo_smooth_fallback()):
-  opts["projpred.par_worker"] <- list(TRUE)
+  # (`projpred.par_worker` is internal: only the futures below get it.)
+  opts["projpred.par_worker"] <- list(NULL)
   seeds <- if (.rng) par_rng_streams(n)
   task <- list(fun = .FUN, args = list(...), opts = opts)
   if (is.null(.backend)) {
@@ -1584,6 +1583,9 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
     return(par_chunk(list(xs = .X, seeds = seeds), task))
   }
   task$globs <- par_globals(list(.FUN, list(...), .X))
+  # The workers signal the fallbacks of the monotonic projection for the
+  # record of this R session (see mo_smooth_fallback()):
+  task$opts["projpred.par_worker"] <- list(TRUE)
   par_check_workers()
   n_chunks <- as.integer(max(1, min(
     n, future::nbrOfWorkers() *
