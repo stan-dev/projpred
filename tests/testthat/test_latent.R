@@ -116,10 +116,10 @@ test_that(paste(
   "`<refmodel_object>$eta`"
 ), {
   skip_if_not(run_prj)
-  tstsetups <- grep("\\.latent\\.", names(prjs), value = TRUE)
-  for (tstsetup in tstsetups) {
+  tstsetups <- grep("\\.latent\\.", names(args_prj), value = TRUE)
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     args_prj_i <- args_prj[[tstsetup]]
-    refmod_crr <- refmods[[args_prj_i$tstsetup_ref]]
+    refmod_crr <- get_ref(args_prj_i$tstsetup_ref)
     expect_identical(refmod_crr$mu, refmod_crr$eta, info = tstsetup)
   }
 })
@@ -130,15 +130,16 @@ test_that(paste(
   "traditional projection"
 ), {
   skip_if_not(run_prj)
-  tstsetups <- grep("\\.brnll\\..*\\.latent\\.", names(prjs), value = TRUE)
-  for (tstsetup in tstsetups) {
+  tstsetups <- grep("\\.brnll\\..*\\.latent\\.", names(args_prj), value = TRUE)
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     tstsetup_trad <- sub("\\.latent\\.", ".trad_compare.", tstsetup)
-    if (!tstsetup_trad %in% names(prjs)) next
+    if (!tstsetup_trad %in% names(args_prj) ||
+        is_dropped_tst("prj", tstsetup_trad)) next
 
     args_prj_i <- args_prj[[tstsetup]]
     args_prj_i_trad <- args_prj[[tstsetup_trad]]
-    refmod_crr <- refmods[[args_prj_i$tstsetup_ref]]
-    refmod_crr_trad <- refmods[[args_prj_i_trad$tstsetup_ref]]
+    refmod_crr <- get_ref(args_prj_i$tstsetup_ref)
+    refmod_crr_trad <- get_ref(args_prj_i_trad$tstsetup_ref)
 
     expect_identical(refmod_crr$eta, refmod_crr_trad$eta, info = tstsetup)
   }
@@ -155,15 +156,16 @@ test_that(paste(
 ), {
   skip_if_not(run_prj)
   withr::local_preserve_seed()
-  tstsetups <- grep("\\.brnll\\..*\\.latent\\.", names(prjs), value = TRUE)
-  for (tstsetup in tstsetups) {
+  tstsetups <- grep("\\.brnll\\..*\\.latent\\.", names(args_prj), value = TRUE)
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     tstsetup_trad <- sub("\\.latent\\.", ".trad_compare.", tstsetup)
-    if (!tstsetup_trad %in% names(prjs)) next
+    if (!tstsetup_trad %in% names(args_prj) ||
+        is_dropped_tst("prj", tstsetup_trad)) next
 
     args_prj_i <- args_prj[[tstsetup]]
     args_prj_i_trad <- args_prj[[tstsetup_trad]]
-    refmod_crr <- refmods[[args_prj_i$tstsetup_ref]]
-    refmod_crr_trad <- refmods[[args_prj_i_trad$tstsetup_ref]]
+    refmod_crr <- get_ref(args_prj_i$tstsetup_ref)
+    refmod_crr_trad <- get_ref(args_prj_i_trad$tstsetup_ref)
     set.seed(args_prj_i$seed)
     pref_lat <- get_refdist(refmod_crr,
                             ndraws = args_prj_i$ndraws,
@@ -214,7 +216,7 @@ test_that(paste(
   "traditional projection (when setting `dis` appropriately)"
 ), {
   skip_if_not(run_prj)
-  tstsetups <- grep("\\.gauss\\.", names(prjs), value = TRUE)
+  tstsetups <- grep("\\.gauss\\.", names(args_prj), value = TRUE)
   if (any(grepl("\\.without_wobs\\.", tstsetups))) {
     message("The test \"for the gaussian() family, the latent projection is ",
             "the same as the traditional projection (when setting `dis` ",
@@ -229,7 +231,7 @@ test_that(paste(
     tstsetups <- grep("^brms\\.", tstsetups, value = TRUE, invert = TRUE)
   }
   fits_no_wobs <- NULL
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("prj", tstsetups)) {
     args_prj_i <- args_prj[[tstsetup]]
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
     if (!args_prj_i$tstsetup_fit %in% names(fits_no_wobs)) {
@@ -287,12 +289,12 @@ test_that(paste(
 test_that(paste0(
   "it is possible to handle censored observations in `latent_ll_oscale`"
 ), {
-  tstsetups <- names(refmods[vapply(refmods, function(refmod_i) {
-    refmod_i$family$for_latent
-  }, FUN.VALUE = logical(1))])
-  tstsetups <- head(tstsetups, 1)
+  tstsetups <- Filter(function(tstsetup) {
+    isTRUE(args_ref[[tstsetup]]$latent)
+  }, names(args_ref))
+  tstsetups <- kept_tst("ref", tstsetups, 1)
   for (tstsetup in tstsetups) {
-    refmod_i <- refmods[[tstsetup]]
+    refmod_i <- get_ref(tstsetup)
     refmod_i$family$latent_ll_oscale <- structure(
       function(ilpreds,
                dis = rep(NA, nrow(ilpreds)),
@@ -466,7 +468,9 @@ test_that(paste(
 
 # A log-normal latent reference model with fixed draws. The output of
 # `latent_ilink` is `meanlog`, and `latent_epred` (if used) gives the mean.
-cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL) {
+# With an environment `count_env`, `count_env$n` counts the calls of
+# `ref_predfun` for the training data.
+cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL, count_env = NULL) {
   withr::local_seed(5302)
   n <- 40
   S <- 30
@@ -477,6 +481,9 @@ cre_ref_lnorm <- function(use_epred = TRUE, epred = NULL) {
               data = dat)
   sigma <- rgamma(S, shape = 50, rate = 100)
   ref_predfun <- function(fit, newdata = NULL) {
+    if (is.null(newdata) && !is.null(count_env)) {
+      count_env$n <- count_env$n + 1L
+    }
     nd <- if (is.null(newdata)) fit$data else newdata
     model.matrix(~ x1 + x2, nd) %*% fit$beta
   }
@@ -519,6 +526,44 @@ muffle_pareto <- function(expr) {
     }
   })
 }
+
+test_that(paste(
+  "without offsets, init_refmodel() and the LOO CV of the latent projection",
+  "reuse the latent linear predictors instead of calling ref_predfun() again"
+), {
+  # Global option `projpred.mlvl_proj_ref_new` turns the reuse off. Without
+  # group-level terms, it does not change the predictions, so it gives the
+  # results without the reuse:
+  run_case <- function(ref_new, ref_new_cv = ref_new) {
+    withr::local_options(projpred.mlvl_proj_ref_new = ref_new)
+    cnt <- new.env()
+    cnt$n <- 0L
+    ref <- cre_ref_lnorm(count_env = cnt)$ref
+    n_init <- cnt$n
+    withr::local_options(projpred.mlvl_proj_ref_new = ref_new_cv)
+    cvvs <- muffle_pareto(cv_varsel(
+      ref, cv_method = "LOO", validate_search = FALSE, nclusters_pred = 5,
+      method = "forward", verbose = FALSE, seed = 42
+    ))
+    list(ref = ref, cvvs = cvvs, n_init = n_init, n_cv = cnt$n - n_init)
+  }
+  res_new <- run_case(FALSE)
+  res_old <- run_case(TRUE)
+  expect_identical(res_new$n_init, res_old$n_init - 1L)
+  expect_identical(res_new$n_cv, res_old$n_cv - 1L)
+  # A reference model built with the option is not reused also if the option
+  # is unset later (the draws of `mu_offs` can come from new group levels):
+  res_mixed <- run_case(TRUE, ref_new_cv = FALSE)
+  expect_identical(res_mixed$n_cv, res_old$n_cv)
+  expect_equal(res_mixed$cvvs$summaries, res_old$cvvs$summaries,
+               tolerance = 1e-14)
+  expect_equal(res_new$ref$eta, res_old$ref$eta, tolerance = 0)
+  expect_equal(res_new$ref$y, res_old$ref$y, tolerance = 0)
+  expect_equal(res_new$cvvs$summaries, res_old$cvvs$summaries,
+               tolerance = 1e-14)
+  expect_identical(ranking(res_new$cvvs)$fulldata,
+                   ranking(res_old$cvvs)$fulldata)
+})
 
 test_that(paste(
   "`latent_epred` gives the response-scale predictions of predict.refmodel(),",

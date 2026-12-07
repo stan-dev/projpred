@@ -57,8 +57,10 @@ gauss_crossprod_regul <- function(refmodel, divmin_args) {
 # terms of a submodel), missing values, or a zero-variance column. For mo()
 # terms with monotonic projections, element `mo_groups` holds the sign groups
 # (see mo_groups_x()) as columns of `x_c`, and `mo_scale` the column scales of
-# mo_binding(); gauss_mo_fix() applies the constraint.
-gauss_crossprod_design <- function(refmodel, term_strings, regul) {
+# mo_binding(); gauss_mo_fix() applies the constraint. `data` replaces the
+# training data of `refmodel` (see smooth_search_basis()).
+gauss_crossprod_design <- function(refmodel, term_strings, regul,
+                                   data = NULL) {
   terms_all <- setdiff(unique(split_plus(term_strings)), "1")
   if (length(terms_all) == 0) {
     return(NULL)
@@ -78,7 +80,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   # projections (for functions that the formula calls):
   tt <- terms(as.formula(paste("~", paste(terms_all, collapse = " + ")),
                          env = environment(refmodel$formula)))
-  data <- set_contrasts(refmodel$fetch_data(), refmodel$contrasts)
+  data <- set_contrasts(data %||% refmodel$fetch_data(), refmodel$contrasts)
   mf <- model.frame(tt, data = data, drop.unused.levels = TRUE)
   if (nrow(mf) != nrow(data)) {
     return(NULL)
@@ -137,6 +139,134 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
                x_c, x_cw, x_means, cols_by_term, g_mat, a_full, lambda_x, sd_x,
                wobs, sum_w, mo_groups, mo_scale, contrasts = ctrs))
 }
+
+# The search terms and the data for the cross-product search with smooth
+# terms. The search ranks a smooth term by the ridge least-squares fit on a
+# fixed basis, not by the fit of the submodel fitter. mgcv::smoothCon() builds
+# the basis of each smooth term from the training data of `refmodel`. The
+# basis is a matrix column of `data` and one term of `search_terms`. A smooth
+# term can enter only after the linear terms of its variables that are search
+# terms (as in select_possible_terms_size()). Its columns are then the part of
+# the basis that the intercept and these linear terms do not span. A smooth
+# term with a factor `by` variable has one smooth for each level; its search
+# term also has the factor, and its columns are also outside the span of the
+# dummy columns of the factor. `map` gives
+# the smooth term of each basis term. The bases of two smooth terms with a
+# common variable overlap; then only the ridge term makes the system regular.
+# Returns `NULL` if no search term is a smooth term, with option
+# `projpred.smooth_fixed_basis = FALSE`, or in a case that is not covered:
+# a search term with a smooth term and other terms, a search term without an
+# intercept, a search term with several terms that has a variable of a smooth
+# term, a basis that mgcv::smoothCon() cannot build or that has non-finite
+# values, a linear term that is not a numeric column of the data.
+smooth_search_basis <- function(refmodel, search_terms) {
+  # search_term_info() is cached and gives `NULL` only if a search term has a
+  # smooth, group-level or offset term or no intercept:
+  if (!getOption("projpred.smooth_fixed_basis", TRUE) ||
+      !is.null(search_term_info(search_terms))) {
+    return(NULL)
+  }
+  trms <- lapply(search_terms, function(x) {
+    extract_terms_response(make_formula(x))
+  })
+  is_sm <- vapply(trms, function(tt) length(tt$additive_terms) > 0,
+                  logical(1))
+  if (!any(is_sm)) {
+    return(NULL)
+  }
+  # A smooth term with a factor `by` variable comes with the factor (see
+  # split_additive_term()):
+  only_sm <- vapply(trms[is_sm], function(tt) {
+    by <- if (length(tt$additive_terms) == 1) {
+      unquote_names(smooth_by(tt$additive_terms))
+    }
+    length(tt$additive_terms) == 1 &&
+      identical(unquote_names(tt$individual_terms), by %||% character(0)) &&
+      length(tt$interaction_terms) == 0 && length(tt$group_terms) == 0 &&
+      length(tt$offset_terms) == 0 && isTRUE(tt$global_intercept)
+  }, logical(1))
+  if (!all(only_sm)) {
+    return(NULL)
+  }
+  sm_labs <- vapply(trms[is_sm], `[[`, character(1), "additive_terms")
+  sm_bys <- lapply(sm_labs, smooth_by)
+  sm_vars <- lapply(sm_labs, function(lab) {
+    unquote_names(smooth_lin_preds(lab))
+  })
+  # A search term with several terms can give a step without candidates.
+  # After such a step, the size of a candidate does not show that the linear
+  # terms of a smooth term are chosen:
+  multi_lin <- unlist(lapply(trms[!is_sm], function(tt) {
+    if (length(tt$individual_terms) + length(tt$interaction_terms) > 1) {
+      return(tt$individual_terms)
+    }
+  }))
+  if (any(unquote_names(multi_lin) %in%
+          c(unlist(sm_vars), unquote_names(unlist(sm_bys))))) {
+    return(NULL)
+  }
+  lin <- unique(unlist(lapply(trms[!is_sm], `[[`, "individual_terms")))
+  data <- refmodel$fetch_data()
+  nms <- paste0(smooth_basis_prefix, seq_along(sm_labs))
+  if (any(nms %in% names(data))) {
+    return(NULL)
+  }
+  map <- character()
+  for (k in seq_along(nms)) {
+    spec <- eval(str2lang(sm_labs[k]), list(s = mgcv::s, t2 = mgcv::t2),
+                 baseenv())
+    # The basis of the fits on the fixed basis (see smooth_design()):
+    sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE,
+                                   modCon = 3),
+                   error = function(e) NULL)
+    # With a factor `by` variable, one smooth for each level (the columns of
+    # all levels form the basis):
+    by_k <- sm_bys[[k]]
+    n_sm <- if (is.null(by_k)) 1L else nlevels(data[[unquote_names(by_k)]])
+    if (length(sm) != n_sm || n_sm == 0) {
+      return(NULL)
+    }
+    b <- do.call(cbind, lapply(sm, `[[`, "X"))
+    if (!is.matrix(b) || nrow(b) != nrow(data) || !all(is.finite(b))) {
+      return(NULL)
+    }
+    lin_k <- lin[unquote_names(lin) %in% sm_vars[[k]]]
+    x_by <- NULL
+    if (!is.null(by_k)) {
+      # The dummy columns of the factor (the smooths of the levels do not span
+      # the level means):
+      x_by <- stats::model.matrix(~ f, data.frame(
+        f = data[[unquote_names(by_k)]]
+      ))[, -1, drop = FALSE]
+    }
+    if (length(lin_k) > 0 || !is.null(x_by)) {
+      x_lin <- data[intersect(unquote_names(lin_k), names(data))]
+      if (ncol(x_lin) != length(lin_k) ||
+          !all(vapply(x_lin, is.numeric, logical(1)))) {
+        return(NULL)
+      }
+      # The part of the basis outside the span of the intercept, the linear
+      # terms and the factor, with orthogonal columns (a direction that the
+      # basis shares with these terms has a singular value near 0). The
+      # observation weights are not used: they do not change the span.
+      sv <- svd(qr.resid(qr(cbind(1, as.matrix(x_lin), x_by)), b), nv = 0)
+      keep <- sv$d > 1e-7 * sv$d[1]
+      if (!any(keep)) {
+        return(NULL)
+      }
+      b <- sv$u[, keep, drop = FALSE] * sqrt(nrow(b))
+    }
+    dimnames(b) <- NULL
+    data[[nms[k]]] <- b
+    search_terms[which(is_sm)[k]] <- paste(c(lin_k, by_k, nms[k]),
+                                           collapse = " + ")
+    map[nms[k]] <- to_character_rhs(flatten_formula(make_formula(sm_labs[k])))
+  }
+  return(nlist(search_terms, data, map))
+}
+
+# The prefix of the data columns of smooth_search_basis():
+smooth_basis_prefix <- "projpred_smooth_basis_"
 
 # The sign groups of `des$mo_groups` (output of gauss_crossprod_design()) whose
 # columns are all among `cols`, as positions in `cols` (with attribute "keys").
