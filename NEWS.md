@@ -38,8 +38,11 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
 
 * A submodel-fit warning with `:` in its call (for example `pkg::fun()`) and its message on a second line no longer leaves its header line in the collected warnings. If a filter removed the message line, the convergence check counted the header line as a warning. (GitHub: #714)
+* Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
+
+* Grouping variables of group-level terms can now share level names (for example the codes 1, 2, ... in two grouping variables). Before, the predictions of multilevel submodels stopped with an error. (GitHub: #711) (GitHub: #???)
 
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 
