@@ -144,8 +144,9 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
 # the basis that the intercept and these linear terms do not span. A smooth
 # term with a factor `by` variable has one smooth for each level; its search
 # term also has the factor, and its columns are also outside the span of the
-# dummy columns of the factor. `map` gives
-# the smooth term of each basis term. The bases of two smooth terms with a
+# dummy columns of the factor. The same holds for the factor of a factor smooth
+# if this factor is a linear search term. `map` gives the smooth term of each
+# basis term. The bases of two smooth terms with a
 # common variable overlap; then only the ridge term makes the system regular.
 # Returns `NULL` if no search term is a smooth term, with option
 # `projpred.smooth_fixed_basis = FALSE`, or in a case that is not covered:
@@ -187,6 +188,16 @@ smooth_search_basis <- function(refmodel, search_terms) {
   sm_vars <- lapply(sm_labs, function(lab) {
     unquote_names(smooth_lin_preds(lab))
   })
+  lin <- unique(unlist(lapply(trms[!is_sm], `[[`, "individual_terms")))
+  # The factor of a factor smooth that is a linear search term (as in
+  # select_possible_terms_size(), the factor smooth enters after it):
+  sm_facs <- lapply(sm_labs, function(lab) {
+    fac <- smooth_fs_factor(lab)
+    if (!is.null(fac) && unquote_names(fac) %in% unquote_names(lin)) {
+      return(fac)
+    }
+    return(NULL)
+  })
   # A search term with several terms can give a step without candidates.
   # After such a step, the size of a candidate does not show that the linear
   # terms of a smooth term are chosen:
@@ -196,10 +207,9 @@ smooth_search_basis <- function(refmodel, search_terms) {
     }
   }))
   if (any(unquote_names(multi_lin) %in%
-          c(unlist(sm_vars), unquote_names(unlist(sm_bys))))) {
+          c(unlist(sm_vars), unquote_names(unlist(c(sm_bys, sm_facs)))))) {
     return(NULL)
   }
-  lin <- unique(unlist(lapply(trms[!is_sm], `[[`, "individual_terms")))
   data <- refmodel$fetch_data()
   nms <- paste0(smooth_basis_prefix, seq_along(sm_labs))
   if (any(nms %in% names(data))) {
@@ -225,12 +235,16 @@ smooth_search_basis <- function(refmodel, search_terms) {
       return(NULL)
     }
     lin_k <- lin[unquote_names(lin) %in% sm_vars[[k]]]
+    # The factor of the term: a `by` factor, or the factor of a factor smooth
+    # that is a linear search term:
+    fac_k <- by_k %||% sm_facs[[k]]
     x_by <- NULL
-    if (!is.null(by_k)) {
-      # The dummy columns of the factor (the smooths of the levels do not span
-      # the level means):
+    if (!is.null(fac_k)) {
+      # The dummy columns of the factor (the smooths of the levels of a `by`
+      # factor do not span the level means; the basis of a factor smooth
+      # contains them, and the dummy columns remove them):
       x_by <- stats::model.matrix(~ f, data.frame(
-        f = data[[unquote_names(by_k)]]
+        f = data[[unquote_names(fac_k)]]
       ))[, -1, drop = FALSE]
     }
     if (length(lin_k) > 0 || !is.null(x_by)) {
@@ -252,7 +266,7 @@ smooth_search_basis <- function(refmodel, search_terms) {
     }
     dimnames(b) <- NULL
     data[[nms[k]]] <- b
-    search_terms[which(is_sm)[k]] <- paste(c(lin_k, by_k, nms[k]),
+    search_terms[which(is_sm)[k]] <- paste(c(lin_k, fac_k, nms[k]),
                                            collapse = " + ")
     map[nms[k]] <- to_character_rhs(flatten_formula(make_formula(sm_labs[k])))
   }

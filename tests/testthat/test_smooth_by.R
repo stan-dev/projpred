@@ -775,6 +775,58 @@ test_that(paste(
   expect_setequal(select_possible_terms_size("1", st, size = 2), c("x", "z"))
   expect_setequal(select_possible_terms_size(c("1", "x"), st, size = 3),
                   c("s(x)", fs_sb, "z"))
+  # If the factor is a linear search term, the factor smooth also enters after
+  # the factor (which the factor smooth contains):
+  st_id <- split_formula(as.formula(paste("y ~ id + x +", fs_sb)))
+  expect_setequal(st_id, c("1", "id", fs_sb, "x"))
+  expect_identical(select_possible_terms_size(c("1", "x"), st_id, size = 3),
+                   "id")
+  expect_identical(select_possible_terms_size(c("1", "id"), st_id, size = 3),
+                   "x")
+  expect_identical(
+    select_possible_terms_size(c("1", "x", "id"), st_id, size = 4), fs_sb
+  )
+  # A factor with a non-syntactic name:
+  fs_bt <- "s(x, `my id`, bs = \"fs\")"
+  st_bt <- c("1", "`my id`", "x", fs_bt)
+  expect_identical(select_possible_terms_size(c("1", "x"), st_bt, size = 3),
+                   "`my id`")
+  expect_identical(
+    select_possible_terms_size(c("1", "x", "`my id`"), st_bt, size = 4),
+    fs_bt
+  )
+})
+
+test_that(paste(
+  "the forward search for a non-Gaussian family takes the factor of a factor",
+  "smooth before the factor smooth and reaches all terms"
+), {
+  dat_p <- dat_sb
+  eta_p <- eta_draws_sb / 2
+  dat_p$y <- as.integer(round(exp(rowMeans(eta_p))))
+  refm <- withCallingHandlers(init_refmodel(
+    structure(list(), class = "custom_fit_sb"), data = dat_p,
+    formula = as.formula(paste("y ~ id + x +", fs_sb)), family = poisson(),
+    ref_predfun = function(fit, newdata = NULL) {
+      if (!is.null(newdata)) stop("Unexpected `newdata`.")
+      eta_p
+    },
+    extract_model_data = function(object, newdata, wrhs = NULL, orhs = NULL,
+                                  extract_y = TRUE) {
+      list(y = newdata$y, weights = rep(1, nrow(newdata)),
+           offset = rep(0, nrow(newdata)))
+    }
+  ), warning = function(w) {
+    if (grepl("cvrefbuilder", conditionMessage(w))) {
+      invokeRestart("muffleWarning")
+    }
+  })
+  vs <- suppressWarnings(varsel(refm, nclusters = 1, nclusters_pred = 2,
+                                seed = 1, verbose = FALSE))
+  rk <- ranking(vs)$fulldata
+  expect_identical(vs$nterms_all, 3L)
+  expect_true(ranking_is_full(rk, vs$nterms_all))
+  expect_lt(match("id", rk), match(fs_sb, rk))
 })
 
 test_that(paste(
