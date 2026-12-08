@@ -95,6 +95,13 @@
   now show the failing positions. (GitHub:
   [\#565](https://github.com/stan-dev/projpred/issues/565),
   [\#682](https://github.com/stan-dev/projpred/issues/682))
+- For a family without the traditional projection, for example
+  [`brms::weibull()`](https://paulbuerkner.com/brms/reference/brmsfamily.html),
+  the error names the projections that support the family, for example
+  the latent projection (`latent = TRUE`). The long messages of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
+  are wrapped to the console width. (GitHub:
+  [\#707](https://github.com/stan-dev/projpred/issues/707))
 - [`Student_t()`](https://mc-stan.org/projpred/dev/reference/extra-families.md)
   is deprecated. Its projection has stopped with an error since projpred
   2.1.0. For a Student-t reference model, use the latent projection; the
