@@ -225,12 +225,14 @@
 #'   candidate models, specify `search_terms = c("x1", "x1 + x2", "x1 + x3",
 #'   "x1 + x2 + x3")` (or, in a simpler way that leads to the same results,
 #'   `search_terms = c("x1", "x1 + x2", "x1 + x3")`, for which helper function
-#'   [force_search_terms()] exists). This search would start with `y ~ 1` as the
-#'   only candidate at model size 0. At model size 1, `y ~ x1` would be the only
-#'   candidate. At model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would be the
-#'   two candidates. At the last model size of 3, `y ~ x1 + x2 + x3` would be
-#'   the only candidate. As another example, to exclude `x1` from the search,
-#'   specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
+#'   [force_search_terms()] exists; `search_terms = force_search_terms("x1")`
+#'   takes the other terms from the reference model). This search would start
+#'   with `y ~ 1` as the only candidate at model size 0. At model size 1,
+#'   `y ~ x1` would be the only candidate. At model size 2, `y ~ x1 + x2` and
+#'   `y ~ x1 + x3` would be the two candidates. At the last model size of 3,
+#'   `y ~ x1 + x2 + x3` would be the only candidate. As another example, to
+#'   exclude `x1` from the search, specify
+#'   `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
 #'   that leads to the same results, `search_terms = c("x2", "x3")`).
 #'
 #'   The elements of `search_terms` are not exclusive alternatives. A
@@ -568,6 +570,7 @@ varsel.refmodel <- function(
               nobs_test,
               summaries = nlist(sub, ref),
               summaries_fast = NULL,
+              summaries_fulldata_path = NULL,
               nterms_all,
               nterms_max,
               full_ref,
@@ -694,6 +697,12 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   if (search_terms_was_null) {
     search_terms <- split_formula(refmodel$formula,
                                   data = refmodel$fetch_data())
+  } else if (inherits(search_terms, "forced_search_terms")) {
+    # force_search_terms() without `optional_terms`
+    search_terms <- expand_forced_search_terms(
+      search_terms,
+      split_formula(refmodel$formula, data = refmodel$fetch_data())
+    )
   }
   search_terms <- union("1", search_terms)
   has_group_features <- formula_contains_group_terms(refmodel$formula)
