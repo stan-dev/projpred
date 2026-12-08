@@ -75,31 +75,41 @@ divmin <- function(
     )
     projpred_random <- formula_random$random
   }
-  if (!is.null(projpred_mo_signs) &&
+  # (Additive submodels get the monotonic projection on the fixed basis, see
+  # below.)
+  if (!is.null(projpred_mo_signs) && !has_add &&
       !identical(sdivmin, fit_glm_ridge_callback) &&
       !(identical(sdivmin, fit_glmer_callback) &&
         mo_lmm_supported(list(...)$family))) {
     stop_mo_unsupported(paste0(
-      "additive submodels, other submodel fitters than the default one, ",
-      "and ", mo_lmm_unsupported_why()
+      "other submodel fitters than the default one, and ",
+      mo_lmm_unsupported_why()
     ))
   }
   formulas <- validate_response_formula(formula)
-  # Gaussian additive submodels without group-level terms: all draws on a
-  # fixed basis (see divmin_smooth()):
-  if (has_add && !has_grp && is.null(projpred_mo_signs)) {
-    outdmin <- divmin_smooth(formulas, dot_args = list(...),
-                             do_check_conv = do_check_conv,
-                             wdraws = projpred_wdraws)
-    if (!is.null(outdmin)) {
-      return(outdmin)
-    }
-  }
   if (!is.null(projpred_mo_signs) &&
       NROW(projpred_mo_signs) != length(formulas)) {
     stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
          "from the number of projected draws. Please notify the package ",
          "maintainer.")
+  }
+  # Gaussian additive submodels without group-level terms: all draws on a
+  # fixed basis (see divmin_smooth()), also for the monotonic projection of
+  # mo() terms:
+  if (has_add && !has_grp) {
+    outdmin <- divmin_smooth(formulas, dot_args = list(...),
+                             do_check_conv = do_check_conv,
+                             wdraws = projpred_wdraws,
+                             mo_signs = projpred_mo_signs)
+    if (!is.null(outdmin)) {
+      return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No constrained fit on the fixed basis: the unconstrained projection
+      # (see mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      projpred_mo_force <- NULL
+    }
   }
   # `projpred_mo_force` (logical, one element per draw): fit these draws with
   # the sign constraint also if their unconstrained fit is monotonic (see
@@ -171,7 +181,9 @@ divmin <- function(
   # all draws (and divmin_multi() can fit them, also for a single draw). For
   # the monotonic projection of mo() terms, divmin_multi() gives the
   # unconstrained fits, and the draws whose fit is not monotonic are fitted
-  # again below. The messages of each draw come from the fit that is kept.
+  # again below (for the Gaussian family with the identity link, solved
+  # exactly by glm_ridge_gauss_mo()). The messages of each draw come from the
+  # fit that is kept.
   # The draws to fit below (all, except after divmin_multi()):
   draws_todo <- seq_along(formulas)
   outdmin_pre <- NULL
@@ -205,6 +217,24 @@ divmin <- function(
           mo_binding(sub$beta, shared_x$x, shared_x$mo_groups,
                      scale = scale_x)
         }, logical(1)))
+        # Gaussian submodels with the identity link: the binding draws exactly,
+        # with one setup for all draws (see glm_ridge_gauss_mo(); these fits
+        # have no messages). (`projpred_mo_force` comes only with `nb_phi`,
+        # and then divmin_multi() does not run; the check is a safeguard.)
+        outdmin_mo <- NULL
+        if (length(draws_todo) > 0 && !any(mo_force)) {
+          outdmin_mo <- glm_ridge_gauss_mo(
+            outdmin, draws = draws_todo, formulas = formulas,
+            shared_x = shared_x, dot_args = list(...),
+            mo_signs = projpred_mo_signs
+          )
+        }
+        if (!is.null(outdmin_mo)) {
+          mssgs_warns_capts_pre[draws_todo] <-
+            rep(list(character()), length(draws_todo))
+          outdmin <- outdmin_mo
+          draws_todo <- integer(0)
+        }
         if (length(draws_todo) == 0) {
           # As in divmin_multi():
           warn_prj_drawwise(mssgs_warns_capts_pre,
@@ -269,25 +299,35 @@ divmin <- function(
     prll_prj_trigger <- getOption("projpred.parallel_proj_trigger", Inf)
   }
   # Gaussian submodels with random intercepts only: all draws on a fixed basis
-  # (see divmin_mlvl_fixed()):
-  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
+  # (see divmin_mlvl_fixed(); also for the monotonic projection of mo()
+  # terms):
+  if (has_grp && !has_add) {
     outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
                                  do_check_conv = do_check_conv,
-                                 wdraws = projpred_wdraws)
+                                 wdraws = projpred_wdraws,
+                                 mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
     }
   }
   # Gaussian additive submodels with random intercepts: all draws on a fixed
-  # basis (see divmin_gamm_fixed()):
-  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+  # basis (see divmin_gamm_fixed(); also for the monotonic projection of mo()
+  # terms):
+  if (has_grp && has_add) {
     outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
                                  do_check_conv = do_check_conv,
-                                 wdraws = projpred_wdraws)
+                                 wdraws = projpred_wdraws,
+                                 mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No constrained fit on the fixed basis: the unconstrained projection (see
+      # mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      mo_args <- vector("list", length(formulas))
     }
   }
   # Other Gaussian multilevel submodels (for example with group-level slopes),
@@ -1005,6 +1045,8 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # neighboring level, as recode_lost_levels() does. For a lost middle level,
 # two indicator columns are equal, and the prediction is near the midpoint of
 # the predictions for the two neighboring levels.
+# The fits on the fixed basis of divmin_smooth() also keep the rows with
+# weight 0, but recode their lost levels with these functions (see there).
 lost_levels <- function(data, keep, formula) {
   fml_fixed <- reformulas::nobars(formula)
   bars <- reformulas::findbars(formula)
@@ -1056,7 +1098,10 @@ lost_levels <- function(data, keep, formula) {
     if (x_nm %in% mo_vars) {
       if (is.numeric(x) && x_nm %in% vars_no_mo) {
         # Do not recode, because a recoded value would change the terms
-        # outside mo(). Then mo() throws an error at the prediction:
+        # outside mo(). Then mo() throws an error at the prediction of the
+        # fitters that remove the rows with weight 0. On the fixed basis of
+        # divmin_smooth(), the column of the lost level gets the coefficient
+        # 0:
         return(NULL)
       }
       return(lost_levels_mo(x, keep))
@@ -1510,6 +1555,85 @@ glm_ridge_gauss_multi <- function(formulas, shared_x, dot_args, y = NULL) {
   }))
 }
 
+# The monotonic projection of mo() terms for Gaussian submodels with the
+# identity link (also in the latent projection), after the unconstrained fits
+# `outdmin` of glm_ridge_gauss_multi(). The draws `draws` (indices of
+# `outdmin`) are solved again with the signs of the sign groups fixed (see
+# mo_cons_signs(); `mo_signs` is the S x G matrix of divmin()). This is the
+# problem that fit_glm_ridge_callback() solves with glm_ridge() and the sign
+# constraint, here solved exactly by mo_bls_draw() on the standardized weighted
+# cross-products of glm_ridge_gauss_multi(), with one setup for all draws.
+# Returns `NULL` (then divmin() uses fit_glm_ridge_callback()) for the cases
+# that glm_ridge_gauss_multi() does not cover, or if bls_c() does not
+# converge.
+glm_ridge_gauss_mo <- function(outdmin, draws, formulas, shared_x, dot_args,
+                               mo_signs) {
+  family <- dot_args$family
+  if (is.null(family) || family$family != "gaussian" ||
+      family$link != "identity") {
+    return(NULL)
+  }
+  # As in glm_ridge_gauss_multi():
+  args_glm_ridge <- intersect(names(dot_args), methods::formalArgs(glm_ridge))
+  if (!all(args_glm_ridge %in% c("family", "weights", "thresh"))) {
+    return(NULL)
+  }
+  groups <- shared_x$mo_groups
+  x <- shared_x$x
+  if (length(groups) == 0 || ncol(x) == 0) {
+    return(NULL)
+  }
+  weights <- dot_args$weights %||% rep(1.0, nrow(x))
+  regul <- dot_args$regul %||% 1e-4
+  if (length(weights) != nrow(x) || anyNA(weights)) {
+    return(NULL)
+  }
+  resp_nms <- vapply(formulas[draws], function(fml) as.character(fml[[2]]),
+                     character(1))
+  y <- as.matrix(dot_args$data[resp_nms])
+  transf <- standardization(x, center = TRUE, scale = TRUE, weights = weights)
+  if (any(transf$scale == 0)) {
+    return(NULL)
+  }
+  x_std <- cbind(1, t((t(x) - transf$shift) / transf$scale))
+  sqrt_w <- sqrt(weights)
+  x_w <- x_std * sqrt_w
+  q_mat <- crossprod(x_w) + diag(c(0, rep(regul, ncol(x))),
+                                 nrow = ncol(x_std))
+  c_mat <- crossprod(x_w, y * sqrt_w)
+  # (A singular system goes to fit_glm_ridge_callback(), as in
+  # glm_ridge_gauss_multi(). If solve() failed there but chol() succeeds here,
+  # the unconstrained fits come from glm_ridge_native_multi(); the problem
+  # solved here is the same.)
+  if (is.null(tryCatch(chol(q_mat), error = function(e) NULL)) ||
+      !all(is.finite(c_mat))) {
+    return(NULL)
+  }
+  for (i in seq_along(draws)) {
+    s <- draws[i]
+    sub <- outdmin[[s]]
+    beta <- as.vector(sub$beta)
+    # The start is the unconstrained solution on the standardized scale. The
+    # constrained columns come after the intercept column (`offset = 1`):
+    b <- mo_bls_draw(q_mat, c_mat[, i],
+                     c(sub$alpha + sum(transf$shift * beta),
+                       beta * transf$scale),
+                     beta = beta, groups = groups,
+                     signs_full = mo_signs_row(mo_signs, s), offset = 1L)
+    if (is.null(b)) {
+      return(NULL)
+    }
+    beta_s <- b[-1] / transf$scale
+    sub$beta[] <- beta_s
+    sub$alpha <- b[1] - sum(transf$shift * beta_s)
+    # The fit has the sign constraint of mo() terms (as in
+    # fit_glm_ridge_callback()):
+    sub$mo_constrained <- TRUE
+    outdmin[[s]] <- sub
+  }
+  return(outdmin)
+}
+
 # Fits all draw-wise submodels of fit_glm_ridge_callback() in one C++ call, for
 # the families and links with native pseudo-observations (see
 # native_pseudo_codes()). The draws share the model matrix, the observation
@@ -1662,7 +1786,7 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
                      family = family_gamm)
   # Call the submodel fitter:
   fit <- tryCatch({
-    gamm_check_conv(do.call(gamm4::gamm4, c(
+    gamm_check_conv(do.call(gamm4_fun(projpred_formula_no_random), c(
       list(formula = projpred_formula_no_random, random = projpred_random,
            data = data, family = family_gamm, control = control_gamm),
       dot_args
@@ -1728,6 +1852,21 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
   fit <- gamm4_small_envs(fit)
   class(fit) <- c("gamm4")
   return(fit)
+}
+
+# gamm4::gamm4() for the population-level formula `formula`. gamm4() (0.3-0)
+# builds the formula of its model frame (with the grouping variables) from
+# text with as.formula() in its own frame, so this formula finds `mo` on the
+# search path, where it can be brms::mo() (which returns a list). For a formula
+# with mo() calls, the function is a copy of gamm4() whose enclosing
+# environment binds projpred's mo().
+gamm4_fun <- function(formula) {
+  fun <- gamm4::gamm4
+  if (!has_mo_call(formula[[length(formula)]])) {
+    return(fun)
+  }
+  environment(fun) <- list2env(list(mo = mo), parent = environment(fun))
+  return(fun)
 }
 
 # `fit` (a gamm4::gamm4() fit) with the environment of `fit$gam$formula` (the

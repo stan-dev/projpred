@@ -91,17 +91,20 @@
 #'     `regul`, the fit is that of [lme4::lmer()]. The group-level standard
 #'     deviation of a draw (for new group levels and for
 #'     [as.matrix.projection()]) is the root mean square of its group-level
-#'     effects plus their mean conditional variance. \pkg{projpred} uses
-#'     the fits described next (at one relative covariance factor, or
-#'     draw-wise fits of [lme4::lmer()]) instead if the submodel has `mo()`
-#'     terms, offsets or no
-#'     intercept, a grouping that is not a variable name (for example
-#'     `(1 | a:b)`), missing values, a rank-deficient model matrix, more than
-#'     500 group levels in total, a grouping variable with a level for each
-#'     observation or no degrees of freedom for the residual variance, if
-#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
-#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE` (or global
-#'     option `projpred.PQL` is `TRUE` or global option
+#'     effects plus their mean conditional variance. In the monotonic
+#'     projection of `mo()` terms (see section "Monotonic terms" in
+#'     [init_refmodel()]), a draw whose solution is not monotonic is solved
+#'     again with the sign constraint, at the same penalties. If this solution
+#'     fails, each draw gets the constrained fit of [lme4::lmer()].
+#'     \pkg{projpred} uses the fits described next (at one relative covariance
+#'     factor, or draw-wise fits of [lme4::lmer()]) instead if the submodel has
+#'     offsets or no intercept, a grouping that is not a variable name (for
+#'     example `(1 | a:b)`), missing values, a rank-deficient model matrix,
+#'     more than 500 group levels in total, a grouping variable with a level
+#'     for each observation or no degrees of freedom for the residual
+#'     variance, if `...` contains arguments of [lme4::lmer()], if `regul` is
+#'     below `1e-6`, or if global option `projpred.mlvl_fixed_basis` is
+#'     `FALSE` (or global option `projpred.PQL` is `TRUE` or global option
 #'     `projpred.gaussian_not_as_generalized` is `FALSE`).
 #'     For the other submodels of the [gaussian()] family with the identity
 #'     link (also in the latent projection), for example with group-level
@@ -187,7 +190,7 @@
 #'     [mclogit::mblogit()]).
 #' * Submodel without multilevel but additive terms, with the [gaussian()]
 #' family and the identity link (also in the latent projection), without
-#' `mo()` terms, offsets or arguments for [mgcv::gam()] in `...`:
+#' offsets or arguments for [mgcv::gam()] in `...`:
 #' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
 #' global option `projpred.smooth_fixed_basis` in section "Global options"),
 #' for all projected draws at once (class `subfit_smooth`; argument `regul`
@@ -225,7 +228,7 @@
 #' this factor (the returned objects inherit from class `gamm4`; the
 #' covariance matrices of the group-level effects are those above).
 #' \pkg{projpred} fits each draw with [gamm4::gamm4()] instead if the
-#' submodel has `mo()` terms, offsets, missing values, a rank-deficient
+#' submodel has offsets, missing values, a rank-deficient
 #' unpenalized part (the parametric terms and the null spaces of the smooth
 #' terms) or more than 3000 group-level coefficients (including the random
 #' columns of the smooth terms), if `...` contains arguments of
@@ -341,9 +344,12 @@
 #'
 #' # Monotonic terms
 #'
-#' Global option `projpred.mo_monotone` (default `TRUE`) controls whether the
-#' projected effects of monotonic terms `mo()` are monotonic. See section
-#' "Monotonic terms" in [init_refmodel()] and [mo_effects()].
+#' Global option `projpred.mo_monotone` (`NA`, `TRUE`, or `FALSE`; default
+#' `NA`) controls whether the projected effects of monotonic terms `mo()` are
+#' monotonic. With the default, they are monotonic; an additive submodel
+#' without a constrained fit on a fixed basis gets an unconstrained projection
+#' and a message. See section "Monotonic terms" in [init_refmodel()] and
+#' [mo_effects()].
 #'
 #' # Multilevel models: "Integrating out" group-level effects
 #'

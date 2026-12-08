@@ -85,17 +85,20 @@ summed over the draws. With one draw and without the ridge of argument
 \code{regul}, the fit is that of \code{\link[lme4:lmer]{lme4::lmer()}}. The group-level standard
 deviation of a draw (for new group levels and for
 \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
-effects plus their mean conditional variance. \pkg{projpred} uses
-the fits described next (at one relative covariance factor, or
-draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has \code{mo()}
-terms, offsets or no
-intercept, a grouping that is not a variable name (for example
-\code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
-500 group levels in total, a grouping variable with a level for each
-observation or no degrees of freedom for the residual variance, if
-\code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
-or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global
-option \code{projpred.PQL} is \code{TRUE} or global option
+effects plus their mean conditional variance. In the monotonic
+projection of \code{mo()} terms (see section "Monotonic terms" in
+\code{\link[=init_refmodel]{init_refmodel()}}), a draw whose solution is not monotonic is solved
+again with the sign constraint, at the same penalties. If this solution
+fails, each draw gets the constrained fit of \code{\link[lme4:lmer]{lme4::lmer()}}.
+\pkg{projpred} uses the fits described next (at one relative covariance
+factor, or draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has
+offsets or no intercept, a grouping that is not a variable name (for
+example \code{(1 | a:b)}), missing values, a rank-deficient model matrix,
+more than 500 group levels in total, a grouping variable with a level
+for each observation or no degrees of freedom for the residual
+variance, if \code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is
+below \code{1e-6}, or if global option \code{projpred.mlvl_fixed_basis} is
+\code{FALSE} (or global option \code{projpred.PQL} is \code{TRUE} or global option
 \code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
 For the other submodels of the \code{\link[=gaussian]{gaussian()}} family with the identity
 link (also in the latent projection), for example with group-level
@@ -182,7 +185,7 @@ uses the other of these two links. For the \code{\link[brms:categorical]{brms::c
 }
 \item Submodel without multilevel but additive terms, with the \code{\link[=gaussian]{gaussian()}}
 family and the identity link (also in the latent projection), without
-\code{mo()} terms, offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
+offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
 \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
 global option \code{projpred.smooth_fixed_basis} in section "Global options"),
 for all projected draws at once (class \code{subfit_smooth}; argument \code{regul}
@@ -220,7 +223,7 @@ additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gam
 this factor (the returned objects inherit from class \code{gamm4}; the
 covariance matrices of the group-level effects are those above).
 \pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
-submodel has \code{mo()} terms, offsets, missing values, a rank-deficient
+submodel has offsets, missing values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
 terms) or more than 3000 group-level coefficients (including the random
 columns of the smooth terms), if \code{...} contains arguments of
@@ -337,9 +340,12 @@ are shown in the main R session.
 }
 
 \section{Monotonic terms}{
-Global option \code{projpred.mo_monotone} (default \code{TRUE}) controls whether the
-projected effects of monotonic terms \code{mo()} are monotonic. See section
-"Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=mo_effects]{mo_effects()}}.
+Global option \code{projpred.mo_monotone} (\code{NA}, \code{TRUE}, or \code{FALSE}; default
+\code{NA}) controls whether the projected effects of monotonic terms \code{mo()} are
+monotonic. With the default, they are monotonic; an additive submodel
+without a constrained fit on a fixed basis gets an unconstrained projection
+and a message. See section "Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and
+\code{\link[=mo_effects]{mo_effects()}}.
 }
 
 \section{Multilevel models: "Integrating out" group-level effects}{

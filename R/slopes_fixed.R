@@ -59,14 +59,9 @@ slopes_fixed_ok <- function(formula, dot_args, has_add) {
       length(reformulas::findbars(formula)) == 0) {
     return(FALSE)
   }
-  # mo() terms in additive multilevel submodels are not supported (see
-  # check_mo_terms()):
-  if (has_add) {
-    trm_labs <- labels(terms(reformulas::nobars(formula)))
-    if (length(trm_labs) && has_mo_term(trm_labs)) {
-      return(FALSE)
-    }
-  }
+  # (mo() terms in the population-level part are covered, also with smooth
+  # terms: the gamm4::gamm4() fits at the shared factor predict them as the
+  # draw-wise fits do.)
   return(TRUE)
 }
 

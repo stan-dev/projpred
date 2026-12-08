@@ -33,7 +33,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
   y_fit <- if (is.null(y_unqs_aug)) mu_fit else p_ref$mu
   # divmin_multi() has no sign constraints, so the monotonic projection of mo()
   # terms uses divmin():
-  mo_cons <- mo_monotone() && has_mo_term(terms_)
+  mo_cons <- has_mo_term(terms_) && mo_monotone(refmodel)
   use_fast <- !mo_cons && is.null(y_unqs_aug) && !nb_alt &&
     uses_divmin(refmodel) &&
     proj_fast_ok(dot_args_divmin) &&
@@ -141,20 +141,30 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
       }
       trms_sub <- extract_terms_response(fml_divmin)
       has_grp <- length(trms_sub$group_terms) > 0
-      if (length(trms_sub$additive_terms) > 0 ||
-          (has_grp && !mo_lmm_supported(refmodel$family)) ||
-          (!has_grp && !identical(getOption("projpred.glm_fitter",
-                                            "fit_glm_ridge_callback"),
-                                  "fit_glm_ridge_callback"))) {
+      # (Additive submodels: divmin() uses the fits on the fixed basis or the
+      # unconstrained projection, see mo_smooth_fallback().)
+      if (length(trms_sub$additive_terms) == 0 &&
+          ((has_grp && !mo_lmm_supported(refmodel$family)) ||
+           (!has_grp && !identical(getOption("projpred.glm_fitter",
+                                             "fit_glm_ridge_callback"),
+                                   "fit_glm_ridge_callback")))) {
         stop_mo_unsupported(paste0(
-          "additive submodels, other submodel fitters than the default one, ",
-          "and ", mo_lmm_unsupported_why()
+          "other submodel fitters than the default one, and ",
+          mo_lmm_unsupported_why()
         ))
       }
-      # The signs of the mo() terms in the projection onto the full model, for
-      # the monotonicity constraint:
-      args_divmin$projpred_mo_signs <- mo_full_signs(p_ref, refmodel,
-                                                     args_divmin)
+      if (length(trms_sub$additive_terms) > 0 &&
+          !mo_additive_fixed_ok(fml_divmin, args_divmin, has_grp)) {
+        # No constrained fit on a fixed basis for this additive submodel (for
+        # example for another family): the unconstrained projection, without
+        # the projection onto the full model (see mo_smooth_fallback()):
+        mo_smooth_fallback(fml_divmin)
+      } else {
+        # The signs of the mo() terms in the projection onto the full model,
+        # for the monotonicity constraint:
+        args_divmin$projpred_mo_signs <- mo_full_signs(p_ref, refmodel,
+                                                       args_divmin)
+      }
     }
     if (nb_alt) {
       outdmin <- nb_alternate(args_divmin, p_ref = p_ref, refmodel = refmodel)
