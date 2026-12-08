@@ -262,12 +262,14 @@ candidate.
 As a \code{search_terms} example, consider a reference model with formula \code{y ~ x1 + x2 + x3}. Then, to ensure that \code{x1} is always included in the
 candidate models, specify \code{search_terms = c("x1", "x1 + x2", "x1 + x3", "x1 + x2 + x3")} (or, in a simpler way that leads to the same results,
 \code{search_terms = c("x1", "x1 + x2", "x1 + x3")}, for which helper function
-\code{\link[=force_search_terms]{force_search_terms()}} exists). This search would start with \code{y ~ 1} as the
-only candidate at model size 0. At model size 1, \code{y ~ x1} would be the only
-candidate. At model size 2, \code{y ~ x1 + x2} and \code{y ~ x1 + x3} would be the
-two candidates. At the last model size of 3, \code{y ~ x1 + x2 + x3} would be
-the only candidate. As another example, to exclude \code{x1} from the search,
-specify \code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
+\code{\link[=force_search_terms]{force_search_terms()}} exists; \code{search_terms = force_search_terms("x1")}
+takes the other terms from the reference model). This search would start
+with \code{y ~ 1} as the only candidate at model size 0. At model size 1,
+\code{y ~ x1} would be the only candidate. At model size 2, \code{y ~ x1 + x2} and
+\code{y ~ x1 + x3} would be the two candidates. At the last model size of 3,
+\code{y ~ x1 + x2 + x3} would be the only candidate. As another example, to
+exclude \code{x1} from the search, specify
+\code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
 that leads to the same results, \code{search_terms = c("x2", "x3")}).
 
 The elements of \code{search_terms} are not exclusive alternatives. A

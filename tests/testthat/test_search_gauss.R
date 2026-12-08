@@ -124,6 +124,51 @@ test_that(paste(
 })
 
 test_that(paste(
+  "force_search_terms() without `optional_terms` gives the search with the",
+  "optional terms from the reference model"
+), {
+  refm <- refm_search_gauss(fml_search_gauss)
+  st_expl <- force_search_terms(
+    "x1", c("x2 + x1:x2", "x2", "x3", "x4", "f", "poly(x3, 2)")
+  )
+  args_vs <- list(refm, nclusters = 5, nclusters_pred = 7, nterms_max = 4,
+                  seed = 3317, verbose = FALSE)
+  vs_frc <- suppressWarnings(do.call(varsel, c(
+    args_vs, list(search_terms = force_search_terms("x1"))
+  )))
+  vs_expl <- suppressWarnings(do.call(varsel, c(
+    args_vs, list(search_terms = st_expl)
+  )))
+  expect_identical(vs_frc$args_search$search_terms, union("1", st_expl))
+  expect_identical(ranking(vs_frc)$fulldata, ranking(vs_expl)$fulldata)
+  expect_identical(ranking(vs_frc)$fulldata[1], "x1")
+  expect_equal(performances(vs_frc, deltas = FALSE),
+               performances(vs_expl, deltas = FALSE))
+  # cv_varsel() with a validated search: the folds use the same search terms
+  args_cvvs <- c(args_vs, list(cv_method = "LOO", nloo = 4,
+                               validate_search = TRUE))
+  cvvs_frc <- suppressWarnings(do.call(cv_varsel, c(
+    args_cvvs, list(search_terms = force_search_terms("x1"))
+  )))
+  cvvs_expl <- suppressWarnings(do.call(cv_varsel, c(
+    args_cvvs, list(search_terms = st_expl)
+  )))
+  expect_identical(ranking(cvvs_frc)$foldwise, ranking(cvvs_expl)$foldwise)
+  expect_equal(performances(cvvs_frc, deltas = FALSE),
+               performances(cvvs_expl, deltas = FALSE))
+  # cv_varsel() of the vsel object uses the stored search terms
+  cvvs_re <- suppressWarnings(cv_varsel(
+    vs_frc, cv_method = "LOO", nloo = 4, validate_search = TRUE,
+    nclusters_pred = 7, seed = 3317, verbose = FALSE
+  ))
+  expect_identical(cvvs_re$args_search$search_terms,
+                   vs_frc$args_search$search_terms)
+  # (NA rows for the observations outside the subsample)
+  rk_fw <- ranking(cvvs_re)$foldwise[, 1]
+  expect_identical(unique(rk_fw[!is.na(rk_fw)]), "x1")
+})
+
+test_that(paste(
   "the LOO CV with validated search gives the same results with and without",
   "the cross-product computations"
 ), {

@@ -4,7 +4,7 @@
 \alias{force_search_terms}
 \title{Force search terms}
 \usage{
-force_search_terms(forced_terms, optional_terms)
+force_search_terms(forced_terms, optional_terms = NULL)
 }
 \arguments{
 \item{forced_terms}{A character vector of predictor terms that should be
@@ -12,11 +12,17 @@ selected first.}
 
 \item{optional_terms}{A character vector of predictor terms that should be
 subject to the variable selection after the inclusion of the "forced"
-terms.}
+terms. If \code{NULL} (the default), \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} take the
+optional terms from their default \code{search_terms} (all terms of the
+reference model). See section "Details".}
 }
 \value{
 A character vector that may be used as input for argument
-\code{search_terms} of \code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}.
+\code{search_terms} of \code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}. If \code{optional_terms} is
+\code{NULL}, the function returns \code{forced_terms} with class
+\code{forced_search_terms}. Only \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} make the search
+terms from this object. Do not combine this object with other search
+terms (for example with \code{\link[=c]{c()}}).
 }
 \description{
 A helper function to construct the input for argument \code{search_terms} of
@@ -24,6 +30,24 @@ A helper function to construct the input for argument \code{search_terms} of
 selected first whereas other predictor terms are optional (i.e., they are
 subject to the variable selection, but only after the inclusion of the
 "forced" terms).
+}
+\details{
+With \code{optional_terms = NULL}, \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} make
+the search terms from the elements of the default \code{search_terms}. They
+remove the forced terms from each element and drop the elements that
+then have no term. They also remove the terms that the forced terms
+contain, for example \code{(1 | g)} if \code{(x1 | g)} is forced. If the reference
+model has no intercept, the forced terms get \code{0}. A forced term that is
+not a term of the reference model gives an error. A forced smooth term
+contains the linear terms of its variables (a factor smooth contains
+only the linear term of its factor). These linear terms are
+therefore not search terms, also if you force them. The forced smooth
+term then counts as one term in the submodel size. A forced smooth term
+with a \code{by} factor also forces the \code{by} factor, as in the default search
+terms (the \code{by} factor counts as a second term). To search the nonlinear
+part of a smooth term, force the linear terms of its variables (and its
+\code{by} factor) instead. The smooth term then enters the search after them,
+as in the default search.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}
@@ -51,6 +75,10 @@ vs <- varsel(fit, nclusters = 5, nclusters_pred = 10,
              search_terms = search_terms_forced, seed = 5555)
 # Now see, for example, `?print.vsel`, `?plot.vsel`, `?suggest_size.vsel`,
 # and `?ranking` for possible post-processing functions.
+
+# The same search terms without a list of the optional terms (varsel()
+# takes them from the reference model):
+search_terms_forced_dflt <- force_search_terms(paste0("X", 1:2))
 \dontshow{\}) # examplesIf}
 }
 \seealso{
