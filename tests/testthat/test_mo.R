@@ -1395,6 +1395,84 @@ test_that(paste(
 })
 
 test_that(paste(
+  "the monotonic fits on the fixed basis satisfy the KKT conditions also",
+  "with a group-level variance near 0 (a large penalty)"
+), {
+  set.seed(5)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  # No group-level effects, and noise without group means, so the REML
+  # estimate of the group-level variance is near 0 (a large penalty). Draw 1
+  # has a monotonic effect (its fit stays unconstrained), draws 2 and 3 a
+  # non-monotonic one:
+  noise <- matrix(rnorm(n * 3, sd = 0.4), n, 3)
+  noise <- noise - apply(noise, 2, function(e) ave(e, dat$g))
+  y <- cbind(c(0, 1, 2, 3, 4)[dat$x + 1],
+             c(0, 1, 0.4, 1.3, 2)[dat$x + 1],
+             c(0, 1, 0.4, 1.3, 2)[dat$x + 1]) + noise
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- y[, s]
+  x_mat <- model.matrix(mo_formula_env(~ mo(x)), data = dat)
+  sgn <- c(0, rep(1, 4))
+  fml <- mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g))
+  dm <- function(signs) {
+    divmin(formula = fml, data = dat, family = extend_family(gaussian()),
+           weights = rep(1, n), projpred_var = matrix(NA, n, 3),
+           projpred_ws_aug = matrix(NA, n, 3), verbose_divmin = FALSE,
+           projpred_mo_signs = signs)
+  }
+  fits_unc <- dm(NULL)
+  wrns <- character()
+  out <- capture.output(
+    cnt <- withCallingHandlers(
+      count_calls(dm(matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))),
+                  "mo_lmer_cons"),
+      warning = function(w) {
+        wrns <<- c(wrns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    type = "message"
+  )
+  expect_length(wrns, 0)
+  expect_false(any(grepl("singular", out)))
+  fits <- cnt$value
+  expect_identical(cnt$n_all, 0)
+  expect_s3_class(fits[[1]], "projpred_mlvl")
+  # (The REML criterion is flat for large penalties, so the optimizer can
+  # stop before the bound of the penalty; the group-level SD is near 0 at
+  # the point where it stops.)
+  expect_lt(max(fits_unc[[1]]$sd), 1e-3)
+  lam <- fits[[1]]$optinfo$lambda[["g"]]
+  expect_identical(lam, fits_unc[[1]]$optinfo$lambda[["g"]])
+  # Draw 1 keeps its unconstrained fit:
+  expect_all_true_tst(sgn * coef(fits_unc[[1]])[colnames(x_mat)] >= 0)
+  expect_equal(coef(fits[[1]]), coef(fits_unc[[1]]), tolerance = 1e-12)
+  n_bound <- 0
+  for (s in 2:3) {
+    b <- coef(fits[[s]])[colnames(x_mat)]
+    expect_true(any(sgn * coef(fits_unc[[s]])[colnames(x_mat)] < 0),
+                info = s)
+    expect_all_true_tst(sgn * b >= 0, info = s)
+    u <- fits[[s]]$ranef$g
+    r <- y[, s] - drop(x_mat %*% b) - unname(u[as.character(dat$g)])
+    grad_b <- drop(crossprod(x_mat, r))
+    grad_u <- tapply(r, dat$g, sum)[names(u)] - lam * u
+    scl <- max(abs(crossprod(x_mat, y[, s])))
+    bound <- sgn != 0 & b == 0
+    n_bound <- n_bound + sum(bound)
+    expect_lt(max(abs(grad_b[!bound])) / scl, 1e-5)
+    expect_lt(max(abs(grad_u)) / scl, 1e-5)
+    expect_all_true_tst(sgn[bound] * grad_b[bound] / scl < 1e-5, info = s)
+    # The residual variance of the constrained solution:
+    expect_equal(unname(fits[[s]]$optinfo$sigma2),
+                 (sum(r^2) + lam * sum(u^2)) / (n - ncol(x_mat)),
+                 tolerance = 1e-5, info = s)
+  }
+  expect_gt(n_bound, 0)
+})
+
+test_that(paste(
   "if the constrained solution on the fixed basis fails, the draws get the",
   "constrained fits of lme4::lmer()"
 ), {
@@ -1404,19 +1482,27 @@ test_that(paste(
                     g = factor(sample(1:8, n, TRUE)))
   eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
   for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  dm <- function() {
+    divmin(
+      formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
+      data = dat, family = extend_family(gaussian()), weights = rep(1, n),
+      projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
+      verbose_divmin = FALSE,
+      projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+    )
+  }
   local_mocked_bindings(mlvl_fixed_mo_fix = function(...) stop("Failed."))
-  cnt <- count_calls(divmin(
-    formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
-    data = dat, family = extend_family(gaussian()), weights = rep(1, n),
-    projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
-    verbose_divmin = FALSE,
-    projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
-  ), "mo_lmer_cons")
+  cnt <- count_calls(dm(), "mo_lmer_cons")
   expect_identical(cnt$n_all, 3)
   for (fit in cnt$value) {
     expect_s4_class(fit, "lmerMod")
     expect_all_true_tst(lme4::fixef(fit)[-1] >= -1e-8)
   }
+  # An internal error is thrown again:
+  local_mocked_bindings(
+    mlvl_fixed_mo_fix = function(...) stop("Internal error: a test.")
+  )
+  expect_error(dm(), "^Internal error: a test")
 })
 
 test_that(paste(

@@ -143,10 +143,17 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
                       drop.unused.levels = TRUE)
     mo_groups <- mo_groups_x(fr, des$x)
   }
+  # A failed fit returns NULL, and divmin() then uses lme4::lmer(). Throw
+  # internal errors again.
   fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4,
                                  wd = draw_wts(wdraws, ncol(y)),
                                  mo_groups = mo_groups, mo_signs = mo_signs),
-                  error = function(e) NULL)
+                  error = function(e) {
+                    if (grepl("^Internal error", conditionMessage(e))) {
+                      stop(e)
+                    }
+                    NULL
+                  })
   if (is.null(fit)) {
     return(NULL)
   }
@@ -241,8 +248,9 @@ mlvl_fixed_crit_eig <- function(base, c_mat, yy, bz, n, p0,
 # `lambda` with the signs of the groups fixed (see mo_cons_signs()), by
 # mo_bls_draw() (see mlvl_fixed_mo_fix()). `lambda` and the REML deviance come
 # from the unconstrained solutions. The residual variance of such a draw comes
-# from its constrained solution. The function stops if bls_c() does not
-# converge.
+# from its constrained solution. The function also stops if bls_c() does not
+# converge or if the Cholesky factor of the block of the columns outside the
+# sign groups fails (only if a draw has a binding constraint).
 mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
                            mo_groups = NULL, mo_signs = NULL) {
   w <- des$w
@@ -405,12 +413,19 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
 # c_C - A_CF A_FF^-1 c_F, and b_F = A_FF^-1 (c_F - A_FC b_C). As in
 # gauss_mo_fix(), mo_bls_draw() solves the problem of each draw with a
 # binding constraint on the scale of the standardized columns. The reduced
-# system is small, and a penalty at its upper bound (a smooth term that is
-# linear in the projected draws) does not make it ill-conditioned. Returns `f`
-# with the constrained solutions and their penalized residual sums of squares.
+# system is small. A large penalty (for example a group-level variance near 0)
+# of a column outside the sign groups enters it only through A_FF^-1, so it
+# does not make the reduced system ill-conditioned. Returns `f` with the
+# constrained solutions and their penalized residual sums of squares.
 mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
   attr(mo_groups, "keys") <- keys
   sd_k[!(sd_k > 0)] <- 1
+  binding <- which(vapply(seq_len(ncol(f$b)), function(s) {
+    mo_binding(f$b[, s], x = NULL, groups = mo_groups, scale = sd_k)
+  }, logical(1)))
+  if (!length(binding)) {
+    return(f)
+  }
   a_mat <- f$a_mat
   cols_c <- unlist(mo_groups, use.names = FALSE)
   cols_f <- setdiff(seq_len(ncol(a_mat)), cols_c)
@@ -426,18 +441,18 @@ mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
     w_fc <- backsolve(r_f, a_mat[cols_f, cols_c, drop = FALSE],
                       transpose = TRUE)
     q_red <- q_red - crossprod(w_fc)
-    v_mat <- backsolve(r_f, c_mat[cols_f, , drop = FALSE], transpose = TRUE)
+    # (Column j for the draw binding[j].)
+    v_mat <- backsolve(r_f, c_mat[cols_f, binding, drop = FALSE],
+                       transpose = TRUE)
   }
   sd_c <- sd_k[cols_c]
   q_std <- q_red / tcrossprod(sd_c)
-  for (s in seq_len(ncol(f$b))) {
+  for (j in seq_along(binding)) {
+    s <- binding[j]
     b_s <- f$b[, s]
-    if (!mo_binding(b_s, x = NULL, groups = mo_groups, scale = sd_k)) {
-      next
-    }
     c_red <- c_mat[cols_c, s]
     if (!is.null(v_mat)) {
-      c_red <- c_red - drop(crossprod(w_fc, v_mat[, s]))
+      c_red <- c_red - drop(crossprod(w_fc, v_mat[, j]))
     }
     b_cs <- mo_bls_draw(q_std, c_red / sd_c, sd_c * b_s[cols_c],
                         beta = b_s[cols_c], groups = groups_c,
@@ -450,7 +465,7 @@ mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
     b_new[cols_c] <- b_cs / sd_c
     if (length(cols_f) > 0) {
       b_new[cols_f] <- backsolve(
-        r_f, v_mat[, s] - drop(w_fc %*% b_new[cols_c])
+        r_f, v_mat[, j] - drop(w_fc %*% b_new[cols_c])
       )
     }
     f$b[, s] <- b_new
