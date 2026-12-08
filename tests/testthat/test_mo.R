@@ -94,13 +94,6 @@ muffle_warning <- function(expr, msg) {
   })
 }
 
-# MASS::polr() warns about non-integer data. projpred filters this warning for
-# the draw-wise fits, but the filter misses calls with `:` (here
-# `MASS::polr()`), so the warning appears once per draw.
-muffle_polr_warning <- function(expr) {
-  muffle_warning(expr, "non-integer #successes in a binomial glm!")
-}
-
 # The training rows of `nd` (a subset of the training data):
 rows_of <- function(nd) as.integer(rownames(nd))
 
@@ -720,12 +713,8 @@ test_that("multilevel and additive submodels with mo() terms work", {
   )
   for (nm in names(cases)) {
     refm <- mo_refm(sim, cases[[nm]]$fml, family = cases[[nm]]$family)
-    prj <- muffle_warning(muffle_warning(muffle_warning(
-      project(refm, predictor_terms = cases[[nm]]$trms, ndraws = 25,
-              seed = 3906, verbose = FALSE),
-      "Model failed to converge"
-    ), "Model is nearly unidentifiable"),
-    "maximum number of function evaluations exceeded")
+    prj <- project(refm, predictor_terms = cases[[nm]]$trms, ndraws = 25,
+                   seed = 3906, verbose = FALSE)
     pred_train <- proj_linpred(prj)$pred
     pred_new <- proj_linpred(prj, newdata = nd)$pred
     expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
@@ -1182,10 +1171,10 @@ test_that(paste(
   on.exit(options(opts_old), add = TRUE)
   cols_x <- paste0("mo(x)", 1:4)
   refm <- mo_nonmono_refm()
-  cv_loo <- muffle_warning(muffle_warning(cv_varsel(
+  cv_loo <- muffle_warning(cv_varsel(
     refm, cv_method = "LOO", validate_search = TRUE, nloo = 3, nclusters = 3,
     nclusters_pred = 6, seed = 3906, verbose = FALSE
-  ), "Some Pareto k diagnostic values are too high"), "Not enough tail samples")
+  ), "Not enough tail samples")
   expect_all_true_tst(is.finite(summary(cv_loo)$perf_sub$elpd))
   # The projection onto the submodel with all terms (`nterms = 3` would give
   # the reference model draws, see test_full_size_ref.R):
@@ -1200,17 +1189,16 @@ test_that(paste(
   expect_all_true_tst(is_mono(b_lat))
   expect_gt(sum(rowSums(abs(b_lat)) > 0), 0)
   # Multilevel reference model (the full model is projected on the fixed
-  # basis, see divmin_mlvl_fixed()), GLM submodel. (With the draw-wise fits of
-  # lme4::lmer(), lme4 warns about the full-model fits because `g` has no
-  # effect.)
+  # basis, see divmin_mlvl_fixed()), GLM submodel. `g` has no effect, so the
+  # convergence check can warn about the full-model fits:
   skip_if_not_installed("lme4")
   refm_ml <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g), sd_g = 0.7,
                             c_h = 0.5)
-  prj_ml <- muffle_warning(muffle_warning(muffle_warning(
+  prj_ml <- muffle_warning(
     project(refm_ml, predictor_terms = c("mo(x)", "z"), ndraws = 20,
             verbose = FALSE),
-    "Model failed to converge"
-  ), "Model is nearly unidentifiable"), "might not have converged")
+    "might not have converged"
+  )
   expect_all_true_tst(is_mono(prj_coefs(prj_ml)[, cols_x]))
 })
 
@@ -1968,10 +1956,10 @@ test_that(paste(
   )
   opts_old <- options(projpred.mo_monotone = FALSE)
   on.exit(options(opts_old), add = TRUE)
-  prj <- muffle_polr_warning(project(
+  prj <- project(
     refm, predictor_terms = c("mo(x)", "mo(f)", "z"), ndraws = sim$S,
     verbose = FALSE
-  ))
+  )
   pred_train <- strip_attr(proj_linpred(prj, transform = FALSE)$pred)
   expect_equal(pred_train, thres_arr(sim$eta_fun(dat)), tolerance = 1e-3)
   expect_error(mo_effects(prj),
@@ -1991,10 +1979,10 @@ test_that("cv_varsel() works with mo() terms (LOO and K-fold CV)", {
   on.exit(options(opts_old), add = TRUE)
   sim <- mo_sim()
   refm <- mo_refm(sim, y_gauss ~ mo(x) + mo(f) + z + w)
-  cv_loo <- muffle_warning(cv_varsel(
+  cv_loo <- cv_varsel(
     refm, cv_method = "LOO", validate_search = TRUE, nloo = 5, nclusters = 3,
     nclusters_pred = 6, seed = 3906, verbose = FALSE
-  ), "Some Pareto k diagnostic values are too high")
+  )
   expect_setequal(ranking(cv_loo)$fulldata, c("mo(x)", "mo(f)", "z", "w"))
   cv_kf <- cv_varsel(
     refm, cv_method = "kfold", K = 2, nclusters = 3, nclusters_pred = 6,
@@ -2269,11 +2257,10 @@ test_that(paste(
   )
   # The PSIS warnings come from the small number of draws:
   cv_quiet <- function() {
-    muffle_warning(muffle_warning(cv_varsel(
+    muffle_warning(cv_varsel(
       refm, cv_method = "LOO", validate_search = TRUE, nloo = 5,
       nclusters = 3, ndraws_pred = 20, seed = 5821, verbose = FALSE
-    ), "Some Pareto k diagnostic values are too high"),
-    "Not enough tail samples to fit the generalized Pareto distribution")
+    ), "Not enough tail samples to fit the generalized Pareto distribution")
   }
   # The number of draws (or clusters) that gauss_mo_fix() changes, and the
   # number of columns of the calls that change draws:

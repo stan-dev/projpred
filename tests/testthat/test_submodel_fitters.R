@@ -55,36 +55,6 @@ divmin_augdat_tst <- function(rhs, data, family, probs, throw_warn = FALSE,
                 ...)
 }
 
-# Inside test_that(), testthat handles messages and warnings before R prints
-# them, so capt_mssgs_warns() would capture nothing. While a message sink is
-# active, with_r_printing() prints them as R does with `options(warn = 1)`, so
-# that the filters of divmin() and divmin_augdat() get the usual lines (R puts
-# long messages on a second line; the filters accept both forms).
-with_r_printing <- function(expr) {
-  is_captured <- function() sink.number(type = "message") != 2L
-  withCallingHandlers(
-    expr,
-    message = function(m) {
-      if (is_captured()) {
-        cat(conditionMessage(m), file = stderr())
-        invokeRestart("muffleMessage")
-      }
-    },
-    warning = function(w) {
-      if (is_captured()) {
-        call_w <- conditionCall(w)
-        head_w <- if (is.null(call_w)) {
-          "Warning:"
-        } else {
-          sprintf("Warning in %s :", deparse(call_w)[1])
-        }
-        cat(sprintf("%s %s\n", head_w, conditionMessage(w)), file = stderr())
-        invokeRestart("muffleWarning")
-      }
-    }
-  )
-}
-
 # Observations 1 to 3 get weight 0 and other predictor values:
 idxs_w0 <- 1:3
 change_w0 <- function(data) {
@@ -384,10 +354,8 @@ test_that(paste(
   mu <- exp(cbind(d$eta, d$eta + 0.3 * d$z))
   for (rhs in c("x + (1 | g)", "s(z) + x + (1 | g)")) {
     expect_no_warning(
-      fits <- with_r_printing(
-        divmin_tst(rhs, d, extend_family(poisson()), mu, throw_warn = TRUE,
-                   check_conv = TRUE)
-      ),
+      fits <- divmin_tst(rhs, d, extend_family(poisson()), mu,
+                         throw_warn = TRUE, check_conv = TRUE),
       message = "converge"
     )
     expect_length(fits, 2)
@@ -409,11 +377,9 @@ test_that(paste(
   d <- dat_fitters(n_grp = 10, n_per = 20)
   mu <- plogis(cbind(d$eta, d$eta + 0.3 * d$z))
   expect_no_warning(
-    fits <- with_r_printing(
-      divmin_tst("s(z) + x + (1 | g)", d, extend_family(binomial()), mu,
-                 weights = rep(20, nrow(d)), throw_warn = TRUE,
-                 check_conv = TRUE)
-    ),
+    fits <- divmin_tst("s(z) + x + (1 | g)", d, extend_family(binomial()), mu,
+                       weights = rep(20, nrow(d)), throw_warn = TRUE,
+                       check_conv = TRUE),
     message = "converge"
   )
   expect_length(fits, 2)
@@ -474,17 +440,61 @@ test_that(paste(
 })
 
 test_that(paste(
-  "with_r_printing() lets capt_mssgs_warns() capture messages and warnings,",
-  "and passes on the other ones"
+  "capt_mssgs_warns() captures messages and warnings as R prints them, also",
+  "under the calling handlers of the caller, and passes on errors"
 ), {
-  expect_identical(
-    with_r_printing(capt_mssgs_warns({
-      message("a message")
-      warning("a warning", call. = FALSE)
-    })),
-    c("a message", "Warning: a warning")
+  # testthat takes messages and warnings with calling handlers, so this block
+  # also checks a caller with such handlers:
+  f_warn <- function() warning("a warning with a call")
+  f_long <- function() warning(strrep("a", 60))
+  expect_silent(capt <- capt_mssgs_warns({
+    message("a message")
+    warning("a warning", call. = FALSE)
+    f_warn()
+    cat("written to the stream\n", file = stderr())
+    f_long()
+    invisible(1)
+  }))
+  expect_identical(capt, c(
+    "a message", "Warning: a warning",
+    "Warning in f_warn() : a warning with a call", "written to the stream",
+    # R puts a long warning on a second line:
+    "Warning in f_long() :", paste0("  ", strrep("a", 60))
+  ))
+  expect_identical(capt_mssgs_warns(invisible(1)), character())
+  expect_error(capt_mssgs_warns(stop("an error")), "an error")
+  # With `options(warn = 2)`, a warning is still an error:
+  withr::local_options(warn = 2)
+  expect_error(capt_mssgs_warns(warning("a warning")), "a warning")
+})
+
+test_that(paste(
+  "capt_mssgs_warns() gives the header of a warning in English in all",
+  "languages, so that filter_mssgs_warns() removes it"
+), {
+  skip_if_not(capabilities("NLS"), "R has no NLS")
+  skip_if(Sys.getenv("LC_ALL") %in% c("C", "C.UTF-8"),
+          "LC_ALL disables translations")
+  withr::local_language("de")
+  skip_if(
+    identical(gettext("Warning in %s :", domain = "R"), "Warning in %s :"),
+    "German translation not active"
   )
-  expect_warning(with_r_printing(warning("not captured")), "^not captured$")
+  f_warn <- function() warning("a warning with a call")
+  f_long <- function() warning(strrep("a", 60))
+  capt <- capt_mssgs_warns({
+    warning("a warning", call. = FALSE)
+    f_warn()
+    f_long()
+  })
+  expect_identical(capt, c(
+    "Warning: a warning", "Warning in f_warn() : a warning with a call",
+    "Warning in f_long() :", paste0("  ", strrep("a", 60))
+  ))
+  expect_identical(filter_mssgs_warns(capt), c(
+    "Warning: a warning", "Warning in f_warn() : a warning with a call",
+    paste0("  ", strrep("a", 60))
+  ))
 })
 
 test_that(paste(
@@ -531,10 +541,8 @@ test_that(paste(
     # responses (the binomial fits are singular and give a message):
     is_pois <- cs$fam$family == "poisson"
     fit_w_fun <- function() {
-      with_r_printing(
-        divmin_tst("x + (1 | g)", d, extend_family(cs$fam), cs$mu,
-                   weights = w, throw_warn = is_pois, nAGQ = cs$nAGQ)[[1]]
-      )
+      divmin_tst("x + (1 | g)", d, extend_family(cs$fam), cs$mu,
+                 weights = w, throw_warn = is_pois, nAGQ = cs$nAGQ)[[1]]
     }
     if (is_pois) {
       expect_no_warning(fit_w <- fit_w_fun())
@@ -578,10 +586,8 @@ test_that(paste(
   for (fam in list(gaussian(), binomial(), poisson())) {
     mu <- fam$linkinv(cbind(d$eta, d$eta + 0.3 * d$z))
     expect_no_warning(
-      fits <- with_r_printing(
-        divmin_tst("x + (1 | g)", d, extend_family(fam), mu,
-                   throw_warn = TRUE, check_conv = TRUE)
-      )
+      fits <- divmin_tst("x + (1 | g)", d, extend_family(fam), mu,
+                         throw_warn = TRUE, check_conv = TRUE)
     )
     expect_length(fits, 2)
   }
@@ -683,12 +689,12 @@ test_that(paste(
   d <- dat_fitters()
   mu <- cbind(d$eta, d$eta + 0.3 * d$z)
   divmin_nlm <- function(iterlim, check_conv = TRUE) {
-    with_r_printing(divmin_tst(
+    divmin_tst(
       "s(z) + x", d, extend_family(gaussian()), mu, throw_warn = TRUE,
       check_conv = check_conv, method = "REML",
       optimizer = c("outer", "nlm"),
       control = mgcv::gam.control(nlm = list(iterlim = iterlim))
-    ))
+    )
   }
   expect_no_warning(fits <- divmin_nlm(100))
   expect_length(fits, 2)
@@ -863,9 +869,10 @@ test_that(paste(
   fit_clmm <- divmin_augdat_tst("x + (1 | g)", d, fam_cumul, probs)[[1]]
   # divmin_augdat() removes the warning of polr() about the non-integer data
   # of the glm() fit for its start values:
-  expect_no_warning(fit_polr <- with_r_printing(
-    divmin_augdat_tst("x", d, fam_cumul, probs, throw_warn = TRUE)[[1]]
-  ))
+  expect_no_warning(
+    fit_polr <- divmin_augdat_tst("x", d, fam_cumul, probs,
+                                  throw_warn = TRUE)[[1]]
+  )
   expect_s3_class(fit_clmm, "clmm")
   expect_s3_class(fit_polr, "polr")
   expect_lt(fit_clmm$ST[[1]][1, 1], 1e-3)
@@ -961,10 +968,8 @@ divmin_shared_tst <- function(opt_nm, shared, count_fun, rhs, d) {
   warns <- character()
   fits <- withCallingHandlers(
     with_mocked_bindings(
-      with_r_printing(
-        divmin_tst(rhs, d, extend_family(gaussian()), mu, throw_warn = TRUE,
-                   check_conv = TRUE)
-      ),
+      divmin_tst(rhs, d, extend_family(gaussian()), mu, throw_warn = TRUE,
+                 check_conv = TRUE),
       !!count_fun := fun_count
     ),
     warning = function(w) {
@@ -1118,20 +1123,9 @@ test_that(paste(
   withr::local_seed(3)
   mu <- d$eta + rnorm(nrow(d), sd = 0.3)
   fam <- extend_family(gaussian())
-  # In edition 3, expect_warning() does not catch lme4's own convergence
-  # warning:
   expect_warning(
-    withCallingHandlers(
-      divmin_tst("s(z) + x + (1 | g)", d, fam, mu, check_conv = TRUE,
-                 control = lme4::lmerControl(
-                   check.conv.grad = cc_grad_tight()
-                 )),
-      warning = function(w) {
-        if (grepl("^Model failed to converge", conditionMessage(w))) {
-          invokeRestart("muffleWarning")
-        }
-      }
-    ),
+    divmin_tst("s(z) + x + (1 | g)", d, fam, mu, check_conv = TRUE,
+               control = lme4::lmerControl(check.conv.grad = cc_grad_tight())),
     "might not have converged"
   )
   expect_no_warning(
