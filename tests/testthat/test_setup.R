@@ -4,6 +4,11 @@ test_that("is_known_setup_err() accepts an error only for its model types", {
   expect_false(is_known_setup_err(msg_bs, mod_nm = "glmm"))
   expect_false(is_known_setup_err(msg_bs, mod_nm = "gam"))
   expect_false(is_known_setup_err(msg_bs, mod_nm = "gamm", kfold = TRUE))
+  msg_ldl <- paste("error in evaluating the argument 'x' in selecting a",
+                   "method for function 'triu': D[i,i] is negative, i=2")
+  expect_true(is_known_setup_err(msg_ldl, mod_nm = "gamm"))
+  expect_false(is_known_setup_err(msg_ldl, mod_nm = "glmm"))
+  expect_false(is_known_setup_err(msg_ldl, mod_nm = "gamm", kfold = TRUE))
   msg_pw <- "pwrssUpdate did not converge in (maxit) iterations"
   expect_true(is_known_setup_err(msg_pw, mod_nm = "glmm", kfold = TRUE))
   expect_true(is_known_setup_err(msg_pw, mod_nm = "gamm", kfold = TRUE))
