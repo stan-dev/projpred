@@ -1001,9 +1001,7 @@ strip_call_data <- function(fit) {
 # Removes the lines of the captured messages and warnings of a submodel fit
 # (see capt_mssgs_warns()) that do not indicate a problem of the projection.
 filter_mssgs_warns <- function(mssgs_warns_capt) {
-  # Header lines of warnings:
-  mssgs_warns_capt <- grep("Warning in [^:]*:$",
-                           mssgs_warns_capt, value = TRUE, invert = TRUE)
+  mssgs_warns_capt <- rm_warn_headers(mssgs_warns_capt)
   # lme4 (>= 2.1-1) warns about non-integer Poisson responses, but the
   # projection always has such responses:
   mssgs_warns_capt <- grep("non-integer response values in a poisson model$",
@@ -2656,9 +2654,7 @@ divmin_augdat <- function(
   mssgs_warns_capts <- lapply(outdmin, "[[", "mssgs_warns_capt")
   outdmin <- lapply(outdmin, "[[", "soutdmin")
   mssgs_warns_capts <- lapply(mssgs_warns_capts, function(mssgs_warns_capt) {
-    # Filter out some warnings.
-    mssgs_warns_capt <- grep("Warning in [^:]*:$",
-                             mssgs_warns_capt, value = TRUE, invert = TRUE)
+    mssgs_warns_capt <- rm_warn_headers(mssgs_warns_capt)
     # For MASS::polr():
     mssgs_warns_capt <- grep("non-integer #successes in a binomial glm!$",
                              mssgs_warns_capt, value = TRUE, invert = TRUE)

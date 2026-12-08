@@ -1194,6 +1194,16 @@ format_warn_capt <- function(w) {
   return(paste0(head, "\n  ", msg))
 }
 
+# Removes the header lines of the captured warnings whose message is on the
+# next line (see format_warn_capt()). The call in the header can contain `:`
+# (for example `pkg::fun()` or `1:n`). A one-line warning has " : " before its
+# message, so it is kept, also if the message ends in " :". A header whose call
+# contains " : " (for example in a string) is kept too:
+rm_warn_headers <- function(mssgs_warns_capt) {
+  return(grep("Warning in (?:(?! : ).)* :$", mssgs_warns_capt, value = TRUE,
+              invert = TRUE, perl = TRUE))
+}
+
 # Cache of the parts of a projection that depend only on the reference model and
 # on the predictor terms of the submodel (see proj_to_submodl()). varsel(),
 # cv_varsel() and project() activate it for the duration of their call; nested
