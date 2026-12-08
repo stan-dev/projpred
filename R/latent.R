@@ -100,19 +100,71 @@ latent_ppd_oscale_NA <- function(ilpreds_resamp,
   return(array(dim = dim(ilpreds_resamp)[1:2]))
 }
 
+# Per-observation data of the response-scale functions --------------------
+
+# The variables of `family$latent_oscale_vars` (see extend_family()) evaluated
+# in `data` (one row per observation of the call), as a `data.frame` with one
+# column per variable (for example `ntr` or `I(n1 + n2)`, named by
+# deparse1()).
+# `NULL` if the family has no `latent_oscale_vars`; then `data` is not
+# evaluated.
+latent_oscale_data <- function(family, data) {
+  vars <- family$latent_oscale_vars
+  if (is.null(vars)) {
+    return(NULL)
+  }
+  var_exprs <- as.list(attr(stats::terms(vars), "variables"))[-1]
+  lbls <- vapply(var_exprs, deparse1, character(1))
+  out <- lapply(seq_along(var_exprs), function(j) {
+    lbl <- lbls[j]
+    val <- tryCatch(
+      eval(var_exprs[[j]], data, environment(vars)),
+      error = function(e) {
+        stop("Could not evaluate the variable `", lbl, "` of ",
+             "`latent_oscale_vars` in the data (also `newdata` or ",
+             "`d_test$data` need its variables): ", conditionMessage(e),
+             call. = FALSE)
+      }
+    )
+    if (length(val) == 1) {
+      val <- rep(val, nrow(data))
+    }
+    if (length(val) != nrow(data)) {
+      stop("The variable `", lbl, "` of `latent_oscale_vars` has ",
+           length(val), " values for ", nrow(data), " observations.",
+           call. = FALSE)
+    }
+    return(val)
+  })
+  names(out) <- lbls
+  return(as.data.frame(out, optional = TRUE, stringsAsFactors = FALSE))
+}
+
+# Calls `fun` (one of the response-scale functions of the latent projection)
+# with the arguments in `...`, and with argument `data_oscale` if it is not
+# `NULL` and `fun` has an argument `data_oscale` or `...`.
+call_oscale <- function(fun, ..., data_oscale = NULL) {
+  if (!is.null(data_oscale) &&
+      any(c("data_oscale", "...") %in% methods::formalArgs(fun))) {
+    return(fun(..., data_oscale = data_oscale))
+  }
+  return(fun(...))
+}
+
 # Expected values ---------------------------------------------------------
 
 # Response-scale expected values of the latent projection: the output of
 # `family$latent_epred` if it exists, otherwise `ilpreds` (the output of
 # `family$latent_ilink`). An array `ilpreds` (`family$cats` not `NULL`) is
-# returned unchanged.
+# returned unchanged. `data_oscale` as in call_oscale().
 latent_epred_apply <- function(family, ilpreds, dis, cl_ref,
-                               wdraws_ref = rep(1, length(cl_ref))) {
+                               wdraws_ref = rep(1, length(cl_ref)),
+                               data_oscale = NULL) {
   if (is.null(family$latent_epred) || length(dim(ilpreds)) != 2) {
     return(ilpreds)
   }
-  out <- family$latent_epred(ilpreds, dis = dis, cl_ref = cl_ref,
-                             wdraws_ref = wdraws_ref)
+  out <- call_oscale(family$latent_epred, ilpreds, dis = dis, cl_ref = cl_ref,
+                     wdraws_ref = wdraws_ref, data_oscale = data_oscale)
   if (!is.matrix(out) || !identical(dim(out), dim(ilpreds))) {
     stop("Unexpected structure for the output of `latent_epred`.")
   }
