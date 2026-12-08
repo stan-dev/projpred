@@ -50,6 +50,14 @@
   `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub:
   [\#238](https://github.com/stan-dev/projpred/issues/238),
   [\#693](https://github.com/stan-dev/projpred/issues/693))
+- New argument `show_fulldata_path` of
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md):
+  for a LOO validated search, it also shows the results of the submodels
+  along the full-data predictor ranking, so the plot shows the search
+  overfit. By default, these are the fast PSIS-LOO results;
+  `cv_varsel(fulldata_path = TRUE)` computes LOO-CV results with the
+  projections in the folds. (GitHub:
+  [\#701](https://github.com/stan-dev/projpred/issues/701))
 - For submodels with smooth terms,
   [`as.matrix()`](https://rdrr.io/r/base/matrix.html) and
   [`as_draws_matrix()`](https://mc-stan.org/posterior/reference/draws_matrix.html)
@@ -62,6 +70,12 @@
   [\#151](https://github.com/stan-dev/projpred/issues/151),
   [\#152](https://github.com/stan-dev/projpred/issues/152),
   [\#676](https://github.com/stan-dev/projpred/issues/676))
+- [`force_search_terms()`](https://mc-stan.org/projpred/dev/reference/force_search_terms.md)
+  without `optional_terms` uses all other terms of the reference model
+  as optional terms, for example
+  `cv_varsel(fit, search_terms = force_search_terms("trt"))`. (GitHub:
+  [\#346](https://github.com/stan-dev/projpred/issues/346),
+  [\#702](https://github.com/stan-dev/projpred/issues/702))
 - New [`formula()`](https://rdrr.io/r/stats/formula.html) method for
   `projection` objects. It gives the formula of the submodel in the form
   that projpred fits, for example to set up the submodel in another
@@ -110,6 +124,12 @@
   [\#697](https://github.com/stan-dev/projpred/issues/697))
 
 ### Bug fixes
+
+- The forward search with custom `search_terms` no longer stops early
+  when an element has a smooth term and the linear term of its variable.
+  The search drops a linear term that can enter only after its smooth
+  term and gives a message. (GitHub:
+  [\#703](https://github.com/stan-dev/projpred/issues/703))
 
 - The messages and warnings of the submodel fitter now come in one
   warning with parallel workers (`projpred.parallel_proj_trigger`) and

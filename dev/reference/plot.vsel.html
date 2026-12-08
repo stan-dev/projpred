@@ -111,6 +111,7 @@ see <code><a href="summary.vsel.html">summary.vsel()</a></code> and <code><a hre
 <span>  cumulate <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  text_angle <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_text_angle"</span>, <span class="fl">45</span><span class="op">)</span>,</span>
 <span>  size_position <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_size_position"</span>, <span class="st">"primary_x_top"</span><span class="op">)</span>,</span>
+<span>  show_fulldata_path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_show_fulldata_path"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -331,6 +332,13 @@ combined with <code>ranking_nterms_max = NA</code> (i.e., only <code>"primary_x_
 works with <code>ranking_nterms_max = NA</code>).</p></dd>
 
 
+<dt id="arg-show-fulldata-path">show_fulldata_path<a class="anchor" aria-label="anchor" href="#arg-show-fulldata-path"></a></dt>
+<dd><p>A single logical value. If <code>TRUE</code>, the plot
+also shows (in gray, moved slightly to the right) the LOO CV results of
+the submodels along the full-data predictor ranking. Only for
+<code><a href="cv_varsel.html">cv_varsel()</a></code> output with <code>cv_method = "LOO"</code> and <code>validate_search = TRUE</code>. See section "Search overfit" below.</p></dd>
+
+
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Arguments passed to the internal function which is used for
 bootstrapping (if applicable; see argument <code>stats</code>). Currently, relevant
@@ -379,6 +387,32 @@ case of the MLPD or the GMPD or <code>deltas = FALSE</code> or <code>deltas = "m
 shown as a dot-dashed gray horizontal line for the reference model and, if
 <code>baseline = "best"</code>, as a long-dashed green horizontal line for the baseline
 model.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="search-overfit">Search overfit<a class="anchor" aria-label="anchor" href="#search-overfit"></a></h2>
+    <p>With <code>validate_search = TRUE</code>, the search is repeated in each LOO CV fold,
+so the results include the selection of the predictor terms. With
+<code>show_fulldata_path = TRUE</code>, the plot also shows (gray triangles) the
+results of the submodels along the full-data predictor ranking. For a
+submodel size, the gray value minus the black value estimates the search
+overfit: how much better the full-data predictor ranking seems because its
+search used all observations. The subtitle names the source of the gray
+results:</p><ul><li><p>By default, <code><a href="cv_varsel.html">cv_varsel()</a></code> stores the fast PSIS-LOO CV along the full-data
+search path, as with <code>validate_search = FALSE</code>. It projects only once
+with all observations and uses PSIS-LOO weights on the projected draws.
+So the gray minus black difference also contains a difference of the
+two methods, which the submodel of size 0 (no search) shows. Its size
+depends on the projected draws (<code>ndraws_pred</code>, <code>nclusters_pred</code>) and on
+<code>refit_prj</code>.</p></li>
+<li><p>With <code>cv_varsel(fulldata_path = TRUE)</code>, each fold also evaluates the
+submodels along the full-data predictor ranking, in the same way as the
+submodels along the predictor ranking of the fold. For a submodel size
+where the first terms of both rankings are the same set, both submodels
+are the same, so the difference is zero there.</p></li>
+</ul><p>The searches of the folds can use weight perturbation (see <code><a href="cv_varsel.html">cv_varsel()</a></code>),
+so they are not exactly the full-data search without one observation. For
+<code>deltas = TRUE</code> and <code>deltas = "mixed"</code>, both series use the same baseline
+model (from the results with validated search if <code>baseline = "best"</code>).</p>
     </div>
 
     <div class="section level2">

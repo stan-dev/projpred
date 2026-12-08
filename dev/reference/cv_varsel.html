@@ -139,6 +139,7 @@ the corresponding test set of each CV fold. A special method is
 <span>  thresh <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  validate_search <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  loo_perturb_alpha <span class="op">=</span> <span class="fl">10</span>,</span>
+<span>  fulldata_path <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NA</span>,</span>
 <span>  search_terms <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  search_screen <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -341,6 +342,14 @@ for L1 search. Convergence threshold when computing the L1 path. Usually,
 there is no need to change this.</p></dd>
 
 
+<dt id="arg-fulldata-path">fulldata_path<a class="anchor" aria-label="anchor" href="#arg-fulldata-path"></a></dt>
+<dd><p>A single logical value. Only for <code>cv_method = "LOO"</code>
+and <code>validate_search = TRUE</code>. If <code>TRUE</code>, each LOO fold also evaluates the
+submodels along the full-data predictor ranking, in the same way as the
+submodels along its own predictor ranking (see section "Note"). This
+takes more time.</p></dd>
+
+
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
 <dd><p>Pseudorandom number generation (PRNG) seed by which the same
 results can be obtained again if needed. Passed to argument <code>seed</code> of
@@ -366,7 +375,12 @@ formula and, for each smooth term, the linear terms of its variables. A
 smooth term can enter the search only after the linear terms of its
 variables that are search terms without a smooth term; the smooth term then
 adds the nonlinear part. To search a smooth term without its linear terms,
-leave these linear terms out of <code>search_terms</code>.</p></dd>
+leave these linear terms out of <code>search_terms</code>. If a linear term of custom
+<code>search_terms</code> can enter the search only after a smooth term that contains
+it, where it adds nothing, the forward search drops it from the elements
+that also have this smooth term, with a message. (A factor smooth contains
+only the linear term of its factor.) Element <code>args_search</code> of the output
+then holds the changed <code>search_terms</code>.</p></dd>
 
 
 <dt id="arg-search-screen">search_screen<a class="anchor" aria-label="anchor" href="#arg-search-screen"></a></dt>
@@ -459,12 +473,14 @@ candidate.</p>
 <p>As a <code>search_terms</code> example, consider a reference model with formula <code>y ~ x1 + x2 + x3</code>. Then, to ensure that <code>x1</code> is always included in the
 candidate models, specify <code>search_terms = c("x1", "x1 + x2", "x1 + x3", "x1 + x2 + x3")</code> (or, in a simpler way that leads to the same results,
 <code>search_terms = c("x1", "x1 + x2", "x1 + x3")</code>, for which helper function
-<code><a href="force_search_terms.html">force_search_terms()</a></code> exists). This search would start with <code>y ~ 1</code> as the
-only candidate at model size 0. At model size 1, <code>y ~ x1</code> would be the only
-candidate. At model size 2, <code>y ~ x1 + x2</code> and <code>y ~ x1 + x3</code> would be the
-two candidates. At the last model size of 3, <code>y ~ x1 + x2 + x3</code> would be
-the only candidate. As another example, to exclude <code>x1</code> from the search,
-specify <code>search_terms = c("x2", "x3", "x2 + x3")</code> (or, in a simpler way
+<code><a href="force_search_terms.html">force_search_terms()</a></code> exists; <code>search_terms = force_search_terms("x1")</code>
+takes the other terms from the reference model). This search would start
+with <code>y ~ 1</code> as the only candidate at model size 0. At model size 1,
+<code>y ~ x1</code> would be the only candidate. At model size 2, <code>y ~ x1 + x2</code> and
+<code>y ~ x1 + x3</code> would be the two candidates. At the last model size of 3,
+<code>y ~ x1 + x2 + x3</code> would be the only candidate. As another example, to
+exclude <code>x1</code> from the search, specify
+<code>search_terms = c("x2", "x3", "x2 + x3")</code> (or, in a simpler way
 that leads to the same results, <code>search_terms = c("x2", "x3")</code>).</p>
 <p>The elements of <code>search_terms</code> are not exclusive alternatives. A
 candidate model consists of the <code>chosen</code> predictor terms and the terms of
@@ -511,6 +527,18 @@ use the weights either. Argument <code>loo_perturb_alpha</code> sets \(\alpha\)
 (default 10). The <code>vsel</code> object stores the value that the fold-wise
 searches used (<code>Inf</code> if they did not use weights). <code>cv_varsel.vsel()</code>
 re-uses the fold-wise predictor rankings only for the same value.</p>
+<p>With <code>cv_method = "LOO"</code> and <code>validate_search = TRUE</code>, <code>cv_varsel()</code> also
+stores the fast PSIS-LOO CV along the full-data search path (as with
+<code>validate_search = FALSE</code>). <code>plot(&lt;vsel&gt;, show_fulldata_path = TRUE)</code>
+shows these results with the results of the validated search (see
+<code><a href="plot.vsel.html">plot.vsel()</a></code>). With <code>fulldata_path = TRUE</code>, each LOO fold also evaluates
+the submodels along the full-data predictor ranking, in the same way as
+the submodels along its own predictor ranking, and the plot shows these
+results instead. For a submodel size where the first terms of both
+rankings are the same set, the fold re-uses its own results. So the extra
+cost is mainly the projections of the other submodel sizes. With <code>method = "L1"</code> and <code>refit_prj = FALSE</code>, the submodels of the search are not
+projections, so <code>fulldata_path = TRUE</code> has no effect (with a warning), and
+the plot shows the fast PSIS-LOO results.</p>
 <p>PSIS uses the Pareto-\(\hat{k}\) diagnostic to assess the reliability of
 PSIS-LOO CV. Global option <code>projpred.warn_psis</code> (default <code>TRUE</code>) controls
 whether the Pareto-\(\hat{k}\) diagnostics may result in warnings. See

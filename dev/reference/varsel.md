@@ -211,7 +211,13 @@ varsel(
   A smooth term can enter the search only after the linear terms of its
   variables that are search terms without a smooth term; the smooth term
   then adds the nonlinear part. To search a smooth term without its
-  linear terms, leave these linear terms out of `search_terms`.
+  linear terms, leave these linear terms out of `search_terms`. If a
+  linear term of custom `search_terms` can enter the search only after a
+  smooth term that contains it, where it adds nothing, the forward
+  search drops it from the elements that also have this smooth term,
+  with a message. (A factor smooth contains only the linear term of its
+  factor.) Element `args_search` of the output then holds the changed
+  `search_terms`.
 
 - search_screen:
 
@@ -331,13 +337,15 @@ simpler way that leads to the same results,
 `search_terms = c("x1", "x1 + x2", "x1 + x3")`, for which helper
 function
 [`force_search_terms()`](https://mc-stan.org/projpred/dev/reference/force_search_terms.md)
-exists). This search would start with `y ~ 1` as the only candidate at
-model size 0. At model size 1, `y ~ x1` would be the only candidate. At
-model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would be the two
-candidates. At the last model size of 3, `y ~ x1 + x2 + x3` would be the
-only candidate. As another example, to exclude `x1` from the search,
-specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
-that leads to the same results, `search_terms = c("x2", "x3")`).
+exists; `search_terms = force_search_terms("x1")` takes the other terms
+from the reference model). This search would start with `y ~ 1` as the
+only candidate at model size 0. At model size 1, `y ~ x1` would be the
+only candidate. At model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would
+be the two candidates. At the last model size of 3, `y ~ x1 + x2 + x3`
+would be the only candidate. As another example, to exclude `x1` from
+the search, specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a
+simpler way that leads to the same results,
+`search_terms = c("x2", "x3")`).
 
 The elements of `search_terms` are not exclusive alternatives. A
 candidate model consists of the `chosen` predictor terms and the terms

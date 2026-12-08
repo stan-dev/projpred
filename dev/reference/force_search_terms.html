@@ -82,7 +82,7 @@ subject to the variable selection, but only after the inclusion of the
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">force_search_terms</span><span class="op">(</span><span class="va">forced_terms</span>, <span class="va">optional_terms</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">force_search_terms</span><span class="op">(</span><span class="va">forced_terms</span>, optional_terms <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -97,13 +97,38 @@ selected first.</p></dd>
 <dt id="arg-optional-terms">optional_terms<a class="anchor" aria-label="anchor" href="#arg-optional-terms"></a></dt>
 <dd><p>A character vector of predictor terms that should be
 subject to the variable selection after the inclusion of the "forced"
-terms.</p></dd>
+terms. If <code>NULL</code> (the default), <code><a href="varsel.html">varsel()</a></code> and <code><a href="cv_varsel.html">cv_varsel()</a></code> take the
+optional terms from their default <code>search_terms</code> (all terms of the
+reference model). See section "Details".</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A character vector that may be used as input for argument
-<code>search_terms</code> of <code><a href="varsel.html">varsel()</a></code> or <code><a href="cv_varsel.html">cv_varsel()</a></code>.</p>
+<code>search_terms</code> of <code><a href="varsel.html">varsel()</a></code> or <code><a href="cv_varsel.html">cv_varsel()</a></code>. If <code>optional_terms</code> is
+<code>NULL</code>, the function returns <code>forced_terms</code> with class
+<code>forced_search_terms</code>. Only <code><a href="varsel.html">varsel()</a></code> and <code><a href="cv_varsel.html">cv_varsel()</a></code> make the search
+terms from this object. Do not combine this object with other search
+terms (for example with <code><a href="https://rdrr.io/r/base/c.html" class="external-link">c()</a></code>).</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>With <code>optional_terms = NULL</code>, <code><a href="varsel.html">varsel()</a></code> and <code><a href="cv_varsel.html">cv_varsel()</a></code> make
+the search terms from the elements of the default <code>search_terms</code>. They
+remove the forced terms from each element and drop the elements that
+then have no term. They also remove the terms that the forced terms
+contain, for example <code>(1 | g)</code> if <code>(x1 | g)</code> is forced. If the reference
+model has no intercept, the forced terms get <code>0</code>. A forced term that is
+not a term of the reference model gives an error. A forced smooth term
+contains the linear terms of its variables (a factor smooth contains
+only the linear term of its factor). These linear terms are
+therefore not search terms, also if you force them. The forced smooth
+term then counts as one term in the submodel size. A forced smooth term
+with a <code>by</code> factor also forces the <code>by</code> factor, as in the default search
+terms (the <code>by</code> factor counts as a second term). To search the nonlinear
+part of a smooth term, force the linear terms of its variables (and its
+<code>by</code> factor) instead. The smooth term then enters the search after them,
+as in the default search.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -136,6 +161,10 @@ terms.</p></dd>
 <span class="r-in"><span>             search_terms <span class="op">=</span> <span class="va">search_terms_forced</span>, seed <span class="op">=</span> <span class="fl">5555</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="co"># Now see, for example, `?print.vsel`, `?plot.vsel`, `?suggest_size.vsel`,</span></span></span>
 <span class="r-in"><span><span class="co"># and `?ranking` for possible post-processing functions.</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># The same search terms without a list of the optional terms (varsel()</span></span></span>
+<span class="r-in"><span><span class="co"># takes them from the reference model):</span></span></span>
+<span class="r-in"><span><span class="va">search_terms_forced_dflt</span> <span class="op">&lt;-</span> <span class="fu">force_search_terms</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"X"</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">2</span><span class="op">)</span><span class="op">)</span></span></span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

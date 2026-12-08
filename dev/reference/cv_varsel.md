@@ -58,6 +58,7 @@ cv_varsel(
   thresh = 1e-06,
   validate_search = TRUE,
   loo_perturb_alpha = 10,
+  fulldata_path = FALSE,
   seed = NA,
   search_terms = NULL,
   search_screen = NULL,
@@ -285,6 +286,14 @@ cv_varsel(
   search. Convergence threshold when computing the L1 path. Usually,
   there is no need to change this.
 
+- fulldata_path:
+
+  A single logical value. Only for `cv_method = "LOO"` and
+  `validate_search = TRUE`. If `TRUE`, each LOO fold also evaluates the
+  submodels along the full-data predictor ranking, in the same way as
+  the submodels along its own predictor ranking (see section "Note").
+  This takes more time.
+
 - seed:
 
   Pseudorandom number generation (PRNG) seed by which the same results
@@ -314,7 +323,13 @@ cv_varsel(
   A smooth term can enter the search only after the linear terms of its
   variables that are search terms without a smooth term; the smooth term
   then adds the nonlinear part. To search a smooth term without its
-  linear terms, leave these linear terms out of `search_terms`.
+  linear terms, leave these linear terms out of `search_terms`. If a
+  linear term of custom `search_terms` can enter the search only after a
+  smooth term that contains it, where it adds nothing, the forward
+  search drops it from the elements that also have this smooth term,
+  with a message. (A factor smooth contains only the linear term of its
+  factor.) Element `args_search` of the output then holds the changed
+  `search_terms`.
 
 - search_screen:
 
@@ -428,13 +443,15 @@ simpler way that leads to the same results,
 `search_terms = c("x1", "x1 + x2", "x1 + x3")`, for which helper
 function
 [`force_search_terms()`](https://mc-stan.org/projpred/dev/reference/force_search_terms.md)
-exists). This search would start with `y ~ 1` as the only candidate at
-model size 0. At model size 1, `y ~ x1` would be the only candidate. At
-model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would be the two
-candidates. At the last model size of 3, `y ~ x1 + x2 + x3` would be the
-only candidate. As another example, to exclude `x1` from the search,
-specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
-that leads to the same results, `search_terms = c("x2", "x3")`).
+exists; `search_terms = force_search_terms("x1")` takes the other terms
+from the reference model). This search would start with `y ~ 1` as the
+only candidate at model size 0. At model size 1, `y ~ x1` would be the
+only candidate. At model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would
+be the two candidates. At the last model size of 3, `y ~ x1 + x2 + x3`
+would be the only candidate. As another example, to exclude `x1` from
+the search, specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a
+simpler way that leads to the same results,
+`search_terms = c("x2", "x3")`).
 
 The elements of `search_terms` are not exclusive alternatives. A
 candidate model consists of the `chosen` predictor terms and the terms
@@ -489,6 +506,22 @@ sets \\\alpha\\ (default 10). The `vsel` object stores the value that
 the fold-wise searches used (`Inf` if they did not use weights).
 `cv_varsel.vsel()` re-uses the fold-wise predictor rankings only for the
 same value.
+
+With `cv_method = "LOO"` and `validate_search = TRUE`, `cv_varsel()`
+also stores the fast PSIS-LOO CV along the full-data search path (as
+with `validate_search = FALSE`).
+`plot(<vsel>, show_fulldata_path = TRUE)` shows these results with the
+results of the validated search (see
+[`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)).
+With `fulldata_path = TRUE`, each LOO fold also evaluates the submodels
+along the full-data predictor ranking, in the same way as the submodels
+along its own predictor ranking, and the plot shows these results
+instead. For a submodel size where the first terms of both rankings are
+the same set, the fold re-uses its own results. So the extra cost is
+mainly the projections of the other submodel sizes. With `method = "L1"`
+and `refit_prj = FALSE`, the submodels of the search are not
+projections, so `fulldata_path = TRUE` has no effect (with a warning),
+and the plot shows the fast PSIS-LOO results.
 
 PSIS uses the Pareto-\\\hat{k}\\ diagnostic to assess the reliability of
 PSIS-LOO CV. Global option `projpred.warn_psis` (default `TRUE`)

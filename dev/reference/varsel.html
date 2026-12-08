@@ -274,7 +274,12 @@ formula and, for each smooth term, the linear terms of its variables. A
 smooth term can enter the search only after the linear terms of its
 variables that are search terms without a smooth term; the smooth term then
 adds the nonlinear part. To search a smooth term without its linear terms,
-leave these linear terms out of <code>search_terms</code>.</p></dd>
+leave these linear terms out of <code>search_terms</code>. If a linear term of custom
+<code>search_terms</code> can enter the search only after a smooth term that contains
+it, where it adds nothing, the forward search drops it from the elements
+that also have this smooth term, with a message. (A factor smooth contains
+only the linear term of its factor.) Element <code>args_search</code> of the output
+then holds the changed <code>search_terms</code>.</p></dd>
 
 
 <dt id="arg-search-screen">search_screen<a class="anchor" aria-label="anchor" href="#arg-search-screen"></a></dt>
@@ -372,12 +377,14 @@ candidate.</p>
 <p>As a <code>search_terms</code> example, consider a reference model with formula <code>y ~ x1 + x2 + x3</code>. Then, to ensure that <code>x1</code> is always included in the
 candidate models, specify <code>search_terms = c("x1", "x1 + x2", "x1 + x3", "x1 + x2 + x3")</code> (or, in a simpler way that leads to the same results,
 <code>search_terms = c("x1", "x1 + x2", "x1 + x3")</code>, for which helper function
-<code><a href="force_search_terms.html">force_search_terms()</a></code> exists). This search would start with <code>y ~ 1</code> as the
-only candidate at model size 0. At model size 1, <code>y ~ x1</code> would be the only
-candidate. At model size 2, <code>y ~ x1 + x2</code> and <code>y ~ x1 + x3</code> would be the
-two candidates. At the last model size of 3, <code>y ~ x1 + x2 + x3</code> would be
-the only candidate. As another example, to exclude <code>x1</code> from the search,
-specify <code>search_terms = c("x2", "x3", "x2 + x3")</code> (or, in a simpler way
+<code><a href="force_search_terms.html">force_search_terms()</a></code> exists; <code>search_terms = force_search_terms("x1")</code>
+takes the other terms from the reference model). This search would start
+with <code>y ~ 1</code> as the only candidate at model size 0. At model size 1,
+<code>y ~ x1</code> would be the only candidate. At model size 2, <code>y ~ x1 + x2</code> and
+<code>y ~ x1 + x3</code> would be the two candidates. At the last model size of 3,
+<code>y ~ x1 + x2 + x3</code> would be the only candidate. As another example, to
+exclude <code>x1</code> from the search, specify
+<code>search_terms = c("x2", "x3", "x2 + x3")</code> (or, in a simpler way
 that leads to the same results, <code>search_terms = c("x2", "x3")</code>).</p>
 <p>The elements of <code>search_terms</code> are not exclusive alternatives. A
 candidate model consists of the <code>chosen</code> predictor terms and the terms of
