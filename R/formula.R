@@ -1409,16 +1409,17 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
                                              terms_chosen))
   }
   # The predictors of the chosen smooth terms whose linear terms these smooth
-  # terms contain (see smooth_covered_preds()), (with an intercept) the
-  # variables of the chosen mo() terms (their linear terms are covered, see
-  # smooth_covered_terms()), and the chosen linear terms (the chosen elements
-  # can be sums of terms), without backticks:
+  # terms contain (see smooth_covered_preds()) and, with an intercept, the
+  # variables of the chosen mo() terms (see smooth_covered_terms()), without
+  # backticks:
   additive <- unquote_names(c(
     unlist(lapply(terms_chosen$additive_terms, smooth_covered_preds)),
     if (isTRUE(terms_chosen$global_intercept)) {
       mo_term_vars(terms_chosen$individual_terms)
     }
   ))
+  # The chosen linear terms (the chosen elements can be sums of terms), without
+  # backticks:
   linear_chosen <- unquote_names(terms_chosen$individual_terms)
   # A smooth term or a mo() term can enter only after the linear terms of its
   # variables (also the factor of a factor smooth and the `by` factor) if these
@@ -1453,9 +1454,11 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
                                linear)))) {
       return(NA)
     }
-    # The linear terms of the candidate whose smooth term is chosen but which
-    # are not chosen themselves. The projection drops them (a smooth term
-    # contains its linear term), so they do not count in the size:
+    # The linear terms of the candidate whose smooth term (or, with an
+    # intercept, whose mo() term) is chosen but which are not chosen
+    # themselves. The projection drops them (a smooth term contains its linear
+    # term, and so does a mo() term with an intercept), so they do not count in
+    # the size:
     linear_u <- unquote_names(linear)
     dups <- unique(linear[linear_u %in% additive &
                             !linear_u %in% linear_chosen])
