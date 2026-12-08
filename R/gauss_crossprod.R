@@ -401,6 +401,7 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
                             divmin_args, p_ref_full) {
   regul <- gauss_crossprod_regul(refmodel, divmin_args)
   ranking <- search_path$predictor_ranking
+  lost_mode <- latent_lost_mode(refmodel$family)
   if (is.null(regul) || length(nterms) == 0 || any(nterms > length(ranking)) ||
       any(offset_test != 0)) {
     return(NULL)
@@ -447,11 +448,12 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     ws <- p_ref$ws
     sum_wvar <- p_ref$draws_predvar * sum_w
     if (identical(idx, seq_len(ncol(draws)))) {
-      c_mat <- crossprod(des$x_cw, draws)
+      draws_prj <- draws
     } else {
-      # Thinned draws: the product only for the projected draws.
-      c_mat <- crossprod(des$x_cw, draws[, idx, drop = FALSE])
+      # Thinned draws: the products only for the projected draws.
+      draws_prj <- draws[, idx, drop = FALSE]
     }
+    c_mat <- crossprod(des$x_cw, draws_prj)
     c_mat <- c_mat * rep(ws, each = nrow(c_mat))
   } else {
     mu_ref <- unclass(p_ref$mu_offs)
@@ -460,9 +462,33 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     sum_wvar <- drop(crossprod(wobs, unclass(p_ref$var)))
     c_mat <- crossprod(des$x_cw, mu_ref)
   }
+  # The weighted sum of the variances within the clusters, for the lost signal
+  # (see latent_lost_sd(); 0 for one draw per cluster):
+  sum_wvar_eta <- 0
+  if (lost_mode == "draws" && !isTRUE(p_ref$moments_only)) {
+    if (is.null(p_ref$cl_eta_var)) {
+      return(NULL)
+    }
+    if (is.matrix(p_ref$cl_eta_var)) {
+      sum_wvar_eta <- drop(crossprod(wobs, unclass(p_ref$cl_eta_var)))
+    }
+  }
   ybar <- mom$mean
   sum_wr2 <- mom$ss
   nprj <- length(ybar)
+  if (lost_mode == "mean") {
+    # The lost signal of the means over the projected draws (see
+    # latent_lost_sd()). The fit is linear in its target, so the mean of the
+    # submodel fits is the fit of the mean of the reference draws, and its
+    # residual sum of squares comes from the same cross-products:
+    wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
+    mbar <- if (isTRUE(p_ref$moments_only)) {
+      drop(draws_prj %*% (ws * wprj))
+    } else {
+      drop(mu_ref %*% wprj)
+    }
+    ss_mean <- wcol_moments_c(matrix(mbar, ncol = 1L), 0L, 1, wobs, sum_w)$ss
+  }
   # (the signs from the full model need the draw matrices of `p_ref`)
   signs_fun <- gauss_mo_signs_fun(
     p_ref, refmodel, divmin_args,
@@ -484,11 +510,20 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     } else {
       beta <- backsolve(r_chol, y_mat)
       quad <- colSums(y_mat^2) + colSums(des$lambda_x[cols] * beta^2)
+      if (lost_mode == "mean") {
+        y_mean <- y_mat %*% wprj
+        beta_mean <- beta %*% wprj
+        quad_mean <- sum(y_mean^2) + sum(des$lambda_x[cols] * beta_mean^2)
+      }
       mo_out <- gauss_mo_fix(beta, cols, des, c_mat, signs_fun)
       if (is.null(mo_out)) {
         return(NULL)
       }
       if (length(mo_out$fixed) > 0) {
+        if (lost_mode == "mean") {
+          # (the constrained fits are not linear in the target)
+          return(NULL)
+        }
         beta <- mo_out$beta
         quad[mo_out$fixed] <- gauss_quad_cols(beta, cols, des, c_mat,
                                               mo_out$fixed)
@@ -497,6 +532,16 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     }
     rownames(mu_test) <- rownames(x_test)
     dis <- sqrt((sum_wvar + sum_wr2 - quad) / sum_w)
+    lost_sd <- if (lost_mode == "draws") {
+      sqrt(pmax((sum_wvar_eta + sum_wr2 - quad) / sum_w, 0))
+    } else if (lost_mode == "mean") {
+      if (length(cols) == 0) {
+        quad_mean <- 0
+      }
+      rep(sqrt(max((ss_mean - quad_mean) / sum_w, 0)), nprj)
+    } else {
+      rep(0, nprj)
+    }
     ce <- weighted.mean((-ybar^2 * sum_w - quad) / sum_w, p_ref$wdraws_prj)
     sub_summary <- weighted_summary_means(
       y_wobs_test = data.frame(y = y_test, y_oscale = y_oscale_test,
@@ -507,9 +552,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
       mu = mu_test,
       dis = dis,
       cl_ref = p_ref$cl,
-      wdraws_ref = p_ref$wdraws_orig
+      wdraws_ref = p_ref$wdraws_orig,
+      lost_sd = lost_sd
     )
-    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis))
+    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis,
+                lost_sd_sub = lost_sd))
   }
 
   # Grow the Cholesky factor along the ranking (block Cholesky):

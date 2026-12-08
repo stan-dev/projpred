@@ -1665,8 +1665,9 @@ refdist_tester <- function(refd,
                            info_str) {
   # General structure:
   expect_type(refd, "list")
-  refd_nms <- c("mu", "mu_offs", "var", "dis", "wdraws_prj", "const_wdraws_prj",
-                "nprjdraws", "cl", "wdraws_orig", "clust_used")
+  refd_nms <- c("mu", "mu_offs", "var", "dis", "cl_eta_var", "wdraws_prj",
+                "const_wdraws_prj", "nprjdraws", "cl", "wdraws_orig",
+                "clust_used")
   # (Reference models with mo() terms add a cache, see mo_add_cache().)
   if ("mo_cache" %in% names(refd)) {
     expect_true(is.environment(refd$mo_cache), info = info_str)
@@ -1776,10 +1777,21 @@ projection_tester <- function(p,
   # would have to be updated:
   expect_named(
     p,
-    c("dis", "ce", "wdraws_prj", "const_wdraws_prj", "predictor_terms",
-      "outdmin", "cl_ref", "wdraws_ref", "clust_used", "nprjdraws", "refmodel"),
+    c("dis", "lost_sd", "ce", "wdraws_prj", "const_wdraws_prj",
+      "predictor_terms", "outdmin", "cl_ref", "wdraws_ref", "clust_used",
+      "nprjdraws", "refmodel"),
     info = info_str
   )
+
+  # lost_sd (the SD of the lost signal of latent submodels, see
+  # latent_lost_sd(); 0 for other projections)
+  expect_type(p$lost_sd, "double")
+  expect_length(p$lost_sd, p$nprjdraws)
+  if (!isTRUE(p$refmodel$family$for_latent)) {
+    expect_identical(p$lost_sd, rep(0, p$nprjdraws), info = info_str)
+  } else {
+    expect_true(all(p$lost_sd >= 0), info = info_str)
+  }
 
   # refmodel
   # Note: Extensive tests for `refmodel`s and `datafit`s may be run via

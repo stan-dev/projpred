@@ -477,14 +477,16 @@ perf_eval <- function(search_path,
                                       offset = offset_test),
         dis = submodl$dis,
         cl_ref = submodl$cl_ref,
-        wdraws_ref = submodl$wdraws_ref
+        wdraws_ref = submodl$wdraws_ref,
+        lost_sd = submodl$lost_sd
       )
       out_j <- nlist(sub_summary)
     }
     out_j <- c(out_j, list(ce = submodl[["ce"]]))
     if (return_dis_sub) {
       # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
-      out_j <- c(out_j, list(dis_sub = submodl[["dis"]]))
+      out_j <- c(out_j, list(dis_sub = submodl[["dis"]],
+                             lost_sd_sub = submodl[["lost_sd"]]))
     }
     return(out_j)
   })
@@ -522,7 +524,8 @@ perf_eval <- function(search_path,
   }
   if (return_dis_sub) {
     # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
-    out <- c(out, list(dis_sub = lapply(out_by_size, "[[", "dis_sub")))
+    out <- c(out, list(dis_sub = lapply(out_by_size, "[[", "dis_sub"),
+                       lost_sd_sub = lapply(out_by_size, "[[", "lost_sd_sub")))
   }
   return(out)
 }
@@ -632,8 +635,10 @@ init_submodl <- function(outdmin, p_ref, refmodel, predictor_terms, wobs) {
                        nlist(mu, dis)),
     p_ref$wdraws_prj
   )
+  lost_sd <- latent_lost_sd(refmodel$family, p_ref = p_ref, mu = mu,
+                            wobs = wobs)
   return(structure(
-    nlist(dis, ce, wdraws_prj = p_ref$wdraws_prj,
+    nlist(dis, lost_sd, ce, wdraws_prj = p_ref$wdraws_prj,
           const_wdraws_prj = p_ref$const_wdraws_prj, predictor_terms, outdmin,
           cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,
           clust_used = p_ref$clust_used, nprjdraws = p_ref$nprjdraws),

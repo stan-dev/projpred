@@ -56,6 +56,12 @@ In the post-processing functions, response-scale analyses can usually be deactiv
 
 Apart from the arguments mentioned above, `extend_family()` also features the latent-projection argument `latent_y_unqs` whose purpose is described in the documentation.
 
+A submodel does not predict all of the latent signal of the reference model.
+In the traditional projection of a Gaussian model, the lost signal goes into the projected residual SD.
+In the latent projection, the projected latent dispersion holds the lost signal, but families without a dispersion parameter (for example the Poisson family) have no parameter on the response scale that could hold it.
+Therefore, the response-scale results of a submodel (log predictive densities, expected values, and draws of `proj_predict()`) include the lost signal as Gaussian noise on the latent scale, with a variance computed from the projection of each draw.
+Argument `latent_lost` of `extend_family()` controls this (see the documentation); for Gaussian, log-normal, and Student-t families with the identity link, the projected dispersion parameter already holds the lost signal, so the default does not add the noise for them.
+
 While the latent projection is an approximate solution to the KL divergence minimization problem in the original response space^[More precisely, the latent projection *replaces* the KL divergence minimization problem in the original response space by a KL divergence minimization problem in the latent space and solves the latter.], the augmented-data projection [@weber_projection_2025] gives the exact^[Here, "exact" means apart from approximations and simplifications which are also undertaken for the traditional projection.] solution for some non-ED families, namely those where the response distribution has finite support.
 However, the augmented-data projection comes with a higher runtime than the latent projection.
 The families currently supported by **projpred**'s augmented-data projection are also listed in the main vignette (again section ["Supported types of models"](https://mc-stan.org/projpred/articles/projpred.html#modtypes)).
@@ -387,6 +393,7 @@ refm_fit_student <- brms::brm(
 ### Variable selection using the latent projection
 
 We pass the draws of $\sigma$ as argument `dis`, so that the latent projection gives the projected draws of $\sigma$.
+The projected draws of $\sigma$ hold the lost signal of the submodel, so the response-scale results do not need the additional noise term (see section ["Implementation"](#impl)); for the **brms** family `student()` with the identity link, this is the default (`latent_lost = "none"`).
 The functions `latent_ll_oscale` and `latent_ppd_oscale` use the projected locations (`ilpreds`) and the projected scales (`dis` and `dis_resamp`) together with the draws of $\nu$ from the reference model.
 Function `cl_agg()` aggregates the draws of $\nu$ in the same way as the projected draws (it gives the weighted mean of $\nu$ in a cluster):
 ```{r cvvs_student}

@@ -1144,9 +1144,10 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           t(mu_k), cl_ref = refdist_eval$cl,
           wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_inds
         )
-        log_lik_sub_oscale <- call_oscale(
-          refmodel$family$latent_ll_oscale,
-          mu_k_oscale, dis = perf_eval_out[["dis_sub"]][[k]],
+        lost_sd_k <- perf_eval_out[["lost_sd_sub"]][[k]]
+        oscale_k <- latent_oscale_lost(
+          refmodel$family, lpreds = t(mu_k), ilpreds = mu_k_oscale,
+          lost_sd = lost_sd_k, dis = perf_eval_out[["dis_sub"]][[k]],
           y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
           cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                         "cens_var"),
@@ -1154,13 +1155,9 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
           data_oscale = data_oscale_inds
         )
-        loo_sub_oscale[[k]][inds] <- apply(log_lik_sub_oscale + lw_sub, 2,
+        loo_sub_oscale[[k]][inds] <- apply(oscale_k$ll + lw_sub, 2,
                                            log_sum_exp)
-        mu_k_oscale <- latent_epred_apply(
-          refmodel$family, mu_k_oscale, dis = perf_eval_out[["dis_sub"]][[k]],
-          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
-          data_oscale = data_oscale_inds
-        )
+        mu_k_oscale <- oscale_k$epred
         if (length(dim(mu_k_oscale)) == 3) {
           mu_k_oscale <- arr2augmat(mu_k_oscale, margin_draws = 1)
         }
