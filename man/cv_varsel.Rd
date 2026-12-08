@@ -43,6 +43,7 @@ cv_varsel(object, ...)
   thresh = 1e-06,
   validate_search = TRUE,
   loo_perturb_alpha = 10,
+  fulldata_path = FALSE,
   seed = NA,
   search_terms = NULL,
   search_screen = NULL,
@@ -200,6 +201,12 @@ warning about this.}
 \item{thresh}{Deprecated (please use \code{search_control} instead). Only relevant
 for L1 search. Convergence threshold when computing the L1 path. Usually,
 there is no need to change this.}
+
+\item{fulldata_path}{A single logical value. Only for \code{cv_method = "LOO"}
+and \code{validate_search = TRUE}. If \code{TRUE}, each LOO fold also evaluates the
+submodels along the full-data predictor ranking, in the same way as the
+submodels along its own predictor ranking (see section "Note"). This
+takes more time.}
 
 \item{seed}{Pseudorandom number generation (PRNG) seed by which the same
 results can be obtained again if needed. Passed to argument \code{seed} of
@@ -382,6 +389,19 @@ use the weights either. Argument \code{loo_perturb_alpha} sets \eqn{\alpha}
 (default 10). The \code{vsel} object stores the value that the fold-wise
 searches used (\code{Inf} if they did not use weights). \code{\link[=cv_varsel.vsel]{cv_varsel.vsel()}}
 re-uses the fold-wise predictor rankings only for the same value.
+
+With \code{cv_method = "LOO"} and \code{validate_search = TRUE}, \code{\link[=cv_varsel]{cv_varsel()}} also
+stores the fast PSIS-LOO CV along the full-data search path (as with
+\code{validate_search = FALSE}). \verb{plot(<vsel>, show_fulldata_path = TRUE)}
+shows these results with the results of the validated search (see
+\code{\link[=plot.vsel]{plot.vsel()}}). With \code{fulldata_path = TRUE}, each LOO fold also evaluates
+the submodels along the full-data predictor ranking, in the same way as
+the submodels along its own predictor ranking, and the plot shows these
+results instead. For a submodel size where the first terms of both
+rankings are the same set, the fold re-uses its own results. So the extra
+cost is mainly the projections of the other submodel sizes. With \code{method = "L1"} and \code{refit_prj = FALSE}, the submodels of the search are not
+projections, so \code{fulldata_path = TRUE} has no effect (with a warning), and
+the plot shows the fast PSIS-LOO results.
 
 PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls

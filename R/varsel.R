@@ -563,6 +563,7 @@ varsel.refmodel <- function(
               nobs_test,
               summaries = nlist(sub, ref),
               summaries_fast = NULL,
+              summaries_fulldata_path = NULL,
               nterms_all,
               nterms_max,
               full_ref,

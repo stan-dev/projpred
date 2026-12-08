@@ -2526,8 +2526,9 @@ vsel_tester <- function(
                prd_trms_len_expected = prd_trms_len_expected,
                info_str = info_str)
 
-  # summaries_fast
-  if (isTRUE(vs$nloo < vs$refmodel$nobs)) {
+  # summaries_fast (for each LOO validated search)
+  if (with_cv && isTRUE(valsearch_expected) &&
+      identical(cv_method_expected, "LOO")) {
     smmrs_tester(vs$summaries_fast,
                  from_datafit = from_datafit,
                  with_cv = with_cv,
@@ -2545,6 +2546,10 @@ vsel_tester <- function(
   } else {
     expect_null(vs$summaries_fast, info = info_str)
   }
+
+  # summaries_fulldata_path (only with `cv_varsel(fulldata_path = TRUE)`, which
+  # the test setups do not use; test_methods_vsel.R tests these results)
+  expect_null(vs$summaries_fulldata_path, info = info_str)
 
   # nterms_all (the size of the submodel with all search terms)
   if (is.null(search_terms_expected)) {
@@ -3305,4 +3310,23 @@ cv_proportions_tester <- function(pr, cumulate_expected = FALSE,
                    list("size" = rnms_expected, "predictor" = cnms_expected),
                    info = info_str)
   return(invisible(TRUE))
+}
+
+# The number of perf_eval() calls in the folds of a LOO validated search (`vs`
+# from cv_varsel() with `fulldata_path = TRUE`; not L1 with `refit_prj =
+# FALSE`): one for each fold, and
+# one more for each fold where the first `k` terms of its predictor ranking and
+# of the full-data predictor ranking are different sets for some size `k` (the
+# evaluation of the submodels along the full-data ranking). This repeats the
+# rule of loo_varsel(); test_methods_vsel.R checks the results of this rule
+# against a LOO validated search with the full-data ranking in each fold.
+n_perf_eval_loo <- function(vs) {
+  rk_cv <- vs$predictor_ranking_cv
+  rk_cv <- rk_cv[!apply(is.na(rk_cv), 1, all), , drop = FALSE]
+  rk_differs <- apply(rk_cv, 1, function(rk_i) {
+    any(!vapply(seq_along(rk_i), function(k) {
+      setequal(rk_i[seq_len(k)], vs$predictor_ranking[seq_len(k)])
+    }, logical(1)))
+  })
+  return(nrow(rk_cv) + sum(rk_differs))
 }
