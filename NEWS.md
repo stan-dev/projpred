@@ -22,6 +22,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `Student_t()` is deprecated. Its projection has stopped with an error since projpred 2.1.0. For a Student-t reference model, use the latent projection; the latent-projection vignette has a new example. (GitHub: #3)
 * Support for monotonic terms `mo()` (as in **brms**). By default, the projected effect of each `mo()` term is monotonic (global option `projpred.mo_monotone`). New function `mo_effects()` gives these effects in the **brms** parametrization. (GitHub: #557, #591)
 * `cv_varsel()` with LOO CV, validated search and weight perturbation is faster for the Gaussian family and the latent projection. (GitHub: #699)
+* Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
 
