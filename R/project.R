@@ -10,7 +10,8 @@
 #' @param nterms Only relevant if `object` is of class `vsel` (returned by
 #'   [varsel()] or [cv_varsel()]). Ignored if `!is.null(predictor_terms)`.
 #'   Number of terms for the submodel (the corresponding combination of
-#'   predictor terms is taken from `object`). If a numeric vector, then the
+#'   predictor terms is taken from `object`): a non-negative whole number, at
+#'   most the length of the predictor ranking. If a numeric vector, then the
 #'   projection is performed for each element of this vector. If `NULL` (and
 #'   `is.null(predictor_terms)`), then the value suggested by [suggest_size()]
 #'   is taken (with default arguments for [suggest_size()], implying that this
@@ -410,13 +411,16 @@ vsel_nterms <- function(object, nterms, single = FALSE,
     return(min(sgg_size, n_rk))
   }
   if (!is.numeric(nterms) || length(nterms) == 0 ||
-      (single && length(nterms) != 1) || anyNA(nterms) ||
-      !all(is.finite(nterms)) || any(nterms < 0) ||
-      !all(is_wholenumber(nterms))) {
+      (single && length(nterms) != 1) || !all(is.finite(nterms)) ||
+      any(nterms < 0) || !all(is_wholenumber(nterms))) {
     if (single) {
       stop("Argument `nterms` must be a single non-negative whole number.")
     }
     stop("Argument `nterms` must contain non-negative whole numbers.")
+  }
+  # is_wholenumber() has a tolerance, so `nterms` can be near a whole number:
+  if (is.double(nterms)) {
+    nterms <- round(nterms)
   }
   if (max(nterms) > n_rk) {
     stop("Argument `nterms` (", max(nterms), ") is larger than the number of ",

@@ -342,6 +342,7 @@ test_that("vsel_nterms() checks `nterms` and uses suggest_size()", {
   expect_identical(vsel_nterms(vs, 0L), 0L)
   expect_identical(vsel_nterms(vs, c(3, 1)), c(3, 1))
   expect_identical(vsel_nterms(vs, 2, single = TRUE), 2)
+  expect_identical(vsel_nterms(vs, c(2 - 1e-10, 3 + 1e-10)), c(2, 3))
   expect_error(vsel_nterms(vs, c(1, 4)),
                "^Argument `nterms` \\(4\\) is larger than the number of terms")
   expect_error(vsel_nterms(vs, 1:2, single = TRUE),

@@ -24,7 +24,8 @@ particular, objects of class \code{refmodel}).}
 \item{nterms}{Only relevant if \code{object} is of class \code{vsel} (returned by
 \code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}). Ignored if \code{!is.null(predictor_terms)}.
 Number of terms for the submodel (the corresponding combination of
-predictor terms is taken from \code{object}). If a numeric vector, then the
+predictor terms is taken from \code{object}): a non-negative whole number, at
+most the length of the predictor ranking. If a numeric vector, then the
 projection is performed for each element of this vector. If \code{NULL} (and
 \code{is.null(predictor_terms)}), then the value suggested by \code{\link[=suggest_size]{suggest_size()}}
 is taken (with default arguments for \code{\link[=suggest_size]{suggest_size()}}, implying that this

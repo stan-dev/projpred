@@ -3189,9 +3189,10 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #' @param x An object of class `projection` (returned by [project()]) or `vsel`
 #'   (returned by [varsel()] or [cv_varsel()]).
-#' @param nterms Only for a `vsel` object: a single number, the submodel size
-#'   (number of predictor terms, not counting the intercept). The submodel has
-#'   the first `nterms` terms of the full-data predictor ranking (see
+#' @param nterms Only for a `vsel` object: a single non-negative whole number,
+#'   the submodel size (number of predictor terms, not counting the
+#'   intercept). The submodel has the first `nterms` terms of the full-data
+#'   predictor ranking (see
 #'   [ranking()]), as in [project()] with argument `nterms`. If `NULL`, the
 #'   size that [suggest_size()] suggests with its default arguments, at most
 #'   the length of the ranking (as in [project()]). For several sizes, use

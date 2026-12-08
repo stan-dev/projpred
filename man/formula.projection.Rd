@@ -15,9 +15,10 @@
 
 \item{...}{Currently ignored.}
 
-\item{nterms}{Only for a \code{vsel} object: a single number, the submodel size
-(number of predictor terms, not counting the intercept). The submodel has
-the first \code{nterms} terms of the full-data predictor ranking (see
+\item{nterms}{Only for a \code{vsel} object: a single non-negative whole number,
+the submodel size (number of predictor terms, not counting the
+intercept). The submodel has the first \code{nterms} terms of the full-data
+predictor ranking (see
 \code{\link[=ranking]{ranking()}}), as in \code{\link[=project]{project()}} with argument \code{nterms}. If \code{NULL}, the
 size that \code{\link[=suggest_size]{suggest_size()}} suggests with its default arguments, at most
 the length of the ranking (as in \code{\link[=project]{project()}}). For several sizes, use
