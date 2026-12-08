@@ -471,6 +471,31 @@ test_that(paste(
 })
 
 test_that(paste(
+  "lost_ll_integrate() gives a finite value if the first node has -Inf and",
+  "exp() underflows to 0 at the other nodes"
+), {
+  nodes <- gh_normal(10)
+  lpreds <- matrix(0, nrow = 1, ncol = 2)
+  sd_l <- 0.5
+  # (the first node is the largest)
+  expect_gt(sd_l * nodes$x[1], 2.2)
+  expect_lt(sd_l * max(nodes$x[-1]), 2.2)
+  ll_at <- function(lp, cols, ...) {
+    out <- matrix(dpois(3, exp(lp), log = TRUE) - 1000, nrow(lp))
+    # -Inf at the first node for observation 1, at all nodes for observation 2:
+    out[, cols == 1 & lp[1, ] > 2.2] <- -Inf
+    out[, cols == 2] <- -Inf
+    out
+  }
+  out <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = sd_l,
+                           nodes = nodes)
+  ref <- ref_integral(function(x) dpois(3, exp(x), log = TRUE), 0, sd_l)
+  expect_equal(out[1, 1] + 1000, ref, tolerance = 1e-3)
+  # (-Inf, not NaN)
+  expect_identical(out[1, 2], -Inf)
+})
+
+test_that(paste(
   "ll_at_stacked() gives the results of one call per matrix also with",
   "observation weights, a matrix `cens`, and without attribute \"ilpreds\""
 ), {

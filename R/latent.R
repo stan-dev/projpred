@@ -471,11 +471,11 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
       lt[is.na(lt) | lt == Inf] <- -Inf
     }
     mx_new <- pmax(mx, lt)
-    mx_new[!is.finite(mx_new)] <- 0
-    a <- exp(mx - mx_new)
-    b <- exp(lt - mx_new)
-    a[!is.finite(a)] <- 0
-    b[!is.finite(b)] <- 0
+    # (`shift` is 0 where all nodes so far are -Inf; `mx` stays -Inf there)
+    shift <- mx_new
+    shift[!is.finite(shift)] <- 0
+    a <- exp(mx - shift)
+    b <- exp(lt - shift)
     s0 <<- s0 * a + b
     s1 <<- s1 * a + b * x[g]
     s2 <<- s2 * a + b * x[g]^2
