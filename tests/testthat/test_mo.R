@@ -295,8 +295,8 @@ test_that("mo_formula_env_drop() reverses mo_formula_env()", {
 })
 
 test_that(paste(
-  "formula.projection() gives the environment of the formula of the",
-  "reference model before mo_formula_env()"
+  "formula.projection() and formula.vsel() give the environment of the",
+  "formula of the reference model before mo_formula_env()"
 ), {
   sim <- mo_sim()
   refm <- mo_refm(sim, y_gauss ~ mo(x) + mo(f) + z + w)
@@ -304,11 +304,17 @@ test_that(paste(
   expect_identical(get("mo", envir = env_ref, inherits = FALSE), mo)
   prj <- project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 5,
                  seed = 3906, verbose = FALSE)
-  fml_prj <- formula(prj)
-  expect_identical(environment(fml_prj), parent.env(env_ref))
-  expect_identical(get("mo", envir = environment(fml_prj), inherits = FALSE),
-                   mo_brms_like)
-  expect_equal(fml_prj, y_gauss ~ mo(x) + z, ignore_formula_env = TRUE)
+  vs <- varsel(refm, nclusters = 1, nclusters_pred = 2, nterms_max = 2,
+               seed = 3906, verbose = FALSE)
+  # Also for a submodel without mo() terms (`nterms = 0`):
+  for (fml_out in list(formula(prj), formula(vs, nterms = 2),
+                       formula(vs, nterms = 0))) {
+    expect_identical(environment(fml_out), parent.env(env_ref))
+    expect_identical(get("mo", envir = environment(fml_out),
+                         inherits = FALSE),
+                     mo_brms_like)
+  }
+  expect_equal(formula(prj), y_gauss ~ mo(x) + z, ignore_formula_env = TRUE)
 })
 
 # Sign groups of the monotonicity constraint ------------------------------
