@@ -3450,13 +3450,13 @@ test_that(paste(
       fml_lmer <- paste0("cbind(.y.1, .y.2) ~ ", trm, " + (1 | g)")
       expect_no_warning(fits <- divmin_w0(fml_lmer, gaussian()))
       expect_pred_nb(fits, x_nm, info = info_txt[1])
-      # The monotonic lmer() fit (the sign groups of the basis without the
-      # lost level):
+      # The monotonic fit (the sign groups of the basis without the lost
+      # level):
       signs <- matrix(1, 2, 1, dimnames = list(NULL, paste0(trm, "#")))
       expect_no_warning(fits <- divmin_w0(fml_lmer, gaussian(),
                                           signs = signs))
       for (fit in fits) {
-        expect_all_true_tst(lme4::fixef(fit)[-1] >= -1e-8,
+        expect_all_true_tst(mo_fit_coefs(fit)[-1] >= -1e-8,
                             info = info_txt[2])
       }
       expect_pred_nb(fits, x_nm, info = info_txt[2])
@@ -3494,8 +3494,13 @@ test_that(paste(
   # The stored knots of the spline (the first mo() call with `degree` 1 or 2
   # in the "predvars" attribute of the terms of a fit):
   spline_knots <- function(fit) {
-    trms <- if (inherits(fit, "merMod")) attr(fit@frame, "terms") else
+    trms <- if (inherits(fit, "merMod")) {
+      attr(fit@frame, "terms")
+    } else if (inherits(fit, "subfit_smooth")) {
+      fit$design$tt
+    } else {
       fit$terms
+    }
     calls <- Filter(function(e) is_mo_call(e) && mo_call_degree(e) > 0L,
                     as.list(attr(trms, "predvars"))[-1])
     eval(as.list(match.call(mo, calls[[1]]))[["mo_knots"]], baseenv())
