@@ -285,29 +285,8 @@ project <- function(
     # `object$predictor_ranking` and `nterms` becomes relevant.
 
     predictor_terms <- object$predictor_ranking
-
-    if (is.null(nterms)) {
-      # In this case, `nterms` is not given, so we infer it via suggest_size().
-      sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
-      if (!inherits(sgg_size, "try-error") && !is.null(sgg_size) &&
-          !is.na(sgg_size)) {
-        nterms <- min(sgg_size, length(predictor_terms))
-      } else {
-        stop("Could not suggest a submodel size automatically; please specify ",
-             "`nterms` or `predictor_terms`.")
-      }
-    } else {
-      if (!is.numeric(nterms) || any(nterms < 0)) {
-        stop("Argument `nterms` must contain non-negative values.")
-      }
-      if (max(nterms) > length(predictor_terms)) {
-        stop(paste(
-          "Cannot perform the projection with", max(nterms), "variables,",
-          "because variable selection was run only up to",
-          length(predictor_terms), "variables."
-        ))
-      }
-    }
+    nterms <- vsel_nterms(object, nterms,
+                          nterms_alt = "`nterms` or `predictor_terms`")
   }
 
   ## `nclusters` ------------------------------------------------------------
@@ -411,6 +390,39 @@ project <- function(
   # If there is only a single submodel size, just return the `projection` object
   # instead of returning it in a list of length 1:
   return(unlist_proj(projs))
+}
+
+# The submodel size(s) for the `vsel` object `object` (for project() and
+# formula.vsel()). If `nterms` is `NULL`, this is the size from suggest_size(),
+# at most the length of the predictor ranking; `nterms_alt` names the arguments
+# that the user can give instead. Otherwise, this is `nterms` after the checks.
+# With `single = TRUE`, `nterms` must be a single size.
+vsel_nterms <- function(object, nterms, single = FALSE,
+                        nterms_alt = "`nterms`") {
+  n_rk <- length(object[["predictor_ranking"]])
+  if (is.null(nterms)) {
+    sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
+    if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
+        is.na(sgg_size)) {
+      stop("Could not suggest a submodel size automatically; please specify ",
+           nterms_alt, ".")
+    }
+    return(min(sgg_size, n_rk))
+  }
+  if (!is.numeric(nterms) || length(nterms) == 0 ||
+      (single && length(nterms) != 1) || anyNA(nterms) ||
+      !all(is.finite(nterms)) || any(nterms < 0) ||
+      !all(is_wholenumber(nterms))) {
+    if (single) {
+      stop("Argument `nterms` must be a single non-negative whole number.")
+    }
+    stop("Argument `nterms` must contain non-negative whole numbers.")
+  }
+  if (max(nterms) > n_rk) {
+    stop("Argument `nterms` (", max(nterms), ") is larger than the number of ",
+         "terms in the predictor ranking (", n_rk, ").")
+  }
+  return(nterms)
 }
 
 # Whether the submodel with the predictor terms `prd_trms` has all of the search

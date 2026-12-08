@@ -3280,25 +3280,9 @@ formula.projection <- function(x, ...) {
 #' @rdname formula.projection
 #' @export
 formula.vsel <- function(x, nterms = NULL, ...) {
-  rk <- x[["predictor_ranking"]]
-  if (is.null(nterms)) {
-    sgg_size <- try(suggest_size(x, warnings = FALSE), silent = TRUE)
-    if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
-        is.na(sgg_size)) {
-      stop("Could not suggest a submodel size automatically; please specify ",
-           "`nterms`.")
-    }
-    nterms <- min(sgg_size, length(rk))
-  }
-  if (!is.numeric(nterms) || length(nterms) != 1 || !is.finite(nterms) ||
-      nterms < 0 || !is_wholenumber(nterms)) {
-    stop("Argument `nterms` must be a single non-negative whole number.")
-  }
-  if (nterms > length(rk)) {
-    stop("Argument `nterms` (", nterms, ") is larger than the number of ",
-         "terms in the predictor ranking (", length(rk), ").")
-  }
-  return(submodl_formula(rk[seq_len(nterms)], x[["refmodel"]][["formula"]]))
+  nterms <- vsel_nterms(x, nterms, single = TRUE)
+  return(submodl_formula(x[["predictor_ranking"]][seq_len(nterms)],
+                         x[["refmodel"]][["formula"]]))
 }
 
 # The formula of the submodel with the predictor terms `prd_trms`, in the form
