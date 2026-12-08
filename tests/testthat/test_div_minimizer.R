@@ -157,16 +157,12 @@ test_that("divmin_augdat() works", {
 
     args_fit_i$verbose_divmin <- FALSE
 
-    if (fam_crr == "cumul" && mod_crr %in% c("glmm", "gamm") &&
-        packageVersion("ordinal") < "2022.11-16") {
-      warn_expected <- paste(
-        "^Using formula\\(x\\) is deprecated when x is a character vector of",
-        "length > 1"
-      )
-    } else if (fam_crr == "categ" && mod_crr == "glmm") {
-      # categ_pql_fit() does not converge for these test data:
-      warn_expected <- paste0("^Inner iterations did not converge|",
-                              "^Algorithm did not converge$")
+    if (fam_crr == "categ" && mod_crr == "glmm") {
+      # categ_pql_fit() does not converge for these test data. divmin_augdat()
+      # collects its warnings in one warning:
+      args_fit_i$throw_warn_sdivmin <- TRUE
+      warn_expected <- paste0("Inner iterations did not converge|",
+                              "Algorithm did not converge")
     } else {
       warn_expected <- NA
     }
@@ -186,7 +182,8 @@ test_that("divmin_augdat() works", {
           divmin_augdat,
           args_fit_i[intersect(c("formula", "data", "family", "weights",
                                  "projpred_var", "projpred_ws_aug", "epsilon",
-                                 "avoid.increase", "verbose_divmin"),
+                                 "avoid.increase", "verbose_divmin",
+                                 "throw_warn_sdivmin"),
                                names(args_fit_i))]
         ),
         warn_expected

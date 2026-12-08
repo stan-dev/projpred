@@ -1236,6 +1236,47 @@ norm_term_labels <- function(labels) {
   })
 }
 
+# `terms_` (predictor terms from the user) with each element replaced by the
+# element of `table` that is the same term in another notation: another
+# spacing (for example "poly(x,2)" for "poly(x, 2)") or another order of the
+# variables of an interaction. An element without such a match does not
+# change.
+match_term_notation <- function(terms_, table) {
+  todo <- which(!(terms_ %in% table))
+  if (length(todo) == 0 || length(table) == 0) {
+    return(terms_)
+  }
+  dprs <- function(e) {
+    join_lines(paste(deparse(e, width.cutoff = 500L, backtick = TRUE),
+                     collapse = "\n"))
+  }
+  # One term (a string) with the variables of its interaction sorted. Only the
+  # `:` calls at the top of the term count, not a `:` inside a call or inside
+  # a string:
+  norm_term <- function(trm) {
+    e <- str2lang(trm)
+    vars <- character()
+    while (is.call(e) && identical(e[[1L]], as.name(":")) && length(e) == 3L) {
+      vars <- c(vars, dprs(e[[3L]]))
+      e <- e[[2L]]
+    }
+    return(paste(sort(c(vars, dprs(e))), collapse = ":"))
+  }
+  # The key of each element (a term or a sum of terms), or `NA` for a string
+  # that is not R code:
+  norm <- function(x) {
+    vapply(x, function(x_i) {
+      if (is.null(tryCatch(str2lang(x_i), error = function(e) NULL))) {
+        return(NA_character_)
+      }
+      paste(vapply(split_plus(x_i), norm_term, character(1)), collapse = " + ")
+    }, character(1), USE.NAMES = FALSE)
+  }
+  idxs <- match(norm(terms_[todo]), norm(table), incomparables = NA_character_)
+  terms_[todo[!is.na(idxs)]] <- table[idxs[!is.na(idxs)]]
+  return(terms_)
+}
+
 # For each search term: its term labels (see norm_term_labels()) and, for a
 # search term with one label, the string that select_possible_terms_size()
 # returns for it. Cached for each set of search terms, so that
@@ -1337,8 +1378,12 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     return(select_possible_terms_size_simple(chosen, terms, size, term_info,
                                              terms_chosen))
   }
-  # The predictors of the chosen smooth terms:
-  additive <- unlist(lapply(terms_chosen$additive_terms, smooth_covered_preds))
+  # The predictors of the chosen smooth terms whose linear terms these smooth
+  # terms contain (see smooth_covered_preds()) and the chosen linear terms
+  # (the chosen elements can be sums of terms), without backticks:
+  additive <- unquote_names(unlist(lapply(terms_chosen$additive_terms,
+                                          smooth_covered_preds)))
+  linear_chosen <- unquote_names(terms_chosen$individual_terms)
   # A smooth term can enter only after the linear terms of its variables (also
   # the factor of a factor smooth and the `by` factor) if these linear terms
   # are search terms (without a smooth term). With the bases that projpred
@@ -1369,16 +1414,27 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
                                linear)))) {
       return(NA)
     }
-    dups <- setdiff(linear[!is.na(match(linear, additive))], chosen)
+    # The linear terms of the candidate whose smooth term is chosen but which
+    # are not chosen themselves. The projection drops them (a smooth term
+    # contains its linear term), so they do not count in the size:
+    linear_u <- unquote_names(linear)
+    dups <- unique(linear[linear_u %in% additive &
+                            !linear_u %in% linear_chosen])
 
     size_crr <- count_terms_chosen(c(chosen, x)) - length(dups)
     if (size_crr == size) {
       if (length(dups) > 0) {
         tt <- terms(formula(paste("~", x, "-", paste(dups, collapse = "-"))))
         x <- setdiff(join_lines(attr(tt, "term.labels")), chosen)
-        if (grepl("\\|", x) && !grepl("[()]", x)) {
-          x <- paste0("(", x, ")")
+        if (length(x) == 0) {
+          # (a guard only: a candidate of a larger size has a new term)
+          return(NA)
         }
+        # (an element can leave several terms, for example a group-level
+        # term next to another term)
+        is_grp <- grepl("\\|", x) & !grepl("[()]", x)
+        x[is_grp] <- paste0("(", x[is_grp], ")")
+        x <- paste(x, collapse = " + ")
       }
       return(x)
     } else {
@@ -1432,6 +1488,78 @@ count_terms_chosen <- function(list_of_terms, duplicates = TRUE) {
   return(
     count_terms_in_formula(flatten_formula(formula, duplicates = duplicates))
   )
+}
+
+# Custom search terms `search_terms` without the linear terms that cannot enter
+# the forward search. A linear term v is dropped from an element E if
+#  * E also has a smooth term that contains v (see smooth_covered_preds()),
+#  * no element has v without a smooth term, and
+#  * another element F has a smooth term that contains v, but not v, and
+#    the term labels of F are a subset of those of E without v (all labels,
+#    also a linear term next to its smooth term).
+# While v is not chosen, F gives a smaller size increase than E, so the search
+# chooses F (and the smooth term) before E. After the smooth term, v adds
+# nothing (a smooth term contains its linear term), and
+# select_possible_terms_size() never selects it. F can still be blocked by the
+# rule that a smooth term enters only after its linear terms; this function
+# does not check that case. Gives a message that names the dropped terms.
+drop_unreachable_linear <- function(search_terms) {
+  info <- lapply(search_terms, function(x) {
+    tt <- extract_terms_response(make_formula(x))
+    list(linear_raw = tt$individual_terms,
+         linear = unquote_names(tt$individual_terms),
+         smooth_vars = unquote_names(unlist(lapply(tt$additive_terms,
+                                                   smooth_covered_preds))),
+         # all term labels, also a linear term next to its smooth term (so
+         # that a subset of term labels means a smaller size), without
+         # backticks
+         labels = if (identical(x, "1")) {
+           character()
+         } else {
+           unquote_names(norm_term_labels(labels(terms(flatten_formula(
+             make_formula(x), duplicates = TRUE
+           )))))
+         })
+  })
+  linear_search <- unique(unlist(lapply(info, function(i) {
+    if (length(i$smooth_vars) == 0) i$linear else NULL
+  })))
+  # an element other than `j` with a smooth term of `v` but without `v`, whose
+  # term labels are a subset of those of element `j` without `v`
+  smaller_without <- function(v, j) {
+    any(vapply(seq_along(info)[-j], function(k) {
+      f <- info[[k]]
+      v %in% f$smooth_vars && !v %in% f$linear &&
+        all(f$labels %in% setdiff(info[[j]]$labels, v))
+    }, logical(1)))
+  }
+  dropped <- character()
+  out <- vapply(seq_along(search_terms), function(j) {
+    i <- info[[j]]
+    cand <- i$linear %in% i$smooth_vars & !i$linear %in% linear_search
+    drop <- i$linear_raw[cand][vapply(i$linear[cand], smaller_without,
+                                      logical(1), j = j)]
+    if (length(drop) == 0) {
+      return(search_terms[j])
+    }
+    dropped <<- c(dropped, unquote_names(drop))
+    # (as for the duplicates in select_possible_terms_size())
+    tt <- terms(formula(paste("~", search_terms[j], "-",
+                              paste(drop, collapse = "-"))))
+    lbls <- join_lines(attr(tt, "term.labels"))
+    is_grp <- grepl("\\|", lbls) & !grepl("[()]", lbls)
+    lbls[is_grp] <- paste0("(", lbls[is_grp], ")")
+    if (attr(tt, "intercept") == 0) {
+      lbls <- c(lbls, "0")
+    }
+    return(paste(lbls, collapse = " + "))
+  }, character(1))
+  if (length(dropped)) {
+    message("The linear term(s) ", paste(unique(dropped), collapse = ", "),
+            " can enter the forward search only after their smooth terms, ",
+            "where they add nothing. They are dropped from `search_terms`.")
+  }
+  return(unique(out))
 }
 
 # The size of the submodel with all of the search terms `search_terms` (not

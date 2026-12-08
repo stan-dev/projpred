@@ -96,7 +96,12 @@
 #'   its variables (including the factor of a factor smooth and the `by`
 #'   factor) that are search terms without a smooth term; the smooth term then
 #'   adds the nonlinear part. To search a smooth term without its linear terms,
-#'   leave these linear terms out of `search_terms`.
+#'   leave these linear terms out of `search_terms`. If a linear term of custom
+#'   `search_terms` can enter the search only after a smooth term that contains
+#'   it, where it adds nothing, the forward search drops it from the elements
+#'   that also have this smooth term, with a message. (A factor smooth contains
+#'   only the linear term of its factor.) Element `args_search` of the output
+#'   then holds the changed `search_terms`.
 #' @param search_screen Only relevant for forward search. `NULL` (default) for
 #'   the plain forward search, or a single positive integer m for a screened
 #'   forward search: in each step, a cheap criterion ranks the candidates, and
@@ -222,12 +227,14 @@
 #'   candidate models, specify `search_terms = c("x1", "x1 + x2", "x1 + x3",
 #'   "x1 + x2 + x3")` (or, in a simpler way that leads to the same results,
 #'   `search_terms = c("x1", "x1 + x2", "x1 + x3")`, for which helper function
-#'   [force_search_terms()] exists). This search would start with `y ~ 1` as the
-#'   only candidate at model size 0. At model size 1, `y ~ x1` would be the only
-#'   candidate. At model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would be the
-#'   two candidates. At the last model size of 3, `y ~ x1 + x2 + x3` would be
-#'   the only candidate. As another example, to exclude `x1` from the search,
-#'   specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
+#'   [force_search_terms()] exists; `search_terms = force_search_terms("x1")`
+#'   takes the other terms from the reference model). This search would start
+#'   with `y ~ 1` as the only candidate at model size 0. At model size 1,
+#'   `y ~ x1` would be the only candidate. At model size 2, `y ~ x1 + x2` and
+#'   `y ~ x1 + x3` would be the two candidates. At the last model size of 3,
+#'   `y ~ x1 + x2 + x3` would be the only candidate. As another example, to
+#'   exclude `x1` from the search, specify
+#'   `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
 #'   that leads to the same results, `search_terms = c("x2", "x3")`).
 #'
 #'   The elements of `search_terms` are not exclusive alternatives. A
@@ -565,6 +572,7 @@ varsel.refmodel <- function(
               nobs_test,
               summaries = nlist(sub, ref),
               summaries_fast = NULL,
+              summaries_fulldata_path = NULL,
               nterms_all,
               nterms_max,
               full_ref,
@@ -691,6 +699,12 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   if (search_terms_was_null) {
     search_terms <- split_formula(refmodel$formula,
                                   data = refmodel$fetch_data())
+  } else if (inherits(search_terms, "forced_search_terms")) {
+    # force_search_terms() without `optional_terms`
+    search_terms <- expand_forced_search_terms(
+      search_terms,
+      split_formula(refmodel$formula, data = refmodel$fetch_data())
+    )
   }
   search_terms <- union("1", search_terms)
   has_group_features <- formula_contains_group_terms(refmodel$formula)
@@ -716,6 +730,9 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   }
   if (!method %in% c("L1", "forward")) {
     stop("Unexpected value for argument `method`.")
+  }
+  if (method == "forward" && !search_terms_was_null) {
+    search_terms <- drop_unreachable_linear(search_terms)
   }
   # Unsupported cases of monotonic projections of mo() terms, before the
   # search starts:
