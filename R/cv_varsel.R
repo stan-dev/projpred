@@ -718,20 +718,25 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   # Log-likelihood values for the reference model (necessary for the PSIS-LOO CV
   # weights, but also for performance statistics like ELPD, MLPD, and GMPD):
   if (refmodel$family$for_latent) {
-    mu_offs_oscale <- refmodel$family$latent_ilink(
+    data_oscale_all <- latent_oscale_data(refmodel$family,
+                                          refmodel$fetch_data())
+    mu_offs_oscale <- call_oscale(
+      refmodel$family$latent_ilink,
       t(refmodel$mu_offs), cl_ref = seq_along(refmodel$wdraws_ref),
-      wdraws_ref = refmodel$wdraws_ref
+      wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
     )
     if (length(dim(mu_offs_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    loglik_forPSIS <- refmodel$family$latent_ll_oscale(
+    loglik_forPSIS <- call_oscale(
+      refmodel$family$latent_ll_oscale,
       mu_offs_oscale, dis = refmodel$dis, y_oscale = refmodel$y_oscale,
       wobs = refmodel$wobs,
       cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                     "cens_var"),
                                refmodel$fetch_data()),
-      cl_ref = seq_along(refmodel$wdraws_ref), wdraws_ref = refmodel$wdraws_ref
+      cl_ref = seq_along(refmodel$wdraws_ref), wdraws_ref = refmodel$wdraws_ref,
+      data_oscale = data_oscale_all
     )
     if (!is.matrix(loglik_forPSIS)) {
       stop("Unexpected structure for the output of `latent_ll_oscale`.")
@@ -743,7 +748,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     # From here on, `mu_offs_oscale` is only used for the expected values:
     mu_offs_oscale <- latent_epred_apply(
       refmodel$family, mu_offs_oscale, dis = refmodel$dis,
-      cl_ref = seq_along(refmodel$wdraws_ref), wdraws_ref = refmodel$wdraws_ref
+      cl_ref = seq_along(refmodel$wdraws_ref), wdraws_ref = refmodel$wdraws_ref,
+      data_oscale = data_oscale_all
     )
     if (length(dim(mu_offs_oscale)) == 3) {
       # In this case, `mu_offs_oscale` is a 3-dimensional array (S x N x C), so
@@ -817,10 +823,13 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   # one_obs() gets these objects through fun_with_objs(), so they must exist:
   perturb_seed <- NULL
   perturb_ll <- NULL
+  perturb_eta_range <- NULL
   if (is.finite(perturb_alpha)) {
     perturb_seed <- perturb_base_seed()
     # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
     perturb_ll <- loglik_forPSIS
+    # The range of `eta` is the same for all folds (see perturb_refmodel()):
+    perturb_eta_range <- range(refmodel$eta)
   }
 
   if (refmodel$family$for_latent) {
@@ -935,9 +944,10 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     verb_out("-----\nWeighting the full-data performance evaluation results ",
              "using the PSIS-LOO CV weights ...", verbose = verbose)
     if (refmodel$family$for_latent) {
-      refdist_eval_mu_offs_oscale <- refmodel$family$latent_ilink(
+      refdist_eval_mu_offs_oscale <- call_oscale(
+        refmodel$family$latent_ilink,
         t(refdist_eval$mu_offs), cl_ref = refdist_eval$cl,
-        wdraws_ref = refdist_eval$wdraws_orig
+        wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_all
       )
       if (length(dim(refdist_eval_mu_offs_oscale)) == 3) {
         refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds, ,
@@ -946,13 +956,18 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds,
                                                                    drop = FALSE]
       }
-      log_lik_ref <- refmodel$family$latent_ll_oscale(
+      data_oscale_inds <- if (!is.null(data_oscale_all)) {
+        data_oscale_all[inds, , drop = FALSE]
+      }
+      log_lik_ref <- call_oscale(
+        refmodel$family$latent_ll_oscale,
         refdist_eval_mu_offs_oscale, dis = refdist_eval$dis,
         y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
         cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  refmodel$fetch_data(obs = inds)),
-        cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig
+        cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
+        data_oscale = data_oscale_inds
       )
       if (all(is.na(log_lik_ref))) {
         stop("In case of the latent projection, `validate_search = FALSE` ",
@@ -1057,23 +1072,27 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       log_lik_sub <- perf_eval_out[["lppd_by_size"]][[k]]
       loo_sub[[k]][inds] <- apply(log_lik_sub + lw_sub, 2, log_sum_exp)
       if (refmodel$family$for_latent) {
-        mu_k_oscale <- refmodel$family$latent_ilink(
+        mu_k_oscale <- call_oscale(
+          refmodel$family$latent_ilink,
           t(mu_k), cl_ref = refdist_eval$cl,
-          wdraws_ref = refdist_eval$wdraws_orig
+          wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_inds
         )
-        log_lik_sub_oscale <- refmodel$family$latent_ll_oscale(
+        log_lik_sub_oscale <- call_oscale(
+          refmodel$family$latent_ll_oscale,
           mu_k_oscale, dis = perf_eval_out[["dis_sub"]][[k]],
           y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
           cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                         "cens_var"),
                                    refmodel$fetch_data(obs = inds)),
-          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig
+          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
+          data_oscale = data_oscale_inds
         )
         loo_sub_oscale[[k]][inds] <- apply(log_lik_sub_oscale + lw_sub, 2,
                                            log_sum_exp)
         mu_k_oscale <- latent_epred_apply(
           refmodel$family, mu_k_oscale, dis = perf_eval_out[["dis_sub"]][[k]],
-          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig
+          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
+          data_oscale = data_oscale_inds
         )
         if (length(dim(mu_k_oscale)) == 3) {
           mu_k_oscale <- arr2augmat(mu_k_oscale, margin_draws = 1)
@@ -1203,7 +1222,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         if (is.finite(perturb_alpha)) {
           refmodel_search <- perturb_refmodel(
             refmodel_fold, i = i, ll = perturb_ll, lw_i = lw_i,
-            alpha = perturb_alpha,
+            alpha = perturb_alpha, eta_range = perturb_eta_range,
             seed = as.integer((as.numeric(perturb_seed) + i) %%
                                 .Machine$integer.max)
           )
@@ -1249,7 +1268,8 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     one_obs <- fun_with_objs(one_obs, c(
       "cl_pred", "cl_sel", "full_ref", "inds", "method", "n", "nclusters",
       "nclusters_pred", "ndraws", "ndraws_pred", "nloo", "nterms_max",
-      "penalty", "perturb_alpha", "perturb_ll", "perturb_seed", "refit_prj",
+      "penalty", "perturb_alpha", "perturb_ll", "perturb_eta_range",
+      "perturb_seed", "refit_prj",
       "refmodel", "search_control", "search_out_rks_was_null", "search_screen",
       "search_terms", "verbose"
     ))
@@ -1416,15 +1436,16 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     if (has_grp && getOption("projpred.mlvl_pred_new", FALSE)) {
       # Need to use `mlvl_allrandom = TRUE` (`mu_offs_oscale` is based on
       # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`):
-      mu_offs_mlvlRan_oscale <- refmodel$family$latent_ilink(
+      mu_offs_mlvlRan_oscale <- call_oscale(
+        refmodel$family$latent_ilink,
         t(mu_offs_mlvlRan), cl_ref = seq_along(refmodel$wdraws_ref),
-        wdraws_ref = refmodel$wdraws_ref
+        wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
       )
       mu_offs_mlvlRan_oscale_odim <- mu_offs_mlvlRan_oscale
       mu_offs_mlvlRan_oscale <- latent_epred_apply(
         refmodel$family, mu_offs_mlvlRan_oscale, dis = refmodel$dis,
         cl_ref = seq_along(refmodel$wdraws_ref),
-        wdraws_ref = refmodel$wdraws_ref
+        wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
       )
       if (length(dim(mu_offs_mlvlRan_oscale)) == 3) {
         mu_offs_mlvlRan_oscale <- arr2augmat(mu_offs_mlvlRan_oscale,
@@ -1458,14 +1479,15 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     if (has_grp && getOption("projpred.mlvl_pred_new", FALSE)) {
       # Need to use `mlvl_allrandom = TRUE` (`loo_ref_oscale` is based on
       # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`):
-      loglik_mlvlRan <- refmodel$family$latent_ll_oscale(
+      loglik_mlvlRan <- call_oscale(
+        refmodel$family$latent_ll_oscale,
         mu_offs_mlvlRan_oscale_odim, dis = refmodel$dis,
         y_oscale = refmodel$y_oscale, wobs = refmodel$wobs,
         cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  refmodel$fetch_data()),
         cl_ref = seq_along(refmodel$wdraws_ref),
-        wdraws_ref = refmodel$wdraws_ref
+        wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
       )
       lppd_ref_oscale <- apply(loglik_mlvlRan + lw, 2, log_sum_exp)
     } else {

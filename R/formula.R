@@ -1259,6 +1259,47 @@ norm_term_labels <- function(labels) {
   })
 }
 
+# `terms_` (predictor terms from the user) with each element replaced by the
+# element of `table` that is the same term in another notation: another
+# spacing (for example "poly(x,2)" for "poly(x, 2)") or another order of the
+# variables of an interaction. An element without such a match does not
+# change.
+match_term_notation <- function(terms_, table) {
+  todo <- which(!(terms_ %in% table))
+  if (length(todo) == 0 || length(table) == 0) {
+    return(terms_)
+  }
+  dprs <- function(e) {
+    join_lines(paste(deparse(e, width.cutoff = 500L, backtick = TRUE),
+                     collapse = "\n"))
+  }
+  # One term (a string) with the variables of its interaction sorted. Only the
+  # `:` calls at the top of the term count, not a `:` inside a call or inside
+  # a string:
+  norm_term <- function(trm) {
+    e <- str2lang(trm)
+    vars <- character()
+    while (is.call(e) && identical(e[[1L]], as.name(":")) && length(e) == 3L) {
+      vars <- c(vars, dprs(e[[3L]]))
+      e <- e[[2L]]
+    }
+    return(paste(sort(c(vars, dprs(e))), collapse = ":"))
+  }
+  # The key of each element (a term or a sum of terms), or `NA` for a string
+  # that is not R code:
+  norm <- function(x) {
+    vapply(x, function(x_i) {
+      if (is.null(tryCatch(str2lang(x_i), error = function(e) NULL))) {
+        return(NA_character_)
+      }
+      paste(vapply(split_plus(x_i), norm_term, character(1)), collapse = " + ")
+    }, character(1), USE.NAMES = FALSE)
+  }
+  idxs <- match(norm(terms_[todo]), norm(table), incomparables = NA_character_)
+  terms_[todo[!is.na(idxs)]] <- table[idxs[!is.na(idxs)]]
+  return(terms_)
+}
+
 # For each search term: its term labels (see norm_term_labels()) and, for a
 # search term with one label, the string that select_possible_terms_size()
 # returns for it. Cached for each set of search terms, so that

@@ -108,7 +108,11 @@ all_finite <- function(x) {
 # `draws_shift` holds `delta`. .select() passes it to get_p_clust(), which adds
 # it to the cluster means. Code that uses `eta`, `mu` or `mu_offs` of the
 # result in another way must add `draws_shift` first.
-perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
+#
+# `eta_range` must be `range(refmodel$eta)`. loo_varsel() computes it once for
+# all folds, because the folds change only `wobs` of the reference model.
+perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed,
+                             eta_range = range(refmodel$eta)) {
   n <- ncol(ll)
   w <- perturb_weights(n, alpha, seed)
   w[i] <- 0
@@ -126,10 +130,12 @@ perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
       all(refmodel$offset == 0)) {
     # Each shifted draw is between min(eta) + min(shift) and max(eta) +
     # max(shift), so it is finite if these two sums are. (The check can also
-    # reject finite shifted draws, but only for values near 1e308.)
+    # reject finite shifted draws, but only for values near 1e308.) The
+    # caller computes `eta_range` once for all folds, because the range of
+    # the N x S matrix `eta` takes much of the time of a fold:
     if (length(refmodel$eta) > 0 &&
-        !(is.finite(min(refmodel$eta) + min(shift)) &&
-          is.finite(max(refmodel$eta) + max(shift)))) {
+        !(is.finite(eta_range[1] + min(shift)) &&
+          is.finite(eta_range[2] + max(shift)))) {
       return(NULL)
     }
     refmodel$mu <- refmodel$eta
@@ -1083,6 +1089,11 @@ throw_err <- function(e) {
 
 # A wrapper for capture.output() with `type = "message"`, but throwing error
 # messages appropriately (i.e., only messages and warnings are captured).
+# Messages and warnings are taken by calling handlers, which run before the
+# handlers of the caller and of a future worker, and are written to the message
+# stream in the format of `options(warn = 1)`. So the result is the same in the
+# main R session and on a parallel worker. Text that is written directly to the
+# message stream is captured as well.
 # Note: This function should only be used to filter out messages or warnings
 # (not to make downstream code dependent on catched messages or warnings), see
 # <https://github.com/stan-dev/loo/issues/227#issuecomment-1663499985>.
@@ -1091,8 +1102,31 @@ capt_mssgs_warns <- function(expr) {
     warn_orig <- options(warn = 1)
     on.exit(options(warn_orig))
   }
-  mssgs_warns_capt <- utils::capture.output(tryCatch(expr, error = throw_err),
-                                            type = "message")
+  mssgs_warns_capt <- utils::capture.output(
+    withCallingHandlers(
+      tryCatch(expr, error = throw_err),
+      warning = function(w) {
+        # With `warn >= 2` (the warning becomes an error) or without a muffle
+        # restart, R handles the warning as usual:
+        if (getOption("warn") >= 2 || is.null(findRestart("muffleWarning"))) {
+          return()
+        }
+        # With `warn < 0`, R ignores warnings:
+        if (getOption("warn") >= 0) {
+          cat(format_warn_capt(w), file = stderr(), sep = "\n")
+        }
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        if (is.null(findRestart("muffleMessage"))) {
+          return()
+        }
+        cat(conditionMessage(m), file = stderr(), sep = "")
+        invokeRestart("muffleMessage")
+      }
+    ),
+    type = "message"
+  )
   if (identical(Sys.getenv("RSTUDIO"), "1")) {
     # Some RStudio versions (observed in RStudio 2025.05.0+496) add special
     # characters/symbols, so remove them:
@@ -1100,6 +1134,27 @@ capt_mssgs_warns <- function(expr) {
   }
   mssgs_warns_capt <- setdiff(mssgs_warns_capt, "")
   return(mssgs_warns_capt)
+}
+
+# The text that R writes to the message stream for warning `w` with
+# `options(warn = 1)`, as in R's C function vwarningcall_dflt() (without the
+# truncation at `warning.length` and without the line of `showWarnCalls`). The
+# header is not translated, so that the header patterns of the filters of the
+# captured lines match in all languages:
+format_warn_capt <- function(w) {
+  msg <- conditionMessage(w)
+  call <- conditionCall(w)
+  if (is.null(call)) {
+    return(paste("Warning:", msg))
+  }
+  dcall <- deparse(call, nlines = 1L)[1L]
+  head <- sprintf("Warning in %s :", dcall)
+  wd <- nchar(dcall, type = "width", allowNA = TRUE) +
+    nchar(msg, type = "width", allowNA = TRUE)
+  if (!is.na(wd) && 18 + wd <= 75) {
+    return(paste(head, msg))
+  }
+  return(paste0(head, "\n  ", msg))
 }
 
 # Cache of the parts of a projection that depend only on the reference model and
