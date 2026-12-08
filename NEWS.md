@@ -29,7 +29,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
 
-* A warning of a submodel fit with `:` in its call (for example `pkg::fun()`) and its message on a second line no longer leaves its header line in the collected warnings, where the line counted in the convergence check. (GitHub: #N)
+* A submodel-fit warning with `:` in its call (for example `pkg::fun()`) and its message on a second line no longer leaves its header line in the collected warnings. If a filter removed the message line, the convergence check counted the header line as a warning. (GitHub: #N)
 
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
 
