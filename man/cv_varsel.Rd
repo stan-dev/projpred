@@ -43,6 +43,7 @@ cv_varsel(object, ...)
   thresh = 1e-06,
   validate_search = TRUE,
   loo_perturb_alpha = 10,
+  fulldata_path = FALSE,
   seed = NA,
   search_terms = NULL,
   search_screen = NULL,
@@ -201,6 +202,12 @@ warning about this.}
 for L1 search. Convergence threshold when computing the L1 path. Usually,
 there is no need to change this.}
 
+\item{fulldata_path}{A single logical value. Only for \code{cv_method = "LOO"}
+and \code{validate_search = TRUE}. If \code{TRUE}, each LOO fold also evaluates the
+submodels along the full-data predictor ranking, in the same way as the
+submodels along its own predictor ranking (see section "Note"). This
+takes more time.}
+
 \item{seed}{Pseudorandom number generation (PRNG) seed by which the same
 results can be obtained again if needed. Passed to argument \code{seed} of
 \code{\link[=set.seed]{set.seed()}}, but can also be \code{NA} to not call \code{\link[=set.seed]{set.seed()}} at all. If not
@@ -329,12 +336,14 @@ candidate.
 As a \code{search_terms} example, consider a reference model with formula \code{y ~ x1 + x2 + x3}. Then, to ensure that \code{x1} is always included in the
 candidate models, specify \code{search_terms = c("x1", "x1 + x2", "x1 + x3", "x1 + x2 + x3")} (or, in a simpler way that leads to the same results,
 \code{search_terms = c("x1", "x1 + x2", "x1 + x3")}, for which helper function
-\code{\link[=force_search_terms]{force_search_terms()}} exists). This search would start with \code{y ~ 1} as the
-only candidate at model size 0. At model size 1, \code{y ~ x1} would be the only
-candidate. At model size 2, \code{y ~ x1 + x2} and \code{y ~ x1 + x3} would be the
-two candidates. At the last model size of 3, \code{y ~ x1 + x2 + x3} would be
-the only candidate. As another example, to exclude \code{x1} from the search,
-specify \code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
+\code{\link[=force_search_terms]{force_search_terms()}} exists; \code{search_terms = force_search_terms("x1")}
+takes the other terms from the reference model). This search would start
+with \code{y ~ 1} as the only candidate at model size 0. At model size 1,
+\code{y ~ x1} would be the only candidate. At model size 2, \code{y ~ x1 + x2} and
+\code{y ~ x1 + x3} would be the two candidates. At the last model size of 3,
+\code{y ~ x1 + x2 + x3} would be the only candidate. As another example, to
+exclude \code{x1} from the search, specify
+\code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
 that leads to the same results, \code{search_terms = c("x2", "x3")}).
 
 The elements of \code{search_terms} are not exclusive alternatives. A
@@ -382,6 +391,19 @@ use the weights either. Argument \code{loo_perturb_alpha} sets \eqn{\alpha}
 (default 10). The \code{vsel} object stores the value that the fold-wise
 searches used (\code{Inf} if they did not use weights). \code{\link[=cv_varsel.vsel]{cv_varsel.vsel()}}
 re-uses the fold-wise predictor rankings only for the same value.
+
+With \code{cv_method = "LOO"} and \code{validate_search = TRUE}, \code{\link[=cv_varsel]{cv_varsel()}} also
+stores the fast PSIS-LOO CV along the full-data search path (as with
+\code{validate_search = FALSE}). \verb{plot(<vsel>, show_fulldata_path = TRUE)}
+shows these results with the results of the validated search (see
+\code{\link[=plot.vsel]{plot.vsel()}}). With \code{fulldata_path = TRUE}, each LOO fold also evaluates
+the submodels along the full-data predictor ranking, in the same way as
+the submodels along its own predictor ranking, and the plot shows these
+results instead. For a submodel size where the first terms of both
+rankings are the same set, the fold re-uses its own results. So the extra
+cost is mainly the projections of the other submodel sizes. With \code{method = "L1"} and \code{refit_prj = FALSE}, the submodels of the search are not
+projections, so \code{fulldata_path = TRUE} has no effect (with a warning), and
+the plot shows the fast PSIS-LOO results.
 
 PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls
