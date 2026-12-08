@@ -317,6 +317,187 @@ test_that(paste(
   expect_equal(formula(prj), y_gauss ~ mo(x) + z, ignore_formula_env = TRUE)
 })
 
+# Monotonic splines -------------------------------------------------------
+
+test_that("mo() with `degree = 1` gives the piecewise linear basis", {
+  x <- c(0, 2.5, 7, 10, NA, 3, -1, 12)
+  b <- mo(x, degree = 1, knots = c(10, 0, 5))
+  expect_s3_class(b, "mo_basis")
+  expect_identical(colnames(b), c("1", "2"))
+  expect_identical(attr(b, "mo_knots"), c(0, 5, 10))
+  expect_null(attr(b, "mo_levels"))
+  # Constant outside the knots, missing for a missing value:
+  expect_equal(strip_attr(b), cbind(c(0, 0.5, 1, 1, NA, 0.6, 0, 1),
+                                    c(0, 0, 0.4, 1, NA, 0, 0, 1)))
+  # With knots at all integers from the minimum to the maximum (the default
+  # for such an integer), the basis is the basis of `degree = 0`:
+  xi <- c(3L, 1L, 4L, 1L, 6L)
+  expect_identical(strip_attr(mo(xi, degree = 1)), strip_attr(mo(xi)))
+  # New data without rows:
+  expect_identical(dim(mo(numeric(), degree = 1, mo_knots = 0:2)), c(0L, 2L))
+  expect_identical(dim(mo(numeric(), degree = 2, mo_knots = 0:2)), c(0L, 3L))
+})
+
+test_that("mo() with `degree = 2` gives the scaled quadratic I-splines", {
+  kn <- c(0, 2, 5, 10)
+  x <- seq(-1, 12, by = 0.5)
+  b <- mo(x, degree = 2, knots = kn)
+  expect_identical(colnames(b), c("1", "2", "3", "4"))
+  # Each function increases from 0 to (K - 1) / K for K knots:
+  expect_all_true_tst(b[x <= 0, ] == 0)
+  expect_equal(strip_attr(b[x >= 10, ]), matrix(3 / 4, sum(x >= 10), 4))
+  expect_all_true_tst(apply(b, 2, diff) >= 0)
+  # At x = 1 (by hand: 3 / 4 times the integrals 0.75 and 0.1):
+  expect_equal(unname(b[x == 1, ]), c(0.5625, 0.075, 0, 0))
+  # The integrals of the linear B-splines (hat functions with peaks at the
+  # knots), from the trapezoid rule on a grid that contains the knots (exact
+  # for piecewise linear functions), divided by their total integrals:
+  K <- length(kn)
+  hat <- function(t, j) {
+    lo <- kn[max(j - 1L, 1L)]
+    hi <- kn[min(j + 1L, K)]
+    up <- if (kn[j] > lo) (t - lo) / (kn[j] - lo) else as.numeric(t >= kn[j])
+    down <- if (hi > kn[j]) (hi - t) / (hi - kn[j]) else as.numeric(t <= kn[j])
+    pmax(0, pmin(up, down))
+  }
+  integral <- function(j, upper) {
+    t <- sort(unique(c(kn[kn <= upper], upper)))
+    f <- hat(t, j)
+    sum(diff(t) * (f[-1] + f[-length(f)]) / 2)
+  }
+  b_ref <- t(vapply(pmin(pmax(x, 0), 10), function(xi) {
+    vapply(seq_len(K), function(j) integral(j, xi) / integral(j, 10),
+           numeric(1))
+  }, numeric(K))) * (K - 1) / K
+  expect_equal(strip_attr(b), b_ref, tolerance = 1e-12)
+})
+
+test_that("mo() computes the default knots of monotonic splines as brms", {
+  knots_of <- function(...) attr(mo(..., degree = 1), "mo_knots")
+  # An integer with at most 11 integers from the minimum to the maximum:
+  expect_equal(knots_of(c(3, 1, 7, NA)), 1:7)
+  # At most 11 unique values:
+  expect_equal(knots_of(c(0, 5, 20, 40, 5)), c(0, 5, 20, 40))
+  expect_equal(knots_of(c(0.5, 1.5, 0.5)), c(0.5, 1.5))
+  # Otherwise, 11 quantiles of the unique values:
+  x <- c(1:30, 1:30)
+  expect_equal(knots_of(x), quantile(1:30, seq(0, 1, length.out = 11),
+                                     names = FALSE))
+  # A number of knots:
+  expect_equal(knots_of(x, knots = 4),
+               quantile(1:30, seq(0, 1, length.out = 4), names = FALSE))
+  expect_equal(knots_of(1:5, knots = 4), c(1, 7 / 3, 11 / 3, 5))
+  expect_equal(knots_of(1:5, knots = 5), 1:5)
+  # An ordered factor: the positions of all levels, also of unused ones:
+  f <- factor(c("b", "a"), levels = c("a", "b", "c"), ordered = TRUE)
+  b_f <- mo(f, degree = 1)
+  expect_identical(attr(b_f, "mo_levels"), c("a", "b", "c"))
+  expect_equal(attr(b_f, "mo_knots"), 0:2)
+  expect_identical(strip_attr(b_f), rbind(c(1, 0), c(0, 0)))
+  expect_equal(attr(mo(f, degree = 2, knots = c(0, 2)), "mo_knots"), c(0, 2))
+  # Knots from the data include the smallest and the largest value (the
+  # recoding of lost values in LOO CV relies on this):
+  set.seed(3907)
+  xs <- list(c(1:5, 3L), c(0L, 7L, 30L, 2L), 1:30, c(0.5, 1.5, 2.25),
+             runif(40, 0, 10))
+  for (x in xs) {
+    for (k in list(NULL, 2, 5)) {
+      expect_equal(range(mo_spline_knots(x, knots = k)), range(x),
+                   info = paste(length(x), "values, knots:", k %||% "NULL"))
+    }
+  }
+})
+
+test_that("mo() throws errors for unsupported monotonic splines", {
+  expect_error(mo(1:3, degree = 3), "must be 0, 1, or 2")
+  expect_error(mo(1:3, degree = NA), "must be 0, 1, or 2")
+  expect_error(mo(1:3, knots = 3), "requires `degree` 1 or 2")
+  expect_error(mo(1:3, degree = 1, knots = 1), "integer of at least 2")
+  expect_error(mo(1:3, degree = 1, knots = 2.5), "integer of at least 2")
+  expect_error(mo(1:3, degree = 1, knots = c(2, 2)), "two different values")
+  expect_error(mo(1:3, degree = 1, knots = c(0, Inf)), "finite numbers")
+  expect_error(mo(1:3, degree = 1, knots = "a"), "finite numbers")
+  expect_error(mo(c(1, 1, NA), degree = 1), "two different knots")
+  expect_error(mo(c(NA_real_, NA_real_), degree = 2), "non-missing values")
+  expect_error(mo(factor(c("a", "b")), degree = 1),
+               "ordered factor or a numeric vector")
+  expect_error(mo(c("a", "b"), degree = 1),
+               "ordered factor or a numeric vector")
+  expect_error(mo(c(0, Inf), degree = 2), "finite values")
+  # New data:
+  expect_error(mo(factor("a"), degree = 1, mo_knots = c(0, 1)),
+               "must be numeric in new data")
+  expect_error(mo(1, degree = 1, mo_levels = c("a", "b"), mo_knots = 0:1),
+               "factor or a character")
+  expect_error(mo("d", degree = 1, mo_levels = c("a", "b"), mo_knots = 0:1),
+               "do not exist")
+})
+
+test_that(paste(
+  "the terms of mo() splines store the knots in \"predvars\", and new data",
+  "use them"
+), {
+  dat <- data.frame(x = c(0, 1.5, 3, 2.2), y = 1:4,
+                    f = factor(c("a", "c", "b", "a"), ordered = TRUE))
+  mf <- model.frame(y ~ mo(x, degree = 2) + mo(f, NA, 1), data = dat)
+  pv <- attr(attr(mf, "terms"), "predvars")
+  expect_identical(pv[[3]][[1]], quote(projpred:::mo))
+  expect_identical(pv[[3]]$mo_knots, c(0, 1.5, 2.2, 3))
+  expect_null(pv[[3]]$mo_levels)
+  expect_identical(pv[[4]]$mo_levels, c("a", "b", "c"))
+  expect_identical(mo_basis_colnames(pv[[3]]), as.character(1:4))
+  # (A positional `degree`, and the knots 0, 1, 2:)
+  expect_identical(mo_basis_colnames(pv[[4]]), c("1", "2"))
+  b_train <- strip_attr(mf[[2]])
+  b_new <- eval(pv[[3]], list(x = c(1.5, 10, -2)), globalenv())
+  expect_equal(strip_attr(b_new), b_train[c(2, 3, 1), ])
+  b_f_new <- eval(pv[[4]], list(f = c("c", "a")), globalenv())
+  expect_equal(strip_attr(b_f_new), strip_attr(mf[[3]])[c(2, 1), ])
+})
+
+test_that("mo_call_degree() reads argument `degree` of a mo() call", {
+  expect_identical(mo_call_degree(quote(mo(x))), 0L)
+  expect_identical(mo_call_degree(quote(mo(x, degree = 2))), 2L)
+  expect_identical(mo_call_degree(quote(projpred:::mo(x, "i", 1))), 1L)
+  expect_error(mo_call_degree(quote(mo(x, degree = d))), "not a variable")
+  expect_false(mo_call_has_knot_vector(quote(mo(x, degree = 1))))
+  expect_false(mo_call_has_knot_vector(quote(mo(x, degree = 1, knots = 4))))
+  expect_true(mo_call_has_knot_vector(quote(mo(x, NA, 2, c(0, 2)))))
+  expect_true(mo_call_has_knot_vector(
+    quote(mo(x, degree = 1, knots = seq(0, 4)))
+  ))
+  expect_error(mo_call_has_knot_vector(quote(mo(x, degree = 1, knots = k))),
+               "not variables")
+})
+
+test_that("the bases of mo() splines equal the bases of brms", {
+  skip_if_not_installed("brms")
+  skip_if_not("degree" %in% names(formals(brms::mo)),
+              "brms::mo() has no argument `degree`")
+  set.seed(8213)
+  n <- 60
+  dat <- data.frame(
+    y = rnorm(n), z = runif(n, 0, 10), z2 = rnorm(n),
+    i = sample(c(1:5, 8), n, replace = TRUE),
+    f = factor(sample(c("lo", "mid", "hi"), n, replace = TRUE),
+               levels = c("lo", "mid", "hi", "top"), ordered = TRUE),
+    f2 = factor(sample(c("a", "b", "c", "d"), n, replace = TRUE),
+                ordered = TRUE),
+    f3 = factor(sample(1:5, n, replace = TRUE), ordered = TRUE)
+  )
+  # (brms drops the unused level "top" of `f`, which has explicit knots.)
+  fml <- y ~ mo(z, degree = 2) + mo(z2, degree = 1, knots = 4) +
+    mo(i, degree = 1) + mo(f, degree = 2, knots = c(0, 1, 3)) +
+    mo(f2, degree = 2) + mo(f3, degree = 1, knots = 3)
+  sdata <- brms::standata(fml, data = dat)
+  fr <- model.frame(mo_formula_env(fml), data = dat)
+  for (j in 1:6) {
+    expect_equal(strip_attr(sdata[[paste0("Xmo_", j)]]),
+                 strip_attr(fr[[j + 1]]), tolerance = 1e-12,
+                 info = paste("term", j))
+  }
+})
+
 # Sign groups of the monotonicity constraint ------------------------------
 
 # The groups of mo_sign_groups() as column names:
@@ -473,6 +654,33 @@ test_that("mo_sign_groups() throws an error for unsupported mo() terms", {
                "more than one mo\\(\\) call")
   expect_error(sign_groups_of(y ~ I(2 * mo(x)), dat),
                "inside other calls")
+})
+
+test_that(paste(
+  "mo_sign_groups() gives one group per monotonic spline column set, and",
+  "collapse_ranked_predictors() maps the columns to the terms"
+), {
+  dat <- data.frame(y = rnorm(12), z = seq(0, 11),
+                    f = factor(rep(c("a", "b"), 6)))
+  trm1 <- "mo(z, degree = 1, knots = 4)"
+  trm2 <- "mo(z, degree = 2, knots = c(0, 11))"
+  fml <- as.formula(paste("y ~", trm1, "* f +", trm2))
+  expect_identical(
+    sign_groups_of(fml, dat),
+    stats::setNames(list(paste0(trm1, 1:3), paste0(trm2, 1:2),
+                         paste0(trm1, 1:3, ":fb")),
+                    c(trm1, trm2, paste0(trm1, ":fb")))
+  )
+  # Two knots with `degree = 1` give one column and no group:
+  expect_identical(sign_groups_of(y ~ mo(z, degree = 1, knots = 2), dat),
+                   list())
+  fml <- mo_formula_env(fml)
+  expect_identical(
+    collapse_ranked_predictors(c(paste0(trm2, 2), "fb", paste0(trm1, 1)),
+                               formula = fml,
+                               data = model.frame(fml, data = dat)),
+    c(trm2, "f", trm1)
+  )
 })
 
 # Sign-constrained glm_ridge() --------------------------------------------
@@ -2843,6 +3051,175 @@ test_that(paste(
   )
 })
 
+# A reference model with a monotonic spline effect of `z` with `degree`
+# `degree` and 5 knots at quantiles (`mo(z, degree = <degree>, knots = 5)`),
+# and the effect `c_sin * sin(z)` that is not monotonic (so that the
+# constraint binds for `c_sin` large enough). Group effects with SD `sd_g` of
+# the grouping variable `g`, and the effect `c_h * h` of a covariate `h` which
+# is not in the formulas (so that no submodel fits the draws exactly). Other
+# terms as in mo_sim(); the reference model formula is `fml`. The true effect
+# uses projpred's basis; other tests compare this basis with direct
+# computations and with brms.
+mo_spline_refm <- function(degree, fml = NULL, c_sin = 0, sd_g = 0, c_h = 0,
+                           n = 100, S = 20, seed = 4127) {
+  set.seed(seed)
+  dat <- data.frame(z = runif(n, 0, 10), w = rnorm(n), h = rnorm(n),
+                    g = factor(sample(rep_len(paste0("gr", 1:5), n))))
+  trm <- paste0("mo(z, degree = ", degree, ", knots = 5)")
+  mo_knots <- attr(mo(dat$z, degree = degree, knots = 5), "mo_knots")
+  D <- length(mo_knots) - (degree == 1)
+  zeta <- rev(seq_len(D)) / sum(seq_len(D))
+  b <- cbind(alpha = rnorm(S, 0.2, 0.05), bz = rnorm(S, 0.5, 0.05),
+             bw = rnorm(S, -0.3, 0.05))
+  eff_g <- rnorm(nlevels(dat$g), sd = sd_g)
+  eta_fun <- function(nd) {
+    bas <- strip_attr(mo(nd$z, degree = degree, mo_knots = mo_knots))
+    cbind(1, D * drop(bas %*% zeta), nd$w) %*% t(b) + c_sin * sin(nd$z) +
+      (if (c_h != 0) c_h * nd$h else 0) +
+      (if (sd_g > 0) eff_g[as.integer(nd$g)] else 0)
+  }
+  dat$y_gauss <- rowMeans(eta_fun(dat)) + rnorm(n, sd = 0.3)
+  sim <- nlist(dat, eta_fun, S, b, zeta, D, trm)
+  fml <- fml %||% as.formula(paste("y_gauss ~", trm, "+ w"))
+  refm <- mo_refm(sim, fml)
+  return(nlist(sim, refm))
+}
+
+test_that(paste(
+  "the projection reproduces a monotonic spline effect, predicts new data,",
+  "and mo_effects() gives its b and zeta"
+), {
+  skip_if_not_installed("posterior")
+  for (degree in 1:2) {
+    info <- paste("degree:", degree)
+    ref <- mo_spline_refm(degree)
+    sim <- ref$sim
+    prj <- project(ref$refm, predictor_terms = c(sim$trm, "w"),
+                   ndraws = sim$S, verbose = FALSE)
+    expect_equal(strip_attr(proj_linpred(prj, transform = FALSE)$pred),
+                 t(sim$eta_fun(sim$dat)), tolerance = 1e-4, info = info)
+    # New data, also outside the knots:
+    nd <- data.frame(z = c(-1, 0.3, 5, 12), w = c(0, 1, -1, 0))
+    expect_equal(
+      strip_attr(proj_linpred(prj, newdata = nd, transform = FALSE)$pred),
+      t(sim$eta_fun(nd)), tolerance = 1e-4, info = info
+    )
+    eff <- mo_effects(prj)
+    coef_nm <- paste0("mozdegreeEQ", degree, "knotsEQ5")
+    nms <- c(paste0("bsp_", coef_nm),
+             paste0("simo_", coef_nm, "1[", seq_len(sim$D), "]"))
+    expect_identical(posterior::variables(eff), nms, info = info)
+    eff <- unclass(posterior::merge_chains(eff))[, nms]
+    expect_equal(unname(eff[, 1]), unname(sim$b[, "bz"]), tolerance = 1e-4,
+                 info = info)
+    expect_equal(unname(eff[, -1]),
+                 matrix(sim$zeta, sim$S, sim$D, byrow = TRUE),
+                 tolerance = 1e-4, info = info)
+  }
+  # A spline with one basis function has no simplex:
+  trm1 <- "mo(z, degree = 1, knots = 2)"
+  ref1 <- mo_spline_refm(1, fml = as.formula(paste("y_gauss ~", trm1)))
+  prj1 <- project(ref1$refm, predictor_terms = trm1, ndraws = 2,
+                  verbose = FALSE)
+  expect_error(mo_effects(prj1), "no mo\\(\\) terms with more than one column")
+})
+
+test_that(paste(
+  "the projection of a non-monotonic effect onto a monotonic spline is",
+  "monotonic, also in a multilevel submodel"
+), {
+  opts_old <- options(projpred.mo_monotone = TRUE,
+                      projpred.warn_instable_projections = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  for (degree in 1:2) {
+    info <- paste("degree:", degree)
+    ref <- mo_spline_refm(
+      degree, c_sin = 2, sd_g = 0.5, c_h = 0.3,
+      fml = as.formula(paste0("y_gauss ~ mo(z, degree = ", degree,
+                              ", knots = 5) + w + (1 | g)"))
+    )
+    trm <- ref$sim$trm
+    cols <- paste0(trm, seq_len(ref$sim$D))
+    prj <- project(ref$refm, predictor_terms = c(trm, "w"), ndraws = 10,
+                   verbose = FALSE)
+    b <- prj_coefs(prj)
+    expect_all_true_tst(is_mono(b[, cols]), info = info)
+    # Some draws need the constraint:
+    options(projpred.mo_monotone = FALSE)
+    prj_unc <- project(ref$refm, predictor_terms = c(trm, "w"), ndraws = 10,
+                       verbose = FALSE)
+    options(projpred.mo_monotone = TRUE)
+    expect_false(all(is_mono(prj_coefs(prj_unc)[, cols])), info = info)
+    prj_ml <- project(ref$refm, predictor_terms = c(trm, "w", "(1 | g)"),
+                      ndraws = 4, verbose = FALSE)
+    b_ml <- do.call(rbind, lapply(prj_ml$outdmin, function(fit) {
+      mo_fit_coefs(fit)[cols]
+    }))
+    # The random-intercept submodel uses the fixed basis:
+    expect_all_true_tst(vapply(prj_ml$outdmin, inherits, logical(1),
+                               "projpred_mlvl"), info = info)
+    expect_all_true_tst(is_mono(b_ml), info = info)
+  }
+})
+
+test_that(paste(
+  "multilevel and additive submodels with monotonic splines predict new data",
+  "with the knots of the training data"
+), {
+  # (Reference models with smooth terms need unconstrained projections.)
+  opts_old <- options(projpred.mo_monotone = FALSE,
+                      projpred.warn_instable_projections = FALSE,
+                      projpred.warn_additive_experimental = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  trm <- "mo(z, degree = 2, knots = 5)"
+  for (rhs in list(c("w", "(1 | g)"), "s(w)")) {
+    info <- paste(rhs, collapse = " + ")
+    ref <- mo_spline_refm(
+      2, sd_g = 0.5, c_h = 0.3,
+      fml = as.formula(paste("y_gauss ~", paste(c(trm, rhs), collapse = "+")))
+    )
+    dat <- ref$sim$dat
+    prj <- project(ref$refm, predictor_terms = c(trm, rhs), ndraws = 4,
+                   verbose = FALSE)
+    pred_train <- strip_attr(proj_linpred(prj, transform = FALSE)$pred)
+    # New data with 5 values of `z` (default knots from these values would
+    # give a basis with the same number of columns):
+    pred_nd <- proj_linpred(prj, newdata = dat[1:5, ], transform = FALSE)$pred
+    expect_equal(strip_attr(pred_nd), pred_train[, 1:5], tolerance = 1e-10,
+                 info = info)
+    # Constant outside the knots:
+    kn <- attr(mo(dat$z, degree = 2, knots = 5), "mo_knots")
+    nd_out <- dat[rep(1, 4), ]
+    nd_out$z <- c(kn[1] - 5, kn[1], kn[5], kn[5] + 5)
+    pred_out <- strip_attr(
+      proj_linpred(prj, newdata = nd_out, transform = FALSE)$pred
+    )
+    expect_equal(pred_out[, 1], pred_out[, 2], tolerance = 1e-12, info = info)
+    expect_equal(pred_out[, 3], pred_out[, 4], tolerance = 1e-12, info = info)
+  }
+})
+
+test_that("cv_varsel() works with monotonic splines (LOO and K-fold CV)", {
+  opts_old <- options(projpred.warn_psis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  ref <- mo_spline_refm(2, sd_g = 0.5, c_h = 0.3, S = 40,
+                        fml = y_gauss ~ mo(z, degree = 2, knots = 5) + w +
+                          (1 | g))
+  trm <- ref$sim$trm
+  cv_loo <- muffle_warning(cv_varsel(
+    ref$refm, cv_method = "LOO", validate_search = TRUE, nloo = 3,
+    nclusters = 2, nclusters_pred = 3, seed = 3906, verbose = FALSE
+  ), "Some Pareto k diagnostic values are too high")
+  expect_setequal(ranking(cv_loo)$fulldata, c(trm, "w", "(1 | g)"))
+  expect_all_true_tst(is.finite(summary(cv_loo)$perf_sub$elpd))
+  cv_kf <- cv_varsel(
+    ref$refm, cv_method = "kfold", K = 2, nclusters = 2, nclusters_pred = 3,
+    seed = 3906, verbose = FALSE
+  )
+  expect_length(ranking(cv_kf)$foldwise, 2 * 3)
+  expect_all_true_tst(is.finite(summary(cv_kf)$perf_sub$elpd))
+})
+
 # Latent and augmented-data projection ------------------------------------
 
 test_that("the latent projection reproduces the monotonic effects", {
@@ -3059,6 +3436,90 @@ test_that(paste(
     fits <- suppressWarnings(divmin_w0(fml, gaussian()))
     expect_null(attr(fits, "projpred_lost_lvls"), info = fml)
   }
+  # Monotonic splines of an ordered factor: the lost level is dropped before
+  # the fit (no basis function without observations, so no warning) and
+  # recoded at the prediction. Multilevel and additive submodels. (With
+  # `degree = 2` and a knot at each level, the basis functions and the
+  # intercept are linearly dependent, see section "Monotonic terms" in
+  # init_refmodel(); so `degree = 2` uses 2 knots.)
+  for (degree in 1:2) {
+    for (x_nm in c("xo", "xm")) {
+      trm <- paste0("mo(", x_nm, ", degree = ", degree,
+                    if (degree == 2) ", knots = 2", ")")
+      info_txt <- paste(trm, c("lmer", "lmer mono", "gam"))
+      fml_lmer <- paste0("cbind(.y.1, .y.2) ~ ", trm, " + (1 | g)")
+      expect_no_warning(fits <- divmin_w0(fml_lmer, gaussian()))
+      expect_pred_nb(fits, x_nm, info = info_txt[1])
+      # The monotonic lmer() fit (the sign groups of the basis without the
+      # lost level):
+      signs <- matrix(1, 2, 1, dimnames = list(NULL, paste0(trm, "#")))
+      expect_no_warning(fits <- divmin_w0(fml_lmer, gaussian(),
+                                          signs = signs))
+      for (fit in fits) {
+        expect_all_true_tst(lme4::fixef(fit)[-1] >= -1e-8,
+                            info = info_txt[2])
+      }
+      expect_pred_nb(fits, x_nm, info = info_txt[2])
+      expect_no_warning(fits <- divmin_w0(
+        paste0("cbind(.y.1, .y.2) ~ ", trm, " + s(z)"), gaussian()
+      ))
+      expect_pred_nb(fits, x_nm, info = info_txt[3])
+    }
+  }
+  # Given knots refer to the positions of all levels, so the lost level is
+  # not dropped (with the drop, level "4" would move to position 2, and the
+  # second basis function would be 0 in all rows):
+  expect_no_warning(fits <- divmin_w0(
+    "cbind(.y.1, .y.2) ~ mo(xm, degree = 1, knots = c(0, 2, 3)) + (1 | g)",
+    gaussian()
+  ))
+  expect_identical(attr(fits, "projpred_lost_lvls"),
+                   list(xm = c(lost_nb$xm, list(drop = FALSE))))
+  nd <- recode_lost_levels(nd_nb("xm"), attr(fits, "projpred_lost_lvls"))
+  prd <- lapply(1:2, function(i) unname(subprd(fits, nd[i, ])))
+  expect_all_true_tst(is.finite(unlist(prd)))
+  expect_equal(prd[[1]], prd[[2]])
+  # A numeric variable in a monotonic spline is not recoded: its knots come
+  # from the remaining rows, and its largest value gives the value of the
+  # largest knot (the value of the neighboring level):
+  fits <- divmin_w0("cbind(.y.1, .y.2) ~ mo(x, degree = 2) + (1 | g)",
+                    gaussian())
+  expect_null(attr(fits, "projpred_lost_lvls"))
+  prd <- lapply(1:2, function(i) unname(subprd(fits, nd_nb("x")[i, ])))
+  expect_all_true_tst(is.finite(unlist(prd)))
+  expect_equal(prd[[1]], prd[[2]])
+  # A numeric variable in mo() and in a spline with knots from the data is
+  # recoded as for mo() alone (the spline is constant outside the remaining
+  # values), but not with a vector of knots:
+  # The stored knots of the spline (the first mo() call with `degree` 1 or 2
+  # in the "predvars" attribute of the terms of a fit):
+  spline_knots <- function(fit) {
+    trms <- if (inherits(fit, "merMod")) attr(fit@frame, "terms") else
+      fit$terms
+    calls <- Filter(function(e) is_mo_call(e) && mo_call_degree(e) > 0L,
+                    as.list(attr(trms, "predvars"))[-1])
+    eval(as.list(match.call(mo, calls[[1]]))[["mo_knots"]], baseenv())
+  }
+  for (rhs in c("mo(x, degree = 2):z + (1 | g)",
+                "mo(x, degree = 2, knots = 2):z + (1 | g)",
+                "mo(x, degree = 2):z + s(z)")) {
+    info_txt <- paste("mo(x) +", rhs)
+    fits <- divmin_w0(paste("cbind(.y.1, .y.2) ~ mo(x) +", rhs), gaussian())
+    expect_pred_nb(fits, "x", info = info_txt)
+    # The recoding does not change the spline: its knots include the smallest
+    # and the largest remaining value, so the lost value 5 and its reference
+    # value 4 give the same basis row:
+    kn <- spline_knots(fits[[1]])
+    expect_equal(range(kn), range(dat$x[-n]), info = info_txt)
+    bas <- strip_attr(mo(c(5L, 4L), degree = 2, mo_knots = kn))
+    expect_identical(bas[1, ], bas[2, ], info = info_txt)
+  }
+  # (lme4 warns that the fixed-effect model matrix is rank deficient.)
+  fits <- muffle_warning(divmin_w0(paste(
+    "cbind(.y.1, .y.2) ~ mo(x) + mo(x, degree = 1, knots = c(1, 3, 6)):z +",
+    "(1 | g)"
+  ), gaussian()), "rank deficient")
+  expect_null(attr(fits, "projpred_lost_lvls"))
   # Binomial multilevel and Gaussian additive submodels (unconstrained):
   for (x_nm in c("x", "xl")) {
     fits <- suppressWarnings(divmin_w0(
@@ -3153,6 +3614,16 @@ test_that(paste(
     expect_pred_nb(fits, x_nm, info = paste("polr", x_nm),
                    prd_fun = subprd_augdat)
   }
+  # A monotonic spline of an ordered factor whose top level is lost:
+  fits <- suppressWarnings(divmin_augdat(
+    formula = mo_formula_env(y ~ mo(xo, degree = 1) + z),
+    data = dat_aug, family = fam, weights = wobs,
+    projpred_var = matrix(NA, n * ncat, 2),
+    projpred_ws_aug = matrix(runif(n * ncat * 2), ncol = 2),
+    verbose_divmin = FALSE
+  ))
+  expect_pred_nb(fits, "xo", info = "polr mo(xo, degree = 1)",
+                 prd_fun = subprd_augdat)
 })
 
 test_that(paste(

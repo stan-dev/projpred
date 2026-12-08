@@ -234,6 +234,23 @@
 #' term (as a smooth term `s(x)` does), and [project()] drops `x` from a
 #' submodel with an intercept and `mo(x)` (with a message).
 #'
+#' Monotonic splines `mo(x, degree = 1)` and `mo(x, degree = 2)` (versions of
+#' \pkg{brms} with argument `degree` of [brms::mo()]) are supported for an
+#' ordered factor `x` or a numeric `x`. \pkg{projpred} uses the basis of
+#' \pkg{brms}: the piecewise linear functions (`degree = 1`) or the quadratic
+#' I-splines (`degree = 2`) with the knots of argument `knots`. Arguments
+#' `degree` and `knots` must be numbers in the formula, not names of
+#' variables. \pkg{projpred} computes the default knots from the training data
+#' with the rule of \pkg{brms}, so the knots are those of the reference model
+#' fit. In \eqn{K}-fold CV, the knots come from the training data of a fold.
+#' In LOO CV with validated search, the multilevel, additive and
+#' augmented-data submodel fitters leave out the left-out observation, so
+#' knots of a numeric `x` that come from the data can differ slightly from
+#' those of the reference model. For the prediction, these fitters replace a
+#' level of an ordered factor `x` that only the left-out observation has by a
+#' neighboring level (as for `degree = 0`). New data can have any value of a
+#' numeric `x`; the effect is constant outside the knots.
+#'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV
 #' with validated search, this also occurs if only the left-out observation
@@ -242,16 +259,27 @@
 #' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, the
 #' fits of [gamm4::gamm4()] (submodels with group-level and smooth terms)
 #' stop with an error, and the predictions of [MASS::polr()] fail. To avoid
-#' this, use an ordered factor without unused levels.
+#' this, use an ordered factor without unused levels. The same holds for
+#' `mo(x, degree = 1)`: a knot without observations between its two
+#' neighboring knots gives two equal basis functions (for example, the
+#' default knot at an unused value inside the range of an integer `x`). For
+#' both degrees, knots outside the range of `x` give basis functions that are
+#' constant in the data. With `degree = 2`, the basis has one function per
+#' knot. So if each value of `x` in the data is a knot (the default for an
+#' ordered factor and for an integer with at most 11 values from the minimum
+#' to the maximum), the basis functions and the intercept are linearly
+#' dependent. The GLM submodel fitter handles this. [lme4::lmer()] and
+#' [lme4::glmer()] drop one basis function with a message. To avoid this, use
+#' fewer knots than values (argument `knots`).
 #'
 #' In a monotonic projection (see global option `projpred.mo_monotone` below),
 #' the projected effect of each `mo()` term is monotonic: the coefficients of
-#' its indicators have the same sign. If the unconstrained projection of a
-#' projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
-#' Otherwise, \pkg{projpred} takes the sign from the unconstrained projection
-#' of the same draw onto the full model (all predictor terms of `formula`):
-#' the sign of the sum of the coefficients of the same term (same name and
-#' same coding of its factors).
+#' its indicators (or basis functions) have the same sign. If the
+#' unconstrained projection of a projected draw (or cluster) is monotonic,
+#' \pkg{projpred} keeps it. Otherwise, \pkg{projpred} takes the sign from the
+#' unconstrained projection of the same draw onto the full model (all
+#' predictor terms of `formula`): the sign of the sum of the coefficients of
+#' the same term (same name and same coding of its factors).
 #' In `mo(x) * z`, for example, the full-model term `mo(x)` is the effect of
 #' `x` at `z = 0`. If the full model does not have the term (possible with
 #' custom `search_terms`) or if the projection onto the full model fails,
