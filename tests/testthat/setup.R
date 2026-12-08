@@ -96,12 +96,14 @@ fam_nms_aug_regex <- paste0("\\.(", paste(fam_nms_aug, collapse = "|"), ")\\.")
 fam_nms_unsupp_regex <- paste0("\\.(", paste(fam_nms_unsupp, collapse = "|"),
                                ")\\.")
 
-# Tolerance for a known-fragile upstream case. Boundary fits 
-# (smooth variance and/or IRLS weights -> 0) make gamm4's post-fit
-# getVb() abort with `singular matrix in 'backsolve'`.
-is_gamm_backsolve_msg <- function(msg) {
+# Tolerance for a known-fragile upstream case. Boundary fits (smooth variance
+# and/or IRLS weights -> 0) make gamm4's post-fit getVb() stop. The error
+# depends on the fit and the platform: `singular matrix in 'backsolve'`, or
+# `D[i,i] is negative` from Matrix::expand1() in mgcv::mchol().
+is_gamm_getvb_msg <- function(msg) {
   is.character(msg) && length(msg) == 1L && !is.na(msg) &&
-    grepl("singular matrix in 'backsolve'", msg, fixed = TRUE)
+    (grepl("singular matrix in 'backsolve'", msg, fixed = TRUE) ||
+       grepl("D[i,i] is negative", msg, fixed = TRUE))
 }
 
 # A getter (see helpers/fixtures.R) drops a test setup only after a known
@@ -111,8 +113,8 @@ is_known_setup_err <- function(msg, mod_nm, kfold = FALSE) {
   if (!is.character(mod_nm) || length(mod_nm) != 1L) {
     return(FALSE)
   }
-  if (is_gamm_backsolve_msg(msg)) {
-    # Only the submodel fits of gamm4 give this error, not the K-fold refits:
+  if (is_gamm_getvb_msg(msg)) {
+    # Only the submodel fits of gamm4 give these errors, not the K-fold refits:
     return(!kfold && mod_nm == "gamm")
   }
   if (kfold && identical(
