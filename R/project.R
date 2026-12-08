@@ -91,6 +91,10 @@
 #'     \item{`dis`}{Projected draws for the dispersion parameter (for the
 #'     reference model draws of section "Details": the dispersion draws of the
 #'     reference model).}
+#'     \item{`lost_sd`}{For the latent projection, the SD of the lost signal
+#'     for each projected draw (see argument `latent_lost` of
+#'     [extend_family()]). Zeros for the reference model draws of section
+#'     "Details", for `latent_lost = "none"`, and for other projections.}
 #'     \item{`ce`}{The cross-entropy part of the Kullback-Leibler (KL)
 #'     divergence from the reference model to the submodel. For some families,
 #'     this is not the actual cross-entropy, but a reduced one where terms which
@@ -469,7 +473,8 @@ proj_full_ref <- function(refmodel, predictor_terms, ndraws,
   draws[p_ref$cl[used]] <- used
   outdmin <- structure(list(draws = draws), class = "projpred_ref_draws")
   return(structure(
-    nlist(dis = p_ref$dis, ce = ce_ref_self(p_ref, refmodel),
+    nlist(dis = p_ref$dis, lost_sd = rep(0, p_ref$nprjdraws),
+          ce = ce_ref_self(p_ref, refmodel),
           wdraws_prj = p_ref$wdraws_prj,
           const_wdraws_prj = p_ref$const_wdraws_prj, predictor_terms,
           outdmin, cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,

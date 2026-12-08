@@ -177,6 +177,478 @@ latent_epred_apply <- function(family, ilpreds, dis, cl_ref,
   return(out)
 }
 
+# Lost signal -------------------------------------------------------------
+# A submodel of the latent projection does not predict all of the latent
+# signal of the reference model. The response-scale functions treat this lost
+# signal as noise e ~ N(0, lost_sd^2) on the latent scale and integrate over it
+# with Gauss-Hermite quadrature (see `latent_lost` in extend_family()).
+
+# The setting `family$latent_lost` ("draws", "mean" or "none"). Families that
+# are not for the latent projection, and reference models from projpred
+# versions without this setting, give "none".
+latent_lost_mode <- function(family) {
+  if (!isTRUE(family$for_latent)) {
+    return("none")
+  }
+  return(family$latent_lost %||% "none")
+}
+
+# The SD of the lost signal for each projected draw (or cluster), from the
+# reference distribution `p_ref` (with `p_ref$mu` taking offsets into account,
+# as in init_submodl()) and the latent submodel predictions `mu` (N x S_prj,
+# offsets included):
+# * "draws": the square root of the weighted mean over the observations of
+# `p_ref$cl_eta_var` (the variance of the latent reference predictions within
+# the cluster) plus the squared difference of the latent reference and
+# submodel predictions. This is the projected latent dispersion
+# (`family$dis_fun()`) without the dispersion of the reference model.
+# * "mean": the same for the weighted means over the projected draws, without
+# the variance within the clusters; one value for all draws.
+# * "none": zeros.
+latent_lost_sd <- function(family, p_ref, mu, wobs) {
+  nprj <- NCOL(mu)
+  mode <- latent_lost_mode(family)
+  if (mode == "none") {
+    return(rep(0, nprj))
+  }
+  mu <- unclass(mu)
+  mu_ref <- unclass(p_ref$mu)
+  w <- wobs / sum(wobs)
+  if (mode == "mean") {
+    wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
+    r <- drop(mu_ref %*% wprj) - drop(mu %*% wprj)
+    return(rep(sqrt(sum(w * r^2)), nprj))
+  }
+  lost2 <- colSums(w * (mu_ref - mu)^2)
+  cl_eta_var <- p_ref$cl_eta_var
+  if (is.null(cl_eta_var)) {
+    stop("The variances of the latent predictions within the clusters are ",
+         "missing. Please notify the package maintainer.")
+  }
+  if (is.matrix(cl_eta_var)) {
+    lost2 <- lost2 + colSums(w * unclass(cl_eta_var))
+  }
+  return(unname(sqrt(lost2)))
+}
+
+# Nodes `x` and weights `w` of the Gauss-Hermite quadrature for N(0, 1) with
+# `n` nodes (Golub-Welsch: the eigenvalues of the Jacobi matrix are the nodes;
+# the squared first components of the eigenvectors are the weights).
+gh_normal <- function(n) {
+  if (n == 1L) {
+    return(list(x = 0, w = 1))
+  }
+  i <- seq_len(n - 1L)
+  jac <- matrix(0, n, n)
+  jac[cbind(i, i + 1L)] <- sqrt(i)
+  jac[cbind(i + 1L, i)] <- sqrt(i)
+  e <- eigen(jac, symmetric = TRUE)
+  return(list(x = e$values, w = e$vectors[1, ]^2))
+}
+
+# The quadrature of the lost signal (option `projpred.latent_lost_nodes`).
+latent_lost_nodes <- function() {
+  n <- getOption("projpred.latent_lost_nodes", 10L)
+  if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 1 || n != round(n)) {
+    stop("Option `projpred.latent_lost_nodes` must be a single positive ",
+         "integer.")
+  }
+  return(gh_normal(as.integer(n)))
+}
+
+# Is there a lost signal to integrate over?
+has_lost_signal <- function(lost_sd) {
+  return(!is.null(lost_sd) && !isTRUE(all(lost_sd == 0)))
+}
+
+# log(exp(a) + exp(b)) elementwise, with -Inf for two -Inf values.
+log_add_exp <- function(a, b) {
+  mx <- pmax(a, b)
+  out <- mx + log1p(exp(-abs(a - b)))
+  out[is.infinite(mx) & mx < 0] <- -Inf
+  return(out)
+}
+
+# Response-scale log likelihood values for the latent predictions `lpreds`
+# (S x N) with `ilpreds` = `family$latent_ilink(lpreds, ...)` and the SDs
+# `lost_sd` (length S) of the lost signal. Without a lost signal, this is the
+# output of `family$latent_ll_oscale()`. Otherwise, it is the log of the
+# integral of the likelihood at `lpreds + lost_sd * e` over e ~ N(0, 1) (see
+# lost_ll_integrate()). `family$latent_ll_oscale()` gets the observation
+# weights inside the integral: the lost signal is the same for all trials (or
+# copies) of one observation, as in latent_ilink_resamp_lost(). `data_oscale`
+# (one row per column of `lpreds`) as in call_oscale().
+latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
+                           wobs, cens, cl_ref,
+                           wdraws_ref = rep(1, length(cl_ref)),
+                           data_oscale = NULL) {
+  if (!has_lost_signal(lost_sd)) {
+    return(call_oscale(
+      family$latent_ll_oscale,
+      ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
+    ))
+  }
+  return(latent_oscale_lost(
+    family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd, dis = dis,
+    y_oscale = y_oscale, wobs = wobs, cens = cens, cl_ref = cl_ref,
+    wdraws_ref = wdraws_ref, epred = FALSE, data_oscale = data_oscale
+  )$ll)
+}
+
+# The rows `rows` of `data_oscale` (see latent_oscale_data()), or `NULL`.
+oscale_rows <- function(data_oscale, rows) {
+  if (is.null(data_oscale)) {
+    return(NULL)
+  }
+  return(data_oscale[rows, , drop = FALSE])
+}
+
+# The log likelihood values of latent_ll_lost() and (with `epred = TRUE`) the
+# expected values of latent_epred_lost() in one pass: the expected values use
+# the outputs of `family$latent_ilink` at the nodes of the first pass of
+# lost_ll_integrate(). Returns a list with elements `ll` and `epred` (`NULL`
+# for `epred = FALSE`). `data_oscale` as in latent_ll_lost().
+latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
+                               wobs, cens, cl_ref,
+                               wdraws_ref = rep(1, length(cl_ref)),
+                               epred = TRUE, data_oscale = NULL) {
+  if (!has_lost_signal(lost_sd)) {
+    ll <- call_oscale(
+      family$latent_ll_oscale,
+      ilpreds, dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
+    )
+    ep <- if (epred) {
+      latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
+                         wdraws_ref = wdraws_ref, data_oscale = data_oscale)
+    }
+    return(list(ll = ll, epred = ep))
+  }
+  nodes <- latent_lost_nodes()
+  ll_at <- function(lp, cols, first = FALSE) {
+    # (`cols` can repeat observations, see ll_at_stacked())
+    data_cols <- oscale_rows(data_oscale, cols)
+    il <- call_oscale(family$latent_ilink, lp, cl_ref = cl_ref,
+                      wdraws_ref = wdraws_ref, data_oscale = data_cols)
+    out <- call_oscale(
+      family$latent_ll_oscale,
+      il, dis = dis, y_oscale = y_oscale[cols], wobs = wobs[cols],
+      cens = if (is.null(dim(cens))) cens[cols] else cens[cols, , drop = FALSE],
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_cols
+    )
+    if (epred && first) {
+      attr(out, "ilpreds") <- il
+    }
+    out
+  }
+  ep <- NULL
+  on_first <- function(g, il) {
+    if (!epred) {
+      return(invisible(NULL))
+    }
+    # (`il` is the part of node g, for all observations)
+    ep_g <- nodes$w[g] * latent_epred_apply(family, il, dis = dis,
+                                            cl_ref = cl_ref,
+                                            wdraws_ref = wdraws_ref,
+                                            data_oscale = data_oscale)
+    ep <<- if (is.null(ep)) ep_g else ep + ep_g
+    invisible(NULL)
+  }
+  # (category probabilities are S x N x C arrays)
+  ll <- lost_ll_integrate(ll_at, lpreds = lpreds, lost_sd = lost_sd,
+                          nodes = nodes, on_first = on_first,
+                          max_el = 2e6 / max(1L, length(family$cats)))
+  if (!is.matrix(ll)) {
+    stop("Unexpected structure for the output of `latent_ll_oscale`.")
+  }
+  attr(ll, "ilpreds") <- NULL
+  if (!is.null(ep)) {
+    dimnames(ep) <- dimnames(ilpreds)
+  }
+  return(list(ll = ll, epred = ep))
+}
+
+# Calls `ll_at(lp, cols, first)` for the latent prediction matrices
+# `lp_fun(1)`, ..., `lp_fun(n)` (each S x length(cols), for the observations
+# `cols`) with few calls: the matrices are stacked along the columns, with at
+# most `max_el` elements per call. The response-scale functions work column by
+# column (see extend_family()), so this gives the same values as one call per
+# matrix, but the fixed cost of a call (for example the aggregation of
+# reference model draws in `latent_ilink`) is paid only once per stack. The
+# cap `max_el` limits the memory of a call; for category probabilities (S x N
+# x C arrays), the caller divides it by C. For each matrix j, `each(j, res_j)`
+# gets the S x length(cols) result, with the corresponding part of attribute
+# "ilpreds" (if `ll_at()` sets it). Returns `NULL`, or the output of `ll_at()`
+# if that is not a matrix.
+ll_at_stacked <- function(ll_at, lp_fun, n, cols, each, first = FALSE,
+                          max_el = 2e6) {
+  m <- length(cols)
+  nrows <- NULL
+  j <- 1L
+  while (j <= n) {
+    lp1 <- lp_fun(j)
+    nrows <- nrow(lp1)
+    per <- max(1L, floor(max_el / (nrows * max(m, 1L))))
+    idx <- j:min(n, j + per - 1L)
+    lp <- if (length(idx) == 1L) {
+      lp1
+    } else {
+      do.call(cbind, c(list(lp1), lapply(idx[-1], lp_fun)))
+    }
+    res <- ll_at(lp, rep(cols, times = length(idx)), first = first)
+    if (!is.matrix(res)) {
+      return(res)
+    }
+    il <- attr(res, "ilpreds")
+    for (k in seq_along(idx)) {
+      bc <- (k - 1L) * m + seq_len(m)
+      res_k <- res[, bc, drop = FALSE]
+      if (!is.null(il)) {
+        attr(res_k, "ilpreds") <- if (length(dim(il)) == 3) {
+          il[, bc, , drop = FALSE]
+        } else {
+          il[, bc, drop = FALSE]
+        }
+      }
+      each(idx[k], res_k)
+    }
+    j <- max(idx) + 1L
+  }
+  return(NULL)
+}
+
+# Log of the integral of exp(ll(lpreds + lost_sd * e)) over e ~ N(0, 1), for
+# each element of `lpreds` (S x N; `lost_sd` has length S). `ll_at(lp, cols,
+# first)` gives the S x length(cols) log likelihood values at the latent
+# predictions `lp` (S x length(cols)) of the observations `cols` (so the
+# response-scale functions can get a subset of the observations, and
+# observations more than once, see ll_at_stacked()); its argument `first` is
+# `TRUE` in the first pass (see `on_first`).
+#
+# Adaptive Gauss-Hermite quadrature: plain Gauss-Hermite with the `nodes` (on
+# the N(0, 1) scale of e) is not accurate if the likelihood of an observation
+# is narrow on the scale of `lost_sd` (for example, Poisson observations with
+# large counts). So a first pass with the nodes gives the discrete posterior
+# mean of e as the start of safeguarded Newton steps (with finite differences)
+# to the mode of ll(lpreds + lost_sd * e) - e^2 / 2. The final pass puts the
+# nodes at the mode, with the scale from the curvature (at most 1, the prior
+# SD). An element keeps the result of the first pass if the first pass gives
+# a non-finite value or if its `lost_sd` is 0, and also if the first pass shows
+# a wide posterior of e near 0 (variance at least 0.7 and |mean| at most 1);
+# then the likelihood is not narrow, and the first pass is accurate. An NA (or
+# NaN) or +Inf at a node of the first pass gives NA or +Inf for the element.
+# `on_first(g, il)` (if not `NULL`) is called with attribute "ilpreds" of the
+# output of `ll_at()` at each node g of the first pass. `max_el` goes to
+# ll_at_stacked().
+lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
+                              delta = 1e-3, on_first = NULL, max_el = 2e6) {
+  S <- nrow(lpreds)
+  N <- ncol(lpreds)
+  sdm <- matrix(lost_sd, nrow = S, ncol = N)
+  x <- nodes$x
+  lw <- log(nodes$w)
+  # First pass: the log of the Gauss-Hermite sum, and the sums s0, s1, s2 for
+  # the discrete posterior moments of e (scaled by exp(-mx)):
+  mx <- NULL
+  first_node <- function(g, lt) {
+    if (!is.null(on_first)) {
+      on_first(g, attr(lt, "ilpreds"))
+    }
+    lt <- unclass(lt) + lw[g]
+    attr(lt, "ilpreds") <- NULL
+    if (is.null(mx)) {
+      na_el <<- inf_el <<- FALSE
+      mx <<- lt
+      mx[is.na(mx) | mx == Inf] <<- -Inf
+      # (not `0 * mx`: that is NaN where `mx` is -Inf)
+      s0 <<- s1 <<- s2 <<- array(0, dim(mx))
+    }
+    if (anyNA(lt) || isTRUE(max(lt) == Inf)) {
+      # (NA, NaN and +Inf are set at the end)
+      na_el <<- na_el | is.na(lt)
+      inf_el <<- inf_el | (!is.na(lt) & lt == Inf)
+      lt[is.na(lt) | lt == Inf] <- -Inf
+    }
+    mx_new <- pmax(mx, lt)
+    # (`shift` is 0 where all nodes so far are -Inf; `mx` stays -Inf there)
+    shift <- mx_new
+    shift[!is.finite(shift)] <- 0
+    a <- exp(mx - shift)
+    b <- exp(lt - shift)
+    s0 <<- s0 * a + b
+    s1 <<- s1 * a + b * x[g]
+    s2 <<- s2 * a + b * x[g]^2
+    mx <<- mx_new
+    invisible(NULL)
+  }
+  na_el <- inf_el <- s0 <- s1 <- s2 <- NULL
+  res <- ll_at_stacked(ll_at, function(g) lpreds + sdm * x[g], length(x),
+                       cols = seq_len(N), each = first_node, first = TRUE,
+                       max_el = max_el)
+  if (!is.null(res)) {
+    return(res)
+  }
+  out <- mx + log(s0)
+  out[inf_el] <- Inf
+  out[na_el] <- NA_real_
+  m1 <- s1 / s0
+  v1 <- s2 / s0 - m1^2
+  need <- is.finite(out) & sdm > 0 & (v1 < 0.7 | abs(m1) > 1)
+  need[is.na(need)] <- FALSE
+  cols <- which(colSums(need) > 0)
+  if (length(cols) == 0) {
+    return(out)
+  }
+  lp <- lpreds[, cols, drop = FALSE]
+  sdc <- sdm[, cols, drop = FALSE]
+  e <- m1[, cols, drop = FALSE]
+  e[!is.finite(e)] <- 0
+  # h() at several points `es` (a list of matrices) in one stacked call:
+  h_list <- function(es) {
+    out_h <- vector("list", length(es))
+    res_h <- ll_at_stacked(ll_at, function(k) lp + sdc * es[[k]], length(es),
+                           cols = cols, each = function(k, r) {
+                             out_h[[k]] <<- unclass(r) - es[[k]]^2 / 2
+                           }, max_el = max_el)
+    if (!is.null(res_h)) {
+      stop("Unexpected structure for the output of `latent_ll_oscale`.")
+    }
+    out_h
+  }
+  h0 <- h_list(list(e))[[1]]
+  derivs <- function(e, h0) {
+    hpm <- h_list(list(e + delta, e - delta))
+    d1 <- (hpm[[1]] - hpm[[2]]) / (2 * delta)
+    d2 <- (hpm[[1]] - 2 * h0 + hpm[[2]]) / delta^2
+    list(d1 = d1, d2 = d2, ok = is.finite(d1) & is.finite(d2))
+  }
+  converged <- FALSE
+  for (it in seq_len(maxit)) {
+    dv <- derivs(e, h0)
+    d2 <- dv$d2
+    ok <- dv$ok
+    step <- ifelse(ok & d2 < 0, -dv$d1 / d2, sign(dv$d1))
+    step[!ok] <- 0
+    step <- pmax(pmin(step, 3), -3)
+    if (all(abs(step) < 0.01 * ifelse(ok & d2 < -1, 1 / sqrt(-d2), 1))) {
+      converged <- TRUE
+      break
+    }
+    e_new <- e + step
+    h_new <- h_list(list(e_new))[[1]]
+    # Halve the steps that decrease the objective:
+    for (halving in seq_len(10)) {
+      worse <- !(h_new >= h0 - 1e-12)
+      worse[is.na(worse)] <- TRUE
+      worse[!is.finite(h0)] <- FALSE
+      if (!any(worse)) {
+        break
+      }
+      step[worse] <- step[worse] / 2
+      e_new[worse] <- e[worse] + step[worse]
+      h_new <- h_list(list(e_new))[[1]]
+    }
+    e <- e_new
+    h0 <- h_new
+  }
+  if (!converged) {
+    # the curvature at the last point
+    dv <- derivs(e, h0)
+    d2 <- dv$d2
+    ok <- dv$ok
+  }
+  sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
+  ad <- NULL
+  res_ad <- ll_at_stacked(
+    ll_at, function(g) lp + sdc * (e + sig * x[g]), length(x), cols = cols,
+    each = function(g, r) {
+      z <- e + sig * x[g]
+      lt <- unclass(r) + lw[g] - z^2 / 2 + x[g]^2 / 2
+      ad <<- if (is.null(ad)) lt else log_add_exp(ad, lt)
+    }, max_el = max_el
+  )
+  if (!is.null(res_ad)) {
+    stop("Unexpected structure for the output of `latent_ll_oscale`.")
+  }
+  ad <- ad + log(sig)
+  sub <- out[, cols, drop = FALSE]
+  use_ad <- need[, cols, drop = FALSE] & is.finite(ad)
+  sub[use_ad] <- ad[use_ad]
+  out[, cols] <- sub
+  return(out)
+}
+
+# Response-scale expected values (see latent_epred_apply()) for the latent
+# predictions `lpreds` with `ilpreds` and `lost_sd` as in latent_ll_lost():
+# with a lost signal, the Gauss-Hermite mean of the expected values (for
+# `family$cats` not `NULL`, of the category probabilities). `data_oscale` as in
+# latent_ll_lost().
+latent_epred_lost <- function(family, lpreds, ilpreds, lost_sd, dis, cl_ref,
+                              wdraws_ref = rep(1, length(cl_ref)),
+                              data_oscale = NULL) {
+  if (!has_lost_signal(lost_sd)) {
+    return(latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
+                              wdraws_ref = wdraws_ref,
+                              data_oscale = data_oscale))
+  }
+  gh <- latent_lost_nodes()
+  out <- NULL
+  for (g in seq_along(gh$x)) {
+    il_g <- call_oscale(family$latent_ilink, lpreds + lost_sd * gh$x[g],
+                        cl_ref = cl_ref, wdraws_ref = wdraws_ref,
+                        data_oscale = data_oscale)
+    ep_g <- gh$w[g] * latent_epred_apply(family, il_g, dis = dis,
+                                         cl_ref = cl_ref,
+                                         wdraws_ref = wdraws_ref,
+                                         data_oscale = data_oscale)
+    out <- if (is.null(out)) ep_g else out + ep_g
+  }
+  dimnames(out) <- dimnames(ilpreds)
+  return(out)
+}
+
+# Response-scale `latent_ilink` output for the resampled projected draws
+# `draw_inds`, for proj_predict(). With a lost signal, each element (draw and
+# observation) comes from a node x_g drawn with probability w_g, so that
+# `family$latent_ppd_oscale()` draws from the predictive distribution that
+# latent_ll_lost() integrates. The nodes are drawn here because
+# `family$latent_ilink` needs all projected draws (see `cl_ref`). `data_oscale`
+# as in latent_ll_lost().
+latent_ilink_resamp_lost <- function(family, lpreds, ilpreds, lost_sd,
+                                     draw_inds, cl_ref,
+                                     wdraws_ref = rep(1, length(cl_ref)),
+                                     data_oscale = NULL) {
+  idx_resamp <- function(il) {
+    if (length(dim(il)) == 3) {
+      return(il[draw_inds, , , drop = FALSE])
+    }
+    return(il[draw_inds, , drop = FALSE])
+  }
+  out <- idx_resamp(ilpreds)
+  if (!has_lost_signal(lost_sd)) {
+    return(out)
+  }
+  gh <- latent_lost_nodes()
+  nobs <- ncol(lpreds)
+  node <- sample.int(length(gh$x), size = length(draw_inds) * nobs,
+                     replace = TRUE, prob = gh$w)
+  for (g in seq_along(gh$x)) {
+    sel <- node == g
+    if (!any(sel)) {
+      next
+    }
+    il_g <- idx_resamp(call_oscale(family$latent_ilink,
+                                   lpreds + lost_sd * gh$x[g], cl_ref = cl_ref,
+                                   wdraws_ref = wdraws_ref,
+                                   data_oscale = data_oscale))
+    # For an S x N x C array, the selection of the first two dimensions is
+    # recycled over the categories:
+    out[sel] <- il_g[sel]
+  }
+  return(out)
+}
+
 # Other -------------------------------------------------------------------
 
 #' Weighted averaging within clusters of parameter draws

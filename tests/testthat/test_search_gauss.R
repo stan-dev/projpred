@@ -1374,3 +1374,52 @@ test_that(paste(
   expect_identical(res$n, 1L)
   expect_true(smooth_after_linear(ranking(res$value)$fulldata, needs))
 })
+
+test_that(paste(
+  "smooth_search_basis() and the cross-product search take a factor smooth",
+  "after its factor if the factor is a linear search term"
+), {
+  opts_old <- options(projpred.check_convergence = FALSE,
+                      projpred.smooth_fixed_basis = TRUE)
+  on.exit(options(opts_old), add = TRUE)
+  fs <- "s(x1, f, bs = \"fs\")"
+  refm <- refm_search_smooth(as.formula(paste("y ~ f +", fs, "+ x3")),
+                             n = 60)
+  dat <- refm$fetch_data()
+  search_terms <- split_formula(refm$formula, data = dat)
+  expect_setequal(search_terms, c("1", "f", fs, "x1", "x3"))
+  nm <- "projpred_smooth_basis_1"
+  sb <- smooth_search_basis(refm, search_terms)
+  expect_identical(sb$search_terms[search_terms == fs],
+                   paste("x1 + f +", nm))
+  # The factor in a search term with several terms: no fixed basis
+  expect_null(smooth_search_basis(refm, c("1", "f + x3", fs, "x1")))
+  # With the intercept, `x1` and the dummy columns of `f`, the basis term spans
+  # the space of the mgcv basis:
+  x_fs <- mgcv::smoothCon(mgcv::s(x1, f, bs = "fs"), data = dat,
+                          absorb.cons = TRUE, modCon = 3)[[1]]$X
+  x_f <- stats::model.matrix(~ f, dat)[, -1, drop = FALSE]
+  x_sb <- cbind(1, dat$x1, x_f, sb$data[[nm]])
+  expect_lt(max(abs(qr.resid(qr(x_sb), x_fs))), 1e-8)
+  expect_lt(max(abs(qr.resid(qr(x_fs), x_sb))), 1e-8)
+
+  p_ref <- get_refdist(refm, nclusters = 5)
+  blocks <- list(f = x_f, x1 = dat$x1, x3 = dat$x3)
+  blocks[[fs]] <- x_fs
+  needs <- setNames(list(c("x1", "f")), fs)
+  out <- search_forward_gauss(
+    p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+    verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE
+  )
+  expect_false(is.null(out))
+  chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                      wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+  expect_identical(out$predictor_ranking, chosen)
+  expect_true(smooth_after_linear(out$predictor_ranking, needs))
+  # The search of the formula path gives the factor before the factor smooth,
+  # too:
+  options(projpred.smooth_fixed_basis = FALSE)
+  vs <- suppressWarnings(varsel(refm, nclusters = 3, nclusters_pred = 3,
+                                seed = 3317, verbose = FALSE))
+  expect_true(smooth_after_linear(ranking(vs)$fulldata, needs))
+})
