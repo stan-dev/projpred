@@ -176,8 +176,10 @@ test_that(paste(
                              nclusters = args_prj_i_trad$nclusters)
 
     expect_identical(
-      pref_lat[setdiff(names(pref_lat), c("mu", "mu_offs", "var", "dis"))],
-      pref_trad[setdiff(names(pref_trad), c("mu", "mu_offs", "var", "dis"))],
+      pref_lat[setdiff(names(pref_lat),
+                       c("mu", "mu_offs", "var", "dis", "cl_eta_var"))],
+      pref_trad[setdiff(names(pref_trad),
+                        c("mu", "mu_offs", "var", "dis", "cl_eta_var"))],
       info = tstsetup
     )
 
@@ -789,8 +791,9 @@ test_that("extend_family() and the predictions check `latent_epred`", {
 # functions get the numbers of trials in `data_oscale` (`latent_oscale_vars`).
 # They also get the response, so that `latent_ll_oscale` can check that the
 # rows of `data_oscale` belong to the observations of `y_oscale`. The K-fold
-# "refits" keep the draws of the full-data fit.
-cre_ref_trials <- function() {
+# "refits" keep the draws of the full-data fit. `latent_lost` goes to
+# extend_family().
+cre_ref_trials <- function(latent_lost = NULL) {
   withr::local_seed(5310)
   n <- 40
   S <- 30
@@ -833,7 +836,7 @@ cre_ref_trials <- function() {
       fit, data = fit$data, formula = y ~ x1 + x2, family = binomial(),
       ref_predfun = ref_predfun, dis = rep(1, S), latent = TRUE,
       latent_ilink = ilink, latent_ll_oscale = ll, latent_ppd_oscale = ppd,
-      latent_oscale_vars = ~ ntr + y,
+      latent_oscale_vars = ~ ntr + y, latent_lost = latent_lost,
       cvfun = function(folds) {
         lapply(seq_len(max(folds)), function(k) {
           list(beta = fit$beta, data = dat[folds != k, , drop = FALSE])
@@ -952,7 +955,8 @@ test_that(paste(
   "`latent_oscale_vars` gives the response-scale functions the data of the",
   "observations: predict.refmodel(), proj_linpred(), proj_predict()"
 ), {
-  r_t <- cre_ref_trials()
+  # (without the lost signal, for the comparison with ll_trials())
+  r_t <- cre_ref_trials(latent_lost = "none")
   dat <- r_t$dat
   ref_oscale <- ll_trials(r_t$eta, dat)
   # predict.refmodel():
@@ -992,6 +996,8 @@ test_that(paste(
   "K-fold CV"
 ), {
   skip_on_cran()
+  # (with the lost signal of the submodels: the response-scale functions get
+  # the observations in stacked calls, see lost_ll_integrate())
   r_t <- cre_ref_trials()
   dat <- r_t$dat
   ref_oscale <- ll_trials(r_t$eta, dat)
@@ -1044,4 +1050,44 @@ test_that(paste(
     smmry <- summary(cvvs, stats = "elpd")$perf_sub
     expect_true(all(is.finite(smmry$elpd)), info = info_cv)
   }
+})
+
+test_that(paste(
+  "The integral over the lost signal uses the numbers of trials of the",
+  "observations, also for `newdata` with other numbers of trials"
+), {
+  r_t <- cre_ref_trials(latent_lost = "draws")
+  # The empty submodel loses the signal of `x1`. Then the likelihood of the
+  # observations with many trials is narrow, and the adaptive passes of
+  # lost_ll_integrate() get only these observations (not the ones with 1
+  # trial):
+  prj <- project(r_t$ref, predictor_terms = character(), ndraws = 30,
+                 verbose = FALSE)
+  expect_true(all(prj$lost_sd > 0.3))
+  withr::local_seed(5312)
+  dat_new <- data.frame(x1 = rnorm(5), x2 = rnorm(5),
+                        ntr = sample(21:30, 5, replace = TRUE))
+  dat_new$y <- rbinom(5, dat_new$ntr, plogis(0.3 + 0.8 * dat_new$x1))
+  dat_1 <- data.frame(x1 = c(-0.5, 0.4), x2 = c(0.2, -1), ntr = 1, y = c(0, 1))
+  nd <- rbind(r_t$dat[c(7, 2, 15), ], dat_1[1, ], dat_new, dat_1[2, ])
+  lp <- proj_linpred(prj, newdata = nd[c("x1", "x2")], transform = FALSE)$pred
+  pl <- proj_linpred(prj, newdata = nd, transform = TRUE)
+  # The integrals over e ~ N(0, 1) with integrate():
+  int_e <- function(f) {
+    integrate(function(e) f(e) * dnorm(e), -Inf, Inf, rel.tol = 1e-10)$value
+  }
+  ll_int <- mu_int <- matrix(NA_real_, nrow(lp), ncol(lp))
+  for (s in seq_len(nrow(lp))) {
+    for (i in seq_len(ncol(lp))) {
+      p_e <- function(e) plogis(lp[s, i] + prj$lost_sd[s] * e)
+      ll_int[s, i] <- log(int_e(function(e) dbinom(nd$y[i], nd$ntr[i], p_e(e))))
+      mu_int[s, i] <- nd$ntr[i] * int_e(p_e)
+    }
+  }
+  expect_equal(unname(pl$lpd), ll_int, tolerance = 1e-6)
+  expect_equal(unname(pl$pred), mu_int, tolerance = 1e-6)
+  # proj_predict(): counts between 0 and the number of trials:
+  pp <- proj_predict(prj, newdata = nd, nresample_clusters = 50, .seed = 1)
+  ntr_pp <- matrix(nd$ntr, nrow(pp), ncol(pp), byrow = TRUE)
+  expect_all_true_tst(pp >= 0 & pp <= ntr_pp)
 })

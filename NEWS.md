@@ -10,6 +10,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * For the submodel with all terms of the reference model, `project()` on a `vsel` object returns thinned draws of the reference model, with a warning. `as.matrix()`, `as_draws_matrix()` and `mo_effects()` stop for these draws. (GitHub: #323, #441, #685)
 * The traditional projection supports the negative binomial family (`rstanarm::neg_binomial_2()`, `brms::negbinomial()`, `MASS::negative.binomial()`) for submodels without group-level and additive terms. The shape parameter is projected, too. (GitHub: #361, #675)
 * With offsets, the submodels are fitted with the offsets to the reference model's means with offsets (the KL projection). This changes the results except for the Gaussian family with the identity link and the latent projection. Non-finite offsets, and offsets with `gamm4` submodels or the `brms::categorical()` family, now give an error. See `?projpred-package`. (GitHub: #680)
+* In the latent projection, the response-scale results of a submodel now include the latent signal that the submodel does not predict, as noise on the latent scale (argument `latent_lost` of `extend_family()`). The `proj_predict()` draws for a given `.seed` change. (GitHub: #705)
 
 ## Minor changes
 
@@ -21,6 +22,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)
 * Tests: The test setup stops on an unexpected error, also when the error is known for another model type. A skipped test lists each dropped test setup. (GitHub: #565, #683)
 * Tests: Use edition 3 of testthat. Checks that all elements are `TRUE` now show the failing positions. (GitHub: #565, #682)
+* For a family without the traditional projection, for example `brms::weibull()`, the error names the projections that support the family, for example the latent projection (`latent = TRUE`). The long messages of `extend_family()` are wrapped to the console width. (GitHub: #707)
 * `Student_t()` is deprecated. Its projection has stopped with an error since projpred 2.1.0. For a Student-t reference model, use the latent projection; the latent-projection vignette has a new example. (GitHub: #3)
 * Support for monotonic terms `mo()` (as in **brms**). By default, the projected effect of each `mo()` term is monotonic (global option `projpred.mo_monotone`). New function `mo_effects()` gives these effects in the **brms** parametrization. (GitHub: #557, #591)
 * Projections onto Gaussian submodels with `mo()` terms are faster, also in the latent projection. projpred fits all draws of a multilevel submodel with random intercepts at once and solves the constrained Gaussian projections exactly. (GitHub: #715)
@@ -30,6 +32,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
 
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)

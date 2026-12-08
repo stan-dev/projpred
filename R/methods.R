@@ -348,9 +348,12 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   offset <- mdat$offset
   pred_sub <- proj_mu(proj, newdata = newdata, offset = offset,
                       transform = transform)
+  lpreds_sub <- NULL
   # (only the response-scale functions need these variables)
   data_oscale <- NULL
   if (proj$refmodel$family$for_latent && transform) {
+    # (latent predictions for the lost signal, see latent_ll_lost())
+    lpreds_sub <- t(pred_sub)
     data_oscale <- latent_oscale_data(proj$refmodel$family,
                                       newdata %||% proj$refmodel$fetch_data())
     pred_sub <- call_oscale(
@@ -383,12 +386,14 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   lpd_out <- compute_lpd(ynew = ynew, newdata = newdata, pred_sub = pred_sub,
                          proj = proj, weights = weights,
-                         transformed = transform, data_oscale = data_oscale)
+                         transformed = transform, lpreds_sub = lpreds_sub,
+                         data_oscale = data_oscale)
   if (proj$refmodel$family$for_latent && transform) {
-    pred_sub <- latent_epred_apply(proj$refmodel$family, pred_sub,
-                                   dis = proj$dis, cl_ref = proj$cl_ref,
-                                   wdraws_ref = proj$wdraws_ref,
-                                   data_oscale = data_oscale)
+    pred_sub <- latent_epred_lost(proj$refmodel$family, lpreds = lpreds_sub,
+                                  ilpreds = pred_sub, lost_sd = proj$lost_sd,
+                                  dis = proj$dis, cl_ref = proj$cl_ref,
+                                  wdraws_ref = proj$wdraws_ref,
+                                  data_oscale = data_oscale)
     if (all(is.na(pred_sub))) {
       message(
         "`latent_ilink` (or `latent_epred`) returned only `NA`s, so the ",
@@ -451,8 +456,11 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   return(nlist(pred = pred_sub, lpd = lpd_out))
 }
 
+# `lpreds_sub`: for the latent projection with `transformed = TRUE`, the latent
+# predictions that give `pred_sub` (for the lost signal, see latent_ll_lost()).
+# `data_oscale`: as in call_oscale().
 compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
-                        data_oscale = NULL) {
+                        lpreds_sub = NULL, data_oscale = NULL) {
   if (!is.null(ynew)) {
     ## compute also the log-density
     target <- get_standard_y(ynew, weights, proj$refmodel$family)
@@ -487,9 +495,9 @@ compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
       pred_sub <- proj$refmodel$family$linkinv(pred_sub)
     }
     if (proj$refmodel$family$for_latent && transformed) {
-      ll_oscale_out <- call_oscale(
-        proj$refmodel$family$latent_ll_oscale,
-        pred_sub, dis = proj$dis, y_oscale = ynew, wobs = weights,
+      ll_oscale_out <- latent_ll_lost(
+        proj$refmodel$family, lpreds = lpreds_sub, ilpreds = pred_sub,
+        lost_sd = proj$lost_sd, dis = proj$dis, y_oscale = ynew, wobs = weights,
         cens = eval_el2_not_null(attr(proj$refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  newdata %||% proj$refmodel$fetch_data()),
@@ -606,11 +614,11 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    if (length(dim(mu_oscale)) == 3) {
-      mu_oscale_resamp <- mu_oscale[draw_inds, , , drop = FALSE]
-    } else {
-      mu_oscale_resamp <- mu_oscale[draw_inds, , drop = FALSE]
-    }
+    mu_oscale_resamp <- latent_ilink_resamp_lost(
+      proj$refmodel$family, lpreds = t(mu), ilpreds = mu_oscale,
+      lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
+      wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
+    )
     pppd_out <- call_oscale(
       proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
