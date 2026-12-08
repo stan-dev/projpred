@@ -111,6 +111,12 @@
 
 ### Bug fixes
 
+- The messages and warnings of the submodel fitter now come in one
+  warning with parallel workers (`projpred.parallel_proj_trigger`) and
+  under calling handlers. `projpred.check_convergence` counts them, and
+  `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub:
+  [\#698](https://github.com/stan-dev/projpred/issues/698))
+
 - [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
   ignored (with a warning) an element of `predictor_terms` in a notation
   other than that of the term label, for example `"poly(x,2)"` for
