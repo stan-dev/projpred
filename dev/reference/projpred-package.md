@@ -511,6 +511,19 @@ projection onto the submodel with all search terms, set global option
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md).
 The `vsel` object keeps the setting.
 
+## Lost signal in the latent projection
+
+In the latent projection, the response-scale results of a submodel take
+into account the latent signal of the reference model that the submodel
+does not predict, as Gaussian noise on the latent scale (see argument
+`latent_lost` of
+[`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
+Global option `projpred.latent_lost` sets the default of that argument
+(`"draws"`, `"mean"` or `"none"`; default `"draws"`). The reference
+model object keeps the setting. Global option
+`projpred.latent_lost_nodes` (default `10`) sets the number of nodes of
+the Gauss-Hermite quadrature.
+
 ## Memory usage
 
 By setting the global option `projpred.run_gc` to `TRUE`, projpred will

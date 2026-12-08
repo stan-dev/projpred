@@ -132,6 +132,14 @@ If the projection is performed onto a single submodel (i.e.,
   draws of section "Details": the dispersion draws of the reference
   model).
 
+- `lost_sd`:
+
+  For the latent projection, the SD of the lost signal for each
+  projected draw (see argument `latent_lost` of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
+  Zeros for the reference model draws of section "Details", for
+  `latent_lost = "none"`, and for other projections.
+
 - `ce`:
 
   The cross-entropy part of the Kullback-Leibler (KL) divergence from

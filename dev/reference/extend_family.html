@@ -85,6 +85,7 @@ init_refmodel(), so you will rarely need to call it yourself."><meta property="o
 <span>  latent_ppd_oscale <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_epred <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  latent_oscale_vars <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  latent_lost <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_y_unqs <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_link <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  augdat_ilink <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -122,11 +123,11 @@ infer it from <code>family$cats</code>). See also section "Latent projection" be
 <dt id="arg-latent-ilink">latent_ilink<a class="anchor" aria-label="anchor" href="#arg-latent-ilink"></a></dt>
 <dd><p>Only relevant for the latent projection, in which case
 this needs to be the inverse-link function. If the original response family
-was the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> or the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family, then <code>latent_ilink</code> can be
-<code>NULL</code>, in which case an internal default will be used. Can also be <code>NULL</code>
-in all other cases, but then an internal default based on <code>family$linkinv</code>
-will be used which might not work for all families. See also section
-"Latent projection" below.</p></dd>
+was the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> (also <code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::bernoulli()</a></code>) or the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family,
+then <code>latent_ilink</code> can be <code>NULL</code>, in which case an internal default will
+be used. Can also be <code>NULL</code> in all other cases, but then an internal
+default based on <code>family$linkinv</code> will be used which might not work for all
+families. See also section "Latent projection" below.</p></dd>
 
 
 <dt id="arg-latent-ll-oscale">latent_ll_oscale<a class="anchor" aria-label="anchor" href="#arg-latent-ll-oscale"></a></dt>
@@ -134,11 +135,12 @@ will be used which might not work for all families. See also section
 case this needs to be the function computing response-scale (not
 latent-scale) log-likelihood values. If <code>!is.null(family$cats)</code> (after
 taking <code>latent_y_unqs</code> into account) or if the original response family was
-the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> or the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family, then <code>latent_ll_oscale</code> can be
-<code>NULL</code>, in which case an internal default will be used. Can also be <code>NULL</code>
-in all other cases, but then downstream functions will have limited
-functionality (a message thrown by <code>extend_family()</code> will state what
-exactly won't be available). See also section "Latent projection" below.</p></dd>
+the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> (also <code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::bernoulli()</a></code>) or the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family, then
+<code>latent_ll_oscale</code> can be <code>NULL</code>, in which case an internal default will be
+used. Can also be <code>NULL</code> in all other cases, but then downstream functions
+will have limited functionality (a message thrown by <code>extend_family()</code> will
+state what exactly won't be available). See also section "Latent
+projection" below.</p></dd>
 
 
 <dt id="arg-latent-ppd-oscale">latent_ppd_oscale<a class="anchor" aria-label="anchor" href="#arg-latent-ppd-oscale"></a></dt>
@@ -146,16 +148,16 @@ exactly won't be available). See also section "Latent projection" below.</p></dd
 case this needs to be the function sampling response values given latent
 predictors that have been transformed to response scale using
 <code>latent_ilink</code>. If <code>!is.null(family$cats)</code> (after taking <code>latent_y_unqs</code>
-into account) or if the original response family was the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> or
-the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family, then <code>latent_ppd_oscale</code> can be <code>NULL</code>, in which
-case an internal default will be used. Can also be <code>NULL</code> in all other
-cases, but then downstream functions will have limited functionality (a
-message thrown by <code>extend_family()</code> will state what exactly won't be
-available). See also section "Latent projection" below. Note that although
-this function has the abbreviation "PPD" in its name (which stands for
-"posterior predictive distribution"), <span class="pkg">projpred</span> currently only uses it
-in <code><a href="pred-projection.html">proj_predict()</a></code>, i.e., for sampling from what would better be termed
-posterior-projection predictive distribution (PPPD).</p></dd>
+into account) or if the original response family was the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> (also
+<code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::bernoulli()</a></code>) or the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family, then <code>latent_ppd_oscale</code>
+can be <code>NULL</code>, in which case an internal default will be used. Can also be
+<code>NULL</code> in all other cases, but then downstream functions will have limited
+functionality (a message thrown by <code>extend_family()</code> will state what
+exactly won't be available). See also section "Latent projection" below.
+Note that although this function has the abbreviation "PPD" in its name
+(which stands for "posterior predictive distribution"), <span class="pkg">projpred</span>
+currently only uses it in <code><a href="pred-projection.html">proj_predict()</a></code>, i.e., for sampling from what
+would better be termed posterior-projection predictive distribution (PPPD).</p></dd>
 
 
 <dt id="arg-latent-epred">latent_epred<a class="anchor" aria-label="anchor" href="#arg-latent-epred"></a></dt>
@@ -175,6 +177,24 @@ See also section "Latent projection" below.</p></dd>
 variables that the response-scale functions need for each observation,
 for example the numbers of trials of a beta-binomial model. See also
 section "Latent projection" below.</p></dd>
+
+
+<dt id="arg-latent-lost">latent_lost<a class="anchor" aria-label="anchor" href="#arg-latent-lost"></a></dt>
+<dd><p>Only relevant for the latent projection. How the
+response-scale results of a submodel take into account the latent signal of
+the reference model that the submodel does not predict (the lost signal).
+With <code>"draws"</code>, the response-scale functions integrate over a Gaussian
+noise term on the latent scale whose variance is the weighted mean squared
+lost signal of each projected draw (or cluster), plus the variance of the
+latent reference model predictions within the cluster. With <code>"mean"</code>, the
+variance comes from the posterior means of the latent predictions of the
+reference model and the submodel (one value for all projected draws). With
+<code>"none"</code>, the response-scale results do not take the lost signal into
+account. If <code>NULL</code> (the default), <code>"none"</code> is used for an original
+<code><a href="https://rdrr.io/r/stats/family.html" class="external-link">gaussian()</a></code>, log-normal or Student-t (<span class="pkg">brms</span> family <code>student</code>) family
+with the identity link (their projected dispersion parameter holds the lost
+signal), and <code>getOption("projpred.latent_lost", "draws")</code> otherwise. See
+also section "Latent projection" below.</p></dd>
 
 
 <dt id="arg-augdat-y-unqs">augdat_y_unqs<a class="anchor" aria-label="anchor" href="#arg-augdat-y-unqs"></a></dt>
@@ -371,6 +391,24 @@ an argument <code>data_oscale</code> or <code>...</code>. With it, these functio
 that differ between the observations, for example the numbers of trials of a
 beta-binomial model (the latent projection itself needs observation weights
 of 1, see <code><a href="refmodel-init-get.html">init_refmodel()</a></code>).</p>
+<p>For a submodel with a lost signal (see argument <code>latent_lost</code>),
+<span class="pkg">projpred</span> integrates the response-scale results over the lost signal
+with Gauss-Hermite quadrature (adaptive for <code>latent_ll_oscale</code>). It calls
+these functions with <code>lpreds</code> shifted to the nodes; the expected values are
+the mean over the nodes, and <code>latent_ppd_oscale</code> gets a random node for each
+draw and observation. The lost signal is the same for all trials (or copies)
+of one observation, so <code>latent_ll_oscale</code> gets the observation weights inside
+the integral.</p>
+<p><code>latent_ilink</code> and <code>latent_ll_oscale</code> can get several nodes in one call, side
+by side as columns, and only some of the observations, also more than once.
+<code>y_oscale</code>, <code>wobs</code>, <code>cens</code> and <code>data_oscale</code> then hold the corresponding
+elements (rows for a matrix <code>cens</code> and for <code>data_oscale</code>). Each column of the
+output must therefore depend only on the same column of <code>lpreds</code> or <code>ilpreds</code>
+and on the corresponding elements of these arguments. Functions that use only
+their arguments in this way need no change. If <code>latent_ll_oscale</code> uses
+argument <code>dis</code> as the SD of the latent Gaussian distribution, set
+<code>latent_lost = "none"</code>, because the projected <code>dis</code> already holds the lost
+signal.</p>
 <p>If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for <code>latent_ilink</code>, the
 thresholds in an ordinal model), <code><a href="cl_agg.html">cl_agg()</a></code> is provided as a helper function

@@ -125,6 +125,24 @@ Apart from the arguments mentioned above,
 also features the latent-projection argument `latent_y_unqs` whose
 purpose is described in the documentation.
 
+A submodel does not predict all of the latent signal of the reference
+model. In the traditional projection of a Gaussian model, the lost
+signal goes into the projected residual SD. In the latent projection,
+the projected latent dispersion holds the lost signal, but families
+without a dispersion parameter (for example the Poisson family) have no
+parameter on the response scale that could hold it. Therefore, the
+response-scale results of a submodel (log predictive densities, expected
+values, and draws of
+[`proj_predict()`](https://mc-stan.org/projpred/dev/reference/pred-projection.md))
+include the lost signal as Gaussian noise on the latent scale, with a
+variance computed from the projection of each draw. Argument
+`latent_lost` of
+[`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
+controls this (see the documentation); for Gaussian, log-normal, and
+Student-t families with the identity link, the projected dispersion
+parameter already holds the lost signal, so the default does not add the
+noise for them.
+
 While the latent projection is an approximate solution to the KL
 divergence minimization problem in the original response space[^4], the
 augmented-data projection ([Weber et al.
@@ -289,7 +307,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     17.521   0.021   5.522 
+     30.837   0.050  10.688 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -410,7 +428,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-          5.522      51.417 
+         10.688      42.221 
 
 ``` r
 
@@ -661,10 +679,15 @@ refm_fit_student <- brms::brm(
 ### Variable selection using the latent projection
 
 We pass the draws of \\\sigma\\ as argument `dis`, so that the latent
-projection gives the projected draws of \\\sigma\\. The functions
-`latent_ll_oscale` and `latent_ppd_oscale` use the projected locations
-(`ilpreds`) and the projected scales (`dis` and `dis_resamp`) together
-with the draws of \\\nu\\ from the reference model. Function
+projection gives the projected draws of \\\sigma\\. The projected draws
+of \\\sigma\\ hold the lost signal of the submodel, so the
+response-scale results do not need the additional noise term (see
+section [“Implementation”](#impl)); for the **brms** family `student()`
+with the identity link, this is the default (`latent_lost = "none"`).
+The functions `latent_ll_oscale` and `latent_ppd_oscale` use the
+projected locations (`ilpreds`) and the projected scales (`dis` and
+`dis_resamp`) together with the draws of \\\nu\\ from the reference
+model. Function
 [`cl_agg()`](https://mc-stan.org/projpred/dev/reference/cl_agg.md)
 aggregates the draws of \\\nu\\ in the same way as the projected draws
 (it gives the weighted mean of \\\nu\\ in a cluster):
@@ -717,7 +740,7 @@ cvvs_student <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (2 / 100) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (3 / 100) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 The functions above use the draws of \\\sigma\\ and \\\nu\\ from the
@@ -830,10 +853,6 @@ refm_fit_weib <- brms::brm(
 )
 ```
 
-    Warning: Tail Effective Samples Size (ESS) is too low, indicating posterior variances and tail quantiles may be unreliable.
-    Running the chains for more iterations may help. See
-    https://mc-stan.org/misc/warnings.html#tail-ess
-
 The following code prepares the
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
 run and the downstream **projpred** steps:
@@ -925,10 +944,7 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: Some (1 / 500) Pareto k's for the reference model's PSIS-LOO weights
-    are > 0.7.
-
-    Warning: In the recalculation of the latent response values, some (1 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (2 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1129,10 +1145,10 @@ cvvs_lnorm <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: Some (3 / 500) Pareto k's for the reference model's PSIS-LOO weights
+    Warning: Some (4 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (9 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (8 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values

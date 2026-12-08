@@ -270,9 +270,11 @@ vector of predictor term blocks to consider for the search. Section
 The intercept (<code>"1"</code>) is always included internally via <code><a href="https://rdrr.io/r/base/sets.html" class="external-link">union()</a></code>, so
 there's no difference between including it explicitly or omitting it. The
 default <code>search_terms</code> considers all the terms in the reference model's
-formula and, for each smooth term, the linear terms of its variables. A
-smooth term can enter the search only after the linear terms of its
-variables that are search terms without a smooth term; the smooth term then
+formula and, for each smooth term, the linear terms of its variables
+(except the factor of a factor smooth) and its <code>by</code> factor. A smooth term
+can enter the search only after or together with those linear terms of
+its variables (including the factor of a factor smooth and the <code>by</code>
+factor) that are search terms without a smooth term; the smooth term then
 adds the nonlinear part. To search a smooth term without its linear terms,
 leave these linear terms out of <code>search_terms</code>. If a linear term of custom
 <code>search_terms</code> can enter the search only after a smooth term that contains

@@ -41,6 +41,14 @@
   [`brms::categorical()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
   family, now give an error. See `?projpred-package`. (GitHub:
   [\#680](https://github.com/stan-dev/projpred/issues/680))
+- In the latent projection, the response-scale results of a submodel now
+  include the latent signal that the submodel does not predict, as noise
+  on the latent scale (argument `latent_lost` of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
+  The
+  [`proj_predict()`](https://mc-stan.org/projpred/dev/reference/pred-projection.md)
+  draws for a given `.seed` change. (GitHub:
+  [\#705](https://github.com/stan-dev/projpred/issues/705))
 
 ### Minor changes
 

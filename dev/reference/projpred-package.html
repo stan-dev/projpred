@@ -454,6 +454,17 @@ projection onto the submodel with all search terms, set global option
 <code><a href="cv_varsel.html">cv_varsel()</a></code>. The <code>vsel</code> object keeps the setting.</p>
     </div>
     <div class="section level2">
+    <h2 id="lost-signal-in-the-latent-projection">Lost signal in the latent projection<a class="anchor" aria-label="anchor" href="#lost-signal-in-the-latent-projection"></a></h2>
+    <p>In the latent projection, the response-scale results of a submodel take
+into account the latent signal of the reference model that the submodel
+does not predict, as Gaussian noise on the latent scale (see argument
+<code>latent_lost</code> of <code><a href="extend_family.html">extend_family()</a></code>). Global option <code>projpred.latent_lost</code>
+sets the default of that argument (<code>"draws"</code>, <code>"mean"</code> or <code>"none"</code>; default
+<code>"draws"</code>). The reference model object keeps the setting. Global option
+<code>projpred.latent_lost_nodes</code> (default <code>10</code>) sets the number of nodes of the
+Gauss-Hermite quadrature.</p>
+    </div>
+    <div class="section level2">
     <h2 id="memory-usage">Memory usage<a class="anchor" aria-label="anchor" href="#memory-usage"></a></h2>
     <p>By setting the global option <code>projpred.run_gc</code> to <code>TRUE</code>, <span class="pkg">projpred</span> will
 call <code><a href="https://rdrr.io/r/base/gc.html" class="external-link">gc()</a></code> at some places (e.g., after each size that the forward search
