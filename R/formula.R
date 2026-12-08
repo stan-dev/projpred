@@ -1546,21 +1546,26 @@ count_terms_chosen <- function(list_of_terms, duplicates = TRUE) {
 # nothing (a smooth term contains its linear term, and so does a mo() term
 # with an intercept), and select_possible_terms_size() never selects it. F can
 # still be blocked by the rule that a smooth or mo() term enters only after
-# its linear terms; this function does not check that case. The search terms
-# have an intercept unless an element removes it. Gives a message that names
+# its linear terms; this function does not check that case. The mo() rule
+# applies only if no element removes the intercept. Gives a message that names
 # the dropped terms.
 drop_unreachable_linear <- function(search_terms) {
-  icpt <- all(vapply(search_terms, function(x) {
-    isTRUE(extract_terms_response(make_formula(x))$global_intercept)
-  }, logical(1)))
-  info <- lapply(search_terms, function(x) {
-    tt <- extract_terms_response(make_formula(x))
+  tts <- lapply(search_terms, function(x) {
+    extract_terms_response(make_formula(x))
+  })
+  icpt <- all(vapply(tts, function(tt) isTRUE(tt$global_intercept),
+                     logical(1)))
+  info <- lapply(seq_along(search_terms), function(j) {
+    x <- search_terms[j]
+    tt <- tts[[j]]
     sm_vars <- unquote_names(unlist(lapply(tt$additive_terms,
                                            smooth_covered_preds)))
     list(linear_raw = tt$individual_terms,
          linear = unquote_names(tt$individual_terms),
-         # (as `linear_search` in select_possible_terms_size(), only with a
-         # smooth term)
+         # Whether the element has a smooth term. A mo() term does not count,
+         # as for `linear_search` in select_possible_terms_size(), so a linear
+         # term next to a mo() term without a smooth term stays a linear
+         # search term:
          has_smooth = length(sm_vars) > 0,
          smooth_vars = c(sm_vars, if (icpt) {
            unquote_names(mo_term_vars(tt$individual_terms))
@@ -1579,8 +1584,9 @@ drop_unreachable_linear <- function(search_terms) {
   linear_search <- unique(unlist(lapply(info, function(i) {
     if (!i$has_smooth) i$linear else NULL
   })))
-  # an element other than `j` with a smooth term of `v` but without `v`, whose
-  # term labels are a subset of those of element `j` without `v`
+  # an element other than `j` with a smooth term of `v` (or, with an intercept,
+  # a mo() term of `v`) but without `v`, whose term labels are a subset of
+  # those of element `j` without `v`
   smaller_without <- function(v, j) {
     any(vapply(seq_along(info)[-j], function(k) {
       f <- info[[k]]
