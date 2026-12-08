@@ -2585,6 +2585,26 @@ test_that(paste(
 })
 
 test_that(paste(
+  "the forward search drops a linear term of custom search terms that can",
+  "enter only after its mo() term, and reaches all search terms"
+), {
+  withr::local_options(projpred.warn_additive_experimental = FALSE,
+                       projpred.warn_proj_drawwise = FALSE,
+                       projpred.check_convergence = FALSE)
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + s(z))
+  st <- c("mo(x)", "x + mo(x) + s(z)", "s(z)")
+  expect_message(
+    vs <- varsel(refm, search_terms = st, nclusters = 2, nclusters_pred = 2,
+                 refit_prj = FALSE, seed = 3906, verbose = FALSE),
+    "x can enter the forward search only after"
+  )
+  expect_identical(vs$args_search$search_terms,
+                   c("1", "mo(x)", "mo(x) + s(z)", "s(z)"))
+  expect_identical(vs$nterms_all, 2L)
+  expect_setequal(ranking(vs)$fulldata, c("mo(x)", "s(z)"))
+})
+
+test_that(paste(
   "the checks in proj_to_submodl() stop unsupported monotonic projections",
   "also without the early checks"
 ), {

@@ -1534,24 +1534,37 @@ count_terms_chosen <- function(list_of_terms, duplicates = TRUE) {
 
 # Custom search terms `search_terms` without the linear terms that cannot enter
 # the forward search. A linear term v is dropped from an element E if
-#  * E also has a smooth term that contains v (see smooth_covered_preds()),
+#  * E also has a smooth term that contains v (see smooth_covered_preds()) or,
+#    with an intercept, a mo() term of v,
 #  * no element has v without a smooth term, and
-#  * another element F has a smooth term that contains v, but not v, and
-#    the term labels of F are a subset of those of E without v (all labels,
-#    also a linear term next to its smooth term).
+#  * another element F has a smooth term or (with an intercept) a mo() term
+#    that contains v, but not v, and the term labels of F are a subset of
+#    those of E without v (all labels, also a linear term next to its smooth
+#    term).
 # While v is not chosen, F gives a smaller size increase than E, so the search
-# chooses F (and the smooth term) before E. After the smooth term, v adds
-# nothing (a smooth term contains its linear term), and
-# select_possible_terms_size() never selects it. F can still be blocked by the
-# rule that a smooth term enters only after its linear terms; this function
-# does not check that case. Gives a message that names the dropped terms.
+# chooses F (and the smooth or mo() term) before E. After that term, v adds
+# nothing (a smooth term contains its linear term, and so does a mo() term
+# with an intercept), and select_possible_terms_size() never selects it. F can
+# still be blocked by the rule that a smooth or mo() term enters only after
+# its linear terms; this function does not check that case. The search terms
+# have an intercept unless an element removes it. Gives a message that names
+# the dropped terms.
 drop_unreachable_linear <- function(search_terms) {
+  icpt <- all(vapply(search_terms, function(x) {
+    isTRUE(extract_terms_response(make_formula(x))$global_intercept)
+  }, logical(1)))
   info <- lapply(search_terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
+    sm_vars <- unquote_names(unlist(lapply(tt$additive_terms,
+                                           smooth_covered_preds)))
     list(linear_raw = tt$individual_terms,
          linear = unquote_names(tt$individual_terms),
-         smooth_vars = unquote_names(unlist(lapply(tt$additive_terms,
-                                                   smooth_covered_preds))),
+         # (as `linear_search` in select_possible_terms_size(), only with a
+         # smooth term)
+         has_smooth = length(sm_vars) > 0,
+         smooth_vars = c(sm_vars, if (icpt) {
+           unquote_names(mo_term_vars(tt$individual_terms))
+         }),
          # all term labels, also a linear term next to its smooth term (so
          # that a subset of term labels means a smaller size), without
          # backticks
@@ -1564,7 +1577,7 @@ drop_unreachable_linear <- function(search_terms) {
          })
   })
   linear_search <- unique(unlist(lapply(info, function(i) {
-    if (length(i$smooth_vars) == 0) i$linear else NULL
+    if (!i$has_smooth) i$linear else NULL
   })))
   # an element other than `j` with a smooth term of `v` but without `v`, whose
   # term labels are a subset of those of element `j` without `v`
@@ -1598,8 +1611,9 @@ drop_unreachable_linear <- function(search_terms) {
   }, character(1))
   if (length(dropped)) {
     message("The linear term(s) ", paste(unique(dropped), collapse = ", "),
-            " can enter the forward search only after their smooth terms, ",
-            "where they add nothing. They are dropped from `search_terms`.")
+            " can enter the forward search only after their smooth terms ",
+            "(or mo() terms), where they add nothing. They are dropped from ",
+            "`search_terms`.")
   }
   return(unique(out))
 }
