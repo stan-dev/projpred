@@ -38,19 +38,6 @@
 # each draw (smooth_sds_coef()). One smoothing parameter serves all draws
 # there, so an SD from it would not vary over the draws.
 
-# brms's default renaming of special characters in parameter names. Copied over
-# from brms::rename() (brms 2.23.0) with the default `pattern` and
-# `replacement`.
-brms_rename <- function(x) {
-  pattern <- c(" ", "(", ")", "[", "]", ",", "\"", "'", "?", "+", "-", "*",
-               "/", "^", "=", "$")
-  replacement <- c(rep("", 9), "P", "M", "MU", "D", "E", "EQ", "USD")
-  for (i in seq_along(pattern)) {
-    x <- gsub(pattern[i], replacement[i], x, fixed = TRUE)
-  }
-  return(x)
-}
-
 # The bases of the smooth terms of the reference model fit for naming scheme
 # `nm_scheme`, or `NULL` if the fit does not give them. The output is a list
 # with one element per smooth term, named by the key that smooth_key() gives
