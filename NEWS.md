@@ -29,6 +29,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
 
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
