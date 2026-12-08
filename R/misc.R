@@ -1132,15 +1132,17 @@ capt_mssgs_warns <- function(expr) {
 
 # The text that R writes to the message stream for warning `w` with
 # `options(warn = 1)`, as in R's C function vwarningcall_dflt() (without the
-# truncation at `warning.length` and without the line of `showWarnCalls`):
+# truncation at `warning.length` and without the line of `showWarnCalls`). The
+# header is not translated, so that the header patterns of the filters of the
+# captured lines match in all languages:
 format_warn_capt <- function(w) {
   msg <- conditionMessage(w)
   call <- conditionCall(w)
   if (is.null(call)) {
-    return(paste(gettext("Warning:", domain = "R"), msg))
+    return(paste("Warning:", msg))
   }
   dcall <- deparse(call, nlines = 1L)[1L]
-  head <- sprintf(gettext("Warning in %s :", domain = "R"), dcall)
+  head <- sprintf("Warning in %s :", dcall)
   wd <- nchar(dcall, type = "width", allowNA = TRUE) +
     nchar(msg, type = "width", allowNA = TRUE)
   if (!is.na(wd) && 18 + wd <= 75) {

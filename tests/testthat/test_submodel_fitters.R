@@ -444,8 +444,7 @@ test_that(paste(
   "under the calling handlers of the caller, and passes on errors"
 ), {
   # testthat takes messages and warnings with calling handlers, so this block
-  # also checks a caller with such handlers. The lines of R are translated:
-  withr::local_language("en")
+  # also checks a caller with such handlers:
   f_warn <- function() warning("a warning with a call")
   f_long <- function() warning(strrep("a", 60))
   expect_silent(capt <- capt_mssgs_warns({
@@ -467,6 +466,35 @@ test_that(paste(
   # With `options(warn = 2)`, a warning is still an error:
   withr::local_options(warn = 2)
   expect_error(capt_mssgs_warns(warning("a warning")), "a warning")
+})
+
+test_that(paste(
+  "capt_mssgs_warns() gives the header of a warning in English in all",
+  "languages, so that filter_mssgs_warns() removes it"
+), {
+  skip_if_not(capabilities("NLS"), "R has no NLS")
+  skip_if(Sys.getenv("LC_ALL") %in% c("C", "C.UTF-8"),
+          "LC_ALL disables translations")
+  withr::local_language("de")
+  skip_if(
+    identical(gettext("Warning in %s :", domain = "R"), "Warning in %s :"),
+    "German translation not active"
+  )
+  f_warn <- function() warning("a warning with a call")
+  f_long <- function() warning(strrep("a", 60))
+  capt <- capt_mssgs_warns({
+    warning("a warning", call. = FALSE)
+    f_warn()
+    f_long()
+  })
+  expect_identical(capt, c(
+    "Warning: a warning", "Warning in f_warn() : a warning with a call",
+    "Warning in f_long() :", paste0("  ", strrep("a", 60))
+  ))
+  expect_identical(filter_mssgs_warns(capt), c(
+    "Warning: a warning", "Warning in f_warn() : a warning with a call",
+    paste0("  ", strrep("a", 60))
+  ))
 })
 
 test_that(paste(
