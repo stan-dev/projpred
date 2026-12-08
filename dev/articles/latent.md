@@ -291,7 +291,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     11.065   0.010   3.079 
+     17.217   0.013   4.788 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -414,7 +414,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-          3.079      41.839 
+          4.788      69.508 
 
 ``` r
 
@@ -927,6 +927,9 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
+    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
+    In general, we recommend K-fold CV in this case.
+
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
 can come from the short MCMC run of this vignette. In a real analysis,
 we would run more MCMC iterations, check the Pareto \\\hat{k}\\ values
@@ -969,7 +972,7 @@ decision here):
 suggest_size(cvvs_weib, stat = "mlpd")
 ```
 
-    [1] 8
+    [1] 7
 
 Project onto the submodel of this size and perform a
 “posterior-projection predictive check” (PPPC):
@@ -1130,7 +1133,7 @@ cvvs_lnorm <- cv_varsel(
     Warning: Some (2 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (9 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (7 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
