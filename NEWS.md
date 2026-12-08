@@ -27,6 +27,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
+
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
 
 * Grouping variables of group-level terms can now share level names (for example the codes 1, 2, ... in two grouping variables). Before, the predictions of multilevel submodels stopped with an error. (GitHub: #???)
