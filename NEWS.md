@@ -31,7 +31,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* `project()` now stops with an error for an `nterms` that is not a whole number, `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1, and `nterms = numeric(0)` gave an empty list. (GitHub: #NNN)
+* `project()` now stops with an error for an `nterms` that is not a whole number, `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1, and `nterms = numeric(0)` gave an empty list. (GitHub: #719)
 * Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 * The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
