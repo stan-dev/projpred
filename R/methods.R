@@ -681,17 +681,19 @@ utils::globalVariables("fontsize")
 #'
 #' @inheritParams summary.vsel
 #' @param x An object of class `vsel` (returned by [varsel()] or [cv_varsel()]).
-#' @param deltas May be set to `FALSE`, `TRUE`, or `"mixed"`. If `FALSE`, the
-#'   submodel performance statistics are plotted on their actual scale and the
-#'   uncertainty bars match this scale. If `TRUE`, the submodel statistics are
-#'   plotted relatively to the baseline model (see argument `baseline`) and the
-#'   uncertainty bars match this scale. For the GMPD, the term "relatively"
-#'   refers to the *ratio* vs. the baseline model (i.e., the submodel statistic
-#'   divided by the baseline model statistic). For all other `stats`,
-#'   "relatively" refers to the *difference* from the baseline model (i.e., the
-#'   submodel statistic minus the baseline model statistic). If set to
-#'   `"mixed"`, the `deltas = FALSE` point estimates are combined with the
-#'   uncertainty bars from the `deltas = TRUE` plot.
+#' @param deltas A single character string: `"none"`, `"all"`, or
+#'   `"uncertainty"`. If `"none"`, the submodel performance statistics are
+#'   plotted on their actual scale and the uncertainty bars match this scale. If
+#'   `"all"`, the submodel statistics are plotted relatively to the baseline
+#'   model (see argument `baseline`) and the uncertainty bars match this scale.
+#'   For the GMPD, the term "relatively" refers to the *ratio* vs. the baseline
+#'   model (i.e., the submodel statistic divided by the baseline model
+#'   statistic). For all other `stats`, "relatively" refers to the *difference*
+#'   from the baseline model (i.e., the submodel statistic minus the baseline
+#'   model statistic). If `"uncertainty"`, the `deltas = "none"` point estimates
+#'   are combined with the uncertainty bars from the `deltas = "all"` plot. The
+#'   older values `FALSE`, `TRUE`, and `"mixed"` are still accepted and
+#'   correspond to `"none"`, `"all"`, and `"uncertainty"`, respectively.
 #' @param thres_elpd Only relevant if `any(stats %in% c("elpd", "mlpd",
 #'   "gmpd"))`. The threshold for the ELPD difference (taking the submodel's
 #'   ELPD minus the baseline model's ELPD) above which the submodel's ELPD is
@@ -758,9 +760,10 @@ utils::globalVariables("fontsize")
 #'   submodel sizes. Either `"primary_x_bottom"` for including them in the
 #'   x-axis tick labels, `"primary_x_top"` for putting them above the x-axis
 #'   (the current default), or `"secondary_x"` for putting them into a secondary
-#'   x-axis. Currently, `"primary_x_top"` and `"secondary_x"` may not be
-#'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
-#'   works with `ranking_nterms_max = NA`).
+#'   x-axis (with the predictors and, if available, the CV ranking proportions
+#'   on the bottom x-axis). Currently, `"primary_x_top"` and `"secondary_x"`
+#'   may not be combined with `ranking_nterms_max = NA` (i.e., only
+#'   `"primary_x_bottom"` works with `ranking_nterms_max = NA`).
 #' @param show_fulldata_path A single logical value. If `TRUE`, the plot
 #'   also shows (in gray, moved slightly to the right) the LOO CV results of
 #'   the submodels along the full-data predictor ranking. Only for
@@ -783,7 +786,8 @@ utils::globalVariables("fontsize")
 #' the baseline model's performance is shown as a dotted black horizontal line.
 #' If `!is.na(thres_elpd)` and `any(stats %in% c("elpd", "mlpd", "gmpd"))`, the
 #' value supplied to `thres_elpd` (which is automatically adapted internally in
-#' case of the MLPD or the GMPD or `deltas = FALSE` or `deltas = "mixed"`) is
+#' case of the MLPD or the GMPD or `deltas = "none"` or `deltas =
+#' "uncertainty"`) is
 #' shown as a dot-dashed gray horizontal line for the reference model and, if
 #' `baseline = "best"`, as a long-dashed green horizontal line for the baseline
 #' model.
@@ -814,8 +818,9 @@ utils::globalVariables("fontsize")
 #'
 #' The searches of the folds can use weight perturbation (see [cv_varsel()]),
 #' so they are not exactly the full-data search without one observation. For
-#' `deltas = TRUE` and `deltas = "mixed"`, both series use the same baseline
-#' model (from the results with validated search if `baseline = "best"`).
+#' `deltas = "all"` and `deltas = "uncertainty"`, both series use the same
+#' baseline model (from the results with validated search if `baseline =
+#' "best"`).
 #'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
@@ -841,7 +846,7 @@ plot.vsel <- function(
     x,
     nterms_max = NULL,
     stats = "elpd",
-    deltas = FALSE,
+    deltas = "none",
     alpha = 2 * pnorm(-1),
     baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
     thres_elpd = NA,
@@ -876,7 +881,8 @@ plot.vsel <- function(
   custom_stats <- stats_parsed$custom
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
-  baseline <- validate_baseline(object, baseline, deltas)
+  deltas <- validate_deltas_plot(deltas)
+  baseline <- validate_baseline(object, baseline, deltas != "none")
   if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
     stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
@@ -901,7 +907,6 @@ plot.vsel <- function(
   } else if (!is.null(ranking_repel)) {
     stopifnot(isTRUE(ranking_repel %in% c("text", "label")))
   }
-  stopifnot(isTRUE(deltas) || isFALSE(deltas) || identical(deltas, "mixed"))
 
   # Define `nfeat_baseline` and a slightly modified variant that can be used for
   # .tabulate_stats()'s argument `nfeat_baseline`:
@@ -909,11 +914,11 @@ plot.vsel <- function(
                                        custom_stats = custom_stats,
                                        resp_oscale = resp_oscale)
   nfeat_baseline_mixed <- NULL
-  if (isTRUE(deltas)) {
+  if (deltas == "all") {
     nfeat_baseline_for_tab <- nfeat_baseline
   } else {
     nfeat_baseline_for_tab <- NULL
-    if (identical(deltas, "mixed")) {
+    if (deltas == "uncertainty") {
       nfeat_baseline_mixed <- nfeat_baseline
     }
   }
@@ -934,7 +939,7 @@ plot.vsel <- function(
                                       custom_stats = custom_stats,
                                       fulldata_path = TRUE, ...)
   }
-  if (identical(deltas, "mixed")) {
+  if (deltas == "uncertainty") {
     if (show_fulldata_path) {
       stats_table_fd <- mix_deltas(stats_table_fd, stats_table_all,
                                    nfeat_baseline)
@@ -978,23 +983,49 @@ plot.vsel <- function(
   } else {
     baseline_pretty <- "best submodel"
   }
-  if (isTRUE(deltas)) {
-    if (all(stats != "gmpd")) {
-      ylab <- paste0("Difference vs. ", baseline_pretty)
-    } else if (all(stats == "gmpd")) {
-      ylab <- paste0("Ratio vs. ", baseline_pretty)
-    } else {
-      ylab <- paste0("Difference (ratio for GMPD) vs. ", baseline_pretty)
-    }
+  # Names of the statistics (for the y-axis title, the facet strips, and the
+  # subtitle):
+  stats_pretty <- setNames(toupper(stats), stats)
+  stats_pretty[names(custom_stats)] <- vapply(custom_stats, "[[", character(1),
+                                              "label")
+  one_stat <- length(stats) == 1
+  if (all(stats != "gmpd")) {
+    rel_pretty <- "difference"
+  } else if (all(stats == "gmpd")) {
+    rel_pretty <- "ratio"
   } else {
-    ylab <- "Value"
+    rel_pretty <- "difference (ratio for GMPD)"
   }
   if (object$refmodel$family$for_latent) {
-    if (resp_oscale) {
-      ylab <- paste(ylab, "(response scale)")
-    } else {
-      ylab <- paste(ylab, "(latent scale)")
+    scale_pretty <- if (resp_oscale) "response scale" else "latent scale"
+  } else {
+    scale_pretty <- NULL
+  }
+  if (one_stat) {
+    # The facet strip is not shown, so the y-axis title names the statistic:
+    stat_ylab <- stats_pretty[[1]]
+    if (!is.null(scale_pretty)) {
+      stat_ylab <- paste0(stat_ylab, " (", scale_pretty, ")")
     }
+    ylab <- switch(
+      deltas,
+      none = stat_ylab,
+      all = paste(stat_ylab, rel_pretty, "vs.", baseline_pretty),
+      uncertainty = paste0(stat_ylab, "\n(bars: ", rel_pretty, " vs. ",
+                           baseline_pretty, ")")
+    )
+  } else {
+    # The facet strips name the statistics:
+    ylab <- switch(
+      deltas,
+      none = NULL,
+      all = paste(rel_pretty, "vs.", baseline_pretty),
+      uncertainty = paste0("bars: ", rel_pretty, " vs. ", baseline_pretty)
+    )
+    if (!is.null(scale_pretty)) {
+      ylab <- paste(c(ylab, paste0("(", scale_pretty, ")")), collapse = " ")
+    }
+    ylab <- paste0(toupper(substr(ylab, 1, 1)), substring(ylab, 2))
   }
 
   # The following block defines the x-axis breaks (in doing so, we ensure that
@@ -1061,8 +1092,8 @@ plot.vsel <- function(
       cv_props_diag = c(NA, pr_rk)
     )
     rk_dfr[["cv_props_diag_num"]] <- rk_dfr[["cv_props_diag"]]
-    rk_dfr[["cv_props_diag"]] <- paste(round(100 * rk_dfr[["cv_props_diag"]]),
-                                       "%")
+    rk_dfr[["cv_props_diag"]] <- paste0(round(100 * rk_dfr[["cv_props_diag"]]),
+                                        "%")
     rk_dfr[["cv_props_diag"]][1] <- "" # empty model
     rk_dfr_empty <- do.call(rbind, lapply(
       setdiff(breaks, rk_dfr[["size"]]),
@@ -1093,7 +1124,7 @@ plot.vsel <- function(
       rk_dfr[["size_rkfulldt_cvpropdiag"]] <- rk_dfr[["rkfulldt_cvpropdiag"]]
     } else if (identical(size_position, "secondary_x")) {
       rk_dfr[["size_rkfulldt_cvpropdiag"]] <- rk_dfr[["rkfulldt_cvpropdiag"]]
-      xlab_sec <- xlab
+      xlab_sec <- "Submodel size"
       xlab <- NULL
     } else {
       stop("Unexpected value for argument `size_position`.")
@@ -1125,6 +1156,15 @@ plot.vsel <- function(
         xlab_cumul <- paste("Label:", xlab_cumul)
       }
       xlab <- paste(xlab, xlab_cumul, sep = "\n")
+    }
+    if (identical(size_position, "secondary_x") && is.null(ranking_repel)) {
+      # The sizes are on the secondary x-axis, so the bottom x-axis shows only
+      # the predictors (and the CV ranking proportions):
+      xlab <- "Added predictor"
+      if (!is.null(rk[["foldwise"]])) {
+        xlab <- paste0(xlab, " (", if (cumulate) "cumulated ",
+                       "CV ranking proportion)")
+      }
     }
   } else {
     if (identical(size_position, "primary_x_top") ||
@@ -1283,52 +1323,36 @@ plot.vsel <- function(
     ### Option 1:
     pp <- pp +
       scale_color_gradient(name = "Proportion\nof CV folds",
-                           labels = scales::label_percent(suffix = " %"),
+                           labels = scales::label_percent(suffix = "%"),
                            limits = c(0, 1),
                            low = "#ededed", high = "#0f365c")
     ###
     ### Option 2 (requires the 'RColorBrewer' package):
     # pp <- pp +
     #   scale_color_distiller(name = "Proportion\nof CV folds",
-    #                        labels = scales::label_percent(suffix = " %"),
+    #                        labels = scales::label_percent(suffix = "%"),
     #                        direction = 1)
     ###
   }
-  stats_bs_ci <- c("auc", names(Filter(function(cs) {
-    cs$type == "aggregate"
-  }, custom_stats)))
-  if (all(stats %in% stats_bs_ci)) {
-    ci_type <- "bootstrap "
-  } else if (all(stats %in% c("gmpd"))) {
-    ci_type <- "exponentiated normal-approximation "
-  } else if (all(stats %in% c("mse", "rmse")) && isFALSE(deltas)) {
-    ci_type <- "log-normal-approximation "
-  } else if (all(stats %in% c("acc", "pctcorr")) && isFALSE(deltas)) {
-    ci_type <- "logit-normal-approximation "
-  } else if (all(!stats %in% c(stats_bs_ci, "gmpd", "mse", "rmse", "acc",
-                               "pctcorr")) ||
-             (all(!stats %in% c(stats_bs_ci, "gmpd")) &&
-              (identical(deltas, "mixed") || isTRUE(deltas)))) {
-    ci_type <- "normal-approximation "
-  } else {
-    ci_type <- ""
-  }
-  interval_description <- paste0("Vertical bars indicate ",
-                                 round(100 * (1 - alpha), 1), "% ", ci_type,
-                                 "intervals")
-  if (identical(deltas, "mixed")) {
-    interval_description <- paste0(interval_description,
-                                   ", \nshowing uncertainty for ")
-    if (all(stats != "gmpd")) {
-      diff_pretty <- "difference"
-    } else if (all(stats == "gmpd")) {
-      diff_pretty <- "ratio"
-    } else {
-      diff_pretty <- "difference (ratio for GMPD)"
+  interval_description <- paste0("Bars: ", round(100 * (1 - alpha), 1), "% ")
+  if (one_stat) {
+    interval_description <- paste0(interval_description, "interval of the ",
+                                   stats_pretty[[1]])
+    if (deltas != "none") {
+      interval_description <- paste(interval_description, rel_pretty)
     }
-    interval_description <- paste0(interval_description, diff_pretty, " vs. ",
+  } else {
+    interval_description <- paste0(interval_description, "intervals")
+    if (deltas != "none") {
+      interval_description <- paste0(interval_description, " of the ",
+                                     rel_pretty)
+    }
+  }
+  if (deltas != "none") {
+    interval_description <- paste0(interval_description, " vs. the ",
                                    baseline_pretty)
   }
+  interval_description <- paste0(interval_description, ".")
   if (any(is_full_pt)) {
     interval_description <- paste0(
       interval_description, "\nOpen point: reference model (all search terms)"
@@ -1355,14 +1379,7 @@ plot.vsel <- function(
   } else {
     x_axis_sec <- waiver()
   }
-  if (length(custom_stats) > 0) {
-    facet_labs <- setNames(stats, stats)
-    facet_labs[names(custom_stats)] <- vapply(custom_stats, "[[", character(1),
-                                              "label")
-    facet_labeller <- labeller(statistic = facet_labs)
-  } else {
-    facet_labeller <- "label_value"
-  }
+  facet_labeller <- labeller(statistic = stats_pretty)
   hjust_val <- 0.5
   vjust_val <- 0.5
   if (!is.null(text_angle)) {
@@ -1389,7 +1406,12 @@ plot.vsel <- function(
     theme(axis.text.x.bottom = element_text(angle = text_angle,
                                             hjust = hjust_val,
                                             vjust = vjust_val)) +
-    facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller)
+    facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller,
+               switch = "y") +
+    theme(strip.placement = "outside")
+  if (one_stat) {
+    pp <- pp + theme(strip.text.y.left = element_blank())
+  }
   if (!is.na(ranking_nterms_max) && !is.null(ranking_repel)) {
     if (identical(ranking_repel, "text")) {
       geom_repel_fun <- ggrepel::geom_text_repel
@@ -1410,7 +1432,7 @@ plot.vsel <- function(
   return(pp)
 }
 
-# For plot.vsel()'s `deltas = "mixed"`: the uncertainty bounds of the
+# For plot.vsel()'s `deltas = "uncertainty"`: the uncertainty bounds of the
 # difference (ratio for the GMPD) to the baseline model, shifted (multiplied)
 # by the baseline value from `stats_table_bs`
 mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
@@ -1481,14 +1503,14 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   * `"mse"`: mean squared error (only available in the situations mentioned
 #'   in section "Details" below). For the corresponding uncertainty interval, a
 #'   log-normal approximation is used if `deltas` is `FALSE` and a normal
-#'   approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case of
-#'   [plot.vsel()]).
+#'   approximation is used if `deltas` is `TRUE` (or `"all"` or
+#'   `"uncertainty"`, in case of [plot.vsel()]).
 #'   * `"rmse"`: root mean squared error (only available in the situations
 #'   mentioned in section "Details" below). For the corresponding standard
 #'   error, the delta method is used. For the corresponding uncertainty
 #'   interval, a log-normal approximation is used if `deltas` is `FALSE` and a
-#'   normal approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case
-#'   of [plot.vsel()]).
+#'   normal approximation is used if `deltas` is `TRUE` (or `"all"` or
+#'   `"uncertainty"`, in case of [plot.vsel()]).
 #'   * `"R2"`: R-squared, i.e., coefficient of determination (only available in
 #'   the situations mentioned in section "Details" below). For the corresponding
 #'   standard error, the delta method is used. For the corresponding uncertainty
@@ -1501,10 +1523,10 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   ("classification") for an observation. For the corresponding uncertainty
 #'   interval, a logit-normal approximation is used if `deltas` is `FALSE`. The
 #'   standard error on the logit scale comes from the delta method. A normal
-#'   approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case of
-#'   [plot.vsel()]). It is also used if `deltas` is `FALSE` and the estimate is
-#'   not strictly between 0 and 1 (an estimate outside of \[0, 1\] is possible
-#'   with subsampled LOO-CV).
+#'   approximation is used if `deltas` is `TRUE` (or `"all"` or
+#'   `"uncertainty"`, in case of [plot.vsel()]). It is also used if `deltas` is
+#'   `FALSE` and the estimate is not strictly between 0 and 1 (an estimate
+#'   outside of \[0, 1\] is possible with subsampled LOO-CV).
 #'   * `"auc"`: area under the ROC curve (only available in the situations
 #'   mentioned in section "Details" below). For the corresponding standard error
 #'   and lower and upper uncertainty interval bounds, bootstrapping is used. Not

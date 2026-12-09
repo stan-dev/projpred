@@ -104,8 +104,9 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 # statistics relative to the baseline model of that size (`nfeat_baseline = Inf`
 # means that the baseline model is the reference model). Argument
 # `nfeat_baseline_diff` is currently only used (i.e., non-`NULL`) in
-# plot.vsel()'s `deltas = "mixed"` case. In that case, `nfeat_baseline_diff`
-# gives the size of the baseline model analogously to `nfeat_baseline` (in
+# plot.vsel()'s `deltas = "uncertainty"` case. In that case,
+# `nfeat_baseline_diff` gives the size of the baseline model analogously to
+# `nfeat_baseline` (in
 # particular, `nfeat_baseline_diff = Inf` designates the reference model).
 # `warn_negvar = FALSE` turns off the warning about negative variance estimates
 # from subsampled LOO-CV (for internal calls whose table the user does not see).

@@ -1,0 +1,125 @@
+---
+title: "Review appendix: layouts of `plot.vsel()` with the suggested changes"
+date: "`r Sys.Date()`"
+output:
+  rmarkdown::html_document:
+    toc: true
+---
+
+```{r, settings, include=FALSE}
+knitr::opts_chunk$set(
+  dev = "png",
+  dpi = 150,
+  fig.asp = 0.618,
+  fig.width = 7,
+  out.width = "90%",
+  fig.align = "center",
+  comment = NA
+)
+```
+
+This appendix belongs to the review in `review.md`. It shows the layouts of
+`plot.vsel()` with the suggested changes, for the three values of argument
+`deltas`, with one and with two performance statistics.
+
+The plots need the suggested version of `plot.vsel()`. The released version
+gives other layouts.
+
+## Setup
+
+We use the same data and reference model as in the main vignette
+(`vignettes/projpred.Rmd`).
+
+```{r setup, message=FALSE}
+library(rstanarm)
+library(projpred)
+
+data("df_gaussian", package = "projpred")
+dat_gauss <- data.frame(y = df_gaussian$y, df_gaussian$x)
+
+D <- sum(grepl("^X", names(dat_gauss)))
+p0 <- 5
+N <- nrow(dat_gauss)
+tau0 <- p0 / (D - p0) * 1 / sqrt(N)
+
+options(mc.cores = min(parallel::detectCores(logical = FALSE), 2L))
+set.seed(50780)
+refm_fit <- stan_glm(
+  y ~ .,
+  family = gaussian(),
+  data = dat_gauss,
+  prior = hs(global_scale = tau0),
+  ### Only for the sake of speed (not recommended in general):
+  chains = 2, iter = 1000,
+  ###
+  refresh = 0
+)
+
+cvvs <- cv_varsel(refm_fit, verbose = 0)
+```
+
+All plots below put the submodel sizes on a secondary x-axis at the top. The
+bottom x-axis shows the predictor that each size adds, together with the
+proportion of CV folds that put this predictor at the same position:
+
+```{r plot_options}
+ggplot2::theme_set(bayesplot::theme_default(base_family = "sans"))
+options(projpred.plot_vsel_size_position = "secondary_x")
+options(projpred.plot_vsel_text_angle = 0)
+options(projpred.plot_vsel_show_cv_proportions = TRUE)
+```
+
+## One statistic {#one-stat}
+
+With one statistic, the y-axis title names the statistic.
+
+### `deltas = "none"` {#one-none}
+
+Points and bars are on the scale of the MLPD.
+
+```{r one_none, fig.alt="MLPD of the submodels of size 0 to 12 with 68.3% intervals. The y-axis title is MLPD."}
+plot(cvvs, stats = "mlpd", deltas = "none", nterms_max = 12)
+```
+
+### `deltas = "all"` {#one-all}
+
+Points and bars show the difference vs. the reference model. The dashed line
+at zero is the reference model.
+
+```{r one_all, fig.alt="MLPD difference vs. the reference model for the submodels of size 0 to 12. The y-axis title is MLPD difference vs. reference model."}
+plot(cvvs, stats = "mlpd", deltas = "all", nterms_max = 12)
+```
+
+### `deltas = "uncertainty"` {#one-uncertainty}
+
+The points are on the scale of the MLPD. The bars show the interval of the
+difference vs. the reference model, drawn around each point. A bar that
+crosses the dashed line of the reference model means that the interval of the
+difference includes zero.
+
+```{r one_uncertainty, fig.alt="MLPD of the submodels of size 0 to 12. The bars show the interval of the MLPD difference vs. the reference model. The y-axis title says this."}
+plot(cvvs, stats = "mlpd", deltas = "uncertainty", nterms_max = 12)
+```
+
+## Two statistics {#two-stats}
+
+With more than one statistic, the facet strips on the left name the
+statistics. The y-axis title says only what the points or bars show.
+
+### `deltas = "none"` {#two-none}
+
+```{r two_none, fig.asp=1, fig.alt="ELPD and MLPD of the submodels of size 0 to 12, in two panels. The strips on the left name the statistics."}
+plot(cvvs, stats = c("elpd", "mlpd"), deltas = "none", nterms_max = 12)
+```
+
+### `deltas = "all"` {#two-all}
+
+```{r two_all, fig.asp=1, fig.alt="ELPD and MLPD difference vs. the reference model, in two panels."}
+plot(cvvs, stats = c("elpd", "mlpd"), deltas = "all", nterms_max = 12)
+```
+
+### `deltas = "uncertainty"` {#two-uncertainty}
+
+```{r two_uncertainty, fig.asp=1, fig.alt="ELPD and MLPD of the submodels, in two panels. The bars show the interval of the difference vs. the reference model."}
+plot(cvvs, stats = c("elpd", "mlpd"), deltas = "uncertainty", nterms_max = 12)
+```

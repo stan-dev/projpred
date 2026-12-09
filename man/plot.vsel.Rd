@@ -8,7 +8,7 @@
   x,
   nterms_max = NULL,
   stats = "elpd",
-  deltas = FALSE,
+  deltas = "none",
   alpha = 2 * pnorm(-1),
   baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
   thres_elpd = NA,
@@ -66,14 +66,14 @@ bounds of the MLPD.
 \item \code{"mse"}: mean squared error (only available in the situations mentioned
 in section "Details" below). For the corresponding uncertainty interval, a
 log-normal approximation is used if \code{deltas} is \code{FALSE} and a normal
-approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case of
-\code{\link[=plot.vsel]{plot.vsel()}}).
+approximation is used if \code{deltas} is \code{TRUE} (or \code{"all"} or
+\code{"uncertainty"}, in case of \code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"rmse"}: root mean squared error (only available in the situations
 mentioned in section "Details" below). For the corresponding standard
 error, the delta method is used. For the corresponding uncertainty
 interval, a log-normal approximation is used if \code{deltas} is \code{FALSE} and a
-normal approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case
-of \code{\link[=plot.vsel]{plot.vsel()}}).
+normal approximation is used if \code{deltas} is \code{TRUE} (or \code{"all"} or
+\code{"uncertainty"}, in case of \code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"R2"}: R-squared, i.e., coefficient of determination (only available in
 the situations mentioned in section "Details" below). For the corresponding
 standard error, the delta method is used. For the corresponding uncertainty
@@ -86,10 +86,10 @@ probability (the probabilities are model-based) is taken as the prediction
 ("classification") for an observation. For the corresponding uncertainty
 interval, a logit-normal approximation is used if \code{deltas} is \code{FALSE}. The
 standard error on the logit scale comes from the delta method. A normal
-approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case of
-\code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas} is \code{FALSE} and the estimate is
-not strictly between 0 and 1 (an estimate outside of [0, 1] is possible
-with subsampled LOO-CV).
+approximation is used if \code{deltas} is \code{TRUE} (or \code{"all"} or
+\code{"uncertainty"}, in case of \code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas} is
+\code{FALSE} and the estimate is not strictly between 0 and 1 (an estimate
+outside of [0, 1] is possible with subsampled LOO-CV).
 \item \code{"auc"}: area under the ROC curve (only available in the situations
 mentioned in section "Details" below). For the corresponding standard error
 and lower and upper uncertainty interval bounds, bootstrapping is used. Not
@@ -102,17 +102,19 @@ For a user-defined statistic, use \code{\link[=custom_stat]{custom_stat()}}. \co
 statistics) and \code{\link[=custom_stat]{custom_stat()}} objects, for example
 \code{stats = list("elpd", custom_stat(...))}.}
 
-\item{deltas}{May be set to \code{FALSE}, \code{TRUE}, or \code{"mixed"}. If \code{FALSE}, the
-submodel performance statistics are plotted on their actual scale and the
-uncertainty bars match this scale. If \code{TRUE}, the submodel statistics are
-plotted relatively to the baseline model (see argument \code{baseline}) and the
-uncertainty bars match this scale. For the GMPD, the term "relatively"
-refers to the \emph{ratio} vs. the baseline model (i.e., the submodel statistic
-divided by the baseline model statistic). For all other \code{stats},
-"relatively" refers to the \emph{difference} from the baseline model (i.e., the
-submodel statistic minus the baseline model statistic). If set to
-\code{"mixed"}, the \code{deltas = FALSE} point estimates are combined with the
-uncertainty bars from the \code{deltas = TRUE} plot.}
+\item{deltas}{A single character string: \code{"none"}, \code{"all"}, or
+\code{"uncertainty"}. If \code{"none"}, the submodel performance statistics are
+plotted on their actual scale and the uncertainty bars match this scale. If
+\code{"all"}, the submodel statistics are plotted relatively to the baseline
+model (see argument \code{baseline}) and the uncertainty bars match this scale.
+For the GMPD, the term "relatively" refers to the \emph{ratio} vs. the baseline
+model (i.e., the submodel statistic divided by the baseline model
+statistic). For all other \code{stats}, "relatively" refers to the \emph{difference}
+from the baseline model (i.e., the submodel statistic minus the baseline
+model statistic). If \code{"uncertainty"}, the \code{deltas = "none"} point estimates
+are combined with the uncertainty bars from the \code{deltas = "all"} plot. The
+older values \code{FALSE}, \code{TRUE}, and \code{"mixed"} are still accepted and
+correspond to \code{"none"}, \code{"all"}, and \code{"uncertainty"}, respectively.}
 
 \item{alpha}{A number determining the (nominal) coverage \code{1 - alpha} of the
 uncertainty intervals. For example, in case of a normal-approximation
@@ -203,9 +205,10 @@ top-aligned. When controlling \code{text_angle} via global option
 submodel sizes. Either \code{"primary_x_bottom"} for including them in the
 x-axis tick labels, \code{"primary_x_top"} for putting them above the x-axis
 (the current default), or \code{"secondary_x"} for putting them into a secondary
-x-axis. Currently, \code{"primary_x_top"} and \code{"secondary_x"} may not be
-combined with \code{ranking_nterms_max = NA} (i.e., only \code{"primary_x_bottom"}
-works with \code{ranking_nterms_max = NA}).}
+x-axis (with the predictors and, if available, the CV ranking proportions
+on the bottom x-axis). Currently, \code{"primary_x_top"} and \code{"secondary_x"}
+may not be combined with \code{ranking_nterms_max = NA} (i.e., only
+\code{"primary_x_bottom"} works with \code{ranking_nterms_max = NA}).}
 
 \item{show_fulldata_path}{A single logical value. If \code{TRUE}, the plot
 also shows (in gray, moved slightly to the right) the LOO CV results of
@@ -272,7 +275,7 @@ shown in the plot as a dashed red horizontal line. If \code{baseline = "best"},
 the baseline model's performance is shown as a dotted black horizontal line.
 If \code{!is.na(thres_elpd)} and \code{any(stats \%in\% c("elpd", "mlpd", "gmpd"))}, the
 value supplied to \code{thres_elpd} (which is automatically adapted internally in
-case of the MLPD or the GMPD or \code{deltas = FALSE} or \code{deltas = "mixed"}) is
+case of the MLPD or the GMPD or \code{deltas = "none"} or \code{deltas = "uncertainty"}) is
 shown as a dot-dashed gray horizontal line for the reference model and, if
 \code{baseline = "best"}, as a long-dashed green horizontal line for the baseline
 model.
@@ -304,8 +307,8 @@ are the same, so the difference is zero there.
 
 The searches of the folds can use weight perturbation (see \code{\link[=cv_varsel]{cv_varsel()}}),
 so they are not exactly the full-data search without one observation. For
-\code{deltas = TRUE} and \code{deltas = "mixed"}, both series use the same baseline
-model (from the results with validated search if \code{baseline = "best"}).
+\code{deltas = "all"} and \code{deltas = "uncertainty"}, both series use the same
+baseline model (from the results with validated search if \code{baseline = "best"}).
 }
 
 \examples{

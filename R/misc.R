@@ -368,17 +368,35 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   return(invisible(TRUE))
 }
 
+# Map the value of plot.vsel()'s argument `deltas` to "none", "all", or
+# "uncertainty". The older values `FALSE`, `TRUE`, and `"mixed"` are accepted.
+validate_deltas_plot <- function(deltas) {
+  if (isFALSE(deltas)) {
+    return("none")
+  } else if (isTRUE(deltas)) {
+    return("all")
+  } else if (identical(deltas, "mixed")) {
+    return("uncertainty")
+  } else if (is.character(deltas) && length(deltas) == 1 &&
+             deltas %in% c("none", "all", "uncertainty")) {
+    return(deltas)
+  }
+  stop("Argument `deltas` must be one of \"none\", \"all\", or ",
+       "\"uncertainty\".")
+}
+
 validate_baseline <- function(vsel_obj, baseline, deltas) {
   stopifnot(!is.null(baseline))
   if (!(baseline %in% c("ref", "best"))) {
     stop("Argument 'baseline' must be either 'ref' or 'best'.")
   }
-  if (baseline == "ref" && (identical(deltas, "mixed") || isTRUE(deltas)) &&
+  if (baseline == "ref" && isTRUE(deltas) &&
       inherits(vsel_obj$refmodel, "datafit")) {
     # no reference model (or the results missing for some other reason),
     # so cannot compute differences (or ratios) vs. the reference model
-    stop("Cannot use `deltas = TRUE` (or `deltas = \"mixed\"`) and ",
-         "`baseline = \"ref\"` when there is no reference model.")
+    stop("Cannot use `deltas = TRUE` (summary.vsel()) or `deltas = \"all\"` ",
+         "or `deltas = \"uncertainty\"` (plot.vsel()) and `baseline = ",
+         "\"ref\"` when there is no reference model.")
   }
   if (baseline == "best" && vsel_obj$cv_method == "LOO" &&
       isTRUE(vsel_obj$nloo < vsel_obj$refmodel$nobs)) {
