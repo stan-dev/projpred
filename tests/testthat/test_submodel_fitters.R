@@ -440,6 +440,36 @@ test_that(paste(
 })
 
 test_that(paste(
+  "rm_warn_headers() removes the header lines of warnings, also with a `:`",
+  "in the call, and keeps the one-line warnings"
+), {
+  mssgs_warns <- c(
+    "Warning in fn(x) :",
+    "Warning in lme4::glmer(y ~ x + (1 | g), data = d) :",
+    "Warning in f(1:n) :",
+    "  the message of a warning",
+    "Warning in f() : a one-line warning",
+    "Warning in f(1:n) : a one-line warning that ends in :",
+    "Warning: a warning without a call :",
+    "Warning in f(\"a : b\") :"
+  )
+  expect_identical(rm_warn_headers(mssgs_warns), mssgs_warns[4:8])
+  # A header that capt_mssgs_warns() captured:
+  f_colon <- function(idxs) warning(strrep("a", 60))
+  capt <- capt_mssgs_warns(f_colon(1:3))
+  expect_identical(capt, c("Warning in f_colon(1:3) :",
+                           paste0("  ", strrep("a", 60))))
+  expect_identical(filter_mssgs_warns(capt), paste0("  ", strrep("a", 60)))
+  # If the filter also removes the message, no line is left, so the draw does
+  # not count as a draw with warnings:
+  f_pois <- function(idxs) {
+    warning(strrep("b", 30), " non-integer response values in a poisson model")
+  }
+  expect_identical(filter_mssgs_warns(capt_mssgs_warns(f_pois(1:3))),
+                   character())
+})
+
+test_that(paste(
   "capt_mssgs_warns() captures messages and warnings as R prints them, also",
   "under the calling handlers of the caller, and passes on errors"
 ), {

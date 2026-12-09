@@ -530,9 +530,22 @@ test_that(paste(
   withr::local_options(projpred.mlvl_pred_new = TRUE)
   prd_new <- subprd(list(fit), nd)
   expect_false(isTRUE(all.equal(prd_new[3, 1], prd_fixed[[3]])))
-  # Overlapping level sets of the grouping variables:
-  nd$h <- factor(c("g1", "h1", "h1", "h1", "h1", "h1"))
-  expect_error(subprd(list(fit), nd), "disjoint level sets")
+  # Overlapping level sets of the grouping variables: the level "g1" of `h` is
+  # new for `h`, so it gets a draw (and not the intercept of level "g1" of `g`):
+  withr::local_options(projpred.mlvl_pred_new = FALSE)
+  nd$h <- factor(c("h1", "h1", "g1", "h1", "h1", "h1"))
+  withr::local_seed(2)
+  prd_ovl <- subprd(list(fit), nd)
+  expect_identical(dim(prd_ovl), c(6L, 1L))
+  b_g <- fit$ranef$g
+  b_h <- fit$ranef$h
+  eta_fixed <- drop(cbind(1, nd$x) %*% fit$coefficients[c("(Intercept)", "x")])
+  b_h_g1 <- prd_ovl[3, 1] - eta_fixed[3] - b_g[["g1"]]
+  expect_false(isTRUE(all.equal(b_h_g1, b_g[["g1"]])))
+  expect_false(isTRUE(all.equal(b_h_g1, 0)))
+  # The row with existing levels of both grouping variables:
+  expect_equal(unname(prd_ovl[5, 1]),
+               unname(eta_fixed[5] + b_g[["g2"]] + b_h[["h1"]]))
 })
 
 test_that(paste(
