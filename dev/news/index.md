@@ -123,6 +123,11 @@
   gives these effects in the **brms** parametrization. (GitHub:
   [\#557](https://github.com/stan-dev/projpred/issues/557),
   [\#591](https://github.com/stan-dev/projpred/issues/591))
+- Projections onto Gaussian submodels with `mo()` terms are faster, also
+  in the latent projection. projpred fits all draws of a multilevel
+  submodel with random intercepts at once and solves the constrained
+  Gaussian projections exactly. (GitHub:
+  [\#715](https://github.com/stan-dev/projpred/issues/715))
 - [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
   with LOO CV, validated search and weight perturbation is faster for
   the Gaussian family and the latent projection. (GitHub:

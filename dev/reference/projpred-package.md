@@ -103,15 +103,21 @@ by projpred's internal default `div_minimizer` functions, see
     for
     [`as.matrix.projection()`](https://mc-stan.org/projpred/dev/reference/as.matrix.projection.md))
     is the root mean square of its group-level effects plus their mean
-    conditional variance. projpred uses the fits described next (at one
-    relative covariance factor, or draw-wise fits of
+    conditional variance. In the monotonic projection of `mo()` terms
+    (see section "Monotonic terms" in
+    [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)),
+    a draw whose solution is not monotonic is solved again with the sign
+    constraint, at the same penalties. If this solution fails, each draw
+    gets the constrained fit of
+    [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html). projpred
+    uses the fits described next (at one relative covariance factor, or
+    draw-wise fits of
     [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html)) instead if
-    the submodel has `mo()` terms, offsets or no intercept, a grouping
-    that is not a variable name (for example `(1 | a:b)`), missing
-    values, a rank-deficient model matrix, more than 500 group levels in
-    total, a grouping variable with a level for each observation or no
-    degrees of freedom for the residual variance, if `...` contains
-    arguments of
+    the submodel has offsets or no intercept, a grouping that is not a
+    variable name (for example `(1 | a:b)`), missing values, a
+    rank-deficient model matrix, more than 500 group levels in total, a
+    grouping variable with a level for each observation or no degrees of
+    freedom for the residual variance, if `...` contains arguments of
     [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html), if `regul`
     is below `1e-6`, or if global option `projpred.mlvl_fixed_basis` is
     `FALSE` (or global option `projpred.PQL` is `TRUE` or global option

@@ -150,17 +150,20 @@ summed over the draws. With one draw and without the ridge of argument
 <code>regul</code>, the fit is that of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>. The group-level standard
 deviation of a draw (for new group levels and for
 <code><a href="as.matrix.projection.html">as.matrix.projection()</a></code>) is the root mean square of its group-level
-effects plus their mean conditional variance. <span class="pkg">projpred</span> uses
-the fits described next (at one relative covariance factor, or
-draw-wise fits of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>) instead if the submodel has <code>mo()</code>
-terms, offsets or no
-intercept, a grouping that is not a variable name (for example
-<code>(1 | a:b)</code>), missing values, a rank-deficient model matrix, more than
-500 group levels in total, a grouping variable with a level for each
-observation or no degrees of freedom for the residual variance, if
-<code>...</code> contains arguments of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>, if <code>regul</code> is below <code>1e-6</code>,
-or if global option <code>projpred.mlvl_fixed_basis</code> is <code>FALSE</code> (or global
-option <code>projpred.PQL</code> is <code>TRUE</code> or global option
+effects plus their mean conditional variance. In the monotonic
+projection of <code>mo()</code> terms (see section "Monotonic terms" in
+<code><a href="refmodel-init-get.html">init_refmodel()</a></code>), a draw whose solution is not monotonic is solved
+again with the sign constraint, at the same penalties. If this solution
+fails, each draw gets the constrained fit of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>.
+<span class="pkg">projpred</span> uses the fits described next (at one relative covariance
+factor, or draw-wise fits of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>) instead if the submodel has
+offsets or no intercept, a grouping that is not a variable name (for
+example <code>(1 | a:b)</code>), missing values, a rank-deficient model matrix,
+more than 500 group levels in total, a grouping variable with a level
+for each observation or no degrees of freedom for the residual
+variance, if <code>...</code> contains arguments of <code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>, if <code>regul</code> is
+below <code>1e-6</code>, or if global option <code>projpred.mlvl_fixed_basis</code> is
+<code>FALSE</code> (or global option <code>projpred.PQL</code> is <code>TRUE</code> or global option
 <code>projpred.gaussian_not_as_generalized</code> is <code>FALSE</code>).
 For the other submodels of the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">gaussian()</a></code> family with the identity
 link (also in the latent projection), for example with group-level
