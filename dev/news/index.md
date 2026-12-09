@@ -84,11 +84,12 @@
   `cv_varsel(fit, search_terms = force_search_terms("trt"))`. (GitHub:
   [\#346](https://github.com/stan-dev/projpred/issues/346),
   [\#702](https://github.com/stan-dev/projpred/issues/702))
-- New [`formula()`](https://rdrr.io/r/stats/formula.html) method for
-  `projection` objects. It gives the formula of the submodel in the form
-  that projpred fits, for example to set up the submodel in another
-  package. (GitHub:
-  [\#678](https://github.com/stan-dev/projpred/issues/678))
+- New [`formula()`](https://rdrr.io/r/stats/formula.html) methods for
+  `projection` and `vsel` objects. They give the formula of the submodel
+  in the form that projpred fits, for example to set up the submodel in
+  another package. `formula(vs, nterms = k)` needs no projection.
+  (GitHub: [\#678](https://github.com/stan-dev/projpred/issues/678),
+  [\#712](https://github.com/stan-dev/projpred/issues/712))
 - Tests: The tests build the shared test objects (reference model fits,
   `refmodel`, `vsel` and projection objects) when a test first needs
   them. A run of one test file no longer fits all reference models.
@@ -155,6 +156,12 @@
   under calling handlers. `projpred.check_convergence` counts them, and
   `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub:
   [\#698](https://github.com/stan-dev/projpred/issues/698))
+
+- A submodel-fit warning with `:` in its call (for example `pkg::fun()`)
+  and its message on a second line no longer leaves its header line in
+  the collected warnings. If a filter removed the message line, the
+  convergence check counted the header line as a warning. (GitHub:
+  [\#714](https://github.com/stan-dev/projpred/issues/714))
 
 - [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
   ignored (with a warning) an element of `predictor_terms` in a notation

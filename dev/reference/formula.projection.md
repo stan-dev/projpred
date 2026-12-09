@@ -1,11 +1,15 @@
-# Formula of the submodel of a [`project()`](https://mc-stan.org/projpred/dev/reference/project.md) run
+# Formula of a submodel
 
 For a `projection` object (returned by
 [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)),
-this method gives the formula of the submodel of the projection. The
-formula has the form that projpred uses for the submodel fits. Use it,
-for example, to set up the submodel in another package. For a `list` of
-`projection` objects, use
+this method gives the formula of the submodel of the projection. For a
+`vsel` object (returned by
+[`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md) or
+[`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)),
+it gives the formula of the submodel of a given size, without a
+projection. The formula has the form that projpred uses for the submodel
+fits. Use it, for example, to set up the submodel in another package.
+For a `list` of `projection` objects, use
 [`lapply()`](https://rdrr.io/r/base/lapply.html).
 
 ## Usage
@@ -13,6 +17,9 @@ for example, to set up the submodel in another package. For a `list` of
 ``` r
 # S3 method for class 'projection'
 formula(x, ...)
+
+# S3 method for class 'vsel'
+formula(x, nterms = NULL, ...)
 ```
 
 ## Arguments
@@ -20,11 +27,30 @@ formula(x, ...)
 - x:
 
   An object of class `projection` (returned by
-  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)).
+  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md))
+  or `vsel` (returned by
+  [`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md) or
+  [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)).
 
 - ...:
 
   Currently ignored.
+
+- nterms:
+
+  Only for a `vsel` object: a single number, the submodel size (number
+  of predictor terms, not counting the intercept). The submodel has the
+  first `nterms` terms of the full-data predictor ranking (see
+  [`ranking()`](https://mc-stan.org/projpred/dev/reference/ranking.md)),
+  as in
+  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
+  with argument `nterms`. If `NULL`, the size that
+  [`suggest_size()`](https://mc-stan.org/projpred/dev/reference/suggest_size.md)
+  suggests with its default arguments, at most the length of the ranking
+  (as in
+  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)).
+  For several sizes, use
+  `lapply(sizes, function(k) formula(x, nterms = k))`.
 
 ## Value
 
@@ -32,7 +58,8 @@ A [`formula`](https://rdrr.io/r/stats/formula.html).
 
 ## Details
 
-The right-hand side has an intercept and the predictor terms of `x` (see
+The right-hand side has an intercept and the predictor terms of the
+submodel (for a `projection` object, see
 [`predictor_terms()`](https://mc-stan.org/projpred/dev/reference/predictor_terms.md)),
 with two changes that projpred applies to its submodel fits:
 
@@ -40,7 +67,10 @@ with two changes that projpred applies to its submodel fits:
   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
 
 - A linear main-effect term is dropped if the submodel also has a smooth
-  term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`.
+  term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`,
+  and `x1 + f + s(x1, by = f)` becomes `f + s(x1, by = f)`. A factor
+  smooth covers only its factor: `x1 + f + s(x1, f, bs = "fs")` becomes
+  `x1 + s(x1, f, bs = "fs")`.
 
 The term labels of the formula can differ from
 [`predictor_terms()`](https://mc-stan.org/projpred/dev/reference/predictor_terms.md)
@@ -83,7 +113,11 @@ none. Thus brms can use the formula, but
 [`stats::model.frame()`](https://rdrr.io/r/stats/model.frame.html)
 cannot evaluate its `mo()` terms.
 
-With `refit_prj = FALSE` in
+For a `vsel` object, the formula is that of
+`project(x, nterms = nterms)`, for both values of argument `refit_prj`
+of [`project()`](https://mc-stan.org/projpred/dev/reference/project.md).
+
+For a `projection` object: with `refit_prj = FALSE` in
 [`project()`](https://mc-stan.org/projpred/dev/reference/project.md),
 the submodel fits come from the search. After an L1 search, these fits
 are the L1-penalized fits of the search path. A fit of this formula in
@@ -110,5 +144,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x5f5bc937b650>
+#> <environment: 0x5605be5781b8>
 ```

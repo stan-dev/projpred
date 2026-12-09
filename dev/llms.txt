@@ -137,11 +137,8 @@ for more details.
   : Force search terms
 
 - [`formula(`*`<projection>`*`)`](https://mc-stan.org/projpred/dev/reference/formula.projection.md)
-  :
-
-  Formula of the submodel of a
-  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
-  run
+  [`formula(`*`<vsel>`*`)`](https://mc-stan.org/projpred/dev/reference/formula.projection.md)
+  : Formula of a submodel
 
 - [`mesquite`](https://mc-stan.org/projpred/dev/reference/mesquite.md) :
   Mesquite data set
