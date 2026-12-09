@@ -162,6 +162,12 @@
   `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term.
   (GitHub: [\#696](https://github.com/stan-dev/projpred/issues/696))
 
+- Grouping variables of group-level terms can now share level names (for
+  example the codes 1, 2, … in two grouping variables). Before, the
+  predictions of multilevel submodels stopped with an error. (GitHub:
+  [\#711](https://github.com/stan-dev/projpred/issues/711)) (GitHub:
+  \#???)
+
 - With subsampled LOO (`nloo` below the number of observations) and
   unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and
   pointwise custom statistics were too small. All SEs with subsampled
