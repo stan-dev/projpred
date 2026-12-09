@@ -169,3 +169,50 @@ test_that(paste(
   expect_match(warns_sub, sprintf("are > %s.", round(thres_prj, 2)),
                fixed = TRUE)
 })
+
+test_that(paste(
+  "cv_varsel() with LOO filters the Pareto k warning of loo::psis(), also",
+  "under the calling handlers of the caller"
+), {
+  withr::local_seed(4412)
+  n <- 30
+  S <- 20
+  dat <- data.frame(x1 = rnorm(n))
+  dat$y <- 0.5 * dat$x1 + rnorm(n)
+  dat$y[1] <- 8
+  beta <- rbind(rnorm(S, 0, 0.2), rnorm(S, 0.5, 0.2))
+  # init_refmodel() warns about the default `cvrefbuilder`:
+  ref <- suppressWarnings(init_refmodel(
+    object = list(beta = beta), data = dat, formula = y ~ x1,
+    family = gaussian(), dis = rep(1, S),
+    ref_predfun = function(fit, newdata = NULL) {
+      nd <- if (is.null(newdata)) dat else newdata
+      cbind(1, nd$x1) %*% fit$beta
+    }
+  ))
+  # The k values of the loo::psis() call of the reference model:
+  psis_k <- new.env()
+  ns_loo <- asNamespace("loo")
+  skip_if_not(exists("psis.matrix", ns_loo, inherits = FALSE))
+  withr::defer(suppressMessages(untrace("psis.matrix", where = ns_loo)))
+  suppressMessages(trace(
+    "psis.matrix", where = ns_loo, print = FALSE,
+    exit = bquote(if (dim(returnValue())[1] == .(S)) {
+      assign("k", loo::pareto_k_values(returnValue()), envir = .(psis_k))
+    })
+  ))
+  warns <- character()
+  cvvs <- withCallingHandlers(
+    cv_varsel(ref, cv_method = "LOO", validate_search = FALSE,
+              nterms_max = 1, seed = 1, verbose = FALSE),
+    warning = function(w) {
+      warns <<- c(warns, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_s3_class(cvvs, "vsel")
+  # loo::psis() warns about these k values (projpred gives its own warning):
+  expect_true(any(psis_k$k > .ps_khat_threshold(S)))
+  expect_false(any(grepl("Some Pareto k diagnostic values are", warns,
+                         fixed = TRUE)))
+})

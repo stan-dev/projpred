@@ -3487,10 +3487,11 @@ subprd <- function(fits, newdata) {
 # once; it follows the steps of predict.merMod() (R package lme4, GPL (>= 2);
 # see the file LICENSE). It maps the conditional modes b_s of each draw (in the
 # row order of the fitted Zt) onto the rows of Z by the names of the group
-# levels. These names are unique across the grouping variables (see
-# repair_re.merMod()), and within a grouping variable they have the same order
-# of terms and coefficients in both. The results differ from those of subprd()
-# only by rounding. Returns `NULL` for other cases.
+# levels and their occurrence. These names are unique across the grouping
+# variables (see repair_re.merMod()). The order of the terms of one grouping
+# variable can differ between the fit and `newdata` (see re_term_ord()); the
+# function then returns `NULL`. The results differ from those of subprd() only
+# by rounding. Returns `NULL` for other cases.
 subprd_mer_direct <- function(fits, newdata) {
   if (is.null(newdata) || length(fits) == 0 ||
       getOption("projpred.mlvl_pred_new", FALSE) ||
@@ -3547,6 +3548,11 @@ subprd_mer_direct <- function(fits, newdata) {
   re_new <- lme4::mkNewReTrms(fit_1, newdata = newdata,
                               re.form = ("lme4" %:::% "reOnly")(formula(fit_1)),
                               allow.new.levels = TRUE)
+  # The mapping below needs the order of the terms of the fit:
+  if (!identical(re_newdata_term_k(fit_1, flist_new = re_new$flist),
+                 seq_along(cnms_1))) {
+    return(NULL)
+  }
   zt_new <- re_new$Zt
   occ_key <- function(nms) paste(nms, stats::ave(seq_along(nms), nms,
                                                  FUN = seq_along), sep = "\r")
@@ -4044,10 +4050,11 @@ repair_re.merMod <- function(object, newdata) {
   VarCorr_tmp <- projpred_varcorr(object)
   flist_new <- ranefs_prep$flist
   asgn_new <- attr(flist_new, "assign")
+  term_k <- re_newdata_term_k(object, flist_new = flist_new)
   term_rows <- re_term_rows(
     term_vnms = names(flist_new)[asgn_new],
     term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
-    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b)
+    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b), term_k = term_k
   )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
@@ -4057,6 +4064,8 @@ repair_re.merMod <- function(object, newdata) {
       ranefs_prep$b[names(ranefs_prep$b) %in% lvls_exist] <- 0
     }
     if (length(lvls_new) > 0) {
+      re_check_draw_terms(object@cnms, vnm = vnm, term_rows = term_rows,
+                          term_k = term_k)
       ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
                                    lvls_new = lvls_new, vc = VarCorr_tmp,
                                    term_rows = term_rows)
@@ -4275,26 +4284,33 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
 # of the `Zt` of lme4::mkNewReTrms() or mkNewReTrms_man()) for each group-level
 # term. `term_vnms` are the grouping variables of the terms in this order and
 # `term_lvls` their levels; `fit_cnms` are the terms of the fit (element `cnms`
-# of an lme4 fit). With the coefficient names `term_cnms` of the terms (as
-# element `cnms` of mkNewReTrms_man()), a term is the term of the fit with the
-# same grouping variable and the same coefficient names. Without them (from
-# lme4::mkNewReTrms(), which uses the same functions as the fit for the same
-# terms), the terms of one grouping variable come in the same order as in the
-# fit. (The fits of gamm4::gamm4() can have another order of the terms of one
-# grouping variable than the group-level formula of mkNewReTrms_man().)
+# of an lme4 fit). With the indices `term_k` of the terms in the fit (from
+# re_newdata_term_k()), term t is term `term_k[t]` of the fit. With the
+# coefficient names `term_cnms` of the terms (as element `cnms` of
+# mkNewReTrms_man()), a term is the term of the fit with the same grouping
+# variable and the same coefficient names. Without both, the i-th term of a
+# grouping variable is the i-th term of that grouping variable in the fit. This
+# can be wrong, because the order of the terms of one grouping variable can
+# differ between the fit and new data (see re_term_ord() and
+# re_check_draw_terms()).
 # Returns one element per term: the index `k` of the term in the fit, its
 # grouping variable `vnm` and the row indices as a matrix with one row per
 # coefficient and one column per level. Returns `NULL` if a term has no match
 # or the rows do not add up to `n_rows`.
 re_term_rows <- function(term_vnms, term_lvls, fit_cnms, n_rows,
-                         term_cnms = NULL) {
+                         term_cnms = NULL, term_k = NULL) {
   fit_vnms <- names(fit_cnms)
   n_seen <- list()
   start <- 0L
   out <- vector("list", length(term_vnms))
   for (t in seq_along(term_vnms)) {
     vnm <- term_vnms[t]
-    if (is.null(term_cnms)) {
+    if (!is.null(term_k)) {
+      k <- term_k[t]
+      if (is.na(k) || !identical(fit_vnms[k], vnm)) {
+        return(NULL)
+      }
+    } else if (is.null(term_cnms)) {
       i <- (n_seen[[vnm]] %||% 0L) + 1L
       n_seen[[vnm]] <- i
       k <- which(fit_vnms == vnm)[i]
@@ -4320,6 +4336,78 @@ re_term_rows <- function(term_vnms, term_lvls, fit_cnms, n_rows,
     return(NULL)
   }
   return(out)
+}
+
+# The order of the group-level terms that reformulas::mkReTrms() gives, from the
+# numbers of levels `nl` of the grouping factors of the terms in formula order.
+# The order depends on the data: the terms of one grouping variable are in
+# formula order if `nl` does not increase, else in reverse formula order.
+re_term_ord <- function(nl) {
+  if (any(diff(nl) > 0)) {
+    return(rev(order(nl)))
+  }
+  return(seq_along(nl))
+}
+
+# The index of the term of the lme4 fit `object` (in `object@cnms`) for each
+# group-level term of new data, in the order of the terms of
+# lme4::mkNewReTrms() for the new data (`flist_new` is its element `flist`).
+# The bars come from the same findbars_x() call as in lme4::mkNewReTrms().
+# Returns `NULL` if the terms of the formula do not match the terms of the fit
+# or of `flist_new`.
+re_newdata_term_k <- function(object, flist_new) {
+  bars <- reformulas::findbars_x(
+    ("lme4" %:::% "reOnly")(formula(object)),
+    specials = "lme4" %:::% "lme4_specials", default.special = "us",
+    target = "|",
+    expand_doublevert_method = ("lme4" %:::% "getDoublevertDefault")()
+  )
+  vnms <- vapply(bars, function(bar) deparse_combine(bar[[2]][[3]]),
+                 character(1))
+  if (length(vnms) == 0 || length(vnms) != length(object@cnms) ||
+      !all(vnms %in% names(object@flist)) ||
+      !all(vnms %in% names(flist_new))) {
+    return(NULL)
+  }
+  n_lvls <- function(flist) {
+    vapply(vnms, function(vnm) length(levels(flist[[vnm]])), integer(1))
+  }
+  # Term k of the fit is term ord_fit[k] of the formula:
+  ord_fit <- re_term_ord(n_lvls(object@flist))
+  if (!identical(unname(vnms[ord_fit]), names(object@cnms))) {
+    return(NULL)
+  }
+  # Term t of new data is term ord_new[t] of the formula:
+  ord_new <- re_term_ord(n_lvls(flist_new))
+  if (!identical(unname(vnms[ord_new]),
+                 names(flist_new)[attr(flist_new, "assign")])) {
+    return(NULL)
+  }
+  return(match(ord_new, ord_fit))
+}
+
+# Stops if the draws for new levels of grouping variable `vnm` can use the
+# covariance matrix of a wrong term. `term_rows` is the output of
+# re_term_rows() and `term_k` the output of re_newdata_term_k(). A grouping
+# variable with one term in the fit `fit_cnms` needs no check. Without
+# `term_k`, the i-th term of `vnm` in new data gets the i-th term of `vnm` in
+# the fit. This is correct in distribution only if all terms of `vnm` have the
+# same coefficient names: then they have the same columns in `Zt`, and the sum
+# of their effects has the same distribution for each assignment.
+re_check_draw_terms <- function(fit_cnms, vnm, term_rows, term_k) {
+  cnms_v <- fit_cnms[names(fit_cnms) == vnm]
+  if (length(cnms_v) < 2) {
+    return(invisible(NULL))
+  }
+  if (is.null(term_rows) ||
+      (is.null(term_k) && length(unique(cnms_v)) > 1)) {
+    stop("projpred cannot match the group-level terms of grouping variable `",
+         vnm, "` in `newdata` with the terms of the submodel fit, so it ",
+         "cannot draw the group-level effects of the new levels of `", vnm,
+         "`. Please report this at <https://github.com/stan-dev/projpred/",
+         "issues/>.")
+  }
+  return(invisible(NULL))
 }
 
 # The group-level effects `b` (see re_term_rows()) with draws from the

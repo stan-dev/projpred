@@ -151,11 +151,18 @@ vector of predictor term blocks to consider for the search. Section
 The intercept (\code{"1"}) is always included internally via \code{union()}, so
 there's no difference between including it explicitly or omitting it. The
 default \code{search_terms} considers all the terms in the reference model's
-formula and, for each smooth term, the linear terms of its variables. A
-smooth term can enter the search only after the linear terms of its
-variables that are search terms without a smooth term; the smooth term then
+formula and, for each smooth term, the linear terms of its variables
+(except the factor of a factor smooth) and its \code{by} factor. A smooth term
+can enter the search only after or together with those linear terms of
+its variables (including the factor of a factor smooth and the \code{by}
+factor) that are search terms without a smooth term; the smooth term then
 adds the nonlinear part. To search a smooth term without its linear terms,
-leave these linear terms out of \code{search_terms}.}
+leave these linear terms out of \code{search_terms}. If a linear term of custom
+\code{search_terms} can enter the search only after a smooth term that contains
+it, where it adds nothing, the forward search drops it from the elements
+that also have this smooth term, with a message. (A factor smooth contains
+only the linear term of its factor.) Element \code{args_search} of the output
+then holds the changed \code{search_terms}.}
 
 \item{search_screen}{Only relevant for forward search. \code{NULL} (default) for
 the plain forward search, or a single positive integer m for a screened
@@ -262,12 +269,14 @@ candidate.
 As a \code{search_terms} example, consider a reference model with formula \code{y ~ x1 + x2 + x3}. Then, to ensure that \code{x1} is always included in the
 candidate models, specify \code{search_terms = c("x1", "x1 + x2", "x1 + x3", "x1 + x2 + x3")} (or, in a simpler way that leads to the same results,
 \code{search_terms = c("x1", "x1 + x2", "x1 + x3")}, for which helper function
-\code{\link[=force_search_terms]{force_search_terms()}} exists). This search would start with \code{y ~ 1} as the
-only candidate at model size 0. At model size 1, \code{y ~ x1} would be the only
-candidate. At model size 2, \code{y ~ x1 + x2} and \code{y ~ x1 + x3} would be the
-two candidates. At the last model size of 3, \code{y ~ x1 + x2 + x3} would be
-the only candidate. As another example, to exclude \code{x1} from the search,
-specify \code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
+\code{\link[=force_search_terms]{force_search_terms()}} exists; \code{search_terms = force_search_terms("x1")}
+takes the other terms from the reference model). This search would start
+with \code{y ~ 1} as the only candidate at model size 0. At model size 1,
+\code{y ~ x1} would be the only candidate. At model size 2, \code{y ~ x1 + x2} and
+\code{y ~ x1 + x3} would be the two candidates. At the last model size of 3,
+\code{y ~ x1 + x2 + x3} would be the only candidate. As another example, to
+exclude \code{x1} from the search, specify
+\code{search_terms = c("x2", "x3", "x2 + x3")} (or, in a simpler way
 that leads to the same results, \code{search_terms = c("x2", "x3")}).
 
 The elements of \code{search_terms} are not exclusive alternatives. A
