@@ -140,6 +140,10 @@
 
 ### Bug fixes
 
+- Fixed wrong draws for new group levels in `lme4` submodels when new
+  data orders the terms of a grouping variable differently from the fit.
+  (GitHub: [\#710](https://github.com/stan-dev/projpred/issues/710))
+
 - The forward search with custom `search_terms` no longer stops early
   when an element has a smooth term and the linear term of its variable.
   The search drops a linear term that can enter only after its smooth
