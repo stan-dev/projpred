@@ -18,7 +18,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * New argument `show_fulldata_path` of `plot.vsel()`: for a LOO validated search, it also shows the results of the submodels along the full-data predictor ranking, so the plot shows the search overfit. By default, these are the fast PSIS-LOO results; `cv_varsel(fulldata_path = TRUE)` computes LOO-CV results with the projections in the folds. (GitHub: #701)
 * For submodels with smooth terms, `as.matrix()` and `as_draws_matrix()` give the smooth terms in the basis and with the parameter names of a **brms** or `rstanarm::stan_gamm4()` reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: #131, #151, #152, #676)
 * `force_search_terms()` without `optional_terms` uses all other terms of the reference model as optional terms, for example `cv_varsel(fit, search_terms = force_search_terms("trt"))`. (GitHub: #346, #702)
-* New `formula()` method for `projection` objects. It gives the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. (GitHub: #678)
+* New `formula()` methods for `projection` and `vsel` objects. They give the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. `formula(vs, nterms = k)` needs no projection. (GitHub: #678, #712)
 * Tests: The tests build the shared test objects (reference model fits, `refmodel`, `vsel` and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: #565, #688)
 * Tests: The test setup stops on an unexpected error, also when the error is known for another model type. A skipped test lists each dropped test setup. (GitHub: #565, #683)
 * Tests: Use edition 3 of testthat. Checks that all elements are `TRUE` now show the failing positions. (GitHub: #565, #682)
@@ -33,10 +33,15 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 * The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)
 
+* A submodel-fit warning with `:` in its call (for example `pkg::fun()`) and its message on a second line no longer leaves its header line in the collected warnings. If a filter removed the message line, the convergence check counted the header line as a warning. (GitHub: #714)
+
 * `project()` ignored (with a warning) an element of `predictor_terms` in a notation other than that of the term label, for example `"poly(x,2)"` for `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term. (GitHub: #696)
+
+* Grouping variables of group-level terms can now share level names (for example the codes 1, 2, ... in two grouping variables). Before, the predictions of multilevel submodels stopped with an error. (GitHub: #711) (GitHub: #???)
 
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 

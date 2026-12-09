@@ -699,3 +699,101 @@ test_that("formula() of a `projection` gives the formula of the submodel fits", 
     expect_identical(fml[[3]], fml_divmin[[3]], info = tstsetup)
   }
 })
+
+test_that("formula() of a `vsel` uses the first `nterms` ranked terms", {
+  fml_ref <- y ~ x1 + x2 + s(x1) + (x1 | g)
+  vs <- structure(
+    list(predictor_ranking = c("x1", "(1 | g)", "s(x1)", "(x1 | g)", "x2"),
+         refmodel = list(formula = fml_ref)),
+    class = "vsel"
+  )
+  expect_equal(formula(vs, nterms = 0), y ~ 1)
+  expect_equal(formula(vs, nterms = 1), y ~ x1)
+  expect_equal(formula(vs, nterms = 2L), y ~ x1 + (1 | g))
+  expect_equal(formula(vs, nterms = 3), y ~ s(x1) + (1 | g))
+  expect_equal(formula(vs, nterms = 5), y ~ x2 + s(x1) + (x1 | g))
+  expect_identical(environment(formula(vs, nterms = 1)), environment(fml_ref))
+  expect_error(formula(vs, nterms = 6), "larger than the number of terms")
+  for (nterms_wrong in list(1:2, -1, 1.5, NA, NA_real_, Inf, "2")) {
+    expect_error(formula(vs, nterms = nterms_wrong),
+                 "single non-negative whole number",
+                 info = deparse(nterms_wrong))
+  }
+  # `nterms = NULL`: the size of suggest_size(), at most the ranking length:
+  with_mocked_bindings(
+    expect_equal(formula(vs), formula(vs, nterms = 2)),
+    suggest_size = function(...) 2
+  )
+  with_mocked_bindings(
+    expect_equal(formula(vs), formula(vs, nterms = 5)),
+    suggest_size = function(...) 9
+  )
+  with_mocked_bindings(
+    expect_error(formula(vs), "Could not suggest a submodel size"),
+    suggest_size = function(...) NA
+  )
+})
+
+test_that(paste(
+  "formula() of a `vsel` and of a `projection` drop the linear terms that a",
+  "`by` smooth or a factor smooth covers"
+), {
+  fs_trm <- "s(x1, f, bs = \"fs\")"
+  fml_ref <- as.formula(paste("y ~ x1 + f + s(x1, by = f) +", fs_trm))
+  formula_both <- function(rk) {
+    fml_vs <- formula(structure(
+      list(predictor_ranking = rk, refmodel = list(formula = fml_ref)),
+      class = "vsel"
+    ), nterms = length(rk))
+    fml_prj <- formula(structure(
+      list(predictor_terms = rk, refmodel = list(formula = fml_ref)),
+      class = "projection"
+    ))
+    expect_equal(fml_vs, fml_prj, info = paste(rk, collapse = ", "))
+    return(fml_vs)
+  }
+  # A `by` smooth covers `x1`, not its factor `f`:
+  expect_equal(formula_both(c("x1", "f", "s(x1, by = f)")),
+               y ~ f + s(x1, by = f))
+  # A factor smooth covers only its factor `f`:
+  expect_equal(formula_both(c("x1", "f", fs_trm)),
+               as.formula(paste("y ~ x1 +", fs_trm)))
+})
+
+# Checks that formula() of the `vsel` objects (getter `get_vsel`) gives the
+# formulas of the projections of type `prj_type` (getter `get_prj_fun`, made
+# by project() with the arguments `args_prj`):
+expect_formula_vsel <- function(prj_type, args_prj, get_prj_fun, get_vsel) {
+  for (tstsetup in kept_tst(prj_type, names(args_prj))) {
+    nterms_crr <- args_prj[[tstsetup]]$nterms
+    vs <- get_vsel(args_prj[[tstsetup]]$tstsetup_vsel)
+    prj <- get_prj_fun(tstsetup)
+    if (length(nterms_crr) <= 1) {
+      # (`nterms = NULL`: the size of suggest_size(), as in project())
+      expect_equal(formula(vs, nterms = nterms_crr), formula(prj),
+                   info = tstsetup)
+    } else {
+      # A list of projections, one per element of `nterms`:
+      for (i in seq_along(nterms_crr)) {
+        expect_equal(formula(vs, nterms = nterms_crr[i]), formula(prj[[i]]),
+                     info = tstsetup)
+      }
+    }
+  }
+}
+
+test_that(paste(
+  "formula() of a `vsel` from varsel() gives the formula of the projection",
+  "of that size, without a projection"
+), {
+  skip_if_not(run_vs)
+  expect_formula_vsel("prj_vs", args_prj_vs, get_prj_vs, get_vs)
+})
+
+test_that(paste(
+  "formula() of a `vsel` from cv_varsel() gives the formula of the projection",
+  "of that size, without a projection"
+), {
+  skip_if_not(run_cvvs)
+  expect_formula_vsel("prj_cvvs", args_prj_cvvs, get_prj_cvvs, get_cvvs)
+})

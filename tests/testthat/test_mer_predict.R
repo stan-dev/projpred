@@ -78,4 +78,156 @@ test_that("subprd_mer_direct() returns `NULL` for other cases", {
   expect_null(subprd_mer_direct(fits_2, dat_mp))
 })
 
+# Group-level terms of g (7 levels) and h (4 levels). The fit has the formula
+# order of the terms for `fml_fwd` and `fml_dv` and the reverse formula order
+# for `fml_rev`. New data `nd_rt` has one level of g and two levels of h, so it
+# has the reverse formula order for `fml_fwd` and `fml_dv` and the formula
+# order for `fml_rev` (see re_term_ord()).
+dat_rt <- withr::with_seed(5, {
+  n <- 140
+  d <- data.frame(x = rnorm(n), z = rnorm(n),
+                  g = factor(paste0("g", sample(7, n, replace = TRUE))),
+                  h = factor(paste0("h", sample(4, n, replace = TRUE))))
+  d$y <- d$x + rnorm(7)[d$g] + d$x * rnorm(7)[d$g] + d$z * rnorm(7)[d$g] +
+    rnorm(4)[d$h] + rnorm(n, 0, 0.3)
+  d
+})
+fml_fwd <- y ~ x + (1 | g) + (0 + x + z | g) + (1 | h)
+fml_rev <- y ~ x + (1 | h) + (1 | g) + (0 + x + z | g)
+fml_dv <- y ~ x + (1 | g) + (x + z || g) + (1 | h)
+nd_rt <- data.frame(x = c(0.5, -1), z = c(2, 1), g = "gNEW", h = c("h1", "h2"))
+# `fml_dv` has two intercept terms of g, so the convergence checks of lme4 can
+# warn; the tests do not need converged fits:
+fit_rt <- function(fml) {
+  withr::with_options(list(lme4.doublevert.default = "split"), {
+    suppressMessages(lme4::lmer(
+      fml, data = dat_rt, control = lme4::lmerControl(calc.derivs = FALSE)
+    ))
+  })
+}
+flist_rt <- function(fit, newdata) {
+  lme4::mkNewReTrms(fit, newdata = newdata,
+                    re.form = ("lme4" %:::% "reOnly")(formula(fit)),
+                    allow.new.levels = TRUE)$flist
+}
+
+test_that("re_term_ord() gives the order of reformulas::mkReTrms()", {
+  nl_list <- list(c(7, 7, 4), c(1, 1, 2), c(4, 7, 7), c(3, 3, 3),
+                  c(2, 5, 2, 5))
+  for (nl in nl_list) {
+    fr <- as.data.frame(lapply(
+      setNames(nl, paste0("f", seq_along(nl))),
+      function(nl_j) factor(rep_len(seq_len(nl_j), 7))
+    ))
+    bars <- lapply(paste0("1 | ", names(fr)), str2lang)
+    expect_identical(re_term_ord(nl), reformulas::mkReTrms(bars, fr)$ord,
+                     info = paste(nl, collapse = ", "))
+  }
+})
+
+test_that(paste(
+  "re_newdata_term_k() gives the terms of the fit for the group-level terms",
+  "of new data in the order of lme4::mkNewReTrms()"
+), {
+  cnms_i <- "(Intercept)"
+  fits <- lapply(list(fwd = fml_fwd, rev = fml_rev, dv = fml_dv), fit_rt)
+  expect_identical(fits$fwd@cnms, list(g = cnms_i, g = c("x", "z"),
+                                       h = cnms_i))
+  expect_identical(fits$rev@cnms, list(g = c("x", "z"), g = cnms_i,
+                                       h = cnms_i))
+  expect_identical(fits$dv@cnms, list(g = cnms_i, g = cnms_i, g = "x",
+                                      g = "z", h = cnms_i))
+  k_exp <- list(fwd = 3:1, rev = 3:1, dv = 5:1)
+  nd_fr <- within(nd_rt, {
+    g <- factor(g)
+    h <- factor(h)
+  })
+  for (nm in names(fits)) {
+    fit <- fits[[nm]]
+    term_k <- withr::with_options(
+      list(lme4.doublevert.default = "split"),
+      re_newdata_term_k(fit, flist_rt(fit, nd_rt))
+    )
+    expect_identical(term_k, k_exp[[nm]], info = nm)
+    # The coefficient names of the terms of new data from
+    # reformulas::mkReTrms():
+    bars <- reformulas::findbars(("lme4" %:::% "reOnly")(formula(fit)))
+    expect_identical(fit@cnms[term_k],
+                     reformulas::mkReTrms(bars, nd_fr)$cnms, info = nm)
+  }
+  # Three levels of g and two of h give the order of the fit:
+  nd_3 <- data.frame(x = 1, z = 1, g = c("g1", "g2", "gNEW"),
+                     h = c("h1", "h2", "h2"))
+  expect_identical(re_newdata_term_k(fits$fwd, flist_rt(fits$fwd, nd_3)), 1:3)
+  # `NULL` cases: grouping factors of new data that do not match the formula,
+  # and terms of the fit that do not match the formula:
+  flist_new <- flist_rt(fits$fwd, nd_rt)
+  flist_bad <- flist_new
+  attr(flist_bad, "assign") <- rev(attr(flist_bad, "assign"))
+  expect_null(re_newdata_term_k(fits$fwd, flist_bad))
+  expect_null(re_newdata_term_k(fits$fwd, flist_new["g"]))
+  fit_bad <- fits$fwd
+  fit_bad@cnms <- fit_bad@cnms[c(3, 1, 2)]
+  expect_null(re_newdata_term_k(fit_bad, flist_new))
+})
+
+test_that(paste(
+  "repair_re() draws the effects of a new level of a grouping variable with",
+  "the covariance matrix of the right term if new data has another order of",
+  "the terms of that grouping variable than the fit"
+), {
+  withr::local_options(projpred.mlvl_pred_new = FALSE,
+                       lme4.doublevert.default = "split")
+  # The terms of g in the fit, in the order of new data:
+  k_draws <- list(fml_fwd = c(2, 1), fml_rev = c(2, 1), fml_dv = c(4, 3, 2, 1))
+  des <- cbind(`(Intercept)` = 1, x = nd_rt$x, z = nd_rt$z)
+  for (fml_nm in names(k_draws)) {
+    fit <- fit_rt(get(fml_nm))
+    vc <- lme4::VarCorr(fit)
+    # One rmvnorm() call per term of g, in the order of new data. The existing
+    # levels of h get zero:
+    re_k <- function(k) {
+      b_k <- mvtnorm::rmvnorm(1, sigma = vc[[k]][, , drop = FALSE])
+      drop(des[, fit@cnms[[k]], drop = FALSE] %*% t(b_k))
+    }
+    re_exp <- withr::with_seed(3, Reduce(`+`, lapply(k_draws[[fml_nm]], re_k)))
+    re_prd <- withr::with_seed(3, repair_re(fit, newdata = nd_rt))
+    expect_equal(unname(re_prd), re_exp, tolerance = 1e-12, info = fml_nm)
+  }
+})
+
+test_that(paste(
+  "repair_re() stops if it cannot match the terms of a grouping variable",
+  "with new levels, and subprd_mer_direct() returns `NULL` for another order",
+  "of the terms"
+), {
+  withr::local_options(projpred.mlvl_pred_new = FALSE)
+  fit <- fit_rt(fml_fwd)
+  nd_old <- nd_rt
+  nd_old$g <- "g1"
+  fit_1 <- fit_rt(y ~ x + (x + z | g) + (1 | h))
+  des <- cbind(1, nd_rt$x, nd_rt$z)
+  b_g <- withr::with_seed(3, mvtnorm::rmvnorm(
+    1, sigma = lme4::VarCorr(fit_1)$g[, , drop = FALSE]
+  ))
+  with_mocked_bindings(
+    {
+      expect_error(
+        repair_re(fit, newdata = nd_rt),
+        "cannot match the group-level terms of grouping variable `g`"
+      )
+      # Without new levels, no draws are needed:
+      expect_identical(unname(repair_re(fit, newdata = nd_old)), c(0, 0))
+      # One term per grouping variable:
+      re_prd <- withr::with_seed(3, repair_re(fit_1, newdata = nd_rt))
+      expect_equal(unname(re_prd), drop(des %*% t(b_g)), tolerance = 1e-12)
+    },
+    re_newdata_term_k = function(...) NULL
+  )
+  # Existing levels only, in another order of the terms than in the fit:
+  expect_null(subprd_mer_direct(list(fit), nd_old))
+  expect_equal(unname(drop(subprd(list(fit), nd_old))),
+               unname(predict(fit, newdata = nd_old)), tolerance = 1e-12)
+})
+
 if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)
