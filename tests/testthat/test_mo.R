@@ -914,9 +914,11 @@ test_that(paste(
     fit <- divmin_tst(as.formula(paste(".y.1 ~", rhs, "+ (1 | g)")),
                       regul = 1e-6)[[1]]
     expect_s3_class(fit, "projpred_gamm_fixed")
+    # gamm4_fun() gives a gamm4() that finds projpred's mo() also when mo()
+    # is not on the search path (see gamm4_fun()):
+    fml_g <- mo_formula_env(as.formula(paste(".y.1 ~", rhs)))
     fit_g <- muffle_warning(
-      gamm4::gamm4(mo_formula_env(as.formula(paste(".y.1 ~", rhs))),
-                   random = ~ (1 | g), data = dat, REML = TRUE),
+      gamm4_fun(fml_g)(fml_g, random = ~ (1 | g), data = dat, REML = TRUE),
       "CHOLMOD warning"
     )
     expect_equal(unname(drop(predict(fit, newdata = dat))),
@@ -3093,10 +3095,13 @@ test_that(paste(
     })
     expect_true(all(vapply(fits, inherits, logical(1), what = "gamm4")),
                 info = info_gamm)
-    fit_rm <- muffle_warning(gamm4::gamm4(
-      mo_formula_env(as.formula(paste0(".y.1 ~ mo(", x_nm, ") + s(z)"))),
-      random = ~ (1 | g), data = dat_rm
-    ), "CHOLMOD warning")
+    fml_rm <- mo_formula_env(
+      as.formula(paste0(".y.1 ~ mo(", x_nm, ") + s(z)"))
+    )
+    fit_rm <- muffle_warning(
+      gamm4_fun(fml_rm)(fml_rm, random = ~ (1 | g), data = dat_rm),
+      "CHOLMOD warning"
+    )
     expect_equal(stats::coef(fits[[1]]$gam), stats::coef(fit_rm$gam),
                  tolerance = 1e-4, info = info_gamm)
     expect_pred_nb(fits, x_nm, info = info_gamm)
