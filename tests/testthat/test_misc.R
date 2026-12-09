@@ -112,6 +112,237 @@ test_that("force_search_terms() works", {
   )
 })
 
+test_that(paste(
+  "force_search_terms() without `optional_terms` takes the optional terms",
+  "from the default search terms"
+), {
+  frc <- force_search_terms(c("x1", "x2"))
+  expect_s3_class(frc, "forced_search_terms", exact = TRUE)
+  expect_identical(unclass(frc), c("x1", "x2"))
+  expect_error(force_search_terms(character()), "length\\(forced_terms\\)")
+  expect_error(c(frc, "x3"), "in one call of force_search_terms")
+  expect_output(print(frc), "optional terms come from the reference model")
+  # the elements of the default search terms without the forced terms; an
+  # element with only forced terms is dropped
+  trms <- split_formula(y ~ x1 + x2 + x3 + f + x1:x2 + poly(x3, 2))
+  expect_identical(
+    expand_forced_search_terms(frc, trms),
+    force_search_terms(c("x1", "x2"),
+                       c("x1:x2", "x3", "f", "poly(x3, 2)"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"), trms),
+    force_search_terms("x1", c("x2 + x1:x2", "x2", "x3", "f", "poly(x3, 2)"))
+  )
+  # other spacing and another order of an interaction
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("poly(x3,2)"), trms),
+    force_search_terms("poly(x3, 2)",
+                       c("x1 + x2 + x1:x2", "x1", "x2", "x3", "f"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x2:x1"), trms),
+    force_search_terms("x2:x1", c("x1 + x2", "x1", "x2", "x3", "f",
+                                  "poly(x3, 2)"))
+  )
+  # group-level terms: "(1 | g)" adds nothing to a forced "(x1 | g)"
+  trms_mlvl <- split_formula(y ~ x1 + (x1 | g))
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("(1 | g)"), trms_mlvl),
+    force_search_terms("(1 | g)", c("x1 + (x1 | g)", "x1"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("(x1|g)"), trms_mlvl),
+    force_search_terms("(x1 | g)", "x1")
+  )
+  # a monotonic term
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("mo(e)"),
+                               split_formula(y ~ mo(e) + x2)),
+    force_search_terms("mo(e)", "x2")
+  )
+  # a reference model without an intercept
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"),
+                               split_formula(y ~ 0 + x1 + x2)),
+    force_search_terms(c("x1", "0"), "x2")
+  )
+  # all terms forced
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x2", "x1")),
+                               split_formula(y ~ x1 + x2)),
+    "x2 + x1"
+  )
+  # errors
+  expect_error(expand_forced_search_terms(force_search_terms("z"), trms),
+               "forced term\\(s\\) z are not terms of the reference model")
+  expect_error(
+    expand_forced_search_terms(force_search_terms("offset(o)"), trms),
+    "forced term\\(s\\) offset\\(o\\) are not predictor terms"
+  )
+  expect_error(expand_forced_search_terms(force_search_terms("1"), trms),
+               "at least one forced predictor term")
+  expect_error(expand_forced_search_terms(force_search_terms("0"), trms),
+               "at least one forced predictor term")
+  # a forced smooth term: the linear terms of its variables are neither forced
+  # nor optional terms
+  dat_s <- data.frame(y = rnorm(20), x1 = rnorm(20), x2 = rnorm(20),
+                      x3 = rnorm(20))
+  trms_s <- split_formula(y ~ s(x1) + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(x1)"), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", "s(x1)")), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(
+      force_search_terms("t2(x1, x2)"),
+      split_formula(y ~ t2(x1, x2) + x3, data = dat_s)
+    ),
+    force_search_terms("t2(x1, x2)", "x3")
+  )
+  # a factor smooth contains only the linear term of its factor, so the linear
+  # term of its other variable is an optional term
+  dat_s$g <- gl(4, 5)
+  fs <- "s(x1, g, bs = \"fs\")"
+  trms_fs <- split_formula(y ~ s(x1, g, bs = "fs") + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(fs), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", fs)), trms_fs),
+    force_search_terms(c("x1", fs), "x2")
+  )
+  # the factor of a factor smooth is not a search term, but a forced factor
+  # smooth contains it
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("g", fs)), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_error(
+    expand_forced_search_terms(force_search_terms("g"), trms_fs),
+    "g are not terms of the reference model"
+  )
+  # a smooth term with a `by` factor: the `by` factor is forced with it
+  bys <- "s(x1, by = g)"
+  trms_by <- split_formula(y ~ s(x1, by = g) + x2, data = dat_s)
+  for (frc in list(bys, c("g", bys), c("x1", bys))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_by),
+      force_search_terms(c("g", bys), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c(bys, "g")), trms_by),
+    force_search_terms(c(bys, "g"), "x2")
+  )
+  # two smooth terms with the same `by` factor
+  expect_identical(
+    expand_forced_search_terms(
+      force_search_terms(c(bys, "s(x2, by = g)")),
+      split_formula(y ~ s(x1, by = g) + s(x2, by = g), data = dat_s)
+    ),
+    "g + s(x1, by = g) + s(x2, by = g)"
+  )
+  # a non-syntactic name of the `by` factor (default search terms written by
+  # hand, see below)
+  trms_nm_by <- c("1", "`my g`", "`my g` + s(x1, by = `my g`)", "x2", "x1")
+  for (frc in list("s(x1, by = `my g`)",
+                   c("`my g`", "s(x1, by = `my g`)"))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_nm_by),
+      force_search_terms(c("`my g`", "s(x1, by = `my g`)"), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
+  # a non-syntactic variable name (default search terms written by hand, in the
+  # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
+  # split_formula() fails for such a smooth term)
+  trms_nm <- c("1", "s(`my x`)", "x2", "`my x`")
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(`my x`)"), trms_nm),
+    force_search_terms("s(`my x`)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("`my x`", "s(`my x`)")),
+                               trms_nm),
+    force_search_terms("s(`my x`)", "x2")
+  )
+  # a forced linear term of the variable of a smooth term: the smooth term is
+  # an optional term
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"),
+                               split_formula(y ~ s(x1) + x2, data = dat_s)),
+    force_search_terms("x1", c("s(x1)", "x2"))
+  )
+})
+
+test_that(paste(
+  "force_search_terms() without `optional_terms` gives a full search with",
+  "a forced linear term or a forced smooth term"
+), {
+  withr::local_options(projpred.warn_proj_drawwise = FALSE,
+                       projpred.check_convergence = FALSE,
+                       projpred.mssg_smooth_linear = FALSE)
+  withr::local_seed(7350)
+  n <- 60L
+  dat <- data.frame(x1 = runif(n), x2 = rnorm(n))
+  mu0 <- sin(2 * pi * dat$x1) + 0.5 * dat$x2
+  dat$y <- mu0 + rnorm(n, sd = 0.3)
+  # Simulated reference model draws (no model fit is necessary):
+  ndraws <- 20L
+  mu <- mu0 + matrix(rnorm(n * ndraws, sd = 0.05), n, ndraws)
+  refm <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ s(x1) + x2, family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  vs <- suppressWarnings(varsel(
+    refm, search_terms = force_search_terms("x1"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk <- ranking(vs)$fulldata
+  expect_identical(rk[1], "x1")
+  expect_setequal(rk[-1], c("s(x1)", "x2"))
+  expect_true(ranking_is_full(rk, vs$nterms_all))
+  # a forced smooth term: the search reaches the submodel with all terms
+  vs_s <- suppressWarnings(varsel(
+    refm, search_terms = force_search_terms("s(x1)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_s <- ranking(vs_s)$fulldata
+  expect_identical(rk_s, c("s(x1)", "x2"))
+  expect_identical(vs_s$nterms_all, 2L)
+  expect_true(ranking_is_full(rk_s, vs_s$nterms_all))
+  # a forced smooth term with a `by` factor: the `by` factor is forced with it
+  dat$g <- gl(3, n / 3)
+  refm_by <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ s(x1, by = g) + x2,
+    family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  vs_by <- suppressWarnings(varsel(
+    refm_by, search_terms = force_search_terms("s(x1, by = g)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_by <- ranking(vs_by)$fulldata
+  expect_identical(rk_by, c("g + s(x1, by = g)", "x2"))
+  expect_identical(vs_by$nterms_all, 3L)
+  expect_true(ranking_is_full(rk_by, vs_by$nterms_all))
+})
+
 # rstanarm: special formulas ----------------------------------------------
 
 test_that("rstanarm: special formulas work", {

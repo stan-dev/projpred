@@ -1014,3 +1014,416 @@ test_that("plot.vsel() names the logit-normal interval of \"acc\"", {
                     info = paste(stats, collapse = ","))
   }
 })
+
+## show_fulldata_path ---------------------------------------------------
+
+# The test setups with a LOO validated search (not K-fold CV, not
+# `validate_search = FALSE`) whose names match `nloo_pattern`; without the
+# latent and the augmented-data projection if `prj_pattern` is `NULL`, else
+# those that match `prj_pattern`
+cvvs_valsearch_tst <- function(nloo_pattern, prj_pattern = NULL) {
+  tstsetups <- Filter(function(tstsetup) {
+    args_i <- args_cvvs[[tstsetup]]
+    !isFALSE(args_i$validate_search) && !identical(args_i$cv_method, "kfold")
+  }, grep(nloo_pattern, names(args_cvvs), value = TRUE))
+  if (is.null(prj_pattern)) {
+    tstsetups[!grepl("\\.latent\\.|\\.augdat\\.", tstsetups)]
+  } else {
+    grep(prj_pattern, tstsetups, value = TRUE)
+  }
+}
+# The layers that plot.vsel() adds for `show_fulldata_path = TRUE`:
+gray_layers <- function(pp) {
+  Filter(function(layer) identical(layer$aes_params$colour, "gray60"),
+         pp$layers)
+}
+gray_point_idx <- function(pp) {
+  which(vapply(pp$layers, function(layer) {
+    identical(layer$aes_params$colour, "gray60") &&
+      inherits(layer$geom, "GeomPoint")
+  }, logical(1)))
+}
+sum_diff <- function(lppd_list, lppd_bs = 0) {
+  vapply(lppd_list, function(lppd) sum(lppd - lppd_bs), numeric(1))
+}
+alpha_plot <- 2 * pnorm(-1)
+# The `cvvs` object of a test setup, computed again with `fulldata_path = TRUE`
+# (kept in a cache environment):
+cvvs_fd_cache <- new.env(parent = emptyenv())
+get_cvvs_fd <- function(tstsetup) {
+  if (is.null(cvvs_fd_cache[[tstsetup]])) {
+    args_i <- args_cvvs[[tstsetup]]
+    cvvs_fd_cache[[tstsetup]] <- suppressWarnings(do.call(cv_varsel, c(
+      list(object = get_ref(args_i$tstsetup_ref), fulldata_path = TRUE),
+      excl_nonargs(args_i)
+    )))
+  }
+  cvvs_fd_cache[[tstsetup]]
+}
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "re-use the results of the folds with the same ranking"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 2),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs_fd(tstsetup)
+    fd <- cvvs$summaries_fulldata_path
+    expect_false(is.null(fd), info = tstsetup)
+    # the results with validated search do not change
+    expect_equal(cvvs$summaries, get_cvvs(tstsetup)$summaries,
+                 info = tstsetup)
+    expect_null(get_cvvs(tstsetup)$summaries_fulldata_path, info = tstsetup)
+    rk <- cvvs$predictor_ranking
+    rk_cv <- cvvs$predictor_ranking_cv
+    for (k in seq_along(fd$sub) - 1L) {
+      info_k <- paste(tstsetup, "size", k)
+      is_obs <- !is.na(cvvs$summaries$sub[[k + 1]]$lppd)
+      # folds whose ranking starts with the set of the first `k` terms of `rk`
+      is_same <- is_obs & vapply(seq_len(nrow(rk_cv)), function(i) {
+        setequal(rk_cv[i, seq_len(k)], rk[seq_len(k)])
+      }, logical(1))
+      expect_identical(fd$sub[[k + 1]]$lppd[is_same],
+                       cvvs$summaries$sub[[k + 1]]$lppd[is_same],
+                       info = info_k)
+      expect_identical(is.na(fd$sub[[k + 1]]$lppd), !is_obs, info = info_k)
+      # the folds with other terms have other submodels
+      is_other <- is_obs & !is_same
+      if (any(is_other)) {
+        expect_false(isTRUE(all.equal(
+          fd$sub[[k + 1]]$lppd[is_other],
+          cvvs$summaries$sub[[k + 1]]$lppd[is_other]
+        )), info = info_k)
+      }
+    }
+  }
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "work with `refit_prj = FALSE` and need a LOO validated",
+                "search"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  refm <- get_ref(args_cvvs[[tstsetups[1]]]$tstsetup_ref)
+  args_cv <- list(refm, cv_method = "LOO", validate_search = TRUE,
+                  nterms_max = 3, nclusters = 2, refit_prj = FALSE, seed = 5,
+                  verbose = FALSE, fulldata_path = TRUE)
+  # forward search: the projections with the draws of the fold-wise searches;
+  # the sizes up to the first difference re-use the results of the fold
+  cvvs_fw <- suppressWarnings(do.call(cv_varsel,
+                                      c(args_cv, method = "forward")))
+  fd <- cvvs_fw$summaries_fulldata_path
+  expect_false(is.null(fd))
+  rk_cv <- cvvs_fw$predictor_ranking_cv
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs_fw), nrow(rk_cv))
+  for (k in seq_along(fd$sub) - 1L) {
+    is_same <- vapply(seq_len(nrow(rk_cv)), function(i) {
+      setequal(rk_cv[i, seq_len(k)], cvvs_fw$predictor_ranking[seq_len(k)])
+    }, logical(1))
+    expect_identical(fd$sub[[k + 1]]$lppd[is_same],
+                     cvvs_fw$summaries$sub[[k + 1]]$lppd[is_same],
+                     info = paste("size", k))
+    expect_false(anyNA(fd$sub[[k + 1]]$lppd), info = paste("size", k))
+  }
+  # L1 search: its submodels are not projections, so there are no results
+  warns_l1 <- capture_warnings(
+    cvvs_l1 <- do.call(cv_varsel, c(args_cv, method = "L1"))
+  )
+  expect_true(any(grepl("`fulldata_path = TRUE` has no effect", warns_l1,
+                        fixed = TRUE)))
+  expect_null(cvvs_l1$summaries_fulldata_path)
+  # without `fulldata_path = TRUE`: no results, the same validated results
+  args_cv$fulldata_path <- NULL
+  cvvs_off <- suppressWarnings(do.call(cv_varsel,
+                                       c(args_cv, method = "forward")))
+  expect_null(cvvs_off$summaries_fulldata_path)
+  expect_equal(cvvs_off$summaries, cvvs_fw$summaries)
+  # `fulldata_path = TRUE` needs a LOO validated search
+  expect_error(cv_varsel(refm, validate_search = FALSE, fulldata_path = TRUE,
+                         nterms_max = 2, verbose = FALSE),
+               "needs `cv_method = \"LOO\"` and `validate_search = TRUE`",
+               fixed = TRUE)
+  expect_error(cv_varsel(refm, fulldata_path = NA),
+               "must be `TRUE` or `FALSE`", fixed = TRUE)
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "equal a LOO validated search with this ranking in each fold"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  refm <- get_ref(args_cvvs[[tstsetups[1]]]$tstsetup_ref)
+  # thinned projected draws, so that the projections do not depend on the
+  # state of the random number generator
+  args_cv <- list(refm, cv_method = "LOO", validate_search = TRUE,
+                  nterms_max = 3, nclusters = 2, ndraws_pred = 10,
+                  nclusters_pred = NULL, seed = 5, verbose = FALSE,
+                  fulldata_path = TRUE)
+  cvvs <- suppressWarnings(do.call(cv_varsel, args_cv))
+  # some folds have another ranking, so some results are not re-used
+  expect_gt(n_perf_eval_loo(cvvs), nrow(cvvs$predictor_ranking_cv))
+  # the same LOO validated search, with the full-data predictor ranking as
+  # the ranking of each fold (the fold-wise rankings are re-used)
+  cvvs_rk <- cvvs
+  cvvs_rk$predictor_ranking_cv[] <- rep(cvvs$predictor_ranking,
+                                        each = nrow(cvvs$predictor_ranking_cv))
+  cvvs_fd <- suppressWarnings(cv_varsel(
+    cvvs_rk, ndraws_pred = 10, nclusters_pred = NULL, seed = 5,
+    verbose = FALSE, fulldata_path = TRUE
+  ))
+  expect_equal(cvvs$summaries_fulldata_path$sub, cvvs_fd$summaries$sub)
+  # with the same ranking in each fold, both results are the same
+  expect_identical(cvvs_fd$summaries_fulldata_path$sub, cvvs_fd$summaries$sub)
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "are tabulated and plotted with `show_fulldata_path = TRUE`"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 2),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs_fd(tstsetup)
+    subsmpl <- isTRUE(cvvs$nloo < cvvs$refmodel$nobs)
+    lppd_ref <- cvvs$summaries$ref$lppd
+    lppd_fd <- lapply(cvvs$summaries_fulldata_path$sub, "[[", "lppd")
+
+    # .tabulate_stats() (`alpha` as in plot.vsel())
+    tab_v <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot)
+    tab_fd <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot,
+                              fulldata_path = TRUE)
+    is_sub <- tab_fd$size != Inf
+    expect_identical(tab_fd[!is_sub, ], tab_v[tab_v$size == Inf, ],
+                     info = tstsetup)
+    expect_true(all(is.finite(tab_fd$value[is_sub])), info = tstsetup)
+    if (!subsmpl) {
+      expect_equal(tab_fd$value[is_sub], sum_diff(lppd_fd), info = tstsetup)
+      expect_equal(tab_fd$se[is_sub],
+                   vapply(lppd_fd, function(lppd) {
+                     sd(lppd) * sqrt(length(lppd))
+                   }, numeric(1)), info = tstsetup)
+      expect_equal(tab_fd$diff[is_sub], sum_diff(lppd_fd, lppd_ref),
+                   info = tstsetup)
+      # the baseline of a finite size is the submodel with validated search
+      tab_fd_bs <- .tabulate_stats(cvvs, "elpd", nfeat_baseline = 1,
+                                   fulldata_path = TRUE)
+      expect_equal(tab_fd_bs$value[tab_fd_bs$size != Inf],
+                   sum_diff(lppd_fd, cvvs$summaries$sub[[2]]$lppd),
+                   info = tstsetup)
+    }
+
+    # plot.vsel(): three gray layers with these results
+    for (deltas in list(FALSE, TRUE, "mixed")) {
+      info_d <- paste(tstsetup, format(deltas))
+      pp0 <- plot(cvvs, deltas = deltas)
+      pp <- plot(cvvs, deltas = deltas, show_fulldata_path = TRUE)
+      expect_s3_class(pp, c("gg", "ggplot"))
+      expect_length(pp$layers, length(pp0$layers) + 3L)
+      expect_length(gray_layers(pp0), 0L)
+      expect_length(gray_layers(pp), 3L)
+      dat_gray <- pp$layers[[gray_point_idx(pp)]]$data
+      tab_exp <- tab_fd[is_sub, ]
+      if (isTRUE(deltas)) {
+        tab_exp$value <- tab_exp$diff
+      }
+      expect_equal(dat_gray$value, tab_exp$value, info = info_d)
+      if (identical(deltas, "mixed")) {
+        expect_equal(dat_gray$lq, tab_exp$diff.lq + tab_v$value[!is_sub],
+                     info = info_d)
+      }
+      # the x limits keep the moved gray points
+      expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
+      expect_equal(ld$x, tab_exp$size + 0.2, info = info_d)
+      expect_false(anyNA(ld$y), info = info_d)
+      expect_match(pp$labels$subtitle, paste(
+        "Gray triangles: submodels along the full-data predictor ranking",
+        "(LOO-CV with the projections in the folds)"
+      ), fixed = TRUE)
+      expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
+    }
+  }
+})
+
+test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
+                "PSIS-LOO CV results along the full-data search path"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs(tstsetup)
+    expect_null(cvvs$summaries_fulldata_path, info = tstsetup)
+    # the fast results have all observations, also with subsampled LOO-CV
+    lppd_fast <- lapply(cvvs$summaries_fast$sub, "[[", "lppd")
+    expect_false(anyNA(unlist(lppd_fast)), info = tstsetup)
+    tab_fd <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot,
+                              fulldata_path = TRUE)
+    is_sub <- tab_fd$size != Inf
+    expect_equal(tab_fd$value[is_sub], sum_diff(lppd_fast), info = tstsetup)
+    expect_equal(tab_fd$se[is_sub],
+                 vapply(lppd_fast, function(lppd) {
+                   sd(lppd) * sqrt(length(lppd))
+                 }, numeric(1)), info = tstsetup)
+    pp <- plot(cvvs, deltas = TRUE, show_fulldata_path = TRUE)
+    expect_length(gray_layers(pp), 3L)
+    expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                 tab_fd$diff[is_sub], info = tstsetup)
+    expect_match(pp$labels$subtitle, paste(
+      "Gray triangles: submodels along the full-data predictor ranking",
+      "(PSIS-LOO CV with one projection)"
+    ), fixed = TRUE)
+  }
+  # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
+  # summary.vsel(), it would replace the results with validated search
+  msg_fd <- "has no argument `fulldata_path`, which is an argument of"
+  expect_error(plot(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
+  expect_error(summary(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
+})
+
+test_that(paste("`show_fulldata_path = TRUE` works with the other",
+                "plot.vsel() options"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  cvvs <- get_cvvs_fd(tstsetups[1])
+  args_list <- list(
+    list(size_position = "primary_x_bottom"),
+    list(size_position = "secondary_x"),
+    list(ranking_nterms_max = NA, size_position = "primary_x_bottom"),
+    list(ranking_colored = TRUE, show_cv_proportions = TRUE),
+    list(stats = c("elpd", "rmse")),
+    list(baseline = "best", deltas = TRUE),
+    list(baseline = "best", deltas = "mixed"),
+    list(nterms_max = 1)
+  )
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    args_list <- c(args_list, list(list(ranking_repel = "text")))
+  }
+  lppd_fd <- lapply(cvvs$summaries_fulldata_path$sub, "[[", "lppd")
+  for (args_i in args_list) {
+    info_i <- paste(deparse(args_i), collapse = "")
+    pp <- do.call(plot, c(list(cvvs, show_fulldata_path = TRUE), args_i))
+    expect_length(gray_layers(pp), 3L)
+    expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
+    expect_false(anyNA(ld$x), info = info_i)
+    expect_false(anyNA(ld$y), info = info_i)
+    nterms_i <- if (is.null(args_i$nterms_max)) {
+      length(lppd_fd) - 1L
+    } else {
+      args_i$nterms_max
+    }
+    expect_equal(sort(unique(ld$x)), seq(0, nterms_i) + 0.2, info = info_i)
+    if (identical(args_i$baseline, "best") && isTRUE(args_i$deltas)) {
+      # differences to the best submodel with validated search
+      nfeat_bs <- get_nfeat_baseline(cvvs, "best", "elpd")
+      expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                   sum_diff(lppd_fd, cvvs$summaries$sub[[nfeat_bs + 1]]$lppd),
+                   info = info_i)
+    }
+  }
+})
+
+test_that("`show_fulldata_path = TRUE` works for the latent projection", {
+  skip_on_cran()
+  # (The test setups have no LOO validated search for the latent projection.)
+  set.seed(4127)
+  n <- 30
+  S <- 40
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n),
+                    x4 = rnorm(n))
+  dat$y <- rbinom(n, 1, plogis(0.5 * dat$x1 - 0.45 * dat$x2 + 0.3 * dat$x3))
+  fit <- list(beta = c(0, 0.5, -0.45, 0.3, 0) +
+                matrix(rnorm(5 * S, sd = 0.1), 5), data = dat)
+  ref_lat <- suppressWarnings(init_refmodel(
+    fit, data = dat, formula = y ~ x1 + x2 + x3 + x4, family = binomial(),
+    ref_predfun = function(fit, newdata = NULL) {
+      model.matrix(~ x1 + x2 + x3 + x4, newdata %||% fit$data) %*% fit$beta
+    },
+    dis = rep(1, S), latent = TRUE
+  ))
+  cvvs <- suppressMessages(suppressWarnings(cv_varsel(
+    ref_lat, cv_method = "LOO", validate_search = TRUE, nterms_max = 3,
+    nclusters = 3, ndraws_pred = 20, seed = 5, verbose = FALSE,
+    fulldata_path = TRUE
+  )))
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs), nrow(cvvs$predictor_ranking_cv))
+  fd <- cvvs$summaries_fulldata_path
+  expect_false(is.null(fd$sub[[1]]$oscale))
+  for (r_oscale in c(TRUE, FALSE)) {
+    info_i <- paste("resp_oscale:", r_oscale)
+    tab_fd <- suppressMessages(.tabulate_stats(
+      cvvs, "elpd", alpha = alpha_plot, resp_oscale = r_oscale,
+      fulldata_path = TRUE
+    ))
+    lppd_fd <- lapply(fd$sub, function(smmry) {
+      if (r_oscale) smmry$oscale$lppd else smmry$lppd
+    })
+    expect_equal(tab_fd$value[tab_fd$size != Inf], sum_diff(lppd_fd),
+                 info = info_i)
+    expect_false(anyNA(tab_fd$value), info = info_i)
+    pp <- suppressMessages(plot(cvvs, resp_oscale = r_oscale,
+                                show_fulldata_path = TRUE))
+    expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                 tab_fd$value[tab_fd$size != Inf], info = info_i)
+  }
+  # the fast PSIS-LOO source on the response scale
+  cvvs_ps <- cvvs
+  cvvs_ps$summaries_fulldata_path <- NULL
+  tab_ps <- .tabulate_stats(cvvs_ps, "elpd", alpha = alpha_plot,
+                            fulldata_path = TRUE)
+  expect_equal(tab_ps$value[tab_ps$size != Inf],
+               sum_diff(lapply(cvvs$summaries_fast$sub, function(smmry) {
+                 smmry$oscale$lppd
+               })))
+})
+
+test_that(paste("`show_fulldata_path = TRUE` fails without LOO-CV results",
+                "along the full-data predictor ranking"), {
+  skip_if_not(run_vs)
+  objs <- list()
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
+    objs[[tstsetup]] <- get_vs(tstsetup)
+  }
+  if (run_cvvs) {
+    is_kfold <- vapply(args_cvvs, function(args_i) {
+      identical(args_i$cv_method, "kfold")
+    }, logical(1))
+    is_nonval <- vapply(args_cvvs, function(args_i) {
+      isFALSE(args_i$validate_search)
+    }, logical(1))
+    for (tstsetup in c(kept_tst("cvvs", names(args_cvvs)[is_kfold], 1),
+                       kept_tst("cvvs", names(args_cvvs)[is_nonval &
+                                                            !is_kfold], 1))) {
+      objs[[tstsetup]] <- get_cvvs(tstsetup)
+    }
+  }
+  skip_if(length(objs) == 0)
+  for (nm in names(objs)) {
+    obj <- objs[[nm]]
+    expect_null(obj$summaries_fulldata_path, info = nm)
+    expect_error(plot(obj, show_fulldata_path = TRUE),
+                 "needs the results of the submodels along the",
+                 fixed = TRUE, info = nm)
+    expect_error(.tabulate_stats(obj, "elpd", fulldata_path = TRUE),
+                 "has no results for the submodels along the", fixed = TRUE,
+                 info = nm)
+    # the global option alone gives the plot without these results
+    pp <- withr::with_options(
+      list(projpred.plot_vsel_show_fulldata_path = TRUE),
+      suppressMessages(plot(obj))
+    )
+    expect_length(gray_layers(pp), 0L)
+  }
+  expect_error(plot(objs[[1]], show_fulldata_path = NA),
+               "must be `TRUE` or `FALSE`", fixed = TRUE)
+})

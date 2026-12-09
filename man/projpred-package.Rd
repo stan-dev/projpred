@@ -398,6 +398,17 @@ projection onto the submodel with all search terms, set global option
 \code{\link[=cv_varsel]{cv_varsel()}}. The \code{vsel} object keeps the setting.
 }
 
+\section{Lost signal in the latent projection}{
+In the latent projection, the response-scale results of a submodel take
+into account the latent signal of the reference model that the submodel
+does not predict, as Gaussian noise on the latent scale (see argument
+\code{latent_lost} of \code{\link[=extend_family]{extend_family()}}). Global option \code{projpred.latent_lost}
+sets the default of that argument (\code{"draws"}, \code{"mean"} or \code{"none"}; default
+\code{"draws"}). The reference model object keeps the setting. Global option
+\code{projpred.latent_lost_nodes} (default \code{10}) sets the number of nodes of the
+Gauss-Hermite quadrature.
+}
+
 \section{Memory usage}{
 By setting the global option \code{projpred.run_gc} to \code{TRUE}, \pkg{projpred} will
 call \code{\link[=gc]{gc()}} at some places (e.g., after each size that the forward search
