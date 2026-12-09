@@ -324,18 +324,8 @@ subprd_mlvl <- function(fits, newdata) {
   lvls_new <- lapply(setNames(nm = grps), function(g) {
     levels(factor(newdata[[g]]))
   })
-  lvls_chk <- if (pred_new) {
-    lvls_new
-  } else {
-    lapply(setNames(nm = grps), function(g) {
-      union(names(fits[[1]]$ranef[[g]]), lvls_new[[g]])
-    })
-  }
-  if (length(lvls_chk) >= 2 &&
-      anyDuplicated(unlist(lvls_chk, use.names = FALSE))) {
-    stop("Currently, projpred requires all variables with group-level effects ",
-         "to have disjoint level sets.")
-  }
+  # The loop below takes the levels of each grouping variable separately, so the
+  # grouping variables can share level names.
   # The draws of one submodel usually have the same population-level design
   # (terms, factor levels, contrasts, coefficient names). Then one model
   # matrix serves all draws. The terms of each fit have their own environment,

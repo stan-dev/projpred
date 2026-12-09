@@ -3486,12 +3486,12 @@ subprd <- function(fits, newdata) {
 # fixed-effects model matrix X and the random-effects design Z for `newdata`
 # once; it follows the steps of predict.merMod() (R package lme4, GPL (>= 2);
 # see the file LICENSE). It maps the conditional modes b_s of each draw (in the
-# row order of the fitted Zt) onto the rows of Z by the names of the group
-# levels and their occurrence. These names are unique across the grouping
-# variables (see repair_re.merMod()). The order of the terms of one grouping
-# variable can differ between the fit and `newdata` (see re_term_ord()); the
-# function then returns `NULL`. The results differ from those of subprd() only
-# by rounding. Returns `NULL` for other cases.
+# row order of the fitted Zt) onto the rows of Z by the grouping variable, the
+# name of the group level and the occurrence of this pair (grouping variables
+# can share level names; see re_row_groups()). The order of the terms of one
+# grouping variable can differ between the fit and `newdata` (see
+# re_term_ord()); the function then returns `NULL`. The results differ from
+# those of subprd() only by rounding. Returns `NULL` for other cases.
 subprd_mer_direct <- function(fits, newdata) {
   if (is.null(newdata) || length(fits) == 0 ||
       getOption("projpred.mlvl_pred_new", FALSE) ||
@@ -3518,8 +3518,8 @@ subprd_mer_direct <- function(fits, newdata) {
   if (!all(same_structure) || !is.null(attr(trms_fix, "offset"))) {
     return(NULL)
   }
-  # Group levels: all have to occur in the fits, and the level sets have to be
-  # disjoint (otherwise repair_re.merMod() handles the case):
+  # Group levels: all have to occur in the fits (otherwise repair_re.merMod()
+  # handles the case):
   vnms <- names(flist_1)
   if (!all(vnms %in% names(newdata))) {
     return(NULL)
@@ -3528,10 +3528,6 @@ subprd_mer_direct <- function(fits, newdata) {
     if (!all(as.character(unique(newdata[[vnm]])) %in% flist_1[[vnm]])) {
       return(NULL)
     }
-  }
-  lvls_all <- unlist(flist_1, use.names = FALSE)
-  if (anyDuplicated(lvls_all)) {
-    return(NULL)
   }
   # Fixed effects, as in predict.merMod():
   x_contr <- attr(lme4::getME(fit_1, "X"), "contrasts")
@@ -3554,10 +3550,18 @@ subprd_mer_direct <- function(fits, newdata) {
     return(NULL)
   }
   zt_new <- re_new$Zt
-  occ_key <- function(nms) paste(nms, stats::ave(seq_along(nms), nms,
-                                                 FUN = seq_along), sep = "\r")
-  idx_b <- match(occ_key(rownames(zt_new)),
-                 occ_key(rownames(lme4::getME(fit_1, "Zt"))))
+  zt_fit <- lme4::getME(fit_1, "Zt")
+  # The key of a row: its grouping variable, its level and the number of the
+  # occurrence of this pair (one occurrence per coefficient):
+  occ_key <- function(grps, nms) {
+    nms <- paste(grps, nms, sep = "\r")
+    paste(nms, stats::ave(seq_along(nms), nms, FUN = seq_along), sep = "\r")
+  }
+  grps_fit <- re_row_groups(rownames(zt_fit), grps = names(cnms_1),
+                            lvls = flist_1, ncs = as.list(lengths(cnms_1)))
+  grps_new <- re_row_groups_mer(re_new, fit_1, term_k = seq_along(cnms_1))
+  idx_b <- match(occ_key(grps_new, rownames(zt_new)),
+                 occ_key(grps_fit, rownames(zt_fit)))
   if (anyNA(idx_b)) {
     return(NULL)
   }
@@ -3883,8 +3887,85 @@ predict.gamm4 <- function(object, newdata = NULL, ...) {
 
 ## Random-effects adjustments ---------------------------------------------
 
-empty_intersection <- function(x, el_nm = "new") {
-  length(intersect(x[[1]][[el_nm]], x[[2]][[el_nm]])) == 0
+# The grouping variable of each row of a random-effects design `Zt` (from a fit,
+# lme4::mkNewReTrms() or mkNewReTrms_man()). Grouping variables can share level
+# names, so the row names alone do not give it. The rows come in one block per
+# group-level term, in the term order of `Zt`; a block has one row per level and
+# coefficient, with the coefficients varying fastest. Argument `rnms` holds the
+# row names of `Zt`, `grps` the grouping variable of each term, `lvls` the
+# levels of each grouping variable (a named list) and `ncs` (a list) the
+# possible numbers of coefficients of each term. With one number per term (the
+# fits and mkNewReTrms_man(), and lme4::mkNewReTrms() with the output of
+# re_newdata_term_k()), the function only checks `rnms`. Else it tries all
+# combinations of these numbers. It stops if no combination agrees with `rnms`
+# or if the combinations that agree give different grouping variables.
+re_row_groups <- function(rnms, grps, lvls, ncs) {
+  stopifnot(length(grps) == length(ncs))
+  rnms <- as.character(rnms)
+  lvls <- lapply(lvls, as.character)
+  # The block lengths of the terms `i`, `i + 1`, ... that agree with `rnms`
+  # from row `pos + 1` to the end (one vector per combination):
+  blocks_from <- function(i, pos) {
+    if (i > length(grps)) {
+      return(if (pos == length(rnms)) list(integer()) else list())
+    }
+    lv <- lvls[[grps[i]]]
+    out <- list()
+    for (nc in ncs[[i]]) {
+      len <- length(lv) * nc
+      if (pos + len <= length(rnms) &&
+          identical(rnms[pos + seq_len(len)], rep(lv, each = nc))) {
+        out <- c(out, lapply(blocks_from(i + 1L, pos + len), function(lens) {
+          c(len, lens)
+        }))
+      }
+    }
+    out
+  }
+  row_grps <- unique(lapply(blocks_from(1L, 0L), function(lens) {
+    rep(grps, lens)
+  }))
+  if (length(row_grps) == 0) {
+    stop("Unexpected rows of the group-level design matrix. Please notify ",
+         "the package maintainer.")
+  }
+  if (length(row_grps) > 1) {
+    stop("projpred cannot find the grouping variable of each row of the ",
+         "group-level design matrix for `newdata`: grouping variables share ",
+         "level names, and the terms of a grouping variable have different ",
+         "numbers of coefficients. Please give the grouping variables ",
+         "disjoint level names, and report this at ",
+         "<https://github.com/stan-dev/projpred/issues/>.")
+  }
+  return(row_grps[[1]])
+}
+
+# re_row_groups() for the output `prep` of mkNewReTrms_man().
+re_row_groups_man <- function(prep) {
+  re_row_groups(rownames(prep$Zt), grps = names(prep$cnms),
+                lvls = prep$new_levels, ncs = as.list(lengths(prep$cnms)))
+}
+
+# re_row_groups() for the output `prep` of lme4::mkNewReTrms() for the fit
+# `object`. This output has no `cnms`. The number of coefficients of a term is
+# that of its term in the fit (`term_k`, see re_newdata_term_k()). Without
+# `term_k`, the possible numbers of coefficients of a term come from the terms
+# of the fit with the same grouping variable.
+re_row_groups_mer <- function(prep, object,
+                              term_k = re_newdata_term_k(object, prep$flist)) {
+  flist <- prep$flist
+  stopifnot(!is.null(flist), !is.null(attr(flist, "assign")))
+  grps <- names(flist)[attr(flist, "assign")]
+  cnms_fit <- lme4::getME(object, "cnms")
+  if (!is.null(term_k)) {
+    ncs <- as.list(lengths(cnms_fit)[term_k])
+  } else {
+    ncs <- lapply(grps, function(grp) {
+      unique(lengths(cnms_fit[names(cnms_fit) == grp]))
+    })
+  }
+  lvls <- lapply(flist, function(x) levels(factor(x)))
+  re_row_groups(rownames(prep$Zt), grps = grps, lvls = lvls, ncs = ncs)
 }
 
 # License/copyright notice: mkNewReTrms_man() is strongly based on (i.e., it was
@@ -3926,7 +4007,8 @@ mkNewReTrms_man <- function(re.form, newdata, xlevels, re, D = NULL,
          "original model")
   }
   if (!is.null(D)) {
-    # categorical() case
+    # categorical() case (a grouping variable in more than one term is not
+    # supported: `cnms` is changed only for its first term)
     Zt_old_rnms <- rownames(ReTrms$Zt)
     ReTrms$Zt <- as(as.matrix(ReTrms$Zt %x% t(D[-1, , drop = FALSE])),
                     class(ReTrms$Zt))
@@ -4027,30 +4109,21 @@ repair_re.merMod <- function(object, newdata) {
          exist = intersect(from_new, from_fit),
          new = from_new)
   })
-  # In case of duplicated levels across group variables, later code would have
-  # to be adapted:
-  if (getOption("projpred.mlvl_pred_new", FALSE)) {
-    el_nm_mer <- "new"
-  } else {
-    el_nm_mer <- "comb"
-  }
-  if (length(lvls_list) >= 2 &&
-      !all(utils::combn(lvls_list, 2, empty_intersection, el_nm = el_nm_mer))) {
-    stop("Currently, projpred requires all variables with group-level effects ",
-         "to have disjoint level sets.")
-  }
   re_fml <- ("lme4" %:::% "reOnly")(formula(object))
   ranefs_prep <- lme4::mkNewReTrms(object,
                                    newdata = newdata,
                                    re.form = re_fml,
                                    allow.new.levels = TRUE)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
-
-  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
-  VarCorr_tmp <- projpred_varcorr(object)
   flist_new <- ranefs_prep$flist
   asgn_new <- attr(flist_new, "assign")
   term_k <- re_newdata_term_k(object, flist_new = flist_new)
+  # Grouping variables can share level names, so the rows are selected by the
+  # grouping variable and the level:
+  row_grps <- re_row_groups_mer(ranefs_prep, object, term_k = term_k)
+
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object)
   term_rows <- re_term_rows(
     term_vnms = names(flist_new)[asgn_new],
     term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
@@ -4058,17 +4131,19 @@ repair_re.merMod <- function(object, newdata) {
   )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
+    is_vnm <- row_grps == vnm
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
       lvls_exist <- lvls_list[[vnm]]$exist
       lvls_new <- setdiff(lvls_new, lvls_exist)
-      ranefs_prep$b[names(ranefs_prep$b) %in% lvls_exist] <- 0
+      ranefs_prep$b[is_vnm & names(ranefs_prep$b) %in% lvls_exist] <- 0
     }
     if (length(lvls_new) > 0) {
       re_check_draw_terms(object@cnms, vnm = vnm, term_rows = term_rows,
                           term_k = term_k)
       ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
                                    lvls_new = lvls_new, vc = VarCorr_tmp,
-                                   term_rows = term_rows)
+                                   term_rows = term_rows,
+                                   rows_vnm = is_vnm)
     }
   }
   return(drop(as(ranefs_prep$b %*% ranefs_prep$Zt, "matrix")))
@@ -4130,13 +4205,6 @@ repair_re.clmm <- function(object, newdata) {
          exist = intersect(from_new, from_fit),
          new = from_new)
   })
-  # In case of duplicated levels across group variables, later code would have
-  # to be adapted:
-  if (length(lvls_list) >= 2 &&
-      !all(utils::combn(lvls_list, 2, empty_intersection))) {
-    stop("Currently, projpred requires all variables with group-level effects ",
-         "to have disjoint level sets.")
-  }
   re_fml <- ("lme4" %:::% "reOnly")(formula(object))
   ranefs_prep <- mkNewReTrms_man(re.form = re_fml,
                                  newdata = newdata,
@@ -4144,6 +4212,9 @@ repair_re.clmm <- function(object, newdata) {
                                              object$xlevels),
                                  re = ranef_tmp)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
+  # Grouping variables can share level names, so the rows are selected by the
+  # grouping variable and the level:
+  row_grps <- re_row_groups_man(ranefs_prep)
 
   VarCorr_tmp <- ordinal::VarCorr(object)
   for (vnm in vnms) {
@@ -4153,7 +4224,8 @@ repair_re.clmm <- function(object, newdata) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      ranefs_prep$b[names(ranefs_prep$b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
+      is_new <- row_grps == vnm & names(ranefs_prep$b) %in% lvls_new
+      ranefs_prep$b[is_new] <- t(mvtnorm::rmvnorm(
         n = length(lvls_new),
         # Add `[, , drop = FALSE]` to drop attributes:
         sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
@@ -4229,19 +4301,6 @@ gamm4_re_prep <- function(object, newdata, ranef_tmp) {
          exist = intersect(from_new, from_fit),
          new = from_new)
   })
-  # In case of duplicated levels across group variables, later code would have
-  # to be adapted:
-  if (getOption("projpred.mlvl_pred_new", FALSE)) {
-    el_nm_gamm <- "new"
-  } else {
-    el_nm_gamm <- "comb"
-  }
-  if (length(lvls_list) >= 2 &&
-      !all(utils::combn(lvls_list, 2, empty_intersection,
-                        el_nm = el_nm_gamm))) {
-    stop("Currently, projpred requires all variables with group-level effects ",
-         "to have disjoint level sets.")
-  }
   ranefs_prep <- mkNewReTrms_man(re.form = re_fml,
                                  newdata = newdata,
                                  xlevels = c(lapply(lvls_list, "[[", "comb"),
@@ -4249,7 +4308,8 @@ gamm4_re_prep <- function(object, newdata, ranef_tmp) {
                                  re = ranef_tmp,
                                  contrasts = object$re_contrasts)
   return(list(lvls_list = lvls_list, Zt = ranefs_prep$Zt,
-              new_levels = ranefs_prep$new_levels, cnms = ranefs_prep$cnms))
+              new_levels = ranefs_prep$new_levels, cnms = ranefs_prep$cnms,
+              row_grps = re_row_groups_man(ranefs_prep)))
 }
 
 # The group-level effects of `object` in the order of the rows of `prep$Zt`
@@ -4273,8 +4333,11 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
+      # Grouping variables can share level names, so the rows are selected by
+      # the grouping variable and the level:
       b <- re_draw_new(b, vnm = vnm, lvls_new = lvls_new, vc = VarCorr_tmp,
-                       term_rows = term_rows)
+                       term_rows = term_rows,
+                       rows_vnm = prep$row_grps == vnm)
     }
   }
   return(b)
@@ -4416,10 +4479,16 @@ re_check_draw_terms <- function(fit_cnms, vnm, term_rows, term_k) {
 # of the fit) for the levels `lvls_new`. The draws of a term are independent of
 # those of the other terms of `vnm`. For one term per grouping variable, the
 # draws are those of one rmvnorm() call per grouping variable. Without
-# `term_rows`, all rows of `vnm` get the draws of its first term.
-re_draw_new <- function(b, vnm, lvls_new, vc, term_rows) {
+# `term_rows`, all rows of `vnm` get the draws of its first term. `rows_vnm`
+# (logical, one element per row of `b`, or `NULL`) marks the rows of `vnm`, so
+# that grouping variables can share level names.
+re_draw_new <- function(b, vnm, lvls_new, vc, term_rows, rows_vnm = NULL) {
   if (is.null(term_rows)) {
-    b[names(b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
+    is_new <- names(b) %in% lvls_new
+    if (!is.null(rows_vnm)) {
+      is_new <- is_new & rows_vnm
+    }
+    b[is_new] <- t(mvtnorm::rmvnorm(
       n = length(lvls_new),
       # Add `[, , drop = FALSE]` to drop attributes:
       sigma = vc[[vnm]][, , drop = FALSE],
@@ -4525,13 +4594,6 @@ repair_re.mmblogit <- function(object, newdata) {
          exist = intersect(from_new, from_fit),
          new = from_new)
   })
-  # In case of duplicated levels across group variables, later code would have
-  # to be adapted:
-  if (length(lvls_list) >= 2 &&
-      !all(utils::combn(lvls_list, 2, empty_intersection))) {
-    stop("Currently, projpred requires all variables with group-level effects ",
-         "to have disjoint level sets.")
-  }
   # Create the lme4-type random-effects formula needed by mkNewReTrms_man():
   if (utils::packageVersion("mclogit") < "0.9") {
     re_fml <- update(object$random$formula,
@@ -4557,6 +4619,9 @@ repair_re.mmblogit <- function(object, newdata) {
                                  D = object$D,
                                  contrasts = object$re_contrasts)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
+  # Grouping variables can share level names, so the rows are selected by the
+  # grouping variable and the level:
+  row_grps <- re_row_groups_man(ranefs_prep)
 
   VarCorr_tmp <- object$VarCov
   if (utils::packageVersion("mclogit") < "0.9") {
@@ -4569,7 +4634,8 @@ repair_re.mmblogit <- function(object, newdata) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      ranefs_prep$b[names(ranefs_prep$b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
+      is_new <- row_grps == vnm & names(ranefs_prep$b) %in% lvls_new
+      ranefs_prep$b[is_new] <- t(mvtnorm::rmvnorm(
         n = length(lvls_new),
         sigma = VarCorr_tmp[[vnm]],
         checkSymmetry = FALSE
