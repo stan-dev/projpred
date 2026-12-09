@@ -994,19 +994,126 @@ test_that(paste(
   )
   # The joint solve ran (for the submodel and for the full model):
   expect_identical(cnt_joint$n, 2)
-  cnt_refit <- count_calls(
+  # The binding draws are solved again exactly (see glm_ridge_gauss_mo()),
+  # with no call of glm_ridge():
+  n_exact <- integer()
+  gauss_mo_orig <- glm_ridge_gauss_mo
+  cnt_exact <- count_calls(with_mocked_bindings(
     project(refm, predictor_terms = prj_trms, ndraws = 20, verbose = FALSE),
-    "mo_cons_args"
+    glm_ridge_gauss_mo = function(outdmin, draws, ...) {
+      out <- gauss_mo_orig(outdmin, draws, ...)
+      if (!is.null(out)) n_exact <<- c(n_exact, length(draws))
+      out
+    }
+  ), "mo_cons_args")
+  expect_length(n_exact, 1)
+  expect_gt(n_exact, 0)
+  expect_lt(n_exact, 20)
+  expect_identical(cnt_exact$n, 0)
+  b_exact <- prj_coefs(cnt_exact$value)
+  expect_all_true_tst(is_mono(b_exact[, paste0("mo(x)", 1:4)]))
+  expect_identical(
+    sum(vapply(cnt_exact$value$outdmin, function(o) {
+      isTRUE(o$mo_constrained)
+    }, logical(1))),
+    n_exact
   )
-  # Only the binding draws were fitted again:
-  expect_gt(cnt_refit$n, 0)
-  expect_lt(cnt_refit$n, 20)
+  # Without the exact solution, the binding draws get the constrained fits of
+  # glm_ridge():
+  cnt_refit <- count_calls(with_mocked_bindings(
+    project(refm, predictor_terms = prj_trms, ndraws = 20, verbose = FALSE),
+    glm_ridge_gauss_mo = function(...) NULL
+  ), "mo_cons_args")
+  expect_equal(cnt_refit$n, n_exact)
+  expect_equal(b_exact, prj_coefs(cnt_refit$value), tolerance = 1e-10)
+  expect_equal(vapply(cnt_exact$value$outdmin, "[[", numeric(1), "alpha"),
+               vapply(cnt_refit$value$outdmin, "[[", numeric(1), "alpha"),
+               tolerance = 1e-10)
+  # Without the joint solve and without the exact solution of the binding
+  # draws (the unconstrained fits come from glm_ridge_native_multi(), the
+  # binding draws from glm_ridge()):
   prj_dw <- with_mocked_bindings(
     project(refm, predictor_terms = prj_trms, ndraws = 20, verbose = FALSE),
-    glm_ridge_gauss_multi = function(...) NULL
+    glm_ridge_gauss_multi = function(...) NULL,
+    glm_ridge_gauss_mo = function(...) NULL
   )
-  expect_equal(prj_coefs(cnt_joint$value), prj_coefs(prj_dw),
-               tolerance = 1e-10)
+  expect_equal(b_exact, prj_coefs(prj_dw), tolerance = 1e-10)
+})
+
+test_that(paste(
+  "the exact solution of the binding Gaussian draws equals the constrained",
+  "glm_ridge() fits (two sign groups, observation weights, latent family),",
+  "and offsets keep glm_ridge()"
+), {
+  set.seed(3)
+  n <- 150
+  S <- 4
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    f = factor(sample(c("a", "b"), n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] -
+    (dat$f == "b") * c(0, 1.2, 0.5, 1.5, 2.2)[dat$x + 1]
+  for (s in seq_len(S)) {
+    dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  }
+  fml <- mo_formula_env(cbind(.y.1, .y.2, .y.3, .y.4) ~ mo(x) * f)
+  sign_mat <- function(sg) {
+    matrix(sg, S, length(sg), byrow = TRUE,
+           dimnames = list(NULL, names(sg)))
+  }
+  w_rand <- runif(n, 0.5, 2)
+  # (Observation 1 with weight 0, as in LOO CV.)
+  w_loo <- replace(w_rand, 1, 0)
+  dm <- function(family, signs, w = w_rand, ...) {
+    divmin(formula = fml, data = dat, family = family, weights = w,
+           projpred_var = matrix(NA, n, S),
+           projpred_ws_aug = matrix(NA, n, S), verbose_divmin = FALSE,
+           projpred_mo_signs = signs, ...)
+  }
+  coefs <- function(fits) {
+    t(vapply(fits, function(o) c(o$alpha, drop(o$beta)), numeric(10)))
+  }
+  fam_gauss <- extend_family(gaussian())
+  fam_latent <- extend_family(binomial(), latent = TRUE)
+  # The signs of the sums of the unconstrained coefficients are 1 for `mo(x)`
+  # and -1 for `mo(x):fb`. Case `flip` gives the opposite signs as the signs
+  # of the full model; case `nosigns` has no signs of the full model (the
+  # signs of the sums apply):
+  cases <- list(
+    gaussian = list(fam = fam_gauss, sg = c(1, -1)),
+    latent = list(fam = fam_latent, sg = c(1, -1)),
+    loo = list(fam = fam_latent, sg = c(1, -1), w = w_loo),
+    flip = list(fam = fam_gauss, sg = c(-1, 1)),
+    nosigns = list(fam = fam_gauss, sg = c(1, -1), no_signs = TRUE)
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    signs <- if (isTRUE(cs$no_signs)) {
+      matrix(numeric(), S, 0)
+    } else {
+      sign_mat(stats::setNames(cs$sg, c("mo(x)#", "mo(x):fb#1")))
+    }
+    w <- cs$w %||% w_rand
+    cnt <- count_calls(dm(cs$fam, signs, w = w), "fit_glm_ridge_callback")
+    expect_identical(cnt$n, 0, info = nm)
+    b <- coefs(cnt$value)
+    expect_true(all(vapply(cnt$value, function(o) isTRUE(o$mo_constrained),
+                           logical(1))), info = nm)
+    # The signs of the two groups:
+    expect_all_true_tst(cs$sg[1] * b[, 2:5] >= 0, info = nm)
+    expect_all_true_tst(cs$sg[2] * b[, 7:10] >= 0, info = nm)
+    fits_r <- with_mocked_bindings(dm(cs$fam, signs, w = w),
+                                   glm_ridge_gauss_mo = function(...) NULL)
+    expect_equal(b, coefs(fits_r), tolerance = 1e-10, info = nm)
+  }
+  # With offsets, glm_ridge() fits the binding draws:
+  cnt_offs <- count_calls(dm(fam_gauss, sign_mat(c("mo(x)#" = 1,
+                                                   "mo(x):fb#1" = -1)),
+                             offset = rep(0.1, n)),
+                          "fit_glm_ridge_callback")
+  expect_gt(cnt_offs$n, 0)
+  b_offs <- coefs(cnt_offs$value)
+  expect_all_true_tst(b_offs[, 2:5] >= -1e-8)
+  expect_all_true_tst(b_offs[, 7:10] <= 1e-8)
 })
 
 test_that(paste(
@@ -1016,12 +1123,15 @@ test_that(paste(
   # tasks in this R session (`.backend = NULL`).
   n_par <- 0L
   par_lapply_orig <- get("par_lapply", envir = asNamespace("projpred"))
+  # (Without the exact solution of the binding Gaussian draws, which needs no
+  # draw-wise fits, see glm_ridge_gauss_mo().)
   testthat::local_mocked_bindings(
     par_backend = function(...) "future",
     par_lapply = function(..., .backend) {
       n_par <<- n_par + 1L
       par_lapply_orig(..., .backend = NULL)
     },
+    glm_ridge_gauss_mo = function(...) NULL,
     .package = "projpred"
   )
   opts_old <- options(projpred.parallel_proj_trigger = Inf)
@@ -1084,9 +1194,9 @@ test_that(paste(
   b_lat <- prj_coefs(prj_lat)[, cols_x]
   expect_all_true_tst(is_mono(b_lat))
   expect_gt(sum(rowSums(abs(b_lat)) > 0), 0)
-  # Multilevel reference model (the full model is projected with lme4), GLM
-  # submodel. `g` has no effect, so the convergence check can warn about the
-  # full-model fits:
+  # Multilevel reference model (the full model is projected on the fixed
+  # basis, see divmin_mlvl_fixed()), GLM submodel. `g` has no effect, so the
+  # convergence check can warn about the full-model fits:
   skip_if_not_installed("lme4")
   refm_ml <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g), sd_g = 0.7,
                             c_h = 0.5)
@@ -1128,10 +1238,10 @@ test_that(paste(
   "conditions and predict new data"
 ), {
   skip_if_not_installed("lme4")
-  # (The submodels include the full model, for which projpred warns.) The
-  # unconstrained reference fits are the draw-wise fits of lme4::lmer(), as
-  # the constrained fits (without the option, the unconstrained fits are those
-  # at one theta for all draws, see slopes_fixed_setup()):
+  # (The submodels include the full model, for which projpred warns.) This
+  # test is for the draw-wise fits of lme4::lmer() (without the option, the
+  # fits are those on the fixed basis, see divmin_mlvl_fixed() and the next
+  # test):
   opts_old <- options(projpred.warn_instable_projections = FALSE,
                       projpred.mlvl_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
@@ -1181,6 +1291,245 @@ test_that(paste(
     pwrss <- sum(w * (y - fitted(fit))^2) + sum(u^2)
     expect_equal(sigma(fit)^2, pwrss / (nrow(X) - ncol(X)), tolerance = 1e-10)
   }
+  # Predictions for new data equal the predictions for the same training
+  # observations:
+  nd <- refm$fetch_data()[c(3, 8, 20, 41), ]
+  pred_train <- proj_linpred(prj)$pred
+  pred_new <- proj_linpred(prj, newdata = nd)$pred
+  expect_equal(unname(pred_new), unname(pred_train[, rows_of(nd)]),
+               tolerance = 1e-10)
+})
+
+test_that(paste(
+  "the monotonic fits on the fixed basis satisfy the KKT conditions at the",
+  "shared penalty (with negative signs, observation weights and a factor",
+  "interaction)"
+), {
+  set.seed(3)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    f = factor(sample(c("a", "b"), n, TRUE)),
+                    g = factor(sample(1:8, n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
+  # Within level "b" of `f`, a non-monotonic decrease of the effect of `x`:
+  eta_f <- eta - (dat$f == "b") * c(0, 1.2, 0.5, 1.5, 2.2)[dat$x + 1]
+  noise <- matrix(rnorm(n * 3, sd = 0.4), n, 3)
+  w_rand <- runif(n, 0.5, 2)
+  # `signs`: the signs of the sign groups (by key). In `mo(x) * f`, the
+  # unconstrained column `fb` lies between the two groups:
+  cases <- list(
+    pos = list(rhs = ~ mo(x), y = eta + noise, w = rep(1, n),
+               signs = c("mo(x)#" = 1)),
+    neg_w = list(rhs = ~ mo(x), y = -(eta + noise), w = w_rand,
+                 signs = c("mo(x)#" = -1)),
+    inter = list(rhs = ~ mo(x) * f, y = eta_f + noise, w = w_rand,
+                 signs = c("mo(x)#" = 1, "mo(x):fb#1" = -1))
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    w <- cs$w
+    for (s in 1:3) dat[[paste0(".y.", s)]] <- cs$y[, s]
+    x_mat <- model.matrix(mo_formula_env(cs$rhs), data = dat)
+    # The sign of each column (0: no constraint):
+    sgn <- rep(0, ncol(x_mat))
+    sgn[grepl("^mo\\(x\\)[0-9]$", colnames(x_mat))] <- cs$signs[["mo(x)#"]]
+    if ("mo(x):fb#1" %in% names(cs$signs)) {
+      sgn[grepl(":fb$", colnames(x_mat))] <- cs$signs[["mo(x):fb#1"]]
+    }
+    fml <- mo_formula_env(update(cs$rhs, cbind(.y.1, .y.2, .y.3) ~ . +
+                                   (1 | g)))
+    dm <- function(signs) {
+      divmin(formula = fml, data = dat, family = extend_family(gaussian()),
+             weights = w, projpred_var = matrix(NA, n, 3),
+             projpred_ws_aug = matrix(NA, n, 3), verbose_divmin = FALSE,
+             projpred_mo_signs = signs, regul = 1e-6)
+    }
+    fits_unc <- dm(NULL)
+    cnt <- count_calls(
+      dm(matrix(cs$signs, 3, length(cs$signs), byrow = TRUE,
+                dimnames = list(NULL, names(cs$signs)))),
+      "mo_lmer_cons"
+    )
+    fits <- cnt$value
+    expect_identical(cnt$n_all, 0, info = nm)
+    expect_all_true_tst(vapply(c(fits, fits_unc), inherits, logical(1),
+                               "projpred_mlvl"), info = nm)
+    lam <- fits[[1]]$optinfo$lambda[["g"]]
+    expect_identical(lam, fits_unc[[1]]$optinfo$lambda[["g"]], info = nm)
+    n_bound <- 0
+    for (s in 1:3) {
+      info_s <- paste(nm, s)
+      b <- coef(fits[[s]])[colnames(x_mat)]
+      b_unc <- coef(fits_unc[[s]])[colnames(x_mat)]
+      expect_true(any(sgn * b_unc < 0), info = info_s)
+      expect_all_true_tst(sgn * b >= 0, info = info_s)
+      u <- fits[[s]]$ranef$g
+      r <- dat[[paste0(".y.", s)]] - drop(x_mat %*% b) -
+        unname(u[as.character(dat$g)])
+      # The gradient of sum(w * r^2) + lam * sum(u^2) (divided by -2) with
+      # respect to the coefficients and the group-level effects:
+      grad_b <- drop(crossprod(x_mat, w * r))
+      grad_u <- tapply(w * r, dat$g, sum)[names(u)] - lam * u
+      scl <- max(abs(crossprod(x_mat, w * dat[[paste0(".y.", s)]])))
+      bound <- sgn != 0 & b == 0
+      n_bound <- n_bound + sum(bound)
+      expect_lt(max(abs(grad_b[!bound])) / scl, 1e-5)
+      expect_lt(max(abs(grad_u)) / scl, 1e-5)
+      # A coefficient at the bound does not decrease the criterion in the
+      # direction of its sign:
+      expect_all_true_tst(sgn[bound] * grad_b[bound] / scl < 1e-5,
+                          info = info_s)
+      # The residual variance of the constrained solution:
+      expect_equal(unname(fits[[s]]$optinfo$sigma2),
+                   (sum(w * r^2) + lam * sum(u^2)) / (n - ncol(x_mat)),
+                   tolerance = 1e-5, info = info_s)
+    }
+    expect_gt(n_bound, 0)
+  }
+})
+
+test_that(paste(
+  "the monotonic fits on the fixed basis satisfy the KKT conditions also",
+  "with a group-level variance near 0 (a large penalty)"
+), {
+  set.seed(5)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  # No group-level effects, and noise without group means, so the REML
+  # estimate of the group-level variance is near 0 (a large penalty). Draw 1
+  # has a monotonic effect (its fit stays unconstrained), draws 2 and 3 a
+  # non-monotonic one:
+  noise <- matrix(rnorm(n * 3, sd = 0.4), n, 3)
+  noise <- noise - apply(noise, 2, function(e) ave(e, dat$g))
+  y <- cbind(c(0, 1, 2, 3, 4)[dat$x + 1],
+             c(0, 1, 0.4, 1.3, 2)[dat$x + 1],
+             c(0, 1, 0.4, 1.3, 2)[dat$x + 1]) + noise
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- y[, s]
+  x_mat <- model.matrix(mo_formula_env(~ mo(x)), data = dat)
+  sgn <- c(0, rep(1, 4))
+  fml <- mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g))
+  dm <- function(signs) {
+    divmin(formula = fml, data = dat, family = extend_family(gaussian()),
+           weights = rep(1, n), projpred_var = matrix(NA, n, 3),
+           projpred_ws_aug = matrix(NA, n, 3), verbose_divmin = FALSE,
+           projpred_mo_signs = signs)
+  }
+  fits_unc <- dm(NULL)
+  wrns <- character()
+  out <- capture.output(
+    cnt <- withCallingHandlers(
+      count_calls(dm(matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))),
+                  "mo_lmer_cons"),
+      warning = function(w) {
+        wrns <<- c(wrns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    type = "message"
+  )
+  expect_length(wrns, 0)
+  expect_false(any(grepl("singular", out)))
+  fits <- cnt$value
+  expect_identical(cnt$n_all, 0)
+  expect_s3_class(fits[[1]], "projpred_mlvl")
+  # (The REML criterion is flat for large penalties, so the optimizer can
+  # stop before the bound of the penalty; the group-level SD is near 0 at
+  # the point where it stops.)
+  expect_lt(max(fits_unc[[1]]$sd), 1e-3)
+  lam <- fits[[1]]$optinfo$lambda[["g"]]
+  expect_identical(lam, fits_unc[[1]]$optinfo$lambda[["g"]])
+  # Draw 1 keeps its unconstrained fit:
+  expect_all_true_tst(sgn * coef(fits_unc[[1]])[colnames(x_mat)] >= 0)
+  expect_equal(coef(fits[[1]]), coef(fits_unc[[1]]), tolerance = 1e-12)
+  n_bound <- 0
+  for (s in 2:3) {
+    b <- coef(fits[[s]])[colnames(x_mat)]
+    expect_true(any(sgn * coef(fits_unc[[s]])[colnames(x_mat)] < 0),
+                info = s)
+    expect_all_true_tst(sgn * b >= 0, info = s)
+    u <- fits[[s]]$ranef$g
+    r <- y[, s] - drop(x_mat %*% b) - unname(u[as.character(dat$g)])
+    grad_b <- drop(crossprod(x_mat, r))
+    grad_u <- tapply(r, dat$g, sum)[names(u)] - lam * u
+    scl <- max(abs(crossprod(x_mat, y[, s])))
+    bound <- sgn != 0 & b == 0
+    n_bound <- n_bound + sum(bound)
+    expect_lt(max(abs(grad_b[!bound])) / scl, 1e-5)
+    expect_lt(max(abs(grad_u)) / scl, 1e-5)
+    expect_all_true_tst(sgn[bound] * grad_b[bound] / scl < 1e-5, info = s)
+    # The residual variance of the constrained solution:
+    expect_equal(unname(fits[[s]]$optinfo$sigma2),
+                 (sum(r^2) + lam * sum(u^2)) / (n - ncol(x_mat)),
+                 tolerance = 1e-5, info = s)
+  }
+  expect_gt(n_bound, 0)
+})
+
+test_that(paste(
+  "if the constrained solution on the fixed basis fails, the draws get the",
+  "constrained fits of lme4::lmer()"
+), {
+  set.seed(3)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  dm <- function() {
+    divmin(
+      formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
+      data = dat, family = extend_family(gaussian()), weights = rep(1, n),
+      projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
+      verbose_divmin = FALSE,
+      projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+    )
+  }
+  local_mocked_bindings(mlvl_fixed_mo_fix = function(...) stop("Failed."))
+  cnt <- count_calls(dm(), "mo_lmer_cons")
+  expect_identical(cnt$n_all, 3)
+  for (fit in cnt$value) {
+    expect_s4_class(fit, "lmerMod")
+    expect_all_true_tst(lme4::fixef(fit)[-1] >= -1e-8)
+  }
+  # An internal error is thrown again:
+  local_mocked_bindings(
+    mlvl_fixed_mo_fix = function(...) stop("Internal error: a test.")
+  )
+  expect_error(dm(), "^Internal error: a test")
+})
+
+test_that(paste(
+  "monotonic projections onto Gaussian random-intercept submodels use the",
+  "fits on the fixed basis and predict new data"
+), {
+  opts_old <- options(projpred.warn_instable_projections = FALSE,
+                      projpred.mo_monotone = TRUE)
+  on.exit(options(opts_old), add = TRUE)
+  cols_x <- paste0("mo(x)", 1:4)
+  trms <- c("mo(x)", "z", "(1 | g)")
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + (1 | g), sd_g = 0.7,
+                          c_h = 0.5, eff_x = c(0, 0.4, 0.8, 1.2, 1.6),
+                          dip_mean = -0.4, dip_sd = 0.4)
+  cnt <- count_calls(
+    project(refm, predictor_terms = trms, ndraws = 10, verbose = FALSE),
+    "mo_lmer_cons"
+  )
+  prj <- cnt$value
+  expect_identical(cnt$n_all, 0)
+  expect_all_true_tst(vapply(prj$outdmin, inherits, logical(1),
+                             "projpred_mlvl"))
+  coefs <- t(vapply(prj$outdmin, coef, numeric(6)))
+  expect_all_true_tst(is_mono(coefs[, cols_x]))
+  options(projpred.mo_monotone = FALSE)
+  prj_unc <- project(refm, predictor_terms = trms, ndraws = 10,
+                     verbose = FALSE)
+  coefs_unc <- t(vapply(prj_unc$outdmin, coef, numeric(6)))
+  binding <- !is_mono(coefs_unc[, cols_x])
+  expect_gt(sum(binding), 0)
+  expect_lt(sum(binding), 10)
+  # Draws without a binding constraint keep the unconstrained solution:
+  expect_equal(coefs[!binding, ], coefs_unc[!binding, ], tolerance = 1e-12)
   # Predictions for new data equal the predictions for the same training
   # observations:
   nd <- refm$fetch_data()[c(3, 8, 20, 41), ]
@@ -1299,13 +1648,16 @@ test_that(paste(
   ))
   prj_lat <- project(refm_lat, predictor_terms = trms, ndraws = 10,
                      verbose = FALSE)
-  fixefs <- t(vapply(prj_lat$outdmin, lme4::fixef, numeric(6)))
+  # (The fits on the fixed basis, see divmin_mlvl_fixed().)
+  expect_all_true_tst(vapply(prj_lat$outdmin, inherits, logical(1),
+                             "projpred_mlvl"))
+  fixefs <- t(vapply(prj_lat$outdmin, mo_fit_coefs, numeric(6)))
   expect_all_true_tst(is_mono(fixefs[, cols_x]))
   options(projpred.mo_monotone = FALSE)
   prj_lat_unc <- project(refm_lat, predictor_terms = trms, ndraws = 10,
                          verbose = FALSE)
   options(projpred.mo_monotone = TRUE)
-  fixefs_unc <- t(vapply(prj_lat_unc$outdmin, lme4::fixef, numeric(6)))
+  fixefs_unc <- t(vapply(prj_lat_unc$outdmin, mo_fit_coefs, numeric(6)))
   expect_gt(sum(!is_mono(fixefs_unc[, cols_x])), 0)
   refm_bin <- mo_nonmono_refm(binomial(), fml = y ~ mo(x) + z + (1 | g),
                               sd_g = 0.7, c_h = 0.5)
@@ -1709,7 +2061,9 @@ test_that(paste(
       }
       expect_no_warning(fits <- divmin_w0(fml, gaussian(), signs = signs))
       for (fit in fits) {
-        b_mo <- lme4::fixef(fit)[-1]
+        # The fits on the fixed basis (see divmin_mlvl_fixed()):
+        expect_s3_class(fit, "projpred_mlvl")
+        b_mo <- coef(fit)[-1]
         if (mono) {
           expect_all_true_tst(b_mo >= -1e-8, info = info_txt)
         } else {
@@ -1717,8 +2071,7 @@ test_that(paste(
         }
       }
       if (!mono) {
-        # The unconstrained fits are those at one theta for all draws (see
-        # slopes_fixed_setup()); they equal the fits for the data without
+        # The unconstrained fits equal the fits for the data without
         # observation n:
         dat_rm <- droplevels(dat[-n, ])
         fits_rm <- divmin(formula = mo_formula_env(as.formula(fml)),
@@ -1727,12 +2080,10 @@ test_that(paste(
                           projpred_var = matrix(NA, n - 1, 2),
                           projpred_ws_aug = matrix(NA, n - 1, 2),
                           verbose_divmin = FALSE)
-        expect_false(is.null(attr(fits[[1]], "projpred_vc")), info = info_txt)
-        expect_equal(lme4::fixef(fits[[1]]), lme4::fixef(fits_rm[[1]]),
-                     tolerance = 1e-8, info = info_txt)
-        expect_equal(lme4::getME(fits[[1]], "theta"),
-                     lme4::getME(fits_rm[[1]], "theta"), tolerance = 1e-8,
+        expect_equal(coef(fits[[1]]), coef(fits_rm[[1]]), tolerance = 1e-8,
                      info = info_txt)
+        expect_equal(fits[[1]]$optinfo$lambda, fits_rm[[1]]$optinfo$lambda,
+                     tolerance = 1e-8, info = info_txt)
         # The draw-wise fits of lme4::lmer() (global option
         # `projpred.mlvl_fixed_basis = FALSE`) equal lme4::lmer() for the data
         # without observation n:
@@ -1745,6 +2096,19 @@ test_that(paste(
         )
         expect_equal(lme4::fixef(fits_dw[[1]]), lme4::fixef(fit_rm),
                      tolerance = 1e-4, info = info_txt)
+      } else {
+        # The draw-wise constrained fits of lme4::lmer() (global option
+        # `projpred.mlvl_fixed_basis = FALSE`; also the fallback of the fits
+        # on the fixed basis):
+        withr::with_options(list(projpred.mlvl_fixed_basis = FALSE), {
+          expect_no_warning(fits_dw <- divmin_w0(fml, gaussian(),
+                                                 signs = signs))
+        })
+        for (fit in fits_dw) {
+          expect_s4_class(fit, "lmerMod")
+          expect_all_true_tst(lme4::fixef(fit)[-1] >= -1e-8, info = info_txt)
+        }
+        expect_pred_nb(fits_dw, x_nm, info = paste(info_txt, "draw-wise"))
       }
       expect_pred_nb(fits, x_nm, info = info_txt)
     }
@@ -2000,6 +2364,63 @@ test_that(paste(
   q_direct <- colSums(wobs * sweep(mu, 2, ybar)^2) - colSums(wobs * (mu - fit)^2)
   expect_equal(gauss_quad_cols(out$beta, cols, des, c_mat, out$fixed),
                q_direct[out$fixed], tolerance = 1e-10)
+})
+
+test_that(paste(
+  "if mo_bls_draw() fails, the Gaussian monotonic projections fall back to",
+  "the other fits with the monotonicity constraint"
+), {
+  withr::local_options(projpred.mo_monotone = TRUE)
+  # The mock counts its calls, so that each part shows that the fallback comes
+  # from the failure of mo_bls_draw():
+  n_bls <- 0
+  local_mocked_bindings(mo_bls_draw = function(...) {
+    n_bls <<- n_bls + 1
+    NULL
+  })
+  # Cross-product path: gauss_mo_fix() gives `NULL`:
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + z + w, c_w = 1)
+  p_ref <- mo_add_cache(get_refdist(refm, nclusters = 8), refm)
+  args_divmin <- list(family = refm$family, weights = refm$wobs,
+                      projpred_var = p_ref$var, projpred_ws_aug = p_ref$mu,
+                      verbose_divmin = FALSE)
+  signs_full <- mo_full_signs(p_ref, refm, args_divmin)
+  des <- gauss_crossprod_design(refm, c("mo(x)", "z"), regul = 1e-4)
+  c_mat <- crossprod(des$x_c, p_ref$mu * des$wobs)
+  beta_unc <- solve(des$a_full, c_mat)
+  expect_null(gauss_mo_fix(beta_unc, seq_len(ncol(des$x_c)), des, c_mat,
+                           function() signs_full))
+  # GLM path: the binding draws get the constrained fits of glm_ridge():
+  refm <- mo_nonmono_refm(eff_x = c(0, 0.4, 0.8, 1.2, 1.6), dip_mean = -0.4,
+                          dip_sd = 0.4)
+  n_bls <- 0
+  cnt <- count_calls(
+    project(refm, predictor_terms = c("mo(x)", "z"), ndraws = 20,
+            verbose = FALSE),
+    "mo_cons_args"
+  )
+  expect_gt(n_bls, 0)
+  expect_gt(cnt$n, 0)
+  expect_all_true_tst(is_mono(prj_coefs(cnt$value)[, paste0("mo(x)", 1:4)]))
+  # Fixed basis of random-intercept submodels: each draw gets the constrained
+  # fit of lme4::lmer():
+  set.seed(3)
+  n <- 150
+  dat <- data.frame(x = sample(0:4, n, TRUE),
+                    g = factor(sample(1:8, n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + rnorm(8)[dat$g]
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  n_bls <- 0
+  cnt <- count_calls(divmin(
+    formula = mo_formula_env(cbind(.y.1, .y.2, .y.3) ~ mo(x) + (1 | g)),
+    data = dat, family = extend_family(gaussian()), weights = rep(1, n),
+    projpred_var = matrix(NA, n, 3), projpred_ws_aug = matrix(NA, n, 3),
+    verbose_divmin = FALSE,
+    projpred_mo_signs = matrix(1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+  ), "mo_lmer_cons")
+  # The fixed basis ran and had a binding draw:
+  expect_gt(n_bls, 0)
+  expect_identical(cnt$n_all, 3)
 })
 
 # A reference model `y ~ mo(x) + z + w` with `S` draws for the monotonic
