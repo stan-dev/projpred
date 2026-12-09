@@ -90,6 +90,10 @@ If the projection is performed onto a single submodel (i.e.,
 \item{\code{dis}}{Projected draws for the dispersion parameter (for the
 reference model draws of section "Details": the dispersion draws of the
 reference model).}
+\item{\code{lost_sd}}{For the latent projection, the SD of the lost signal
+for each projected draw (see argument \code{latent_lost} of
+\code{\link[=extend_family]{extend_family()}}). Zeros for the reference model draws of section
+"Details", for \code{latent_lost = "none"}, and for other projections.}
 \item{\code{ce}}{The cross-entropy part of the Kullback-Leibler (KL)
 divergence from the reference model to the submodel. For some families,
 this is not the actual cross-entropy, but a reduced one where terms which

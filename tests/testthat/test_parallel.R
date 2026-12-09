@@ -1,5 +1,12 @@
 # Setup -------------------------------------------------------------------
 
+# With `mc.cores` > 1, rstan forks this R session for the chains (e.g., in the
+# K-fold refits). After the future.mirai workers below, this session holds
+# nanonext objects, and NNG aborts a forked child (SIGILL) when the child's
+# gc() finalizes one of them. So the refits of this file do not fork. (Then
+# parallelly::availableCores() gives 1 here, so give tests explicit `workers`.)
+withr::local_options(mc.cores = 1L)
+
 # The plans of the future package for the parallel tests: a PSOCK cluster
 # ("psock") and, if installed, the workers of the future.mirai package:
 par_backends_tst <- if (run_prll &&
@@ -52,6 +59,10 @@ local_par_workers <- function(backend, n = 2L, frame = parent.frame()) {
     withr::defer(future::plan(plan_old), envir = frame)
     ns_fun <- function() parallel::clusterCall(cl, loadedNamespaces)
   } else if (backend == "future.mirai") {
+    # After the reset of the plan (the deferred calls run in reverse order),
+    # finalize the nanonext objects in this session, so that a forked child
+    # in a later test file does not finalize them (see `mc.cores` above):
+    withr::defer(gc(), envir = frame)
     plan_old <- future::plan(future.mirai::mirai_multisession, workers = n)
     withr::defer(future::plan(plan_old), envir = frame)
     # future cannot address a single worker, so run `fun` in more futures
@@ -477,6 +488,110 @@ test_that("project() in parallel gives the same results as sequentially", {
           expect_equal(drop_mer_ptrs(p_repr), drop_mer_ptrs(get_prj(tstsetup)),
                        ignore_formula_env = TRUE, info = info_i)
         }
+      }
+    })
+  }
+})
+
+test_that(paste(
+  "project() in parallel collects the messages and warnings of the submodel",
+  "fitter as sequentially"
+), {
+  skip_if_not(run_prll)
+  skip_if(length(par_backends_tst) == 0)
+  skip_if_not_installed("lme4")
+  # A Poisson multilevel submodel is fitted for each draw (in parallel with
+  # trigger 0). The submodel fitter gives a message and a warning for each
+  # draw before the fit. It goes to the workers with its environment, so this
+  # environment holds only the original fitter:
+  fit_glmer_orig <- get("fit_glmer_callback", envir = asNamespace("projpred"))
+  fit_glmer_conds <- function(...) {
+    message("A message of the submodel fitter.")
+    warning("A warning of the submodel fitter.", call. = FALSE)
+    fit_glmer_orig(...)
+  }
+  environment(fit_glmer_conds) <- list2env(
+    list(fit_glmer_orig = fit_glmer_orig), parent = asNamespace("projpred")
+  )
+  n_par <- 0L
+  par_lapply_orig <- get("par_lapply", envir = asNamespace("projpred"))
+  testthat::local_mocked_bindings(
+    fit_glmer_callback = fit_glmer_conds,
+    par_lapply = function(..., .backend) {
+      if (!is.null(.backend)) n_par <<- n_par + 1L
+      par_lapply_orig(..., .backend = .backend)
+    },
+    .package = "projpred"
+  )
+  # The group effects `u` keep the group SD of the submodels away from 0. At
+  # 0, the Laplace fit and its lme4 fallback can fail to converge:
+  u <- seq(-1, 1, length.out = 6)
+  dat <- withr::with_seed(seed_tst, {
+    d <- data.frame(x1 = rnorm(60), g = gl(6, 10))
+    d$y <- rpois(60, exp(0.5 * d$x1 + u[d$g]))
+    d
+  })
+  fit <- list(beta = rbind(seq(-0.1, 0.1, length.out = 8),
+                           seq(0.4, 0.6, length.out = 8)),
+              u = u, data = dat)
+  refm <- suppressWarnings(init_refmodel(
+    fit, data = dat, formula = y ~ x1 + (1 | g), family = poisson(),
+    ref_predfun = function(fit, newdata = NULL) {
+      nd <- if (is.null(newdata)) fit$data else newdata
+      cbind(1, nd$x1) %*% fit$beta + fit$u[nd$g]
+    }
+  ))
+  # All messages and warnings of project():
+  prj_conds <- function() {
+    conds <- character()
+    prj <- withCallingHandlers(
+      project(refm, predictor_terms = c("x1", "(1 | g)"), ndraws = 8,
+              seed = seed_tst, verbose = FALSE),
+      warning = function(w) {
+        conds <<- c(conds, paste("Warning:", conditionMessage(w)))
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        conds <<- c(conds, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    expect_length(prj$outdmin, 8)
+    conds
+  }
+  prj_conds_opts <- function(warn_drawwise, trigger) {
+    withr::with_options(
+      list(projpred.warn_proj_drawwise = warn_drawwise,
+           projpred.parallel_proj_trigger = trigger),
+      prj_conds()
+    )
+  }
+  has_fitter_text <- function(conds) grepl("of the submodel fitter", conds)
+  warns_drawwise <- c(TRUE, FALSE)
+  conds_seq <- lapply(warns_drawwise, prj_conds_opts, trigger = Inf)
+  # Sequentially, one warning holds the conditions of the fitter (if global
+  # option `projpred.warn_proj_drawwise` is `TRUE`):
+  expect_identical(vapply(conds_seq, function(conds) {
+    sum(has_fitter_text(conds))
+  }, integer(1)), c(1L, 0L))
+  fitter_warn <- conds_seq[[1]][has_fitter_text(conds_seq[[1]])]
+  expect_match(fitter_warn, "thrown by the current submodel fitter",
+               fixed = TRUE)
+  expect_match(fitter_warn, "A message of the submodel fitter.", fixed = TRUE)
+  expect_match(fitter_warn, "Warning: A warning of the submodel fitter.",
+               fixed = TRUE)
+  # The workers give the same conditions. (A package that a worker loads for
+  # the first fit could add its startup messages; the fitters of this test
+  # give none.)
+  for (backend in par_backends_tst) {
+    local({
+      local_par_workers(backend)
+      for (i in seq_along(warns_drawwise)) {
+        n_par <<- 0L
+        info_i <- paste(backend, "warn_proj_drawwise", warns_drawwise[i])
+        expect_identical(prj_conds_opts(warns_drawwise[i], trigger = 0L),
+                         conds_seq[[i]], info = info_i)
+        expect_gt(n_par, 0L, label = info_i)
       }
     })
   }
@@ -1149,10 +1264,8 @@ test_that(paste(
   fit_expr$call$formula <- str2lang(paste(deparse(formula(fit_expr)),
                                           collapse = " "))
   refm_expr <- suppressWarnings(get_refmodel(fit_expr))
-  cvfits_expr <- try(suppressWarnings(run_cvfun(refm_expr, K = K_tst,
-                                                seed = seed3_tst)),
-                     silent = TRUE)
-  skip_if(inherits(cvfits_expr, "try-error"))
+  cvfits_expr <- suppressWarnings(run_cvfun(refm_expr, K = K_tst,
+                                            seed = seed3_tst))
   fml_fold <- projpred:::get_kfold(refm_expr, K = K_tst, cvfits = cvfits_expr,
                                    verbose = FALSE)[[1]]$refmodel$formula
   expect_false(identical(environment(fml_fold),

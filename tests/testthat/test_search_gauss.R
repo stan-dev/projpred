@@ -124,6 +124,51 @@ test_that(paste(
 })
 
 test_that(paste(
+  "force_search_terms() without `optional_terms` gives the search with the",
+  "optional terms from the reference model"
+), {
+  refm <- refm_search_gauss(fml_search_gauss)
+  st_expl <- force_search_terms(
+    "x1", c("x2 + x1:x2", "x2", "x3", "x4", "f", "poly(x3, 2)")
+  )
+  args_vs <- list(refm, nclusters = 5, nclusters_pred = 7, nterms_max = 4,
+                  seed = 3317, verbose = FALSE)
+  vs_frc <- suppressWarnings(do.call(varsel, c(
+    args_vs, list(search_terms = force_search_terms("x1"))
+  )))
+  vs_expl <- suppressWarnings(do.call(varsel, c(
+    args_vs, list(search_terms = st_expl)
+  )))
+  expect_identical(vs_frc$args_search$search_terms, union("1", st_expl))
+  expect_identical(ranking(vs_frc)$fulldata, ranking(vs_expl)$fulldata)
+  expect_identical(ranking(vs_frc)$fulldata[1], "x1")
+  expect_equal(performances(vs_frc, deltas = FALSE),
+               performances(vs_expl, deltas = FALSE))
+  # cv_varsel() with a validated search: the folds use the same search terms
+  args_cvvs <- c(args_vs, list(cv_method = "LOO", nloo = 4,
+                               validate_search = TRUE))
+  cvvs_frc <- suppressWarnings(do.call(cv_varsel, c(
+    args_cvvs, list(search_terms = force_search_terms("x1"))
+  )))
+  cvvs_expl <- suppressWarnings(do.call(cv_varsel, c(
+    args_cvvs, list(search_terms = st_expl)
+  )))
+  expect_identical(ranking(cvvs_frc)$foldwise, ranking(cvvs_expl)$foldwise)
+  expect_equal(performances(cvvs_frc, deltas = FALSE),
+               performances(cvvs_expl, deltas = FALSE))
+  # cv_varsel() of the vsel object uses the stored search terms
+  cvvs_re <- suppressWarnings(cv_varsel(
+    vs_frc, cv_method = "LOO", nloo = 4, validate_search = TRUE,
+    nclusters_pred = 7, seed = 3317, verbose = FALSE
+  ))
+  expect_identical(cvvs_re$args_search$search_terms,
+                   vs_frc$args_search$search_terms)
+  # (NA rows for the observations outside the subsample)
+  rk_fw <- ranking(cvvs_re)$foldwise[, 1]
+  expect_identical(unique(rk_fw[!is.na(rk_fw)]), "x1")
+})
+
+test_that(paste(
   "the LOO CV with validated search gives the same results with and without",
   "the cross-product computations"
 ), {
@@ -1328,4 +1373,53 @@ test_that(paste(
   res <- with_gauss_search_count(suppressWarnings(do.call(varsel, args_vs)))
   expect_identical(res$n, 1L)
   expect_true(smooth_after_linear(ranking(res$value)$fulldata, needs))
+})
+
+test_that(paste(
+  "smooth_search_basis() and the cross-product search take a factor smooth",
+  "after its factor if the factor is a linear search term"
+), {
+  opts_old <- options(projpred.check_convergence = FALSE,
+                      projpred.smooth_fixed_basis = TRUE)
+  on.exit(options(opts_old), add = TRUE)
+  fs <- "s(x1, f, bs = \"fs\")"
+  refm <- refm_search_smooth(as.formula(paste("y ~ f +", fs, "+ x3")),
+                             n = 60)
+  dat <- refm$fetch_data()
+  search_terms <- split_formula(refm$formula, data = dat)
+  expect_setequal(search_terms, c("1", "f", fs, "x1", "x3"))
+  nm <- "projpred_smooth_basis_1"
+  sb <- smooth_search_basis(refm, search_terms)
+  expect_identical(sb$search_terms[search_terms == fs],
+                   paste("x1 + f +", nm))
+  # The factor in a search term with several terms: no fixed basis
+  expect_null(smooth_search_basis(refm, c("1", "f + x3", fs, "x1")))
+  # With the intercept, `x1` and the dummy columns of `f`, the basis term spans
+  # the space of the mgcv basis:
+  x_fs <- mgcv::smoothCon(mgcv::s(x1, f, bs = "fs"), data = dat,
+                          absorb.cons = TRUE, modCon = 3)[[1]]$X
+  x_f <- stats::model.matrix(~ f, dat)[, -1, drop = FALSE]
+  x_sb <- cbind(1, dat$x1, x_f, sb$data[[nm]])
+  expect_lt(max(abs(qr.resid(qr(x_sb), x_fs))), 1e-8)
+  expect_lt(max(abs(qr.resid(qr(x_fs), x_sb))), 1e-8)
+
+  p_ref <- get_refdist(refm, nclusters = 5)
+  blocks <- list(f = x_f, x1 = dat$x1, x3 = dat$x3)
+  blocks[[fs]] <- x_fs
+  needs <- setNames(list(c("x1", "f")), fs)
+  out <- search_forward_gauss(
+    p_ref = p_ref, refmodel = refm, nterms_max = length(blocks),
+    verbose = FALSE, search_terms = search_terms, return_outdmins = TRUE
+  )
+  expect_false(is.null(out))
+  chosen <- search_ls(blocks, needs, mu = p_ref$mu,
+                      wdraws = p_ref$wdraws_prj, wobs = refm$wobs)
+  expect_identical(out$predictor_ranking, chosen)
+  expect_true(smooth_after_linear(out$predictor_ranking, needs))
+  # The search of the formula path gives the factor before the factor smooth,
+  # too:
+  options(projpred.smooth_fixed_basis = FALSE)
+  vs <- suppressWarnings(varsel(refm, nclusters = 3, nclusters_pred = 3,
+                                seed = 3317, verbose = FALSE))
+  expect_true(smooth_after_linear(ranking(vs)$fulldata, needs))
 })
