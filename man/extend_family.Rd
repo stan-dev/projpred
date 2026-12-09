@@ -12,6 +12,8 @@ extend_family(
   latent_ll_oscale = NULL,
   latent_ppd_oscale = NULL,
   latent_epred = NULL,
+  latent_oscale_vars = NULL,
+  latent_lost = NULL,
   augdat_y_unqs = NULL,
   augdat_link = NULL,
   augdat_ilink = NULL,
@@ -38,36 +40,37 @@ infer it from \code{family$cats}). See also section "Latent projection" below.}
 
 \item{latent_ilink}{Only relevant for the latent projection, in which case
 this needs to be the inverse-link function. If the original response family
-was the \code{\link[=binomial]{binomial()}} or the \code{\link[=poisson]{poisson()}} family, then \code{latent_ilink} can be
-\code{NULL}, in which case an internal default will be used. Can also be \code{NULL}
-in all other cases, but then an internal default based on \code{family$linkinv}
-will be used which might not work for all families. See also section
-"Latent projection" below.}
+was the \code{\link[=binomial]{binomial()}} (also \code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family,
+then \code{latent_ilink} can be \code{NULL}, in which case an internal default will
+be used. Can also be \code{NULL} in all other cases, but then an internal
+default based on \code{family$linkinv} will be used which might not work for all
+families. See also section "Latent projection" below.}
 
 \item{latent_ll_oscale}{Only relevant for the latent projection, in which
 case this needs to be the function computing response-scale (not
 latent-scale) log-likelihood values. If \code{!is.null(family$cats)} (after
 taking \code{latent_y_unqs} into account) or if the original response family was
-the \code{\link[=binomial]{binomial()}} or the \code{\link[=poisson]{poisson()}} family, then \code{latent_ll_oscale} can be
-\code{NULL}, in which case an internal default will be used. Can also be \code{NULL}
-in all other cases, but then downstream functions will have limited
-functionality (a message thrown by \code{\link[=extend_family]{extend_family()}} will state what
-exactly won't be available). See also section "Latent projection" below.}
+the \code{\link[=binomial]{binomial()}} (also \code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family, then
+\code{latent_ll_oscale} can be \code{NULL}, in which case an internal default will be
+used. Can also be \code{NULL} in all other cases, but then downstream functions
+will have limited functionality (a message thrown by \code{\link[=extend_family]{extend_family()}} will
+state what exactly won't be available). See also section "Latent
+projection" below.}
 
 \item{latent_ppd_oscale}{Only relevant for the latent projection, in which
 case this needs to be the function sampling response values given latent
 predictors that have been transformed to response scale using
 \code{latent_ilink}. If \code{!is.null(family$cats)} (after taking \code{latent_y_unqs}
-into account) or if the original response family was the \code{\link[=binomial]{binomial()}} or
-the \code{\link[=poisson]{poisson()}} family, then \code{latent_ppd_oscale} can be \code{NULL}, in which
-case an internal default will be used. Can also be \code{NULL} in all other
-cases, but then downstream functions will have limited functionality (a
-message thrown by \code{\link[=extend_family]{extend_family()}} will state what exactly won't be
-available). See also section "Latent projection" below. Note that although
-this function has the abbreviation "PPD" in its name (which stands for
-"posterior predictive distribution"), \pkg{projpred} currently only uses it
-in \code{\link[=proj_predict]{proj_predict()}}, i.e., for sampling from what would better be termed
-posterior-projection predictive distribution (PPPD).}
+into account) or if the original response family was the \code{\link[=binomial]{binomial()}} (also
+\code{\link[brms:bernoulli]{brms::bernoulli()}}) or the \code{\link[=poisson]{poisson()}} family, then \code{latent_ppd_oscale}
+can be \code{NULL}, in which case an internal default will be used. Can also be
+\code{NULL} in all other cases, but then downstream functions will have limited
+functionality (a message thrown by \code{\link[=extend_family]{extend_family()}} will state what
+exactly won't be available). See also section "Latent projection" below.
+Note that although this function has the abbreviation "PPD" in its name
+(which stands for "posterior predictive distribution"), \pkg{projpred}
+currently only uses it in \code{\link[=proj_predict]{proj_predict()}}, i.e., for sampling from what
+would better be termed posterior-projection predictive distribution (PPPD).}
 
 \item{latent_epred}{Only relevant for the latent projection. Must be \code{NULL}
 if \code{family$cats} is not \code{NULL} (after taking \code{latent_y_unqs} into
@@ -77,6 +80,28 @@ needed if the output of \code{latent_ilink} is not the expected value, for
 example the \code{meanlog} parameter of a log-normal distribution. If \code{NULL}
 (the default), the output of \code{latent_ilink} is used as the expected value.
 See also section "Latent projection" below.}
+
+\item{latent_oscale_vars}{Only relevant for the latent projection. \code{NULL}
+(the default) or a right-hand side formula (for example \code{~ ntrials}) of
+variables that the response-scale functions need for each observation,
+for example the numbers of trials of a beta-binomial model. See also
+section "Latent projection" below.}
+
+\item{latent_lost}{Only relevant for the latent projection. How the
+response-scale results of a submodel take into account the latent signal of
+the reference model that the submodel does not predict (the lost signal).
+With \code{"draws"}, the response-scale functions integrate over a Gaussian
+noise term on the latent scale whose variance is the weighted mean squared
+lost signal of each projected draw (or cluster), plus the variance of the
+latent reference model predictions within the cluster. With \code{"mean"}, the
+variance comes from the posterior means of the latent predictions of the
+reference model and the submodel (one value for all projected draws). With
+\code{"none"}, the response-scale results do not take the lost signal into
+account. If \code{NULL} (the default), \code{"none"} is used for an original
+\code{\link[=gaussian]{gaussian()}}, log-normal or Student-t (\pkg{brms} family \code{student}) family
+with the identity link (their projected dispersion parameter holds the lost
+signal), and \code{getOption("projpred.latent_lost", "draws")} otherwise. See
+also section "Latent projection" below.}
 
 \item{augdat_y_unqs}{Only relevant for augmented-data projection, in which
 case this needs to be the character vector of unique response values (which
@@ -301,6 +326,40 @@ values. \pkg{projpred} uses them for the response-scale predictions of
 response-scale performance statistics \code{"mse"}, \code{"rmse"}, and \code{"R2"}. The
 functions \code{latent_ll_oscale} and \code{latent_ppd_oscale} still get the output of
 \code{latent_ilink}.
+
+If \code{latent_oscale_vars} is not \code{NULL}, \pkg{projpred} evaluates its terms in
+the data of the observations of each call: the original dataset (possibly
+subsetted to the observations of the call), \code{newdata}, or element \code{data} from
+\code{\link[=varsel]{varsel()}}'s argument \code{d_test}, whichever is applicable. It passes the values
+as a \code{data.frame} with one row per observation (in the order of the second
+dimension of \code{lpreds} or \code{ilpreds}) and one column per variable (named by
+\code{\link[=deparse1]{deparse1()}} of the variable, for example \code{ntrials} or \code{I(n1 + n2)}) to
+argument \code{data_oscale} of \code{latent_ilink}, \code{latent_ll_oscale},
+\code{latent_ppd_oscale}, and \code{latent_epred}, but only to the functions that have
+an argument \code{data_oscale} or \code{...}. With it, these functions can use values
+that differ between the observations, for example the numbers of trials of a
+beta-binomial model (the latent projection itself needs observation weights
+of 1, see \code{\link[=init_refmodel]{init_refmodel()}}).
+
+For a submodel with a lost signal (see argument \code{latent_lost}),
+\pkg{projpred} integrates the response-scale results over the lost signal
+with Gauss-Hermite quadrature (adaptive for \code{latent_ll_oscale}). It calls
+these functions with \code{lpreds} shifted to the nodes; the expected values are
+the mean over the nodes, and \code{latent_ppd_oscale} gets a random node for each
+draw and observation. The lost signal is the same for all trials (or copies)
+of one observation, so \code{latent_ll_oscale} gets the observation weights inside
+the integral.
+
+\code{latent_ilink} and \code{latent_ll_oscale} can get several nodes in one call, side
+by side as columns, and only some of the observations, also more than once.
+\code{y_oscale}, \code{wobs}, \code{cens} and \code{data_oscale} then hold the corresponding
+elements (rows for a matrix \code{cens} and for \code{data_oscale}). Each column of the
+output must therefore depend only on the same column of \code{lpreds} or \code{ilpreds}
+and on the corresponding elements of these arguments. Functions that use only
+their arguments in this way need no change. If \code{latent_ll_oscale} uses
+argument \code{dis} as the SD of the latent Gaussian distribution, set
+\code{latent_lost = "none"}, because the projected \code{dis} already holds the lost
+signal.
 
 If the bodies of these functions involve parameter draws from the
 reference model which have not been projected (e.g., for \code{latent_ilink}, the

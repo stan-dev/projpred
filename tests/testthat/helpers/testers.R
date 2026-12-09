@@ -46,7 +46,7 @@ extfam_tester <- function(extfam,
   if (fam_orig$family %in% bfam_nms) {
     # Just check that the basic names exist (to avoid depending too strongly on
     # brms internals):
-    expect_true(all(fam_orig_nms %in% names(fam_orig)), info = info_str)
+    expect_all_true_tst(fam_orig_nms %in% names(fam_orig), info = info_str)
   } else {
     if (fam_orig$family != "cumulative_rstanarm") {
       fam_orig_nms <- c(fam_orig_nms, "variance", "dev.resids", "aic", "mu.eta",
@@ -55,7 +55,7 @@ extfam_tester <- function(extfam,
         fam_orig_nms <- c(fam_orig_nms, "simulate")
       }
     }
-    expect_true(all(fam_orig_nms %in% names(fam_orig)), info = info_str)
+    expect_all_true_tst(fam_orig_nms %in% names(fam_orig), info = info_str)
   }
 
   ## For `extfam` -----------------------------------------------------------
@@ -89,7 +89,7 @@ extfam_tester <- function(extfam,
     }
   }
   extfam_nms <- c(fam_orig_nms, extfam_nms_add)
-  expect_true(all(extfam_nms %in% names(extfam)), info = info_str)
+  expect_all_true_tst(extfam_nms %in% names(extfam), info = info_str)
 
   # Detailed tests ----------------------------------------------------------
 
@@ -125,17 +125,17 @@ extfam_tester <- function(extfam,
   }
   if (!from_brms) {
     expect_identical(fam_orig_ch, fam_orig,
-                     ignore.environment = extfam$for_latent, info = info_str)
+                     ignore_function_env = extfam$for_latent, info = info_str)
   } else if (extfam$family %in% bfam_nms) {
     expect_identical(
       fam_orig_ch,
       structure(fam_orig[setdiff(names(fam_orig), c("dpars", "multi_dpars"))],
                 class = class(fam_orig)),
-      ignore.environment = TRUE,
+      ignore_function_env = TRUE,
       info = info_str
     )
   } else {
-    expect_identical(fam_orig_ch, fam_orig, ignore.environment = TRUE,
+    expect_identical(fam_orig_ch, fam_orig, ignore_function_env = TRUE,
                      info = info_str)
   }
 
@@ -558,7 +558,7 @@ refmodel_tester <- function(
     } else {
       expect_true(is.vector(refmod$dis, "double"), info = info_str)
       expect_length(refmod$dis, nrefdraws_expected)
-      expect_true(all(refmod$dis > 0), info = info_str)
+      expect_all_true_tst(refmod$dis > 0, info = info_str)
     }
   } else {
     expect_identical(refmod$dis, rep(NA, nrefdraws_expected), info = info_str)
@@ -628,7 +628,9 @@ refmodel_tester <- function(
                              stdized_lhs$y_nm)
         }
         refdat_ch <- data_expected[, refdat_colnms, drop = FALSE]
-        expect_equal(refmod$fetch_data(), refdat_ch, check.attributes = FALSE,
+        # `ignore_attr = TRUE` also ignores the class:
+        expect_s3_class(refmod$fetch_data(), "data.frame")
+        expect_equal(refmod$fetch_data(), refdat_ch, ignore_attr = TRUE,
                      info = info_str)
       } else {
         # TODO: The check in this case is not optimal yet because it subsets
@@ -640,8 +642,9 @@ refmodel_tester <- function(
           refdat_ch <- cbind(refdat_ch, wobs_col = data_expected$wobs_col)
         }
         names(refdat_ch) <- sub("^offset\\((.*)\\)$", "\\1", names(refdat_ch))
+        expect_s3_class(refmod$fetch_data(), "data.frame")
         expect_equal(refmod$fetch_data()[, names(refdat_ch), drop = FALSE],
-                     refdat_ch, check.attributes = FALSE, info = info_str)
+                     refdat_ch, ignore_attr = TRUE, info = info_str)
       }
     } else if (is_datafit && pkg_nm != "brms" && fam_nm == "binom") {
       refdat_ch <- data_expected
@@ -669,7 +672,7 @@ refmodel_tester <- function(
   # wdraws_ref
   expect_true(is.vector(refmod$wdraws_ref, "double"), info = info_str)
   expect_length(refmod$wdraws_ref, nrefdraws_expected)
-  expect_true(all(refmod$wdraws_ref > 0), info = info_str)
+  expect_all_true_tst(refmod$wdraws_ref > 0, info = info_str)
 
   # offset
   ### Not needed because of the more precise test below:
@@ -740,6 +743,7 @@ outdmin_tester_trad <- function(
     wobs_expected = wobs_tst,
     prd_trms_vsel_L1_search = NULL,
     with_offs = FALSE,
+    offs_arg = NULL,
     augdat_cats = NULL,
     allow_w_zero = FALSE,
     check_y_from_resp = TRUE,
@@ -835,9 +839,9 @@ outdmin_tester_trad <- function(
           expect_length(outdmin_totest[[!!j]]$w, nobsv)
         }
         if (allow_w_zero) {
-          expect_true(all(outdmin_totest[[!!j]]$w >= 0), info = info_str)
+          expect_all_true_tst(outdmin_totest[[!!j]]$w >= 0, info = info_str)
         } else {
-          expect_true(all(outdmin_totest[[!!j]]$w > 0), info = info_str)
+          expect_all_true_tst(outdmin_totest[[!!j]]$w > 0, info = info_str)
         }
         if (sub_fam == "gaussian") {
           # Note: For non-Gaussian families, a comparison of
@@ -852,7 +856,7 @@ outdmin_tester_trad <- function(
         expect_s3_class(outdmin_totest[[!!j]]$formula, "formula")
         if (!grepl(":", as.character(outdmin_totest[[j]]$formula)[3])) {
           expect_equal(outdmin_totest[[!!j]]$formula, sub_formul[[!!j]],
-                       info = info_str)
+                       ignore_formula_env = TRUE, info = info_str)
         } else {
           # The order of terms as well as the order of individual terms within
           # ":" interaction terms might be changed in the reference model:
@@ -911,7 +915,17 @@ outdmin_tester_trad <- function(
       !uses_nagq && getOption("projpred.mlvl_laplace", TRUE) &&
       !getOption("projpred.PQL", FALSE) &&
       !is.null(mlvl_laplace_grps(sub_formul[[1]]))
-    if (sub_fam == "gaussian") {
+    # The fits on the fixed basis (see divmin_mlvl_fixed()) for Gaussian
+    # submodels with random intercepts only (without offsets and mo() terms):
+    is_mlvl_fixed <- sub_fam == "gaussian" && !with_offs &&
+      getOption("projpred.mlvl_fixed_basis", TRUE) &&
+      !getOption("projpred.PQL", FALSE) &&
+      !is.null(mlvl_laplace_grps(sub_formul[[1]])) &&
+      !has_mo_term(labels(terms(reformulas::nobars(sub_formul[[1]]))))
+    if (is_mlvl_fixed) {
+      is_mlvl <- TRUE
+    }
+    if (sub_fam == "gaussian" && !is_mlvl_fixed) {
       for (j in seq_along(outdmin_totest)) {
         expect_s4_class(outdmin_totest[[!!j]], "lmerMod")
       }
@@ -953,13 +967,14 @@ outdmin_tester_trad <- function(
       grps_expected <- mlvl_laplace_grps(sub_formul[[1]])
       for (j in seq_extensive_tests) {
         expect_equal(formula(outdmin_totest[[!!j]]),
-                     flatten_formula(sub_formul[[j]]), info = info_str)
+                     flatten_formula(sub_formul[[j]]),
+                     ignore_formula_env = TRUE, info = info_str)
         expect_identical(names(outdmin_totest[[!!j]]$coefficients),
                          colnames(mm_expected), info = info_str)
-        expect_true(all(is.finite(outdmin_totest[[!!j]]$coefficients)),
-                    info = info_str)
+        expect_all_true_tst(is.finite(outdmin_totest[[!!j]]$coefficients),
+                            info = info_str)
         expect_setequal(names(outdmin_totest[[!!j]]$sd), grps_expected)
-        expect_true(all(outdmin_totest[[!!j]]$sd >= 0), info = info_str)
+        expect_all_true_tst(outdmin_totest[[!!j]]$sd >= 0, info = info_str)
         for (g in grps_expected) {
           expect_identical(
             names(outdmin_totest[[!!j]]$ranef[[!!g]]),
@@ -973,7 +988,8 @@ outdmin_tester_trad <- function(
       # The fixed effects of lme4::glmer() for the first of these draws (lme4
       # >= 2.1-1 does not round non-integer responses):
       j1 <- seq_extensive_tests[1]
-      if (utils::packageVersion("lme4") >= "2.1.1" && is.null(augdat_cats)) {
+      if (utils::packageVersion("lme4") >= "2.1.1" && is.null(augdat_cats) &&
+          !is_mlvl_fixed) {
         dat_j1 <- sub_data
         dat_j1$.w_tst <- if (is.null(wobs_expected)) {
           rep(1, nrow(sub_data))
@@ -984,7 +1000,8 @@ outdmin_tester_trad <- function(
         }
         fit_g <- suppressWarnings(suppressMessages(lme4::glmer(
           sub_formul[[j1]], data = dat_j1, family = get(sub_fam)(),
-          weights = .w_tst, control = lme4::glmerControl(optimizer = "bobyqa")
+          weights = .w_tst, offset = offs_arg,
+          control = lme4::glmerControl(optimizer = "bobyqa")
         )))
         expect_equal(outdmin_totest[[j1]]$coefficients, lme4::fixef(fit_g),
                      tolerance = 1e-2, info = info_str)
@@ -1001,13 +1018,15 @@ outdmin_tester_trad <- function(
       }
       expect_equal(outdmin_totest[[!!j]]@call[["formula"]],
                    sub_formul_expected,
-                   info = info_str)
+                   ignore_formula_env = TRUE, info = info_str)
 
       # resp
-      if (!with_offs) {
-        offs_expected <- numeric(nobsv)
-      } else {
+      if (with_offs) {
         offs_expected <- offs_tst
+      } else if (!is.null(offs_arg)) {
+        offs_expected <- offs_arg
+      } else {
+        offs_expected <- numeric(nobsv)
       }
       expect_identical(outdmin_totest[[!!j]]@resp$offset,
                        offs_expected,
@@ -1069,7 +1088,12 @@ outdmin_tester_trad <- function(
                      offs_expected,
                      info = info_str)
       }
-      frame_nms <- grep("y_|ybinprop|^\\(weights\\)$|^offset\\(.*\\)$",
+      if (!is.null(offs_arg)) {
+        expect_equal(outdmin_totest[[!!j]]@frame$`(offset)`, offs_arg,
+                     info = info_str)
+      }
+      frame_nms <- grep(
+        "y_|ybinprop|^\\(weights\\)$|^offset\\(.*\\)$|^\\(offset\\)$",
                         names(outdmin_totest[[j]]@frame),
                         value = TRUE,
                         invert = TRUE)
@@ -1103,18 +1127,28 @@ outdmin_tester_trad <- function(
         expect_identical(nrow(coefs_crr[[zz]]),
                          unname(nlvl_ran[zz]),
                          info = paste(info_str, j, zz, sep = "__"))
-        expect_true(all(sapply(coefs_crr[[zz]], is.numeric)),
-                    info = paste(info_str, j, zz, sep = "__"))
+        expect_all_true_tst(sapply(coefs_crr[[zz]], is.numeric),
+                            info = paste(info_str, j, zz, sep = "__"))
       }
     }
   } else if (!has_grp && has_add) {
+    # Gaussian submodels (also latent): fits on the fixed basis (see
+    # divmin_smooth()); other families: mgcv::gam() fits.
     for (j in seq_along(outdmin_totest)) {
-      expect_s3_class(outdmin_totest[[!!j]], "gam")
+      expect_s3_class(outdmin_totest[[!!j]], c("subfit_smooth", "gam"))
     }
     # TODO (GAMs): Add more expectations for GAMs.
   } else if (has_grp && has_add) {
+    # Gaussian submodels (also latent): fits on the fixed basis (see
+    # divmin_gamm_fixed()) or, in its fallback cases, gamm4::gamm4() fits;
+    # other families: gamm4::gamm4() fits.
+    cls_gamm <- if (sub_fam == "gaussian") {
+      c("projpred_gamm_fixed", "gamm4")
+    } else {
+      "gamm4"
+    }
     for (j in seq_along(outdmin_totest)) {
-      expect_s3_class(outdmin_totest[[!!j]], "gamm4")
+      expect_s3_class(outdmin_totest[[!!j]], cls_gamm)
     }
     # TODO (GAMMs): Add more expectations for GAMMs.
   }
@@ -1138,6 +1172,7 @@ outdmin_tester_aug <- function(
     has_add = formula_contains_additive_terms(sub_formul[[1]]),
     wobs_expected = wobs_tst,
     with_offs = FALSE,
+    offs_arg = NULL,
     augdat_cats = NULL,
     allow_w_zero = FALSE,
     check_y_from_resp = TRUE,
@@ -1235,14 +1270,14 @@ outdmin_tester_aug <- function(
           paste(head(augdat_cats, -1), tail(augdat_cats, -1), sep = "|"),
           info = info_str
         )
-        expect_true(all(diff(fit_j$alpha) > 0), info = info_str)
+        expect_all_true_tst(diff(fit_j$alpha) > 0, info = info_str)
         expect_true(is.vector(fit_j$coefficients, "numeric"), info = info_str)
         if (length(coefs_nms_expected)) {
           expect_named(fit_j$coefficients, coefs_nms_expected, info = info_str)
         } else {
           expect_length(fit_j$coefficients, 0)
         }
-        expect_true(all(is.finite(fit_j$coefficients)), info = info_str)
+        expect_all_true_tst(is.finite(fit_j$coefficients), info = info_str)
         expect_named(fit_j$sd, "z.1", info = info_str)
         expect_true(fit_j$sd >= 0, info = info_str)
         expect_named(fit_j$ranef, "z.1", info = info_str)
@@ -1337,10 +1372,15 @@ outdmin_tester_aug <- function(
         grp_trms <- grep("\\|", sub_trms, value = TRUE)
         grp_trms_flat <- flatten_group_terms(grp_trms)
         offs_trms <- if (with_offs) "offset(offs_col)" else NULL
+        # Offsets as an argument (see fit_cumul_mlvl()) come first:
+        offs_first <- if (!is.null(offs_arg)) {
+          "offset(projpred_internal_offs_aug) +"
+        }
         expect_identical(
           formula_crr,
           # Add the intercept explicitly and use the same environment:
-          as.formula(paste(as.character(sub_formul[[2]]), "~ 1 +",
+          as.formula(paste(as.character(sub_formul[[2]]), "~", offs_first,
+                           "1 +",
                            paste(c(nongrp_trms, offs_trms, grp_trms_flat),
                                  collapse = " + ")),
                      env = environment(formula_crr)),
@@ -1448,10 +1488,11 @@ outdmin_tester_aug <- function(
           expect_equal(
             random_crr[[1]]$formula,
             as.formula(paste("~", paste(coef_nms_no_icpt, collapse = "+"))),
-            info = info_str
+            ignore_formula_env = TRUE, info = info_str
           )
         } else {
-          expect_equal(random_crr[[1]]$formula, ~ 1, info = info_str)
+          expect_equal(random_crr[[1]]$formula, ~ 1, ignore_formula_env = TRUE,
+                       info = info_str)
         }
         expect_identical(random_crr[[1]]$groups, "z.1", info = info_str)
 
@@ -1503,6 +1544,9 @@ outdmin_tester_aug <- function(
 #   ranking. Otherwise, use `NULL`.
 # @param with_offs A single logical value indicating whether `outdmin_totest` is
 #   expected to include offsets (`TRUE`) or not (`FALSE`).
+# @param offs_arg The offsets that the submodel fitters get as an argument (see
+#   proj_offs_fit(); for the augmented-data projection, repeated for the
+#   response categories), or `NULL`.
 # @param augdat_cats A character vector of response levels in case of the
 #   augmented-data projection. Needs to be `NULL` for the traditional and the
 #   latent projection.
@@ -1528,6 +1572,7 @@ outdmin_tester <- function(
     wobs_expected = wobs_tst,
     prd_trms_vsel_L1_search = NULL,
     with_offs = FALSE,
+    offs_arg = NULL,
     augdat_cats = NULL,
     allow_w_zero = FALSE,
     check_y_from_resp = TRUE,
@@ -1560,6 +1605,7 @@ outdmin_tester <- function(
       has_add = has_add,
       wobs_expected = wobs_expected,
       with_offs = with_offs,
+      offs_arg = offs_arg,
       augdat_cats = augdat_cats,
       allow_w_zero = allow_w_zero,
       check_y_from_resp = check_y_from_resp,
@@ -1579,6 +1625,7 @@ outdmin_tester <- function(
       wobs_expected = wobs_expected,
       prd_trms_vsel_L1_search = prd_trms_vsel_L1_search,
       with_offs = with_offs,
+      offs_arg = offs_arg,
       augdat_cats = augdat_cats,
       allow_w_zero = allow_w_zero,
       check_y_from_resp = check_y_from_resp,
@@ -1618,8 +1665,14 @@ refdist_tester <- function(refd,
                            info_str) {
   # General structure:
   expect_type(refd, "list")
-  refd_nms <- c("mu", "mu_offs", "var", "dis", "wdraws_prj", "const_wdraws_prj",
-                "nprjdraws", "cl", "wdraws_orig", "clust_used")
+  refd_nms <- c("mu", "mu_offs", "var", "dis", "cl_eta_var", "wdraws_prj",
+                "const_wdraws_prj", "nprjdraws", "cl", "wdraws_orig",
+                "clust_used")
+  # (Reference models with mo() terms add a cache, see mo_add_cache().)
+  if ("mo_cache" %in% names(refd)) {
+    expect_true(is.environment(refd$mo_cache), info = info_str)
+    refd_nms <- c(refd_nms, "mo_cache")
+  }
   expect_named(refd, refd_nms, info = info_str)
 
   # mu
@@ -1644,7 +1697,7 @@ refdist_tester <- function(refd,
   if (fam_expected == "gaussian") {
     expect_true(is.numeric(refd$var), info = info_str)
   } else {
-    expect_true(all(is.na(refd$var)), info = info_str)
+    expect_all_true_tst(is.na(refd$var), info = info_str)
   }
   if (aug_expected) {
     expect_s3_class(refd$var, "augmat")
@@ -1654,7 +1707,7 @@ refdist_tester <- function(refd,
   if (fam_expected == "gaussian") {
     expect_true(is.vector(refd$dis, "numeric"), info = info_str)
   } else {
-    expect_true(all(is.na(refd$dis)), info = info_str)
+    expect_all_true_tst(is.na(refd$dis), info = info_str)
   }
   expect_length(refd$dis, nprjdraws_expected)
 
@@ -1724,10 +1777,21 @@ projection_tester <- function(p,
   # would have to be updated:
   expect_named(
     p,
-    c("dis", "ce", "wdraws_prj", "const_wdraws_prj", "predictor_terms",
-      "outdmin", "cl_ref", "wdraws_ref", "clust_used", "nprjdraws", "refmodel"),
+    c("dis", "lost_sd", "ce", "wdraws_prj", "const_wdraws_prj",
+      "predictor_terms", "outdmin", "cl_ref", "wdraws_ref", "clust_used",
+      "nprjdraws", "refmodel"),
     info = info_str
   )
+
+  # lost_sd (the SD of the lost signal of latent submodels, see
+  # latent_lost_sd(); 0 for other projections)
+  expect_type(p$lost_sd, "double")
+  expect_length(p$lost_sd, p$nprjdraws)
+  if (!isTRUE(p$refmodel$family$for_latent)) {
+    expect_identical(p$lost_sd, rep(0, p$nprjdraws), info = info_str)
+  } else {
+    expect_true(all(p$lost_sd >= 0), info = info_str)
+  }
 
   # refmodel
   # Note: Extensive tests for `refmodel`s and `datafit`s may be run via
@@ -1808,6 +1872,19 @@ projection_tester <- function(p,
   } else {
     clust_ref <- get_refdist(p$refmodel, ndraws = nprjdraws_expected)
   }
+  # With offsets, the fits use the offsets and the means with offsets, except
+  # for the latent projection, the Gaussian family with the identity link and
+  # a custom divergence minimizer:
+  fam_crr <- p$refmodel$family
+  if (any(p$refmodel$offset != 0) && !fam_crr$for_latent &&
+      !is.null(attr(p$refmodel$div_minimizer, "projpred_default")) &&
+      !(fam_crr$family == "gaussian" && fam_crr$link == "identity")) {
+    offs_arg_crr <- rep(p$refmodel$offset,
+                        length(p$refmodel$family$cats %||% 1))
+  } else {
+    offs_arg_crr <- NULL
+  }
+  mu_fit_crr <- if (is.null(offs_arg_crr)) clust_ref$mu else clust_ref$mu_offs
   if (p$refmodel$family$for_augdat) {
     # Create the augmented dataset:
     y_unqs <- p$refmodel$family$cats
@@ -1819,11 +1896,11 @@ projection_tester <- function(p,
     sub_data_crr[[y_nms]] <- factor(sub_data_crr[[y_nms]], levels = y_unqs)
   } else {
     for (i in seq_len(nprjdraws_expected)) {
-      sub_data_crr[[y_nms[i]]] <- clust_ref$mu[, i]
+      sub_data_crr[[y_nms[i]]] <- mu_fit_crr[, i]
     }
   }
   if (p$refmodel$family$for_augdat) {
-    wobs_expected_crr <- unclass(clust_ref$mu)
+    wobs_expected_crr <- unclass(mu_fit_crr)
   } else {
     wobs_expected_crr <- p$refmodel$wobs
   }
@@ -1842,6 +1919,7 @@ projection_tester <- function(p,
                  prd_trms_vsel_L1_search = prd_trms_vsel_L1_search_crr,
                  augdat_cats = augdat_cats_crr,
                  uses_nagq = uses_nagq,
+                 offs_arg = offs_arg_crr,
                  info_str = info_str)
 
   # dis
@@ -1926,10 +2004,12 @@ proj_list_tester <- function(p,
     # For a sequential `proj_list` object and training data, `ce` should be
     # non-increasing for increasing model size:
     ceseq <- sapply(p, function(x) sum(x$ce))
-    expect_true(all(ifelse(sign(head(ceseq, -1)) == 1,
-                           tail(ceseq, -1) <= extra_tol * head(ceseq, -1),
-                           tail(ceseq, -1) <= 1 / extra_tol * head(ceseq, -1))),
-                info = info_str)
+    expect_all_true_tst(
+      ifelse(sign(head(ceseq, -1)) == 1,
+             tail(ceseq, -1) <= extra_tol * head(ceseq, -1),
+             tail(ceseq, -1) <= 1 / extra_tol * head(ceseq, -1)),
+      info = info_str
+    )
   }
   return(invisible(TRUE))
 }
@@ -2232,6 +2312,19 @@ vsel_tester <- function(
     y_nms <- paste0(y_nms, ".", seq_len(nprjdraws_search_expected))
   }
   sub_data_crr <- vs$refmodel$fetch_data()
+  # With offsets, the fits use the offsets and the means with offsets, except
+  # for the latent projection, the Gaussian family with the identity link and
+  # a custom divergence minimizer:
+  fam_crr <- vs$refmodel$family
+  if (any(vs$refmodel$offset != 0) && !fam_crr$for_latent &&
+      !is.null(attr(vs$refmodel$div_minimizer, "projpred_default")) &&
+      !(fam_crr$family == "gaussian" && fam_crr$link == "identity")) {
+    offs_arg_crr <- rep(vs$refmodel$offset,
+                        length(vs$refmodel$family$cats %||% 1))
+  } else {
+    offs_arg_crr <- NULL
+  }
+  mu_fit_crr <- if (is.null(offs_arg_crr)) clust_ref$mu else clust_ref$mu_offs
   if (vs$refmodel$family$for_augdat) {
     # Create the augmented dataset:
     y_unqs <- vs$refmodel$family$cats
@@ -2243,11 +2336,11 @@ vsel_tester <- function(
     sub_data_crr[[y_nms]] <- factor(sub_data_crr[[y_nms]], levels = y_unqs)
   } else {
     for (i in seq_len(nprjdraws_search_expected)) {
-      sub_data_crr[[y_nms[i]]] <- clust_ref$mu[, i]
+      sub_data_crr[[y_nms[i]]] <- mu_fit_crr[, i]
     }
   }
   if (vs$refmodel$family$for_augdat) {
-    wobs_expected_crr <- unclass(clust_ref$mu)
+    wobs_expected_crr <- unclass(mu_fit_crr)
   } else {
     wobs_expected_crr <- vs$refmodel$wobs
   }
@@ -2282,6 +2375,7 @@ vsel_tester <- function(
       wobs_expected = wobs_expected_crr,
       prd_trms_vsel_L1_search = prd_trms_vsel_L1_search_crr,
       augdat_cats = augdat_cats_crr,
+      offs_arg = offs_arg_crr,
       info_str = paste(info_str, i, sep = "__")
     )
   }
@@ -2316,7 +2410,7 @@ vsel_tester <- function(
     rk_fulldata <- c(rk_fulldata,
                      labels(terms(as.formula(paste(". ~", rk_fulldata_plus)))))
   }
-  expect_true(all(rk_fulldata %in% trms_universe_split_lin), info = info_str)
+  expect_all_true_tst(rk_fulldata %in% trms_universe_split_lin, info = info_str)
 
   # predictor_ranking_cv
   if (with_cv && isTRUE(vs$validate_search)) {
@@ -2336,8 +2430,8 @@ vsel_tester <- function(
       rk_cv <- setdiff(rk_cv, rk_cv_plus)
       rk_cv <- c(rk_cv, labels(terms(as.formula(paste(". ~", rk_cv_plus)))))
     }
-    expect_true(all(rk_cv %in% c(trms_universe_split_lin, NA_character_)),
-                info = info_str)
+    expect_all_true_tst(rk_cv %in% c(trms_universe_split_lin, NA_character_),
+                        info = info_str)
   } else {
     expect_null(vs$predictor_ranking_cv, info = info_str)
   }
@@ -2349,10 +2443,12 @@ vsel_tester <- function(
     expect_type(vs$ce, "double")
     expect_length(vs$ce, prd_trms_len_expected + 1)
     # Expected to be non-increasing for increasing model size:
-    expect_true(all(ifelse(sign(head(vs$ce, -1)) == 1,
-                           tail(vs$ce, -1) <= extra_tol * head(vs$ce, -1),
-                           tail(vs$ce, -1) <= 1 / extra_tol * head(vs$ce, -1))),
-                info = info_str)
+    expect_all_true_tst(
+      ifelse(sign(head(vs$ce, -1)) == 1,
+             tail(vs$ce, -1) <= extra_tol * head(vs$ce, -1),
+             tail(vs$ce, -1) <= 1 / extra_tol * head(vs$ce, -1)),
+      info = info_str
+    )
   }
 
   # type_test
@@ -2373,7 +2469,7 @@ vsel_tester <- function(
     expect_identical(vs$y_wobs_test$wobs, vs$refmodel$wobs, info = info_str)
     if (vs$refmodel$family$for_latent && with_cv) {
       if (identical(cv_method_expected, "kfold")) {
-        expect_true(all(is.na(vs$y_wobs_test$y)), info = info_str)
+        expect_all_true_tst(is.na(vs$y_wobs_test$y), info = info_str)
       } else if (inherits(vs$refmodel$fit, "stanreg") &&
                  formula_contains_additive_terms(vs$refmodel$formula) &&
                  formula_contains_group_terms(vs$refmodel$formula)) {
@@ -2442,8 +2538,9 @@ vsel_tester <- function(
                prd_trms_len_expected = prd_trms_len_expected,
                info_str = info_str)
 
-  # summaries_fast
-  if (isTRUE(vs$nloo < vs$refmodel$nobs)) {
+  # summaries_fast (for each LOO validated search)
+  if (with_cv && isTRUE(valsearch_expected) &&
+      identical(cv_method_expected, "LOO")) {
     smmrs_tester(vs$summaries_fast,
                  from_datafit = from_datafit,
                  with_cv = with_cv,
@@ -2461,6 +2558,10 @@ vsel_tester <- function(
   } else {
     expect_null(vs$summaries_fast, info = info_str)
   }
+
+  # summaries_fulldata_path (only with `cv_varsel(fulldata_path = TRUE)`, which
+  # the test setups do not use; test_methods_vsel.R tests these results)
+  expect_null(vs$summaries_fulldata_path, info = info_str)
 
   # nterms_all (the size of the submodel with all search terms)
   if (is.null(search_terms_expected)) {
@@ -2639,20 +2740,20 @@ smmrs_tester <- function(smmrs,
       expect_identical(sum(!is.na(smmrs_sub_j$mu)), nloo_expected * ncats,
                        info = info_str)
     } else {
-      expect_true(all(!is.na(smmrs_sub_j$mu)), info = info_str)
+      expect_all_true_tst(!is.na(smmrs_sub_j$mu), info = info_str)
     }
     expect_type(smmrs_sub_j$lppd, "double")
     expect_length(smmrs_sub_j$lppd, nobsv_summ)
     if (with_cv) {
       if (ref_fam$for_latent && !tests_oscale &&
           identical(cv_method_expected, "kfold")) {
-        expect_true(all(is.na(smmrs_sub_j$lppd)), info = info_str)
+        expect_all_true_tst(is.na(smmrs_sub_j$lppd), info = info_str)
       } else if (valsearch_expected && identical(cv_method_expected, "LOO")) {
         expect_identical(sum(!is.na(smmrs_sub_j$lppd)), nloo_expected,
                          info = info_str)
       }
     } else {
-      expect_true(all(!is.na(smmrs_sub_j$lppd)), info = info_str)
+      expect_all_true_tst(!is.na(smmrs_sub_j$lppd), info = info_str)
     }
     return(invisible(TRUE))
   }
@@ -2683,9 +2784,9 @@ smmrs_tester <- function(smmrs,
       expect_s3_class(smmrs_ref$mu, "augvec")
     }
     if (!from_datafit) {
-      expect_true(all(!is.na(smmrs_ref$mu)), info = info_str)
+      expect_all_true_tst(!is.na(smmrs_ref$mu), info = info_str)
     } else {
-      expect_true(all(is.na(smmrs_ref$mu)), info = info_str)
+      expect_all_true_tst(is.na(smmrs_ref$mu), info = info_str)
     }
     if (!from_datafit) {
       expect_type(smmrs_ref$lppd, "double")
@@ -2693,9 +2794,9 @@ smmrs_tester <- function(smmrs,
     expect_length(smmrs_ref$lppd, nobsv_summ)
     if (!from_datafit && !(ref_fam$for_latent && !tests_oscale &&
                            identical(cv_method_expected, "kfold"))) {
-      expect_true(all(!is.na(smmrs_ref$lppd)), info = info_str)
+      expect_all_true_tst(!is.na(smmrs_ref$lppd), info = info_str)
     } else {
-      expect_true(all(is.na(smmrs_ref$lppd)), info = info_str)
+      expect_all_true_tst(is.na(smmrs_ref$lppd), info = info_str)
     }
     return(invisible(TRUE))
   }
@@ -2895,8 +2996,8 @@ smmry_sub_tester <- function(
     identical(cv_method_expected, "kfold")
   if (is_lat_kfold) {
     for (stat_idx in seq_along(stats_expected)) {
-      expect_true(all(is.na(smmry_sub[, stats_mean_name[stat_idx]])),
-                  info = info_str)
+      expect_all_true_tst(is.na(smmry_sub[, stats_mean_name[stat_idx]]),
+                          info = info_str)
     }
   }
   if ("diff" %in% type_expected) {
@@ -2945,7 +3046,8 @@ smmry_sub_tester <- function(
           }
         }
       } else {
-        expect_true(all(is.na(smmry_sub[, diff_nm[stat_idx]])), info = info_str)
+        expect_all_true_tst(is.na(smmry_sub[, diff_nm[stat_idx]]),
+                            info = info_str)
       }
     }
   }
@@ -2955,9 +3057,9 @@ smmry_sub_tester <- function(
       if (!stats_expected[stat_idx] %in% c("auc")) {
         # AUC is excluded here because of PR #347 (originally, RMSE was excluded
         # as well, but PR #496 switched to the delta method for RMSE).
-        expect_true(all(smmry_sub[, stats_mean_name[stat_idx]] >=
-                          smmry_sub[, lower_nm[stat_idx]]),
-                    info = info_str)
+        expect_all_true_tst(smmry_sub[, stats_mean_name[stat_idx]] >=
+                              smmry_sub[, lower_nm[stat_idx]],
+                            info = info_str)
       }
     }
   }
@@ -2967,9 +3069,9 @@ smmry_sub_tester <- function(
       if (!stats_expected[stat_idx] %in% c("auc")) {
         # AUC is excluded here because of PR #347 (originally, RMSE was excluded
         # as well, but PR #496 switched to the delta method for RMSE).
-        expect_true(all(smmry_sub[, stats_mean_name[stat_idx]] <=
-                          smmry_sub[, upper_nm[stat_idx]]),
-                    info = info_str)
+        expect_all_true_tst(smmry_sub[, stats_mean_name[stat_idx]] <=
+                              smmry_sub[, upper_nm[stat_idx]],
+                            info = info_str)
       }
     }
   }
@@ -3036,8 +3138,8 @@ smmry_ref_tester <- function(
   # Elements in detail:
   if (is_lat_kfold) {
     for (stat_idx in seq_along(stats_expected)) {
-      expect_true(all(is.na(smmry_ref[stats_mean_name[stat_idx]])),
-                  info = info_str)
+      expect_all_true_tst(is.na(smmry_ref[stats_mean_name[stat_idx]]),
+                          info = info_str)
     }
   }
   if ("lower" %in% type_expected && !is_lat_kfold && !from_datafit) {
@@ -3046,9 +3148,9 @@ smmry_ref_tester <- function(
       if (!stats_expected[stat_idx] %in% c("auc")) {
         # AUC is excluded here because of PR #347 (originally, RMSE was excluded
         # as well, but PR #496 switched to the delta method for RMSE).
-        expect_true(all(smmry_ref[stats_mean_name[stat_idx]] >=
-                          smmry_ref[lower_nm[stat_idx]]),
-                    info = info_str)
+        expect_all_true_tst(smmry_ref[stats_mean_name[stat_idx]] >=
+                              smmry_ref[lower_nm[stat_idx]],
+                            info = info_str)
       }
     }
   }
@@ -3058,9 +3160,9 @@ smmry_ref_tester <- function(
       if (!stats_expected[stat_idx] %in% c("auc")) {
         # AUC is excluded here because of PR #347 (originally, RMSE was excluded
         # as well, but PR #496 switched to the delta method for RMSE).
-        expect_true(all(smmry_ref[stats_mean_name[stat_idx]] <=
-                          smmry_ref[upper_nm[stat_idx]]),
-                    info = info_str)
+        expect_all_true_tst(smmry_ref[stats_mean_name[stat_idx]] <=
+                              smmry_ref[upper_nm[stat_idx]],
+                            info = info_str)
       }
     }
   }
@@ -3220,4 +3322,23 @@ cv_proportions_tester <- function(pr, cumulate_expected = FALSE,
                    list("size" = rnms_expected, "predictor" = cnms_expected),
                    info = info_str)
   return(invisible(TRUE))
+}
+
+# The number of perf_eval() calls in the folds of a LOO validated search (`vs`
+# from cv_varsel() with `fulldata_path = TRUE`; not L1 with `refit_prj =
+# FALSE`): one for each fold, and
+# one more for each fold where the first `k` terms of its predictor ranking and
+# of the full-data predictor ranking are different sets for some size `k` (the
+# evaluation of the submodels along the full-data ranking). This repeats the
+# rule of loo_varsel(); test_methods_vsel.R checks the results of this rule
+# against a LOO validated search with the full-data ranking in each fold.
+n_perf_eval_loo <- function(vs) {
+  rk_cv <- vs$predictor_ranking_cv
+  rk_cv <- rk_cv[!apply(is.na(rk_cv), 1, all), , drop = FALSE]
+  rk_differs <- apply(rk_cv, 1, function(rk_i) {
+    any(!vapply(seq_along(rk_i), function(k) {
+      setequal(rk_i[seq_len(k)], vs$predictor_ranking[seq_len(k)])
+    }, logical(1)))
+  })
+  return(nrow(rk_cv) + sum(rk_differs))
 }

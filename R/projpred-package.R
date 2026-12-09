@@ -50,8 +50,11 @@
 #'     + For the traditional (or latent) projection (or the augmented-data
 #'     projection in case of the [binomial()] or [brms::bernoulli()] family): An
 #'     internal C++ function which basically serves the same purpose as [lm()]
-#'     for the [gaussian()] family and [glm()] for all other families. The
-#'     returned object inherits from class `subfit`. Possible tuning parameters
+#'     for the [gaussian()] family and [glm()] for all other families. For the
+#'     negative binomial family, \pkg{projpred} alternates the fit of this
+#'     function (with the shape fixed) with a Newton search for the shape. The
+#'     returned object
+#'     inherits from class `subfit`. Possible tuning parameters
 #'     for this internal C++ function are: `regul` (amount of ridge
 #'     regularization; default: `1e-4`), `thresh_conv` (convergence threshold;
 #'     default: `1e-7`, but not used in case of the Gaussian family with
@@ -63,7 +66,9 @@
 #'     indicating whether to scale the predictors internally with the returned
 #'     regression coefficient estimates being back-adjusted appropriately;
 #'     default: `TRUE`), `beta0_init` (single numeric value giving the starting
-#'     value for the intercept at centered predictors; default: `0`), and
+#'     value for the intercept at centered predictors; default: `0`, but for
+#'     the negative binomial family the link function of the weighted mean
+#'     response, minus the weighted mean offset), and
 #'     `beta_init` (numeric vector giving the starting values for the regression
 #'     coefficients; default: vector of `0`s).
 #'     + For the augmented-data projection: [MASS::polr()] (the returned object
@@ -76,14 +81,63 @@
 #'     [lme4::lmer()] (the returned object inherits from class `lmerMod`) for
 #'     the [gaussian()] family, [lme4::glmer()] (the returned object inherits
 #'     from class `glmerMod`) for all other families. Exception: for the
+#'     [gaussian()] family with the identity link (also in the latent
+#'     projection), if all group-level terms are random intercepts
+#'     `(1 | <group>)`, \pkg{projpred} fits all projected draws at once by
+#'     penalized least squares (the returned objects inherit from class
+#'     `projpred_mlvl`). One penalty for each grouping variable serves all
+#'     draws; it minimizes the restricted maximum likelihood (REML) criterion
+#'     summed over the draws. With one draw and without the ridge of argument
+#'     `regul`, the fit is that of [lme4::lmer()]. The group-level standard
+#'     deviation of a draw (for new group levels and for
+#'     [as.matrix.projection()]) is the root mean square of its group-level
+#'     effects plus their mean conditional variance. \pkg{projpred} uses
+#'     the fits described next (at one relative covariance factor, or
+#'     draw-wise fits of [lme4::lmer()]) instead if the submodel has `mo()`
+#'     terms, offsets or no
+#'     intercept, a grouping that is not a variable name (for example
+#'     `(1 | a:b)`), missing values, a rank-deficient model matrix, more than
+#'     500 group levels in total, a grouping variable with a level for each
+#'     observation or no degrees of freedom for the residual variance, if
+#'     `...` contains arguments of [lme4::lmer()], if `regul` is below `1e-6`,
+#'     or if global option `projpred.mlvl_fixed_basis` is `FALSE` (or global
+#'     option `projpred.PQL` is `TRUE` or global option
+#'     `projpred.gaussian_not_as_generalized` is `FALSE`).
+#'     For the other submodels of the [gaussian()] family with the identity
+#'     link (also in the latent projection), for example with group-level
+#'     slopes `(x | <group>)` (correlated or not), \pkg{projpred} finds one
+#'     relative covariance factor (parameter `theta` of \pkg{lme4}) for all
+#'     projected draws: it minimizes the REML criterion of [lme4::lmer()]
+#'     summed over the draws. Each draw gets the fit of [lme4::lmer()] at
+#'     this factor (the returned objects inherit from class `lmerMod`). The
+#'     covariance matrix of the group-level effects of a term in a draw (for
+#'     new group levels and for [as.matrix.projection()]) is the mean of the
+#'     outer products of the effects of the group levels plus their mean
+#'     conditional covariance matrix, as the SD of the fits above. (The
+#'     covariance matrix of [lme4::VarCorr()] has no stable value if the
+#'     submodel nearly reproduces the projected draws.) \pkg{projpred} fits
+#'     each draw with [lme4::lmer()] instead if the submodel has offsets,
+#'     missing values, more than 3000 group-level coefficients or the
+#'     monotonic projection of `mo()` terms, if `...` contains arguments of
+#'     [lme4::lmer()], if \pkg{lme4} stops for the design of the submodel
+#'     (for example for a grouping variable with a level for each
+#'     observation), if the shared fit fails, or if global option
+#'     `projpred.mlvl_fixed_basis` is `FALSE` (or global option `projpred.PQL`
+#'     is `TRUE` or global option `projpred.gaussian_not_as_generalized` is
+#'     `FALSE`). The sums over the projected draws (here, in the fits on a
+#'     fixed basis above and in the fits of additive submodels below) weight
+#'     each draw by its weight (for clustered draws, the cluster weight).
+#'     Exception also for
+#'     the
 #'     [binomial()] family with the logit link and the [poisson()] family with
 #'     the log link, if all group-level terms are random intercepts
 #'     `(1 | <group>)`, \pkg{projpred} uses its own fit (the returned object
 #'     inherits from class `projpred_mlvl`). This fit minimizes the Laplace
 #'     approximation of [lme4::glmer()] (with `nAGQ = 1`), without rounding
 #'     non-integer responses. \pkg{projpred} uses [lme4::glmer()] instead if
-#'     the fit does not converge, if the submodel has an offset, a
-#'     rank-deficient model matrix or more than 500 group levels in total, if
+#'     the fit does not converge, if the submodel formula has an offset term,
+#'     if the submodel has a rank-deficient model matrix or more than 500
+#'     group levels in total, if
 #'     `...` contains arguments of
 #'     [lme4::glmer()] (for example `control` or `nAGQ`), or if global option
 #'     `projpred.mlvl_laplace` is `FALSE`. After a fit that does not converge,
@@ -114,7 +168,8 @@
 #'     uses, for the links of [brms::cumulative()] (`logit`, `probit`,
 #'     `probit_approx`, `cloglog`, `cauchit`). \pkg{projpred} uses
 #'     [ordinal::clmm()] instead if the fit does not converge, if the submodel
-#'     has an offset or a rank-deficient model matrix, if `...` contains
+#'     formula has an offset term, if the submodel has a rank-deficient model
+#'     matrix, if `...` contains
 #'     arguments of [ordinal::clmm()] or of its optimizers (for example
 #'     `method` or `control`), or if global option `projpred.mlvl_laplace` is
 #'     `FALSE`. After a fit that does not converge, the [ordinal::clmm()] fit
@@ -130,17 +185,63 @@
 #'     uses the other of these two links. For the [brms::categorical()] family,
 #'     \pkg{projpred} only supports `catCov = "free"` (see
 #'     [mclogit::mblogit()]).
-#' * Submodel without multilevel but additive terms: [mgcv::gam()] (the returned
-#' object inherits from class `gam`). \pkg{projpred} uses the default `method`
-#' of [mgcv::gam()]. For the [poisson()] family, the responses of the
-#' traditional projection are not integers. Then [mgcv::gam()] with
-#' `method = "REML"` or `method = "ML"` stops with an error. Such a `method`
-#' can come from `...` or (\pkg{mgcv} >= 1.9-5) from global option
-#' `mgcv.gam.method`.
+#' * Submodel without multilevel but additive terms, with the [gaussian()]
+#' family and the identity link (also in the latent projection), without
+#' `mo()` terms, offsets or arguments for [mgcv::gam()] in `...`:
+#' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
+#' global option `projpred.smooth_fixed_basis` in section "Global options"),
+#' for all projected draws at once (class `subfit_smooth`; argument `regul`
+#' as for the GLM submodels). A `regul` below `1e-6` or a missing value in
+#' the projected responses gives fits of [mgcv::gam()] instead.
+#' * Other submodels without multilevel but additive terms: [mgcv::gam()] (the
+#' returned object inherits from class `gam`). \pkg{projpred} uses the
+#' default `method` of [mgcv::gam()]. For the [poisson()] family, the
+#' responses of the traditional projection are not integers. Then
+#' [mgcv::gam()] with `method = "REML"` or `method = "ML"` stops with an
+#' error. Such a `method` can come from `...` or (\pkg{mgcv} >= 1.9-5) from
+#' global option `mgcv.gam.method`.
 #' * Submodel with multilevel and additive terms: [gamm4::gamm4()] (within
 #' \pkg{projpred}, the returned object inherits from class `gamm4`). For the
 #' [binomial()] and the [poisson()] family, \pkg{projpred} passes the same
-#' family as to [lme4::glmer()] (see above).
+#' family as to [lme4::glmer()] (see above). Exception: for the [gaussian()]
+#' family with the identity link (also in the latent projection), if all
+#' group-level terms are random intercepts `(1 | <group>)` and each smooth
+#' term has one penalty matrix (for example `s()` with one penalty matrix;
+#' not `t2()` or `bs = "fs"`),
+#' \pkg{projpred} fits all projected draws at once by penalized least squares
+#' on the smooth bases of [mgcv::smoothCon()] (for the data of the fit, without
+#' the observations with weight 0) and the indicators of the group levels (the
+#' returned objects inherit from class `projpred_gamm_fixed`). One penalty for
+#' each smooth (for a factor `by` variable, for each level) and each grouping
+#' variable serves all draws; it minimizes
+#' the REML criterion summed over the draws. With one draw and without the
+#' ridge of argument `regul`, the fit is the REML fit of [gamm4::gamm4()].
+#' For the other submodels of this family and link (for example with
+#' group-level slopes, `t2()` terms, factor smooths (`bs = "fs"`), no
+#' intercept or more than 500 group levels in total, or if `regul` is below
+#' `1e-6` or the optimization of the penalties fails), \pkg{projpred} finds
+#' one relative covariance factor for all draws, as for the submodels without
+#' additive terms above, and each draw gets the fit of [gamm4::gamm4()] at
+#' this factor (the returned objects inherit from class `gamm4`; the
+#' covariance matrices of the group-level effects are those above).
+#' \pkg{projpred} fits each draw with [gamm4::gamm4()] instead if the
+#' submodel has `mo()` terms, offsets, missing values, a rank-deficient
+#' unpenalized part (the parametric terms and the null spaces of the smooth
+#' terms) or more than 3000 group-level coefficients (including the random
+#' columns of the smooth terms), if `...` contains arguments of
+#' [gamm4::gamm4()] or [lme4::lmer()], if \pkg{gamm4} or \pkg{lme4} stops for
+#' the design of the submodel, if the shared fit fails, or if global option
+#' `projpred.mlvl_fixed_basis` or
+#' `projpred.smooth_fixed_basis` is `FALSE` (or global option `projpred.PQL`
+#' is `TRUE` or global option `projpred.gaussian_not_as_generalized` is
+#' `FALSE`).
+#' * Offsets: the submodels are fitted with the offsets of the reference model
+#' to its predicted means with offsets (for the augmented-data projection, to
+#' its predicted probabilities with offsets). This minimizes the
+#' Kullback-Leibler divergence from the reference model. For the
+#' [gaussian()] family with the identity link and for the latent projection,
+#' the fit without offsets gives the same coefficients, so \pkg{projpred} omits
+#' the offsets there. All offsets must be finite.
 #'
 #' # Verbosity, messages, warnings, errors
 #'
@@ -238,6 +339,12 @@
 #' does not need to be set by the user. Messages and warnings from the workers
 #' are shown in the main R session.
 #'
+#' # Monotonic terms
+#'
+#' Global option `projpred.mo_monotone` (default `TRUE`) controls whether the
+#' projected effects of monotonic terms `mo()` are monotonic. See section
+#' "Monotonic terms" in [init_refmodel()] and [mo_effects()].
+#'
 #' # Multilevel models: "Integrating out" group-level effects
 #'
 #' In case of multilevel models, \pkg{projpred} offers two global options for
@@ -267,6 +374,43 @@
 #' the submodels fit to the best possible fitted values from the reference
 #' model, and setting `projpred.mlvl_proj_ref_new` to `TRUE` would make sense if
 #' the group-level effects should be integrated out completely.
+#'
+#' # Submodel with all terms of the reference model
+#'
+#' If the submodel has all terms of the reference model, the projection
+#' is replaced with the reference model results: Its
+#' predictive performance is that of the reference model, and its value `ce`
+#' is the cross-entropy of the projected reference draws with themselves. In
+#' [summary.vsel()], a line below the table names this size, and in
+#' [plot.vsel()], its point is open. For this size of a [varsel()] or
+#' [cv_varsel()] output, [project()] returns thinned draws of the reference
+#' model, not a projection, and gives a warning. [proj_linpred()],
+#' [proj_predict()] and [proj_epred()] then give the predictions of these
+#' draws. [as.matrix.projection()], [as_draws_matrix.projection()] and
+#' [mo_effects()] stop for this output: use the parameter draws of the
+#' reference model fit. [project()] with argument `predictor_terms` always
+#' projects.
+#'
+#' This does not apply to a reference model of class `datafit`, to custom
+#' `search_terms` that do not give all terms of the reference model, and with
+#' global option `projpred.mlvl_proj_ref_new` set to `TRUE` (for a multilevel
+#' reference model). For a custom reference model (see [init_refmodel()]),
+#' \pkg{projpred} cannot check whether the reference model predictions come
+#' from the terms of the reference model formula. In that case, or to get the
+#' projection onto the submodel with all search terms, set global option
+#' `projpred.full_size_ref` to `FALSE` (default `TRUE`) before [varsel()] or
+#' [cv_varsel()]. The `vsel` object keeps the setting.
+#'
+#' # Lost signal in the latent projection
+#'
+#' In the latent projection, the response-scale results of a submodel take
+#' into account the latent signal of the reference model that the submodel
+#' does not predict, as Gaussian noise on the latent scale (see argument
+#' `latent_lost` of [extend_family()]). Global option `projpred.latent_lost`
+#' sets the default of that argument (`"draws"`, `"mean"` or `"none"`; default
+#' `"draws"`). The reference model object keeps the setting. Global option
+#' `projpred.latent_lost_nodes` (default `10`) sets the number of nodes of the
+#' Gauss-Hermite quadrature.
 #'
 #' # Memory usage
 #'
@@ -334,7 +478,7 @@
 #'
 #' The following global options are for internal use:
 #' * `projpred.mssg_ndraws`, `projpred.mssg_cut_search`, `projpred.mssg_time`,
-#' `projpred.mssg_smooth_linear`, `projpred.warn_wobs_ppd`, `projpred.warn_additive_experimental`,
+#' `projpred.mssg_smooth_linear`, `projpred.warn_wobs_ppd`,
 #' `projpred.warn_allrandom_dis`, `projpred.warn_instable_projections`,
 #' `projpred.warn_cvrefbuilder_NULL`, `projpred.warn_kfold_refits`: A single
 #' logical value indicating whether to throw certain messages or warnings
@@ -347,9 +491,12 @@
 #' the corresponding \pkg{projpred} functions. Currently, these checks are
 #' activated during the unit tests.
 #' * `projpred.glm_fitter`: A character string naming the function to be used as
-#' the submodel fitter for non-multilevel, non-additive projections. Currently,
-#' this is an experimental feature and allowed values are
-#' `"fit_glm_ridge_callback"` (the default) and `"fit_glm_callback"`.
+#' the submodel fitter for non-multilevel, non-additive projections. Allowed
+#' values are `"fit_glm_ridge_callback"` (the default) and
+#' `"fit_glm_callback"`. For a reference model with offsets, \pkg{projpred}
+#' accepts only `"fit_glm_ridge_callback"` (except for the Gaussian family with
+#' the identity link, the latent projection and a custom `div_minimizer` in
+#' [init_refmodel()]).
 #' * `projpred.gaussian_not_as_generalized`: A single logical value indicating
 #' whether to treat the [gaussian()] family not as a family for a *generalized
 #' linear* model (i.e., for which [glm()] would typically be used as a model
@@ -357,24 +504,58 @@
 #' explicit *linear* model (i.e., for which [lm()] would typically be used as a
 #' model fitting function outside of \pkg{projpred}). This also holds for models
 #' with multilevel terms (because \pkg{lme4} offers both [lme4::glmer()] and
-#' [lme4::lmer()]). Currently, this is an experimental feature.
+#' [lme4::lmer()]).
 #' * `projpred.PQL`: A single logical value indicating whether to use
 #' [MASS::glmmPQL()] as the submodel fitter for multilevel (non-additive)
-#' projections (see GitHub issue
-#' [#207](https://github.com/stan-dev/projpred/issues/207) and GitHub pull
-#' request [#353](https://github.com/stan-dev/projpred/pull/353)). Currently,
-#' this is an experimental feature.
+#' projections. For a reference model with offsets, \pkg{projpred} accepts only
+#' `FALSE` (with the same exceptions as for `projpred.glm_fitter`).
 #' * `projpred.search_gauss_crossprod`: A single logical value indicating
 #' whether to compute the forward search and the evaluation in the LOO CV with
 #' validated search for Gaussian submodels with the identity link (including
 #' the latent projection) from cross-products of the model matrix (default
 #' `TRUE`). With `FALSE`, \pkg{projpred} projects onto each candidate submodel
 #' draw by draw. The cross-products are used only with a positive `regul`.
+#' * `projpred.smooth_fixed_basis`: A single logical value indicating
+#' whether \pkg{projpred} uses a fixed basis for the smooth terms of Gaussian
+#' submodels with the identity link (including the latent projection) without
+#' multilevel terms (default `TRUE`). The basis of each smooth term comes from
+#' [mgcv::smoothCon()] for the data of the reference model, and the same basis
+#' serves all these submodels and all folds of a LOO CV (except a fold whose
+#' left-out observation has the only row of a level of a factor `by`
+#' variable: there, the basis has no smooth for this level). The GAMM
+#' submodels build their basis without the observations with weight 0. In LOO
+#' CV with
+#' `validate_search = TRUE`, the basis therefore also uses the predictor values
+#' of the left-out observation (as the reference model fit that PSIS-LOO uses),
+#' but not its response. The forward search
+#' ranks the smooth terms by least-squares fits on this basis (from the
+#' cross-products of option `projpred.search_gauss_crossprod`). The submodel
+#' fits (in the performance evaluation and in [project()]) are penalized
+#' least-squares fits on this basis, with the penalties of
+#' [mgcv::smoothCon()] and one smoothing parameter for each penalty and all
+#' projected draws, chosen by the generalized cross-validation (GCV) score
+#' summed over the draws (in submodels without group-level terms; the GAMM
+#' submodels use the REML criterion, see section "Draw-wise divergence
+#' minimizers" of [projpred-package]). A smooth term with a factor
+#' `by` variable has one smooth (with its own smoothing parameters) for each
+#' level of the factor. With `FALSE`, \pkg{projpred} fits each candidate
+#' submodel and each projected draw with [mgcv::gam()]. `FALSE` also turns off
+#' the fits on a fixed basis of the submodels with smooth terms and random
+#' intercepts and the fits at one relative covariance factor of the other
+#' submodels with smooth and multilevel terms (see section "Draw-wise
+#' divergence minimizers" of [projpred-package]); then
+#' \pkg{projpred} fits each draw with [gamm4::gamm4()].
 #' * `projpred.categ_mlvl_mblogit`: A single logical value indicating whether to
 #' fit the multilevel submodels of the augmented-data projection for the
 #' [brms::categorical()] family with [mclogit::mblogit()] (`TRUE`) or with
 #' \pkg{projpred}'s own implementation of the PQL algorithm of
 #' [mclogit::mblogit()] (`FALSE`, the default).
+#' * `projpred.nb_gsum`: A character string, `"quadrature"` (the default) or
+#' `"exact"`. It selects how \pkg{projpred} computes the aggregated predictive
+#' probability mass function of the reference model for the projection of the
+#' shape of the negative binomial family. `"quadrature"` sums the probabilities
+#' exactly for y < 100 and uses a quadrature for larger y. `"exact"` sums the
+#' probabilities of all y up to an upper tail probability of 1e-17.
 #'
 #' @name internal-global-options
 #' @keywords internal

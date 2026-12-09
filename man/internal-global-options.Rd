@@ -7,7 +7,7 @@
 The following global options are for internal use:
 \itemize{
 \item \code{projpred.mssg_ndraws}, \code{projpred.mssg_cut_search}, \code{projpred.mssg_time},
-\code{projpred.mssg_smooth_linear}, \code{projpred.warn_wobs_ppd}, \code{projpred.warn_additive_experimental},
+\code{projpred.mssg_smooth_linear}, \code{projpred.warn_wobs_ppd},
 \code{projpred.warn_allrandom_dis}, \code{projpred.warn_instable_projections},
 \code{projpred.warn_cvrefbuilder_NULL}, \code{projpred.warn_kfold_refits}: A single
 logical value indicating whether to throw certain messages or warnings
@@ -20,9 +20,12 @@ run some additional checks that are not necessary to be run when users call
 the corresponding \pkg{projpred} functions. Currently, these checks are
 activated during the unit tests.
 \item \code{projpred.glm_fitter}: A character string naming the function to be used as
-the submodel fitter for non-multilevel, non-additive projections. Currently,
-this is an experimental feature and allowed values are
-\code{"fit_glm_ridge_callback"} (the default) and \code{"fit_glm_callback"}.
+the submodel fitter for non-multilevel, non-additive projections. Allowed
+values are \code{"fit_glm_ridge_callback"} (the default) and
+\code{"fit_glm_callback"}. For a reference model with offsets, \pkg{projpred}
+accepts only \code{"fit_glm_ridge_callback"} (except for the Gaussian family with
+the identity link, the latent projection and a custom \code{div_minimizer} in
+\code{\link[=init_refmodel]{init_refmodel()}}).
 \item \code{projpred.gaussian_not_as_generalized}: A single logical value indicating
 whether to treat the \code{\link[=gaussian]{gaussian()}} family not as a family for a \emph{generalized
 linear} model (i.e., for which \code{\link[=glm]{glm()}} would typically be used as a model
@@ -30,24 +33,58 @@ fitting function outside of \pkg{projpred}), but as the family for an
 explicit \emph{linear} model (i.e., for which \code{\link[=lm]{lm()}} would typically be used as a
 model fitting function outside of \pkg{projpred}). This also holds for models
 with multilevel terms (because \pkg{lme4} offers both \code{\link[lme4:glmer]{lme4::glmer()}} and
-\code{\link[lme4:lmer]{lme4::lmer()}}). Currently, this is an experimental feature.
+\code{\link[lme4:lmer]{lme4::lmer()}}).
 \item \code{projpred.PQL}: A single logical value indicating whether to use
 \code{\link[MASS:glmmPQL]{MASS::glmmPQL()}} as the submodel fitter for multilevel (non-additive)
-projections (see GitHub issue
-\href{https://github.com/stan-dev/projpred/issues/207}{#207} and GitHub pull
-request \href{https://github.com/stan-dev/projpred/pull/353}{#353}). Currently,
-this is an experimental feature.
+projections. For a reference model with offsets, \pkg{projpred} accepts only
+\code{FALSE} (with the same exceptions as for \code{projpred.glm_fitter}).
 \item \code{projpred.search_gauss_crossprod}: A single logical value indicating
 whether to compute the forward search and the evaluation in the LOO CV with
 validated search for Gaussian submodels with the identity link (including
 the latent projection) from cross-products of the model matrix (default
 \code{TRUE}). With \code{FALSE}, \pkg{projpred} projects onto each candidate submodel
 draw by draw. The cross-products are used only with a positive \code{regul}.
+\item \code{projpred.smooth_fixed_basis}: A single logical value indicating
+whether \pkg{projpred} uses a fixed basis for the smooth terms of Gaussian
+submodels with the identity link (including the latent projection) without
+multilevel terms (default \code{TRUE}). The basis of each smooth term comes from
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} for the data of the reference model, and the same basis
+serves all these submodels and all folds of a LOO CV (except a fold whose
+left-out observation has the only row of a level of a factor \code{by}
+variable: there, the basis has no smooth for this level). The GAMM
+submodels build their basis without the observations with weight 0. In LOO
+CV with
+\code{validate_search = TRUE}, the basis therefore also uses the predictor values
+of the left-out observation (as the reference model fit that PSIS-LOO uses),
+but not its response. The forward search
+ranks the smooth terms by least-squares fits on this basis (from the
+cross-products of option \code{projpred.search_gauss_crossprod}). The submodel
+fits (in the performance evaluation and in \code{\link[=project]{project()}}) are penalized
+least-squares fits on this basis, with the penalties of
+\code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} and one smoothing parameter for each penalty and all
+projected draws, chosen by the generalized cross-validation (GCV) score
+summed over the draws (in submodels without group-level terms; the GAMM
+submodels use the REML criterion, see section "Draw-wise divergence
+minimizers" of \link{projpred-package}). A smooth term with a factor
+\code{by} variable has one smooth (with its own smoothing parameters) for each
+level of the factor. With \code{FALSE}, \pkg{projpred} fits each candidate
+submodel and each projected draw with \code{\link[mgcv:gam]{mgcv::gam()}}. \code{FALSE} also turns off
+the fits on a fixed basis of the submodels with smooth terms and random
+intercepts and the fits at one relative covariance factor of the other
+submodels with smooth and multilevel terms (see section "Draw-wise
+divergence minimizers" of \link{projpred-package}); then
+\pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
 \item \code{projpred.categ_mlvl_mblogit}: A single logical value indicating whether to
 fit the multilevel submodels of the augmented-data projection for the
 \code{\link[brms:categorical]{brms::categorical()}} family with \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{TRUE}) or with
 \pkg{projpred}'s own implementation of the PQL algorithm of
 \code{\link[mclogit:mblogit]{mclogit::mblogit()}} (\code{FALSE}, the default).
+\item \code{projpred.nb_gsum}: A character string, \code{"quadrature"} (the default) or
+\code{"exact"}. It selects how \pkg{projpred} computes the aggregated predictive
+probability mass function of the reference model for the projection of the
+shape of the negative binomial family. \code{"quadrature"} sums the probabilities
+exactly for y < 100 and uses a quadrature for larger y. \code{"exact"} sums the
+probabilities of all y up to an upper tail probability of 1e-17.
 }
 }
 \keyword{internal}

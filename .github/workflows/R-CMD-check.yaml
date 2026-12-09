@@ -45,14 +45,40 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
+          # RcppEigen is pinned on Linux: with RcppEigen 0.5.0.1-1 (Eigen 5)
+          # and AVX, StanHeaders 2.39.1.1 (Stan Math 5.3.0) does not compile
+          # Stan models with an assignment such as `mu = exp(mu);`. Remove
+          # the pin after a StanHeaders release that has the `packetSegment()`
+          # methods of the `Holder` evaluator (Stan Math 5.4.0).
           extra-packages: |
               any::rcmdcheck
               any::BH
               any::Rcpp
-              any::RcppEigen
+              ${{ runner.os == 'Linux' && 'RcppEigen@0.3.4.0.2' || 'any::RcppEigen' }}
               any::RcppParallel
               any::StanHeaders
           needs: check
+
+      # Keep the brms fits of the tests (see `PROJPRED_TESTS_BFITS` in
+      # tests/testthat/setup.R) between the runs, so that most runs do not
+      # compile the brms models. For a stored fit, brms compares the data, the
+      # Stan code and the algorithm (`file_refit = "on_change"`), but not,
+      # e.g., the seed, and the stored fit holds the compiled model. So the
+      # key has all that the fits depend on: the runner image, the versions
+      # of R and of the packages, and the files that define the fits. There
+      # are no `restore-keys`: a new key gives new fits.
+      - name: Set the directory and the cache key of the brms fits
+        id: bfits
+        shell: bash
+        run: |
+          echo "PROJPRED_TESTS_BFITS=$RUNNER_TEMP/bfits" >> "$GITHUB_ENV"
+          pkgs=$(Rscript -e 'p <- c("brms", "rstan", "StanHeaders", "RcppParallel", "mgcv"); cat(paste0(c("R", p), "-", c(as.character(getRversion()), sapply(p, function(x) as.character(packageVersion(x)))), collapse = "_"))')
+          echo "key=bfits-${ImageOS:-$RUNNER_OS}-$RUNNER_ARCH-$pkgs" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/bfits
+          key: ${{ steps.bfits.outputs.key }}-${{ hashFiles('tests/testthat/setup.R', 'tests/testthat/helpers/*.R', 'tests/testthat/helper*.R') }}
 
       - uses: r-lib/actions/check-r-package@v2
         with:

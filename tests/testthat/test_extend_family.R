@@ -89,11 +89,87 @@ test_that(paste(
                  "does not support the brms family `multinomial()`",
                  fixed = TRUE, info = paste("latent:", latent))
   }
-  tstsetups <- grep("^brms\\.(glm|glmm)\\.categ\\.", names(fits), value = TRUE)
+  tstsetups <- grep("^brms\\.(glm|glmm)\\.categ\\.", names(args_fit),
+                    value = TRUE)
   for (tstsetup in tstsetups) {
-    expect_error(get_refmodel(fits[[tstsetup]], latent = TRUE), msg_categ,
+    expect_error(get_refmodel(get_fit(tstsetup), latent = TRUE), msg_categ,
                  fixed = TRUE, info = tstsetup)
   }
+})
+
+test_that(paste(
+  "the error for a family without traditional projection names the",
+  "projections that support the family"
+), {
+  # The error message with each whitespace run (including line breaks) made a
+  # single space:
+  err_msg <- function(expr, info = NULL) {
+    err <- expect_error(expr, info = info)
+    return(gsub("\\s+", " ", conditionMessage(err)))
+  }
+  fam_tst <- function(fam_nm) {
+    structure(list(family = fam_nm, link = "log", linkinv = exp),
+              class = "family")
+  }
+  msg_latent_only <- function(fam_nm) {
+    paste0("Family '", fam_nm, "' is supported only by the latent ",
+           "projection. Use `latent = TRUE`.")
+  }
+  msg_generic <- function(fam_nm) {
+    paste0("Family '", fam_nm, "' is not supported by the traditional ",
+           "projection. The latent projection (`latent = TRUE`) can work; ",
+           "see the vignette \"Latent projection predictive feature ",
+           "selection\".")
+  }
+  augdat_txt <- paste("the augmented-data projection (arguments",
+                      "`augdat_link` and `augdat_ilink`).")
+  for (fam_nm in c("weibull", "student", "Beta")) {
+    expect_identical(err_msg(extend_family(fam_tst(fam_nm)), info = fam_nm),
+                     msg_latent_only(fam_nm), info = fam_nm)
+  }
+  for (fam_nm in c("lognormal", "sratio", "cratio", "acat")) {
+    expect_identical(err_msg(extend_family(fam_tst(fam_nm)), info = fam_nm),
+                     msg_generic(fam_nm), info = fam_nm)
+  }
+  expect_identical(err_msg(extend_family(quasipoisson())),
+                   msg_generic("quasipoisson"))
+  # One of the two `augdat_*` functions is not enough:
+  for (fam_nm in c("cumulative", "cumulative_rstanarm")) {
+    expect_identical(
+      err_msg(extend_family(fam_tst(fam_nm), augdat_link = identity),
+              info = fam_nm),
+      paste0("Family '", fam_nm, "' is supported only by the latent ",
+             "projection (`latent = TRUE`) and ", augdat_txt),
+      info = fam_nm
+    )
+  }
+  expect_identical(
+    err_msg(extend_family(fam_tst("categorical"))),
+    paste("Family 'categorical' is supported only by", augdat_txt)
+  )
+  # A family that gets its canonical name before the check does not stop:
+  expect_no_error(extend_family(fam_tst("neg_binomial_2")))
+  for (fam in list(fam_tst("weibull"), quasipoisson())) {
+    extfam <- suppressMessages(extend_family(fam, latent = TRUE))
+    expect_identical(extfam$family, "gaussian", info = fam$family)
+    expect_identical(extfam$family_oscale, fam$family, info = fam$family)
+  }
+  skip_if_not_installed("brms")
+  expect_identical(err_msg(extend_family(brms::weibull())),
+                   msg_latent_only("weibull"))
+})
+
+test_that("wrap_msg() wraps to the console width and keeps code spans whole", {
+  withr::local_options(width = 30)
+  txt <- "aaaa bbbb cccc dddd `x = 1` eeee"
+  # Without the protection of code spans, strwrap() splits `x = 1`:
+  expect_false(any(grepl("`x = 1`", strwrap(txt), fixed = TRUE)))
+  lines <- strsplit(wrap_msg(txt), "\n", fixed = TRUE)[[1]]
+  expect_identical(lines, c("aaaa bbbb cccc dddd", "`x = 1` eeee"))
+  # With `first_offset`, the first line leaves room for the prefix:
+  lines <- strsplit(wrap_msg(txt, first_offset = 12), "\n", fixed = TRUE)[[1]]
+  expect_identical(lines, c("aaaa bbbb cccc", "dddd `x = 1` eeee"))
+  expect_identical(wrap_msg(""), "")
 })
 
 test_that(paste(

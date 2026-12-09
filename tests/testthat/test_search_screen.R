@@ -1,5 +1,3 @@
-context("score-screened forward search (argument `search_screen`)")
-
 # A binomial or Poisson reference model with simulated draws of the
 # coefficients (no model fit is necessary): the draws are the maximum
 # likelihood estimate plus N(0, 0.1^2) noise, so they are not a posterior.
@@ -152,7 +150,7 @@ test_that(paste(
     vs <- expect_screen_equal_forward(cases[[nm]], 20, info = nm)
     expect_identical(vs$args_search$search_screen, 20L, info = nm)
   }
-  expect_true(all(cases$binomial_trials$wobs == 4))
+  expect_all_true_tst(cases$binomial_trials$wobs == 4)
   expect_null(vs_screen(cases$poisson, NULL)$args_search$search_screen)
 })
 
@@ -452,7 +450,7 @@ test_that(paste(
   }, numeric(1))
   expect_equal(gains[1:2], gains_solve, tolerance = 1e-10)
   expect_identical(gains[3], 0)
-  expect_true(all(gains[1:2] > 0))
+  expect_all_true_tst(gains[1:2] > 0)
 })
 
 test_that(paste(
@@ -477,4 +475,21 @@ test_that(paste(
   res_col1 <- with_call_count(vs_screen(refm_col, 1, nterms_max = 4))
   expect_identical(res_col1$ok, 1L)
   expect_length(ranking(res_col1$value)$fulldata, 4)
+})
+
+test_that(paste(
+  "the score-screened search does not project onto the submodel with all",
+  "terms of the reference model"
+), {
+  withr::local_options(projpred.full_size_ref = NULL)
+  refm <- refm_screen(fml = y ~ x1 + x2 + x3 + x4)
+  res <- with_call_count(vs_screen(refm, 1, nterms_max = NULL))
+  expect_identical(res$ok, 1L)
+  vs <- res$value
+  expect_length(vs$predictor_ranking, 4)
+  expect_true(vs$full_ref)
+  # The last step of the screen added the last term without a projection:
+  expect_null(vs$search_path$outdmins[[5]])
+  expect_false(is.null(vs$search_path$outdmins[[4]]))
+  expect_identical(vs$summaries$sub[[5]], vs$summaries$ref)
 })

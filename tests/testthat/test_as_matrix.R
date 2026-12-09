@@ -1,25 +1,74 @@
 test_that("as.matrix.projection() works", {
   skip_if_not(run_prj)
-  for (tstsetup in names(prjs)) {
-    if (args_prj[[tstsetup]]$mod_nm == "gam") {
-      # Skipping GAMs because of issue #150 and issue #151. Note that for GAMs,
-      # the current expectations in `test_as_matrix.R` refer to a mixture of
-      # brms's and rstanarm's naming scheme; as soon as issue #152 is solved,
-      # these expectations need to be adapted.
-      # TODO (GAMs): Fix this.
+  for (tstsetup in kept_tst("prj", names(args_prj))) {
+    # GAMM submodel fits: gamm4 fits or the fits on the fixed basis (see
+    # divmin_gamm_fixed()):
+    is_gamm4 <- inherits(get_prj(tstsetup)$outdmin[[1]], "gamm4") ||
+      inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")
+    if (args_prj[[tstsetup]]$mod_nm == "gam" ||
+        (args_prj[[tstsetup]]$mod_nm == "gamm" &&
+         (is_gamm4 || inherits(get_prj(tstsetup)$outdmin[[1]], "gam")))) {
+      # For GAMs and GAMMs, only the columns of the smooth terms (and of the
+      # group-level terms) are checked here: they must be parameters of the
+      # reference model fit, with one SD column per s() term.
+      # `test_smooth_basis.R` checks their values.
+      allow_nonconst <- ndr_ncl_dtls(args_prj[[tstsetup]])$clust_used_gt1
+      expect_warning(
+        m <- as.matrix(get_prj(tstsetup),
+                       allow_nonconst_wdraws_prj = allow_nonconst),
+        NA, info = tstsetup
+      )
+      fit_ref <- get_ref(args_prj[[tstsetup]]$tstsetup_ref)$fit
+      if (args_prj[[tstsetup]]$pkg_nm == "brms") {
+        par_nms <- brms::variables(fit_ref)
+        sm_rgx <- "^(bs|sds|s)_"
+        null_sd_nms <- character()
+      } else {
+        par_nms <- colnames(as.matrix(fit_ref))
+        sm_rgx <- "^(s\\(|smooth_sd\\[)"
+        # The SD of the null space (the last penalty of an s() term in
+        # mgcv::jagam()) has no projected value for the fits of mgcv::gam()
+        # (the fits on the fixed basis give the SDs of all blocks):
+        sp_nms <- names(fit_ref$jam$sp)
+        sp_ends <- cumsum(vapply(fit_ref$jam$smooth, function(sm) {
+          length(sm$rank)
+        }, integer(1)))
+        null_sd_nms <- paste0("smooth_sd[", sp_nms[sp_ends], "]")
+        if (inherits(get_prj(tstsetup)$outdmin[[1]], "subfit_smooth") ||
+            inherits(get_prj(tstsetup)$outdmin[[1]], "projpred_gamm_fixed")) {
+          null_sd_nms <- character()
+        }
+      }
+      sm_nms <- grep(sm_rgx, colnames(m), value = TRUE)
+      # The reference models of the GAM setups have one smooth term:
+      s_trms <- grep("^s\\(", args_prj[[tstsetup]]$predictor_terms,
+                     value = TRUE)
+      if (length(s_trms)) {
+        expect_setequal(sm_nms,
+                        setdiff(grep(sm_rgx, par_nms, value = TRUE),
+                                null_sd_nms))
+      } else {
+        expect_length(sm_nms, 0)
+      }
+      if (is_gamm4) {
+        grp_rgx <- if (args_prj[[tstsetup]]$pkg_nm == "brms") {
+          "^(sd|cor|r)_"
+        } else {
+          "^(Sigma|b)\\["
+        }
+        grp_nms <- grep(grp_rgx, colnames(m), value = TRUE)
+        expect_gt(length(grp_nms), 0, label = tstsetup)
+        expect_true(all(grp_nms %in% par_nms), info = tstsetup)
+        # (lme4 gives a `NaN` correlation if one of its SDs is 0.)
+        expect_false(anyNA(m[, grep("^cor_", grp_nms, value = TRUE,
+                                    invert = TRUE)]),
+                     info = tstsetup)
+      }
       next
     }
     if (args_prj[[tstsetup]]$mod_nm == "gamm") {
-      # as.matrix() stops for GAMM submodels. The other submodels of GAMM
-      # reference models stay skipped.
-      # TODO (GAMMs): Fix this.
-      if (inherits(prjs[[tstsetup]]$outdmin[[1]], "gamm4")) {
-        expect_error(
-          as.matrix(prjs[[tstsetup]], allow_nonconst_wdraws_prj = TRUE),
-          "do not support submodels with smooth and group-level terms",
-          info = tstsetup
-        )
-      }
+      # The GLM and GLMM submodels of GAMM reference models stay skipped.
+      # TODO (GAMMs): Check these submodels too.
       next
     }
     tstsetup_ref <- args_prj[[tstsetup]]$tstsetup_ref
@@ -30,10 +79,10 @@ test_that("as.matrix.projection() works", {
     prd_trms <- args_prj[[tstsetup]]$predictor_terms
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
 
-    m <- as.matrix(prjs[[tstsetup]],
+    m <- as.matrix(get_prj(tstsetup),
                    allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1)
-    if (!has_const_wdr_prj(prjs[[tstsetup]])) {
-      wdr_crr <- prjs[[tstsetup]][["wdraws_prj"]]
+    if (!has_const_wdr_prj(get_prj(tstsetup))) {
+      wdr_crr <- get_prj(tstsetup)[["wdraws_prj"]]
     } else {
       wdr_crr <- NULL
     }
@@ -47,14 +96,14 @@ test_that("as.matrix.projection() works", {
 
     if (fam_crr == "cumul" && prj_crr == "augdat") {
       # Note: Here, we could also derive `icpt_nm` from
-      # `prjs[[tstsetup]]$refmodel$family$cats`.
+      # `get_prj(tstsetup)$refmodel$family$cats`.
       if (pkg_crr == "rstanarm") {
-        icpt_nm <- paste(head(levels(prjs[[tstsetup]]$refmodel$y), -1),
-                         tail(levels(prjs[[tstsetup]]$refmodel$y), -1),
+        icpt_nm <- paste(head(levels(get_prj(tstsetup)$refmodel$y), -1),
+                         tail(levels(get_prj(tstsetup)$refmodel$y), -1),
                          sep = "|")
       } else if (pkg_crr == "brms") {
         icpt_nm <- paste0("Intercept[",
-                          seq_len(nlevels(prjs[[tstsetup]]$refmodel$y) - 1L),
+                          seq_len(nlevels(get_prj(tstsetup)$refmodel$y) - 1L),
                           "]")
       }
     } else {
@@ -95,8 +144,8 @@ test_that("as.matrix.projection() works", {
     if (pkg_crr == "brms") {
       if (fam_crr == "categ") {
         # Note: Here, we could also derive `yunq_norefcat` from
-        # `prjs[[tstsetup]]$refmodel$family$cats`.
-        yunq_norefcat <- tail(levels(prjs[[tstsetup]]$refmodel$y), -1)
+        # `get_prj(tstsetup)$refmodel$family$cats`.
+        yunq_norefcat <- tail(levels(get_prj(tstsetup)$refmodel$y), -1)
         colnms_prjmat_expect <- unlist(lapply(
           colnms_prjmat_expect,
           function(colnms_prjmat_expect_i) {
@@ -182,14 +231,14 @@ test_that("as.matrix.projection() works", {
                  sub("^s\\(", "",
                      grep("^s\\(.*\\)$", prd_trms, value = TRUE)))
     if (length(s_nms)) {
-      stopifnot(inherits(refmods[[tstsetup_ref]]$fit, "stanreg"))
+      stopifnot(inherits(get_ref(tstsetup_ref)$fit, "stanreg"))
       # Get the number of basis coefficients:
-      s_info <- refmods[[tstsetup_ref]]$fit$jam$smooth
+      s_info <- get_ref(tstsetup_ref)$fit$jam$smooth
       s_terms <- sapply(s_info, "[[", "term")
       s_dfs <- setNames(sapply(s_info, "[[", "df"), s_terms)
       ### Alternative:
       # par_nms_orig <- colnames(
-      #   as.matrix(refmods[[tstsetup_ref]]$fit)
+      #   as.matrix(get_ref(tstsetup_ref)$fit)
       # )
       # s_dfs <- sapply(s_nms, function(s_nm) {
       #   sum(grepl(paste0("^s\\(", s_nm, "\\)"), par_nms_orig))
@@ -239,12 +288,14 @@ test_that("as.matrix.projection() works", {
         sigma_nms_expect <- "Sigma[z.1:(Intercept),(Intercept)]"
       }
       expect_identical(sigma_nms, sigma_nms_expect, info = tstsetup)
-      outdmin_crr <- prjs[[tstsetup]]$outdmin
+      outdmin_crr <- get_prj(tstsetup)$outdmin
       sigma_expect <- do.call(rbind, lapply(outdmin_crr, function(fit_j) {
         if (inherits(fit_j, "clmm")) {
           vc_j <- ordinal::VarCorr(fit_j)$z.1
         } else {
-          vc_j <- lme4::VarCorr(fit_j)$z.1
+          # (The covariance matrices of the fits at one theta for all draws,
+          # see projpred_varcorr().)
+          vc_j <- projpred_varcorr(fit_j)$z.1
         }
         sds_j <- attr(vc_j, "stddev")
         if (length(sds_j) == 1) {
@@ -264,27 +315,26 @@ test_that("as.matrix.projection() works", {
                    tolerance = 1e-10, info = tstsetup)
     }
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
           print(rlang::hash(m)) # message(m)
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
 
 test_that("`allow_nonconst_wdraws_prj = FALSE` causes an error", {
   skip_if_not(run_prj)
-  for (tstsetup in grep("\\.clust", names(prjs), value = TRUE)) {
+  for (tstsetup in kept_tst("prj",
+                            grep("\\.clust", names(args_prj), value = TRUE))) {
     if (grepl("\\.clust1", tstsetup)) {
       err_expected <- NA
     } else {
       err_expected <- "different .* weights"
     }
-    expect_error(as.matrix(prjs[[tstsetup]]), err_expected, info = tstsetup)
+    expect_error(as.matrix(get_prj(tstsetup)), err_expected, info = tstsetup)
   }
 })
 
@@ -294,27 +344,20 @@ test_that(paste(
   "posterior::weight_draws()"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in names(prjs)) {
-    if (args_prj[[tstsetup]]$mod_nm == "gamm") {
-      # as_draws_matrix() stops for GAMM submodels. The other submodels of
-      # GAMM reference models stay skipped.
-      # TODO (GAMMs): Fix this.
-      if (inherits(prjs[[tstsetup]]$outdmin[[1]], "gamm4")) {
-        expect_error(
-          posterior::as_draws_matrix(prjs[[tstsetup]]),
-          "do not support submodels with smooth and group-level terms",
-          info = tstsetup
-        )
-      }
+  for (tstsetup in kept_tst("prj", names(args_prj))) {
+    if (args_prj[[tstsetup]]$mod_nm == "gamm" &&
+        !inherits(get_prj(tstsetup)$outdmin[[1]], c("gamm4", "gam"))) {
+      # The GLM and GLMM submodels of GAMM reference models stay skipped.
+      # TODO (GAMMs): Check these submodels too.
       next
     }
-    m <- as.matrix(prjs[[tstsetup]],
+    m <- as.matrix(get_prj(tstsetup),
                    allow_nonconst_wdraws_prj = ndr_ncl_dtls(
                      args_prj[[tstsetup]]
                    )$clust_used_gt1)
-    m_dr <- posterior::as_draws_matrix(prjs[[tstsetup]])
+    m_dr <- posterior::as_draws_matrix(get_prj(tstsetup))
     m_dr_repl <- posterior::as_draws_matrix(m)
-    if (!has_const_wdr_prj(prjs[[tstsetup]])) {
+    if (!has_const_wdr_prj(get_prj(tstsetup))) {
       m_dr_repl <- posterior::weight_draws(m_dr_repl,
                                            weights = attr(m, "wdraws_prj"))
     }
@@ -327,14 +370,16 @@ test_that(paste(
   "as.matrix.projection()"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("rstanarm\\.glm\\.", names(prjs), value = TRUE)) {
-    m <- as.matrix(prjs[[tstsetup]], nm_scheme = "brms",
+  for (tstsetup in kept_tst(
+    "prj", grep("rstanarm\\.glm\\.", names(args_prj), value = TRUE)
+  )) {
+    m <- as.matrix(get_prj(tstsetup), nm_scheme = "brms",
                    allow_nonconst_wdraws_prj = ndr_ncl_dtls(
                      args_prj[[tstsetup]]
                    )$clust_used_gt1)
-    m_dr <- posterior::as_draws_matrix(prjs[[tstsetup]], nm_scheme = "brms")
+    m_dr <- posterior::as_draws_matrix(get_prj(tstsetup), nm_scheme = "brms")
     m_dr_repl <- posterior::as_draws_matrix(m)
-    if (!has_const_wdr_prj(prjs[[tstsetup]])) {
+    if (!has_const_wdr_prj(get_prj(tstsetup))) {
       m_dr_repl <- posterior::weight_draws(m_dr_repl,
                                            weights = attr(m, "wdraws_prj"))
     }
@@ -346,38 +391,30 @@ test_that(paste(
   "as_draws.projection() is a wrapper for as_draws_matrix.projection()"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in grep("rstanarm\\.glm\\.", names(prjs), value = TRUE)) {
-    m_dr <- posterior::as_draws_matrix(prjs[[tstsetup]], nm_scheme = "brms")
-    m_dr_unspec <- posterior::as_draws(prjs[[tstsetup]], nm_scheme = "brms")
+  for (tstsetup in kept_tst(
+    "prj", grep("rstanarm\\.glm\\.", names(args_prj), value = TRUE)
+  )) {
+    m_dr <- posterior::as_draws_matrix(get_prj(tstsetup), nm_scheme = "brms")
+    m_dr_unspec <- posterior::as_draws(get_prj(tstsetup), nm_scheme = "brms")
     expect_identical(m_dr, m_dr_unspec, info = tstsetup)
   }
 })
 
 if (run_snaps) {
-  if (testthat_ed_max2) local_edition(3)
-
   test_that(paste(
     "as.matrix.projection() works for projections based on varsel() output"
   ), {
     withr::local_options(list(width = 145))
     skip_if_not(run_vs)
-    for (tstsetup in names(prjs_vs)) {
-      if (args_prj_vs[[tstsetup]]$mod_nm == "gam") {
-        # Skipping GAMs because of issue #150 and issue #151. Note that for
-        # GAMs, the current expectations in `test_as_matrix.R` refer to a
-        # mixture of brms's and rstanarm's naming scheme; as soon as issue #152
-        # is solved, these expectations need to be adapted.
-        # TODO (GAMs): Fix this.
-        next
-      }
-      if (args_prj_vs[[tstsetup]]$mod_nm == "gamm") {
-        # Skipping GAMMs because of issue #131.
-        # TODO (GAMMs): Fix this.
-        next
-      }
+    # No snapshots for GAMs and GAMMs. The first test of this file and
+    # `test_smooth_basis.R` check the columns of the smooth terms.
+    tstsetups <- Filter(function(tstsetup) {
+      !args_prj_vs[[tstsetup]]$mod_nm %in% c("gam", "gamm")
+    }, names(args_prj_vs))
+    for (tstsetup in kept_tst("prj_vs", tstsetups)) {
       nterms_crr <- args_prj_vs[[tstsetup]]$nterms
 
-      prjs_vs_l <- prjs_vs[[tstsetup]]
+      prjs_vs_l <- get_prj_vs(tstsetup)
       if (length(nterms_crr) <= 1) {
         prjs_vs_l <- list(prjs_vs_l)
       }
@@ -401,23 +438,15 @@ if (run_snaps) {
   ), {
     withr::local_options(list(width = 145))
     skip_if_not(run_cvvs)
-    for (tstsetup in names(prjs_cvvs)) {
-      if (args_prj_cvvs[[tstsetup]]$mod_nm == "gam") {
-        # Skipping GAMs because of issue #150 and issue #151. Note that for
-        # GAMs, the current expectations in `test_as_matrix.R` refer to a
-        # mixture of brms's and rstanarm's naming scheme; as soon as issue #152
-        # is solved, these expectations need to be adapted.
-        # TODO (GAMs): Fix this.
-        next
-      }
-      if (args_prj_cvvs[[tstsetup]]$mod_nm == "gamm") {
-        # Skipping GAMMs because of issue #131.
-        # TODO (GAMMs): Fix this.
-        next
-      }
+    # No snapshots for GAMs and GAMMs. The first test of this file and
+    # `test_smooth_basis.R` check the columns of the smooth terms.
+    tstsetups <- Filter(function(tstsetup) {
+      !args_prj_cvvs[[tstsetup]]$mod_nm %in% c("gam", "gamm")
+    }, names(args_prj_cvvs))
+    for (tstsetup in kept_tst("prj_cvvs", tstsetups)) {
       nterms_crr <- args_prj_cvvs[[tstsetup]]$nterms
 
-      prjs_cvvs_l <- prjs_cvvs[[tstsetup]]
+      prjs_cvvs_l <- get_prj_cvvs(tstsetup)
       if (length(nterms_crr) <= 1) {
         prjs_cvvs_l <- list(prjs_cvvs_l)
       }
@@ -435,8 +464,6 @@ if (run_snaps) {
       })
     }
   })
-
-  if (testthat_ed_max2) local_edition(2)
 }
 
 test_that("replace_population_names() works for zero and more effects", {

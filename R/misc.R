@@ -108,7 +108,11 @@ all_finite <- function(x) {
 # `draws_shift` holds `delta`. .select() passes it to get_p_clust(), which adds
 # it to the cluster means. Code that uses `eta`, `mu` or `mu_offs` of the
 # result in another way must add `draws_shift` first.
-perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
+#
+# `eta_range` must be `range(refmodel$eta)`. loo_varsel() computes it once for
+# all folds, because the folds change only `wobs` of the reference model.
+perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed,
+                             eta_range = range(refmodel$eta)) {
   n <- ncol(ll)
   w <- perturb_weights(n, alpha, seed)
   w[i] <- 0
@@ -126,10 +130,12 @@ perturb_refmodel <- function(refmodel, i, ll, lw_i, alpha, seed) {
       all(refmodel$offset == 0)) {
     # Each shifted draw is between min(eta) + min(shift) and max(eta) +
     # max(shift), so it is finite if these two sums are. (The check can also
-    # reject finite shifted draws, but only for values near 1e308.)
+    # reject finite shifted draws, but only for values near 1e308.) The
+    # caller computes `eta_range` once for all folds, because the range of
+    # the N x S matrix `eta` takes much of the time of a fold:
     if (length(refmodel$eta) > 0 &&
-        !(is.finite(min(refmodel$eta) + min(shift)) &&
-          is.finite(max(refmodel$eta) + max(shift)))) {
+        !(is.finite(eta_range[1] + min(shift)) &&
+          is.finite(eta_range[2] + max(shift)))) {
       return(NULL)
     }
     refmodel$mu <- refmodel$eta
@@ -449,6 +455,11 @@ get_standard_y <- function(y, weights, fam) {
 #   * `dis`: A vector of length \eqn{S_{\mathrm{prj}}}{S_prj} containing the
 #   reference model's dispersion parameter value for each draw/cluster (NA for
 #   those families that do not have a dispersion parameter).
+#   * `cl_eta_var`: The weighted variances of `mu_offs` across the draws within
+#   each cluster: an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj} matrix, or `0`
+#   if each cluster has one draw. `NULL` if they are not needed (only the
+#   latent projection with `latent_lost = "draws"` uses them, see
+#   latent_lost_sd()).
 #   * `wdraws_prj`: A vector of length \eqn{S_{\mathrm{prj}}}{S_prj} containing
 #   the weights for the projected draws/clusters.
 #   * `const_wdraws_prj`: A single logical value indicating whether all
@@ -525,6 +536,7 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
                       ndiscrete = attr(refmodel$mu, "ndiscrete"),
                       class = oldClass(refmodel$mu)),
       dis = refmodel$dis[s_ind],
+      cl_eta_var = 0,
       wdraws_prj = rep(1 / ndraws, ndraws),
       const_wdraws_prj = TRUE,
       nprjdraws = ndraws,
@@ -532,9 +544,13 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
       wdraws_orig = rep(1, S),
       clust_used = FALSE
     )
+    if (identical(refmodel$family$family, "negbinomial")) {
+      # Cache of nb_pref_gsum():
+      p_ref$nb_cache <- new.env(parent = emptyenv())
+    }
   }
 
-  return(p_ref)
+  return(mo_add_cache(p_ref, refmodel))
 }
 
 # Returns the draws (columns) of `eta` as an S x r matrix of coordinates in an
@@ -726,6 +742,7 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
     centers <- scale_draws(mu)
     centers_offs <- scale_draws(mu_offs)
     dis_agg <- unname(as.numeric(dis[idx]) * ws)
+    cl_eta_var <- 0
     if (use_mix) {
       # The variance across one draw is 0 (NaN for a non-finite `mu_offs`, as
       # in rowvar_wdraws()):
@@ -741,6 +758,7 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
         }
       }
       predvar <- family$predvar_mix(as.numeric(dis[idx])^2, mu_var, nobs)
+      cl_eta_var <- mu_var
     }
   } else {
     # Several draws in a cluster: weighted moments of the draws in compiled
@@ -766,6 +784,7 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
     centers <- mom$mu * (1 - eps)
     centers_offs <- mom$mu_offs * (1 - eps)
     dis_agg <- mom$dis * (1 - eps)
+    cl_eta_var <- if (need_var) mom$var_offs
     if (use_mix) {
       predvar <- family$predvar_mix(mom$dis2, mom$var_offs, nobs)
     }
@@ -778,6 +797,9 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
   if (!use_mix) {
     predvar <- matrix(nrow = nobs, ncol = nclusters)
     ind_loop <- seq_len(nclusters)
+    cl_eta_var <- if (isTRUE(family$for_latent)) {
+      matrix(nrow = nobs, ncol = nclusters)
+    }
   }
   for (j in ind_loop) {
     ind <- ind_by_cl[[j]]
@@ -787,6 +809,9 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
     # Predictive variance for the j-th cluster:
     predvar[, j] <- family$predvar(mu_offs[, ind, drop = FALSE], dis[ind],
                                    ws_j)
+    if (is.matrix(cl_eta_var)) {
+      cl_eta_var[, j] <- rowvar_wdraws(mu_offs[, ind, drop = FALSE], ws_j)
+    }
     if (is.finite(wcluster_in[j]) && wcluster_in[j] != 0) {
       next
     }
@@ -798,10 +823,41 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
     dis_agg[j] <- crossprod(dis[ind], ws_j)
   }
   predvar <- unname(predvar)
+  if (latent_lost_mode(family) != "draws") {
+    # (only latent_lost_sd() with "draws" needs these variances)
+    cl_eta_var <- NULL
+  }
   wcluster <- wcluster / sum(wcluster)
+  # Negative binomial: the draws of the clusters with several draws, for the
+  # mixture of their NB distributions (see nb_pref_gsum()), and a cache:
+  nb_mix <- NULL
+  nb_cache <- NULL
+  if (identical(family$family, "negbinomial")) {
+    nb_cache <- new.env(parent = emptyenv())
+    if (any(lengths(ind_by_cl) > 1L)) {
+      # Without a class, no copy of the draws is made:
+      mu_mix <- mu_offs
+      if (is.object(mu_mix)) {
+        mu_mix <- unclass(mu_mix)
+        attributes(mu_mix) <- list(dim = dim(mu_mix))
+      }
+      if (!is.null(draws_shift)) {
+        mu_mix <- mu_mix + draws_shift
+      }
+      v_mix <- lapply(ind_by_cl, function(ind) {
+        v <- wdraws_in[ind] / sum(wdraws_in[ind])
+        if (!all(is.finite(v))) {
+          v <- rep(1 / length(ind), length(ind))
+        }
+        v
+      })
+      nb_mix <- list(mu = mu_mix, dis = as.numeric(dis),
+                     ind = unname(ind_by_cl), v = unname(v_mix))
+    }
+  }
 
   # combine the results
-  return(list(
+  p_ref <- list(
     mu = structure(unname(centers),
                    ndiscrete = attr(mu, "ndiscrete"),
                    class = oldClass(mu)),
@@ -812,13 +868,19 @@ get_p_clust <- function(family, eta, mu, mu_offs, dis, nclusters = 10,
                     ndiscrete = attr(mu, "ndiscrete"),
                     class = oldClass(mu)),
     dis = dis_agg,
+    cl_eta_var = cl_eta_var,
     wdraws_prj = wcluster,
     const_wdraws_prj = length(unique(wcluster)) == 1,
     nprjdraws = nclusters,
     cl = cl,
     wdraws_orig = wdraws,
     clust_used = clust_used_forced %||% TRUE
-  ))
+  )
+  if (!is.null(nb_cache)) {
+    p_ref$nb_mix <- nb_mix
+    p_ref$nb_cache <- nb_cache
+  }
+  return(p_ref)
 }
 
 # Stops if all projected draws (or clusters) have weight 0. In PSIS-LOO CV,
@@ -1045,8 +1107,30 @@ throw_err <- function(e) {
   stop(e)
 }
 
+# Pastes the arguments in `...` and wraps the result to lines that fit the
+# console width (stop(), warning() and message() do not wrap). Each code span
+# (text in backticks) stays on one line, so the backticks must be balanced.
+# `first_offset` is the number of characters that R prints before the first
+# line, for example `nchar("Error: ")` for `stop(call. = FALSE)`.
+wrap_msg <- function(..., first_offset = 0L) {
+  msg <- paste0(...)
+  nbsp <- "\u00a0"
+  spans <- gregexpr("`[^`]*`", msg)
+  regmatches(msg, spans) <- lapply(regmatches(msg, spans), gsub,
+                                   pattern = " ", replacement = nbsp,
+                                   fixed = TRUE)
+  msg <- strwrap(msg, initial = strrep(" ", first_offset))
+  msg[1] <- substring(msg[1], first_offset + 1L)
+  return(gsub(nbsp, " ", paste(msg, collapse = "\n"), fixed = TRUE))
+}
+
 # A wrapper for capture.output() with `type = "message"`, but throwing error
 # messages appropriately (i.e., only messages and warnings are captured).
+# Messages and warnings are taken by calling handlers, which run before the
+# handlers of the caller and of a future worker, and are written to the message
+# stream in the format of `options(warn = 1)`. So the result is the same in the
+# main R session and on a parallel worker. Text that is written directly to the
+# message stream is captured as well.
 # Note: This function should only be used to filter out messages or warnings
 # (not to make downstream code dependent on catched messages or warnings), see
 # <https://github.com/stan-dev/loo/issues/227#issuecomment-1663499985>.
@@ -1055,8 +1139,31 @@ capt_mssgs_warns <- function(expr) {
     warn_orig <- options(warn = 1)
     on.exit(options(warn_orig))
   }
-  mssgs_warns_capt <- utils::capture.output(tryCatch(expr, error = throw_err),
-                                            type = "message")
+  mssgs_warns_capt <- utils::capture.output(
+    withCallingHandlers(
+      tryCatch(expr, error = throw_err),
+      warning = function(w) {
+        # With `warn >= 2` (the warning becomes an error) or without a muffle
+        # restart, R handles the warning as usual:
+        if (getOption("warn") >= 2 || is.null(findRestart("muffleWarning"))) {
+          return()
+        }
+        # With `warn < 0`, R ignores warnings:
+        if (getOption("warn") >= 0) {
+          cat(format_warn_capt(w), file = stderr(), sep = "\n")
+        }
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        if (is.null(findRestart("muffleMessage"))) {
+          return()
+        }
+        cat(conditionMessage(m), file = stderr(), sep = "")
+        invokeRestart("muffleMessage")
+      }
+    ),
+    type = "message"
+  )
   if (identical(Sys.getenv("RSTUDIO"), "1")) {
     # Some RStudio versions (observed in RStudio 2025.05.0+496) add special
     # characters/symbols, so remove them:
@@ -1064,6 +1171,27 @@ capt_mssgs_warns <- function(expr) {
   }
   mssgs_warns_capt <- setdiff(mssgs_warns_capt, "")
   return(mssgs_warns_capt)
+}
+
+# The text that R writes to the message stream for warning `w` with
+# `options(warn = 1)`, as in R's C function vwarningcall_dflt() (without the
+# truncation at `warning.length` and without the line of `showWarnCalls`). The
+# header is not translated, so that the header patterns of the filters of the
+# captured lines match in all languages:
+format_warn_capt <- function(w) {
+  msg <- conditionMessage(w)
+  call <- conditionCall(w)
+  if (is.null(call)) {
+    return(paste("Warning:", msg))
+  }
+  dcall <- deparse(call, nlines = 1L)[1L]
+  head <- sprintf("Warning in %s :", dcall)
+  wd <- nchar(dcall, type = "width", allowNA = TRUE) +
+    nchar(msg, type = "width", allowNA = TRUE)
+  if (!is.na(wd) && 18 + wd <= 75) {
+    return(paste(head, msg))
+  }
+  return(paste0(head, "\n  ", msg))
 }
 
 # Cache of the parts of a projection that depend only on the reference model and

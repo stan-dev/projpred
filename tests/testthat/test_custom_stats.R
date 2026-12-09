@@ -1,5 +1,3 @@
-context("custom_stat()")
-
 # Custom reimplementations of built-in statistics:
 cstat_mse <- custom_stat(function(y, mu, wobs) (mu - y)^2, name = "c_mse",
                          higher_better = FALSE, label = "Custom MSE")
@@ -42,14 +40,20 @@ expect_acc_interval <- function(value, se, lower, upper, alpha, info) {
   upper_exp[idx] <- plogis(qnorm(1 - alpha / 2, qlogis(v), sd_logit))
   expect_equal(lower, lower_exp, tolerance = 1e-10, info = info)
   expect_equal(upper, upper_exp, tolerance = 1e-10, info = info)
-  expect_true(all(lower[idx] >= 0 & upper[idx] <= 1), info = info)
+  expect_all_true_tst(lower[idx] >= 0 & upper[idx] <= 1, info = info)
 }
 
 # All `vsel` objects from the setup:
 vsel_objs_all <- function() {
   objs <- list()
-  if (run_vs) objs <- c(objs, vss)
-  if (run_cvvs) objs <- c(objs, cvvss)
+  if (run_vs) {
+    objs <- c(objs, lapply(setNames(nm = kept_tst("vs", names(args_vs))),
+                           get_vs))
+  }
+  if (run_cvvs) {
+    objs <- c(objs, lapply(setNames(nm = kept_tst("cvvs", names(args_cvvs))),
+                           get_cvvs))
+  }
   return(objs)
 }
 # The `vsel` objects for which the custom statistics are available (with the
@@ -60,7 +64,7 @@ vsel_objs_cstat <- function() {
   }, vsel_objs_all())
 }
 is_subsampled <- function(vs) {
-  !is.null(vs$summaries_fast)
+  isTRUE(vs$nloo < vs$refmodel$nobs)
 }
 is_datafit <- function(vs) {
   inherits(vs$refmodel, "datafit")
@@ -253,7 +257,7 @@ test_that("custom statistics get `y` as proportions for binomial `wobs > 1`", {
     # The pointwise version gives the same mean:
     expect_equal(perf$submodels$c_mse, val_expected, tolerance = 1e-12,
                  info = tstsetup)
-    expect_true(all(perf$submodels$c_wmse.se > 0), info = tstsetup)
+    expect_all_true_tst(perf$submodels$c_wmse.se > 0, info = tstsetup)
   }
 })
 
@@ -295,7 +299,7 @@ test_that("custom statistic works with an all-`NA` reference model", {
   for (cstat in list(cstat_close, cstat_close_agg)) {
     perf <- performances(vs, stats = cstat, type = c("mean", "se"), B = 20,
                          seed = 1)
-    expect_true(all(is.na(perf$reference_model)), info = cstat$name)
+    expect_all_true_tst(is.na(perf$reference_model), info = cstat$name)
     expect_false(anyNA(perf$submodels[[cstat$name]]), info = cstat$name)
   }
 })

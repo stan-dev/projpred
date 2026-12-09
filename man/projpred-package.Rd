@@ -42,8 +42,11 @@ minimizers (in other words, these are the workhorse functions employed by
 \item For the traditional (or latent) projection (or the augmented-data
 projection in case of the \code{\link[=binomial]{binomial()}} or \code{\link[brms:bernoulli]{brms::bernoulli()}} family): An
 internal C++ function which basically serves the same purpose as \code{\link[=lm]{lm()}}
-for the \code{\link[=gaussian]{gaussian()}} family and \code{\link[=glm]{glm()}} for all other families. The
-returned object inherits from class \code{subfit}. Possible tuning parameters
+for the \code{\link[=gaussian]{gaussian()}} family and \code{\link[=glm]{glm()}} for all other families. For the
+negative binomial family, \pkg{projpred} alternates the fit of this
+function (with the shape fixed) with a Newton search for the shape. The
+returned object
+inherits from class \code{subfit}. Possible tuning parameters
 for this internal C++ function are: \code{regul} (amount of ridge
 regularization; default: \code{1e-4}), \code{thresh_conv} (convergence threshold;
 default: \code{1e-7}, but not used in case of the Gaussian family with
@@ -55,7 +58,9 @@ Gaussian family with identity link), \code{normalize} (single logical value
 indicating whether to scale the predictors internally with the returned
 regression coefficient estimates being back-adjusted appropriately;
 default: \code{TRUE}), \code{beta0_init} (single numeric value giving the starting
-value for the intercept at centered predictors; default: \code{0}), and
+value for the intercept at centered predictors; default: \code{0}, but for
+the negative binomial family the link function of the weighted mean
+response, minus the weighted mean offset), and
 \code{beta_init} (numeric vector giving the starting values for the regression
 coefficients; default: vector of \code{0}s).
 \item For the augmented-data projection: \code{\link[MASS:polr]{MASS::polr()}} (the returned object
@@ -70,14 +75,63 @@ projection in case of the \code{\link[=binomial]{binomial()}} or \code{\link[brm
 \code{\link[lme4:lmer]{lme4::lmer()}} (the returned object inherits from class \code{lmerMod}) for
 the \code{\link[=gaussian]{gaussian()}} family, \code{\link[lme4:glmer]{lme4::glmer()}} (the returned object inherits
 from class \code{glmerMod}) for all other families. Exception: for the
+\code{\link[=gaussian]{gaussian()}} family with the identity link (also in the latent
+projection), if all group-level terms are random intercepts
+\verb{(1 | <group>)}, \pkg{projpred} fits all projected draws at once by
+penalized least squares (the returned objects inherit from class
+\code{projpred_mlvl}). One penalty for each grouping variable serves all
+draws; it minimizes the restricted maximum likelihood (REML) criterion
+summed over the draws. With one draw and without the ridge of argument
+\code{regul}, the fit is that of \code{\link[lme4:lmer]{lme4::lmer()}}. The group-level standard
+deviation of a draw (for new group levels and for
+\code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the root mean square of its group-level
+effects plus their mean conditional variance. \pkg{projpred} uses
+the fits described next (at one relative covariance factor, or
+draw-wise fits of \code{\link[lme4:lmer]{lme4::lmer()}}) instead if the submodel has \code{mo()}
+terms, offsets or no
+intercept, a grouping that is not a variable name (for example
+\code{(1 | a:b)}), missing values, a rank-deficient model matrix, more than
+500 group levels in total, a grouping variable with a level for each
+observation or no degrees of freedom for the residual variance, if
+\code{...} contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \code{regul} is below \code{1e-6},
+or if global option \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global
+option \code{projpred.PQL} is \code{TRUE} or global option
+\code{projpred.gaussian_not_as_generalized} is \code{FALSE}).
+For the other submodels of the \code{\link[=gaussian]{gaussian()}} family with the identity
+link (also in the latent projection), for example with group-level
+slopes \verb{(x | <group>)} (correlated or not), \pkg{projpred} finds one
+relative covariance factor (parameter \code{theta} of \pkg{lme4}) for all
+projected draws: it minimizes the REML criterion of \code{\link[lme4:lmer]{lme4::lmer()}}
+summed over the draws. Each draw gets the fit of \code{\link[lme4:lmer]{lme4::lmer()}} at
+this factor (the returned objects inherit from class \code{lmerMod}). The
+covariance matrix of the group-level effects of a term in a draw (for
+new group levels and for \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the mean of the
+outer products of the effects of the group levels plus their mean
+conditional covariance matrix, as the SD of the fits above. (The
+covariance matrix of \code{\link[lme4:VarCorr]{lme4::VarCorr()}} has no stable value if the
+submodel nearly reproduces the projected draws.) \pkg{projpred} fits
+each draw with \code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has offsets,
+missing values, more than 3000 group-level coefficients or the
+monotonic projection of \code{mo()} terms, if \code{...} contains arguments of
+\code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{lme4} stops for the design of the submodel
+(for example for a grouping variable with a level for each
+observation), if the shared fit fails, or if global option
+\code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
+is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
+\code{FALSE}). The sums over the projected draws (here, in the fits on a
+fixed basis above and in the fits of additive submodels below) weight
+each draw by its weight (for clustered draws, the cluster weight).
+Exception also for
+the
 \code{\link[=binomial]{binomial()}} family with the logit link and the \code{\link[=poisson]{poisson()}} family with
 the log link, if all group-level terms are random intercepts
 \verb{(1 | <group>)}, \pkg{projpred} uses its own fit (the returned object
 inherits from class \code{projpred_mlvl}). This fit minimizes the Laplace
 approximation of \code{\link[lme4:glmer]{lme4::glmer()}} (with \code{nAGQ = 1}), without rounding
 non-integer responses. \pkg{projpred} uses \code{\link[lme4:glmer]{lme4::glmer()}} instead if
-the fit does not converge, if the submodel has an offset, a
-rank-deficient model matrix or more than 500 group levels in total, if
+the fit does not converge, if the submodel formula has an offset term,
+if the submodel has a rank-deficient model matrix or more than 500
+group levels in total, if
 \code{...} contains arguments of
 \code{\link[lme4:glmer]{lme4::glmer()}} (for example \code{control} or \code{nAGQ}), or if global option
 \code{projpred.mlvl_laplace} is \code{FALSE}. After a fit that does not converge,
@@ -108,7 +162,8 @@ This fit minimizes the Laplace approximation that \code{\link[ordinal:clmm]{ordi
 uses, for the links of \code{\link[brms:cumulative]{brms::cumulative()}} (\code{logit}, \code{probit},
 \code{probit_approx}, \code{cloglog}, \code{cauchit}). \pkg{projpred} uses
 \code{\link[ordinal:clmm]{ordinal::clmm()}} instead if the fit does not converge, if the submodel
-has an offset or a rank-deficient model matrix, if \code{...} contains
+formula has an offset term, if the submodel has a rank-deficient model
+matrix, if \code{...} contains
 arguments of \code{\link[ordinal:clmm]{ordinal::clmm()}} or of its optimizers (for example
 \code{method} or \code{control}), or if global option \code{projpred.mlvl_laplace} is
 \code{FALSE}. After a fit that does not converge, the \code{\link[ordinal:clmm]{ordinal::clmm()}} fit
@@ -125,17 +180,63 @@ uses the other of these two links. For the \code{\link[brms:categorical]{brms::c
 \pkg{projpred} only supports \code{catCov = "free"} (see
 \code{\link[mclogit:mblogit]{mclogit::mblogit()}}).
 }
-\item Submodel without multilevel but additive terms: \code{\link[mgcv:gam]{mgcv::gam()}} (the returned
-object inherits from class \code{gam}). \pkg{projpred} uses the default \code{method}
-of \code{\link[mgcv:gam]{mgcv::gam()}}. For the \code{\link[=poisson]{poisson()}} family, the responses of the
-traditional projection are not integers. Then \code{\link[mgcv:gam]{mgcv::gam()}} with
-\code{method = "REML"} or \code{method = "ML"} stops with an error. Such a \code{method}
-can come from \code{...} or (\pkg{mgcv} >= 1.9-5) from global option
-\code{mgcv.gam.method}.
+\item Submodel without multilevel but additive terms, with the \code{\link[=gaussian]{gaussian()}}
+family and the identity link (also in the latent projection), without
+\code{mo()} terms, offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
+\pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
+global option \code{projpred.smooth_fixed_basis} in section "Global options"),
+for all projected draws at once (class \code{subfit_smooth}; argument \code{regul}
+as for the GLM submodels). A \code{regul} below \code{1e-6} or a missing value in
+the projected responses gives fits of \code{\link[mgcv:gam]{mgcv::gam()}} instead.
+\item Other submodels without multilevel but additive terms: \code{\link[mgcv:gam]{mgcv::gam()}} (the
+returned object inherits from class \code{gam}). \pkg{projpred} uses the
+default \code{method} of \code{\link[mgcv:gam]{mgcv::gam()}}. For the \code{\link[=poisson]{poisson()}} family, the
+responses of the traditional projection are not integers. Then
+\code{\link[mgcv:gam]{mgcv::gam()}} with \code{method = "REML"} or \code{method = "ML"} stops with an
+error. Such a \code{method} can come from \code{...} or (\pkg{mgcv} >= 1.9-5) from
+global option \code{mgcv.gam.method}.
 \item Submodel with multilevel and additive terms: \code{\link[gamm4:gamm4]{gamm4::gamm4()}} (within
 \pkg{projpred}, the returned object inherits from class \code{gamm4}). For the
 \code{\link[=binomial]{binomial()}} and the \code{\link[=poisson]{poisson()}} family, \pkg{projpred} passes the same
-family as to \code{\link[lme4:glmer]{lme4::glmer()}} (see above).
+family as to \code{\link[lme4:glmer]{lme4::glmer()}} (see above). Exception: for the \code{\link[=gaussian]{gaussian()}}
+family with the identity link (also in the latent projection), if all
+group-level terms are random intercepts \verb{(1 | <group>)} and each smooth
+term has one penalty matrix (for example \code{s()} with one penalty matrix;
+not \code{t2()} or \code{bs = "fs"}),
+\pkg{projpred} fits all projected draws at once by penalized least squares
+on the smooth bases of \code{\link[mgcv:smoothCon]{mgcv::smoothCon()}} (for the data of the fit, without
+the observations with weight 0) and the indicators of the group levels (the
+returned objects inherit from class \code{projpred_gamm_fixed}). One penalty for
+each smooth (for a factor \code{by} variable, for each level) and each grouping
+variable serves all draws; it minimizes
+the REML criterion summed over the draws. With one draw and without the
+ridge of argument \code{regul}, the fit is the REML fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}}.
+For the other submodels of this family and link (for example with
+group-level slopes, \code{t2()} terms, factor smooths (\code{bs = "fs"}), no
+intercept or more than 500 group levels in total, or if \code{regul} is below
+\code{1e-6} or the optimization of the penalties fails), \pkg{projpred} finds
+one relative covariance factor for all draws, as for the submodels without
+additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} at
+this factor (the returned objects inherit from class \code{gamm4}; the
+covariance matrices of the group-level effects are those above).
+\pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
+submodel has \code{mo()} terms, offsets, missing values, a rank-deficient
+unpenalized part (the parametric terms and the null spaces of the smooth
+terms) or more than 3000 group-level coefficients (including the random
+columns of the smooth terms), if \code{...} contains arguments of
+\code{\link[gamm4:gamm4]{gamm4::gamm4()}} or \code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{gamm4} or \pkg{lme4} stops for
+the design of the submodel, if the shared fit fails, or if global option
+\code{projpred.mlvl_fixed_basis} or
+\code{projpred.smooth_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
+is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
+\code{FALSE}).
+\item Offsets: the submodels are fitted with the offsets of the reference model
+to its predicted means with offsets (for the augmented-data projection, to
+its predicted probabilities with offsets). This minimizes the
+Kullback-Leibler divergence from the reference model. For the
+\code{\link[=gaussian]{gaussian()}} family with the identity link and for the latent projection,
+the fit without offsets gives the same coefficients, so \pkg{projpred} omits
+the offsets there. All offsets must be finite.
 }
 }
 
@@ -235,6 +336,12 @@ does not need to be set by the user. Messages and warnings from the workers
 are shown in the main R session.
 }
 
+\section{Monotonic terms}{
+Global option \code{projpred.mo_monotone} (default \code{TRUE}) controls whether the
+projected effects of monotonic terms \code{mo()} are monotonic. See section
+"Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=mo_effects]{mo_effects()}}.
+}
+
 \section{Multilevel models: "Integrating out" group-level effects}{
 In case of multilevel models, \pkg{projpred} offers two global options for
 "integrating out" group-level effects: \code{projpred.mlvl_pred_new} and
@@ -263,6 +370,43 @@ of \code{FALSE} for \code{projpred.mlvl_proj_ref_new} ensures that at projection
 the submodels fit to the best possible fitted values from the reference
 model, and setting \code{projpred.mlvl_proj_ref_new} to \code{TRUE} would make sense if
 the group-level effects should be integrated out completely.
+}
+
+\section{Submodel with all terms of the reference model}{
+If the submodel has all terms of the reference model, the projection
+is replaced with the reference model results: Its
+predictive performance is that of the reference model, and its value \code{ce}
+is the cross-entropy of the projected reference draws with themselves. In
+\code{\link[=summary.vsel]{summary.vsel()}}, a line below the table names this size, and in
+\code{\link[=plot.vsel]{plot.vsel()}}, its point is open. For this size of a \code{\link[=varsel]{varsel()}} or
+\code{\link[=cv_varsel]{cv_varsel()}} output, \code{\link[=project]{project()}} returns thinned draws of the reference
+model, not a projection, and gives a warning. \code{\link[=proj_linpred]{proj_linpred()}},
+\code{\link[=proj_predict]{proj_predict()}} and \code{\link[=proj_epred]{proj_epred()}} then give the predictions of these
+draws. \code{\link[=as.matrix.projection]{as.matrix.projection()}}, \code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}} and
+\code{\link[=mo_effects]{mo_effects()}} stop for this output: use the parameter draws of the
+reference model fit. \code{\link[=project]{project()}} with argument \code{predictor_terms} always
+projects.
+
+This does not apply to a reference model of class \code{datafit}, to custom
+\code{search_terms} that do not give all terms of the reference model, and with
+global option \code{projpred.mlvl_proj_ref_new} set to \code{TRUE} (for a multilevel
+reference model). For a custom reference model (see \code{\link[=init_refmodel]{init_refmodel()}}),
+\pkg{projpred} cannot check whether the reference model predictions come
+from the terms of the reference model formula. In that case, or to get the
+projection onto the submodel with all search terms, set global option
+\code{projpred.full_size_ref} to \code{FALSE} (default \code{TRUE}) before \code{\link[=varsel]{varsel()}} or
+\code{\link[=cv_varsel]{cv_varsel()}}. The \code{vsel} object keeps the setting.
+}
+
+\section{Lost signal in the latent projection}{
+In the latent projection, the response-scale results of a submodel take
+into account the latent signal of the reference model that the submodel
+does not predict, as Gaussian noise on the latent scale (see argument
+\code{latent_lost} of \code{\link[=extend_family]{extend_family()}}). Global option \code{projpred.latent_lost}
+sets the default of that argument (\code{"draws"}, \code{"mean"} or \code{"none"}; default
+\code{"draws"}). The reference model object keeps the setting. Global option
+\code{projpred.latent_lost_nodes} (default \code{10}) sets the number of nodes of the
+Gauss-Hermite quadrature.
 }
 
 \section{Memory usage}{

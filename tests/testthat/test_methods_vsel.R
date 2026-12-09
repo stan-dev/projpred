@@ -6,25 +6,29 @@ test_that("invalid `object` fails", {
     some_numbers = 1:3,
     some_letters = head(letters, 17)
   )
-  if (length(fits)) {
+  if (length(args_fit)) {
     objs_invalid <- c(
       objs_invalid,
       nlist(NULL,
-            fit = fits[[1]],
-            refmod = refmods[[1]])
+            fit = get_fit(names(args_fit)[1]),
+            refmod = get_ref(names(args_ref)[1]))
     )
   }
   if (run_prj) {
     objs_invalid <- c(
       objs_invalid,
-      list(prj = prjs[[1]])
+      list(prj = get_prj(kept_tst("prj", names(args_prj), 1)))
     )
   }
   if (run_vs) {
-    objs_invalid <- c(objs_invalid, list(prj_vs = prjs_vs[[1]]))
+    objs_invalid <- c(objs_invalid, list(
+      prj_vs = get_prj_vs(kept_tst("prj_vs", names(args_prj_vs), 1))
+    ))
   }
   if (run_cvvs) {
-    objs_invalid <- c(objs_invalid, list(prj_cvvs = prjs_cvvs[[1]]))
+    objs_invalid <- c(objs_invalid, list(
+      prj_cvvs = get_prj_cvvs(kept_tst("prj_cvvs", names(args_prj_cvvs), 1))
+    ))
   }
   for (obj_nm in names(objs_invalid)) {
     for (vsel_fun in vsel_funs) {
@@ -37,7 +41,8 @@ test_that("invalid `object` fails", {
 
 test_that("invalid `stats` fails", {
   skip_if_not(run_vs)
-  tstsetup <- head(grep("\\.gauss\\.", names(vss), value = TRUE), 1)
+  tstsetup <- kept_tst("vs", grep("\\.gauss\\.", names(args_vs), value = TRUE),
+                       1)
   stats_invalid <- nlist(NULL, NA, "zzz", "acc", "auc")
   err_expected <- as.list(c(
     "specified as NULL",
@@ -48,7 +53,7 @@ test_that("invalid `stats` fails", {
   for (stat_nm in names(stats_invalid)) {
     for (vsel_fun in vsel_funs) {
       expect_error(
-        get(vsel_fun, mode = "function")(vss[[tstsetup]],
+        get(vsel_fun, mode = "function")(get_vs(tstsetup),
                                          stat = stats_invalid[[stat_nm]]),
         err_expected[[stat_nm]],
         info = paste(tstsetup, stat_nm, vsel_fun, sep = "__")
@@ -61,8 +66,8 @@ test_that("invalid `stats` fails", {
 
 test_that("invalid `baseline` fails", {
   skip_if_not(run_vs)
-  for (tstsetup in head(names(vss), 1)) {
-    expect_error(summary(vss[[tstsetup]], baseline = "zzz"),
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
+    expect_error(summary(get_vs(tstsetup), baseline = "zzz"),
                  "^Argument 'baseline' must be either 'ref' or 'best'\\.$",
                  info = tstsetup)
   }
@@ -73,11 +78,11 @@ test_that(paste(
   "`stats`, and `type` work"
 ), {
   skip_if_not(run_vs)
-  for (tstsetup in names(smmrys_vs)) {
+  for (tstsetup in kept_tst("smmry_vs", names(args_smmry_vs))) {
     tstsetup_vs <- args_smmry_vs[[tstsetup]]$tstsetup_vsel
     smmry_tester(
-      smmrys_vs[[tstsetup]],
-      vsel_expected = vss[[tstsetup_vs]],
+      get_smmry_vs(tstsetup),
+      vsel_expected = get_vs(tstsetup_vs),
       resp_oscale_expected = args_smmry_vs[[tstsetup]]$resp_oscale %||% TRUE,
       search_trms_empty_size =
         length(args_vs[[tstsetup_vs]]$search_terms) &&
@@ -87,7 +92,7 @@ test_that(paste(
       stats_expected = args_smmry_vs[[tstsetup]]$stats,
       type_expected = args_smmry_vs[[tstsetup]]$type,
       nterms_max_expected = args_smmry_vs[[tstsetup]]$nterms_max,
-      prd_trms_expected = vss[[tstsetup_vs]]$predictor_ranking
+      prd_trms_expected = get_vs(tstsetup_vs)$predictor_ranking
     )
   }
 })
@@ -97,11 +102,11 @@ test_that(paste(
   "`nterms_max`, `stats`, and `type` work"
 ), {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(smmrys_cvvs)) {
+  for (tstsetup in kept_tst("smmry_cvvs", names(args_smmry_cvvs))) {
     tstsetup_cvvs <- args_smmry_cvvs[[tstsetup]]$tstsetup_vsel
     smmry_tester(
-      smmrys_cvvs[[tstsetup]],
-      vsel_expected = cvvss[[tstsetup_cvvs]],
+      get_smmry_cvvs(tstsetup),
+      vsel_expected = get_cvvs(tstsetup_cvvs),
       resp_oscale_expected = args_smmry_cvvs[[tstsetup]]$resp_oscale %||% TRUE,
       search_trms_empty_size =
         length(args_cvvs[[tstsetup_cvvs]]$search_terms) &&
@@ -113,7 +118,7 @@ test_that(paste(
       nterms_max_expected = args_smmry_cvvs[[tstsetup]]$nterms_max,
       cv_method_expected =
         args_cvvs[[tstsetup_cvvs]]$cv_method %||% "LOO",
-      prd_trms_expected = cvvss[[tstsetup_cvvs]]$predictor_ranking
+      prd_trms_expected = get_cvvs(tstsetup_cvvs)$predictor_ranking
     )
   }
 })
@@ -122,11 +127,11 @@ test_that(paste(
 
 test_that("`object` of class `vsel` (created by varsel()) works", {
   skip_if_not(run_vs)
-  for (tstsetup in names(perfs_vs)) {
+  for (tstsetup in kept_tst("perf_vs", names(args_perf_vs))) {
     tstsetup_smmry_vs <- args_perf_vs[[tstsetup]]$tstsetup_smmry_vsel
     performances_tester(
-      perfs_vs[[tstsetup]],
-      smmry_expected = smmrys_vs[[tstsetup_smmry_vs]],
+      get_perf_vs(tstsetup),
+      smmry_expected = get_smmry_vs(tstsetup_smmry_vs),
       info_str = tstsetup
     )
   }
@@ -134,11 +139,11 @@ test_that("`object` of class `vsel` (created by varsel()) works", {
 
 test_that("`object` of class `vsel` (created by cv_varsel()) works", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(perfs_cvvs)) {
+  for (tstsetup in kept_tst("perf_cvvs", names(args_perf_cvvs))) {
     tstsetup_smmry_cvvs <- args_perf_cvvs[[tstsetup]]$tstsetup_smmry_vsel
     performances_tester(
-      perfs_cvvs[[tstsetup]],
-      smmry_expected = smmrys_cvvs[[tstsetup_smmry_cvvs]],
+      get_perf_cvvs(tstsetup),
+      smmry_expected = get_smmry_cvvs(tstsetup_smmry_cvvs),
       info_str = tstsetup
     )
   }
@@ -147,7 +152,7 @@ test_that("`object` of class `vsel` (created by cv_varsel()) works", {
 test_that("performances.vsel() is a shortcut", {
   skip_if_not(run_vs)
   skip_if_not(run_cvvs)
-  for (tstsetup in names(smmrys_vs)) {
+  for (tstsetup in kept_tst("perf_vs", names(args_smmry_vs))) {
     args_smmry_i <- args_smmry_vs[[tstsetup]]
     if (any(c("auc") %in% args_smmry_i$stats)) {
       smmry_seed <- list(seed = seed3_tst)
@@ -155,13 +160,13 @@ test_that("performances.vsel() is a shortcut", {
       smmry_seed <- list()
     }
     perf_from_vsel <- do.call(performances, c(
-      list(object = vss[[args_smmry_i$tstsetup_vsel]]),
+      list(object = get_vs(args_smmry_i$tstsetup_vsel)),
       excl_nonargs(args_smmry_i),
       smmry_seed
     ))
-    expect_identical(perf_from_vsel, perfs_vs[[tstsetup]], info = tstsetup)
+    expect_identical(perf_from_vsel, get_perf_vs(tstsetup), info = tstsetup)
   }
-  for (tstsetup in names(smmrys_cvvs)) {
+  for (tstsetup in kept_tst("perf_cvvs", names(args_smmry_cvvs))) {
     args_smmry_i <- args_smmry_cvvs[[tstsetup]]
     if (any(c("auc") %in% args_smmry_i$stats)) {
       smmry_seed <- list(seed = seed3_tst)
@@ -169,11 +174,11 @@ test_that("performances.vsel() is a shortcut", {
       smmry_seed <- list()
     }
     perf_from_vsel <- do.call(performances, c(
-      list(object = cvvss[[args_smmry_i$tstsetup_vsel]]),
+      list(object = get_cvvs(args_smmry_i$tstsetup_vsel)),
       excl_nonargs(args_smmry_i),
       smmry_seed
     ))
-    expect_identical(perf_from_vsel, perfs_cvvs[[tstsetup]], info = tstsetup)
+    expect_identical(perf_from_vsel, get_perf_cvvs(tstsetup), info = tstsetup)
   }
 })
 
@@ -181,45 +186,41 @@ test_that("performances.vsel() is a shortcut", {
 
 test_that("`x` of class `vselsummary` (based on varsel()) works", {
   skip_if_not(run_vs)
-  for (tstsetup in names(smmrys_vs)) {
+  for (tstsetup in kept_tst("smmry_vs", names(args_smmry_vs))) {
     expect_output(
-      print_obj <- print(smmrys_vs[[tstsetup]]),
+      print_obj <- print(get_smmry_vs(tstsetup)),
       "Family:.*Link function:.*Formula:.*Observations:",
       info = tstsetup
     )
-    expect_identical(print_obj, smmrys_vs[[tstsetup]], info = tstsetup)
+    expect_identical(print_obj, get_smmry_vs(tstsetup), info = tstsetup)
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
-          print(smmrys_vs[[tstsetup]], digits = 6)
+          print(get_smmry_vs(tstsetup), digits = 6)
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
 
 test_that("`x` of class `vselsummary` (based on cv_varsel())  works", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(smmrys_cvvs)) {
+  for (tstsetup in kept_tst("smmry_cvvs", names(args_smmry_cvvs))) {
     args_crr <- args_cvvs[[args_smmry_cvvs[[tstsetup]]$tstsetup_vsel]]
     expect_output(
-      print_obj <- print(smmrys_cvvs[[tstsetup]]),
+      print_obj <- print(get_smmry_cvvs(tstsetup)),
       "Family:.*Link function:.*Formula:.*Observations:",
       info = tstsetup
     )
-    expect_identical(print_obj, smmrys_cvvs[[tstsetup]], info = tstsetup)
+    expect_identical(print_obj, get_smmry_cvvs(tstsetup), info = tstsetup)
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
-          print(smmrys_cvvs[[tstsetup]], digits = 6)
+          print(get_smmry_cvvs(tstsetup), digits = 6)
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
@@ -229,7 +230,7 @@ test_that(paste(
   "summary.vsel() works"
 ), {
   skip_if_not(run_vs)
-  for (tstsetup in head(names(smmrys_vs), 1)) {
+  for (tstsetup in kept_tst("smmry_vs", names(args_smmry_vs), 1)) {
     args_smmry_vs_i <- args_smmry_vs[[tstsetup]]
     if (any(c("auc") %in% args_smmry_vs_i$stats)) {
       smmry_seed <- list(seed = seed3_tst)
@@ -238,14 +239,14 @@ test_that(paste(
     }
     expect_output(
       print_obj <- do.call(print, c(
-        list(x = vss[[args_smmry_vs_i$tstsetup_vsel]]),
+        list(x = get_vs(args_smmry_vs_i$tstsetup_vsel)),
         excl_nonargs(args_smmry_vs_i),
         smmry_seed
       )),
       "Family:.*Link function:.*Formula:.*Observations:",
       info = tstsetup
     )
-    expect_identical(print_obj, smmrys_vs[[tstsetup]], info = tstsetup)
+    expect_identical(print_obj, get_smmry_vs(tstsetup), info = tstsetup)
   }
 })
 
@@ -254,7 +255,7 @@ test_that(paste(
   "summary.vsel() works"
 ), {
   skip_if_not(run_cvvs)
-  for (tstsetup in head(names(smmrys_cvvs), 1)) {
+  for (tstsetup in kept_tst("smmry_cvvs", names(args_smmry_cvvs), 1)) {
     args_smmry_cvvs_i <- args_smmry_cvvs[[tstsetup]]
     if (any(c("auc") %in% args_smmry_cvvs_i$stats)) {
       smmry_seed <- list(seed = seed3_tst)
@@ -263,14 +264,14 @@ test_that(paste(
     }
     expect_output(
       print_obj <- do.call(print, c(
-        list(x = cvvss[[args_smmry_cvvs_i$tstsetup_vsel]]),
+        list(x = get_cvvs(args_smmry_cvvs_i$tstsetup_vsel)),
         excl_nonargs(args_smmry_cvvs_i),
         smmry_seed
       )),
       "Family:.*Link function:.*Formula:.*Observations:",
       info = tstsetup
     )
-    expect_identical(print_obj, smmrys_cvvs[[tstsetup]], info = tstsetup)
+    expect_identical(print_obj, get_smmry_cvvs(tstsetup), info = tstsetup)
   }
 })
 
@@ -292,11 +293,11 @@ args_common_for_rk_max_cvvs <- c(
 
 test_that("`x` of class `vsel` (created by varsel()) works", {
   skip_if_not(run_vs)
-  for (tstsetup in names(plots_vs)) {
+  for (tstsetup in kept_tst("plot_vs", names(args_plot_vs))) {
     args_plot_i <- args_plot_vs[[tstsetup]]
     if (identical(args_plot_i$ranking_nterms_max, NA)) {
       matches_tstsetup <- sapply(
-        setdiff(names(plots_vs), tstsetup),
+        setdiff(names(args_plot_vs), tstsetup),
         function(tstsetup2) {
           common_for_rk_NA <- intersect(args_common_for_rk_NA,
                                         names(args_plot_i))
@@ -319,7 +320,7 @@ test_that("`x` of class `vsel` (created by varsel()) works", {
                identical(args_plot_i$ranking_nterms_max,
                          args_plot_i$nterms_max)) {
       matches_tstsetup <- sapply(
-        setdiff(names(plots_vs), tstsetup),
+        setdiff(names(args_plot_vs), tstsetup),
         function(tstsetup2) {
           common_for_rk_max <- intersect(args_common_for_rk_max_vs,
                                          names(args_plot_i))
@@ -341,7 +342,7 @@ test_that("`x` of class `vsel` (created by varsel()) works", {
     } else if (args_plot_i$ranking_colored || args_plot_i$cumulate) {
       not_common_here <- c("ranking_colored", "cumulate")
       matches_tstsetup <- sapply(
-        setdiff(names(plots_vs), tstsetup),
+        setdiff(names(args_plot_vs), tstsetup),
         function(tstsetup2) {
           args_plot_i2 <- args_plot_vs[[tstsetup2]]
           if (!setequal(names(args_plot_i), names(args_plot_i2))) {
@@ -360,11 +361,11 @@ test_that("`x` of class `vsel` (created by varsel()) works", {
       tstsetup_target <- tstsetup
     }
     plot_vsel_tester(
-      plots_vs[[tstsetup]],
+      get_plot_vs(tstsetup),
       nterms_max_expected = args_plot_i$nterms_max %||%
         args_vs[[args_plot_i$tstsetup_vsel]]$nterms_max,
       rk_max_expected = args_plot_i$ranking_nterms_max,
-      rk_expected = ranking(vss[[args_plot_i$tstsetup_vsel]])[["fulldata"]],
+      rk_expected = ranking(get_vs(args_plot_i$tstsetup_vsel))[["fulldata"]],
       abbv_expected = args_plot_i$ranking_abbreviate,
       abbv_args_expected = args_plot_i$ranking_abbreviate_args,
       info_str = tstsetup_target
@@ -374,11 +375,11 @@ test_that("`x` of class `vsel` (created by varsel()) works", {
 
 test_that("`x` of class `vsel` (created by cv_varsel()) works", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(plots_cvvs)) {
+  for (tstsetup in kept_tst("plot_cvvs", names(args_plot_cvvs))) {
     args_plot_i <- args_plot_cvvs[[tstsetup]]
     if (identical(args_plot_i$ranking_nterms_max, NA)) {
       matches_tstsetup <- sapply(
-        setdiff(names(plots_cvvs), tstsetup),
+        setdiff(names(args_plot_cvvs), tstsetup),
         function(tstsetup2) {
           common_for_rk_NA <- intersect(args_common_for_rk_NA,
                                         names(args_plot_i))
@@ -401,7 +402,7 @@ test_that("`x` of class `vsel` (created by cv_varsel()) works", {
                identical(args_plot_i$ranking_nterms_max,
                          args_plot_i$nterms_max)) {
       matches_tstsetup <- sapply(
-        setdiff(names(plots_cvvs), tstsetup),
+        setdiff(names(args_plot_cvvs), tstsetup),
         function(tstsetup2) {
           common_for_rk_max <- intersect(args_common_for_rk_max_cvvs,
                                          names(args_plot_i))
@@ -424,11 +425,11 @@ test_that("`x` of class `vsel` (created by cv_varsel()) works", {
       tstsetup_target <- tstsetup
     }
     plot_vsel_tester(
-      plots_cvvs[[tstsetup]],
+      get_plot_cvvs(tstsetup),
       nterms_max_expected = args_plot_i$nterms_max %||%
         args_cvvs[[args_plot_i$tstsetup_vsel]]$nterms_max,
       rk_max_expected = args_plot_i$ranking_nterms_max,
-      rk_expected = ranking(cvvss[[args_plot_i$tstsetup_vsel]])[["fulldata"]],
+      rk_expected = ranking(get_cvvs(args_plot_i$tstsetup_vsel))[["fulldata"]],
       abbv_expected = args_plot_i$ranking_abbreviate,
       abbv_args_expected = args_plot_i$ranking_abbreviate_args,
       info_str = tstsetup_target
@@ -438,9 +439,9 @@ test_that("`x` of class `vsel` (created by cv_varsel()) works", {
 
 test_that("invalid `baseline` fails", {
   skip_if_not(run_vs)
-  for (tstsetup in head(names(vss), 1)) {
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
-      plot(vss[[tstsetup]], baseline = "zzz"),
+      plot(get_vs(tstsetup), baseline = "zzz"),
       "^Argument 'baseline' must be either 'ref' or 'best'\\.$",
       info = tstsetup
     )
@@ -449,9 +450,9 @@ test_that("invalid `baseline` fails", {
 
 test_that("invalid `nterms_max` fails", {
   skip_if_not(run_vs)
-  for (tstsetup in head(names(vss), 1)) {
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
-      plot(vss[[tstsetup]], nterms_max = 0),
+      plot(get_vs(tstsetup), nterms_max = 0),
       "^nterms_max must be at least 1$",
       info = tstsetup
     )
@@ -465,8 +466,8 @@ test_that(paste(
   tstsetups <- grep(paste("\\.default_nterms_max_smmry", "\\.default_rk_max",
                           "\\.default_abbv", "\\.default_repel", "\\.colFALSE",
                           "\\.cuFALSE", "\\.default_angle", sep = ".*"),
-                    names(plots_vs), value = TRUE)
-  for (tstsetup in tstsetups) {
+                    names(args_plot_vs), value = TRUE)
+  for (tstsetup in kept_tst("plot_vs", tstsetups)) {
     args_plot_i <- args_plot_vs[[tstsetup]]
     nterms_max_crr <- args_vs[[args_plot_i$tstsetup_vsel]]$nterms_max + 1L
     deltas_crr <- args_plot_i$deltas %||% FALSE
@@ -475,7 +476,7 @@ test_that(paste(
     } else {
       seed_crr <- NA
     }
-    plot_capped <- plot(vss[[args_plot_i$tstsetup_vsel]],
+    plot_capped <- plot(get_vs(args_plot_i$tstsetup_vsel),
                         stats = args_plot_i$stats,
                         deltas = deltas_crr,
                         nterms_max = nterms_max_crr,
@@ -484,7 +485,7 @@ test_that(paste(
       plot_capped,
       nterms_max_expected = nterms_max_crr,
       rk_max_expected = args_plot_i$ranking_nterms_max,
-      rk_expected = ranking(vss[[args_plot_i$tstsetup_vsel]])[["fulldata"]],
+      rk_expected = ranking(get_vs(args_plot_i$tstsetup_vsel))[["fulldata"]],
       abbv_expected = args_plot_i$ranking_abbreviate,
       abbv_args_expected = args_plot_i$ranking_abbreviate_args,
       info_str = tstsetup
@@ -499,8 +500,8 @@ test_that(paste(
   tstsetups <- grep(paste("\\.default_nterms_max_smmry", "\\.default_rk_max",
                           "\\.default_abbv", "\\.default_repel", "\\.colFALSE",
                           "\\.cuFALSE", "\\.default_angle", sep = ".*"),
-                    names(plots_cvvs), value = TRUE)
-  for (tstsetup in tstsetups) {
+                    names(args_plot_cvvs), value = TRUE)
+  for (tstsetup in kept_tst("plot_cvvs", tstsetups)) {
     args_plot_i <- args_plot_cvvs[[tstsetup]]
     nterms_max_crr <- args_cvvs[[args_plot_i$tstsetup_vsel]]$nterms_max + 1L
     deltas_crr <- args_plot_i$deltas %||% FALSE
@@ -509,7 +510,7 @@ test_that(paste(
     } else {
       seed_crr <- NA
     }
-    plot_capped <- plot(cvvss[[args_plot_i$tstsetup_vsel]],
+    plot_capped <- plot(get_cvvs(args_plot_i$tstsetup_vsel),
                         stats = args_plot_i$stats,
                         deltas = deltas_crr,
                         nterms_max = nterms_max_crr,
@@ -518,7 +519,7 @@ test_that(paste(
       plot_capped,
       nterms_max_expected = nterms_max_crr,
       rk_max_expected = args_plot_i$ranking_nterms_max,
-      rk_expected = ranking(cvvss[[args_plot_i$tstsetup_vsel]])[["fulldata"]],
+      rk_expected = ranking(get_cvvs(args_plot_i$tstsetup_vsel))[["fulldata"]],
       abbv_expected = args_plot_i$ranking_abbreviate,
       abbv_args_expected = args_plot_i$ranking_abbreviate_args,
       info_str = tstsetup
@@ -531,9 +532,9 @@ test_that(paste(
 test_that("`stat` of invalid length fails", {
   stopifnot(length(stats_common) > 1)
   skip_if_not(run_vs)
-  for (tstsetup in head(names(vss), 1)) {
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
-      suggest_size(vss[[tstsetup]], stat = stats_common),
+      suggest_size(get_vs(tstsetup), stat = stats_common),
       "^Only one statistic can be specified to suggest_size$",
       info = tstsetup
     )
@@ -544,14 +545,15 @@ test_that("`stat` works", {
   skip_if_not(run_vs)
   tstsetups <- unname(unlist(lapply(mod_nms, function(mod_nm) {
     unlist(lapply(fam_nms, function(fam_nm) {
-      head(grep(paste0("\\.", mod_nm, "\\.", fam_nm), names(args_smmry_vs),
-                value = TRUE), 1)
+      kept_tst("smmry_vs",
+               grep(paste0("\\.", mod_nm, "\\.", fam_nm), names(args_smmry_vs),
+                    value = TRUE), 1)
     }))
   })))
   tstsetups <- union(tstsetups,
                      grep("\\.augdat\\..*\\.default_stats\\.",
                           names(args_smmry_vs), value = TRUE))
-  for (tstsetup in tstsetups) {
+  for (tstsetup in kept_tst("smmry_vs", tstsetups)) {
     tstsetup_vs <- args_smmry_vs[[tstsetup]]$tstsetup_vsel
     fam_crr <- args_vs[[tstsetup_vs]]$fam_nm
     prj_crr <- args_vs[[tstsetup_vs]]$prj_nm
@@ -571,7 +573,7 @@ test_that("`stat` works", {
       # Warnings are suppressed, but a suggested size of nterms_max (because of
       # a search which was terminated too early) is tested below:
       suggsize <- suppressWarnings(
-        suggest_size(vss[[tstsetup_vs]], stat = stat_crr, seed = suggsize_seed)
+        suggest_size(get_vs(tstsetup_vs), stat = stat_crr, seed = suggsize_seed)
       )
       expect_length(suggsize, 1)
       expect_true(is.vector(suggsize, "numeric"),
@@ -579,7 +581,7 @@ test_that("`stat` works", {
       expect_true(suggsize >= 0, info = paste(tstsetup, stat_crr, sep = "__"))
       # If the search was terminated early and no submodel satisfies the
       # criterion, suggest_size() should return nterms_max:
-      expect_true(suggsize <= vss[[tstsetup_vs]]$nterms_max,
+      expect_true(suggsize <= get_vs(tstsetup_vs)$nterms_max,
                   info = paste(tstsetup, stat_crr, sep = "__"))
     }
   }
@@ -587,11 +589,11 @@ test_that("`stat` works", {
 
 test_that("returns nterms_max when no criterion is met", {
   skip_if_not(run_vs)
-  tstsetup <- head(names(vss), 1)
+  tstsetup <- kept_tst("vs", names(args_vs), 1)
   suggsize <- suppressWarnings(
-    suggest_size(vss[[tstsetup]], stat = "elpd", pct = -1.0)
+    suggest_size(get_vs(tstsetup), stat = "elpd", pct = -1.0)
   )
-  expect_identical(suggsize, vss[[tstsetup]]$nterms_max,
+  expect_identical(suggsize, get_vs(tstsetup)$nterms_max,
                    info = tstsetup)
 })
 
@@ -599,12 +601,12 @@ test_that("returns nterms_max when no criterion is met", {
 
 test_that("`object` of class `vsel` (created by varsel()) works", {
   skip_if_not(run_vs)
-  for (tstsetup in names(rks_vs)) {
+  for (tstsetup in kept_tst("rk_vs", names(args_rk_vs))) {
     tstsetup_vs <- args_rk_vs[[tstsetup]]$tstsetup_vsel
     nterms_max_expected_crr <- args_rk_vs[[tstsetup]][["nterms_max"]]
     ranking_tester(
-      rks_vs[[tstsetup]],
-      fulldata_expected = vss[[tstsetup_vs]][["predictor_ranking"]],
+      get_rk_vs(tstsetup),
+      fulldata_expected = get_vs(tstsetup_vs)[["predictor_ranking"]],
       foldwise_expected = NULL,
       nterms_max_expected = nterms_max_expected_crr,
       info_str = tstsetup
@@ -614,13 +616,13 @@ test_that("`object` of class `vsel` (created by varsel()) works", {
 
 test_that("`object` of class `vsel` (created by cv_varsel()) works", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(rks_cvvs)) {
+  for (tstsetup in kept_tst("rk_cvvs", names(args_rk_cvvs))) {
     tstsetup_cvvs <- args_rk_cvvs[[tstsetup]]$tstsetup_vsel
     nterms_max_expected_crr <- args_rk_cvvs[[tstsetup]][["nterms_max"]]
     ranking_tester(
-      rks_cvvs[[tstsetup]],
-      fulldata_expected = cvvss[[tstsetup_cvvs]][["predictor_ranking"]],
-      foldwise_expected = cvvss[[tstsetup_cvvs]][["predictor_ranking_cv"]],
+      get_rk_cvvs(tstsetup),
+      fulldata_expected = get_cvvs(tstsetup_cvvs)[["predictor_ranking"]],
+      foldwise_expected = get_cvvs(tstsetup_cvvs)[["predictor_ranking_cv"]],
       nterms_max_expected = nterms_max_expected_crr,
       info_str = tstsetup
     )
@@ -631,7 +633,39 @@ test_that("`object` of class `vsel` (created by cv_varsel()) works", {
 
 test_that("`object` of class `ranking` (based on varsel() output) fails", {
   skip_if_not(run_vs)
-  expect_length(prs_vs, 0)
+  for (tstsetup in names(args_pr_vs)) {
+    args_pr_vs_i <- args_pr_vs[[tstsetup]]
+    if (is_dropped_tst("rk_vs", args_pr_vs_i$tstsetup_rk)) next
+    rk_crr <- get_rk_vs(args_pr_vs_i$tstsetup_rk)
+    expect_error(
+      do.call(cv_proportions, c(
+        list(object = rk_crr),
+        excl_nonargs(args_pr_vs_i)
+      )),
+      err_no_foldwise_rk,
+      info = args_pr_vs_i$tstsetup_rk
+    )
+  }
+})
+
+test_that(paste(
+  "`object` of class `ranking` (based on cv_varsel() output) fails if",
+  "appropriate"
+), {
+  skip_if_not(run_cvvs)
+  for (tstsetup in names(args_pr_cvvs_err)) {
+    args_pr_cvvs_i <- args_pr_cvvs_err[[tstsetup]]
+    if (is_dropped_tst("rk_cvvs", args_pr_cvvs_i$tstsetup_rk)) next
+    rk_crr <- get_rk_cvvs(args_pr_cvvs_i$tstsetup_rk)
+    expect_error(
+      do.call(cv_proportions, c(
+        list(object = rk_crr),
+        excl_nonargs(args_pr_cvvs_i)
+      )),
+      err_pr_cvvs[[tstsetup]],
+      info = args_pr_cvvs_i$tstsetup_rk
+    )
+  }
 })
 
 test_that(paste(
@@ -639,7 +673,7 @@ test_that(paste(
   "appropriate)"
 ), {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(prs_cvvs)) {
+  for (tstsetup in kept_tst("pr_cvvs", names(args_pr_cvvs))) {
     tstsetup_cvvs <- args_pr_cvvs[[tstsetup]]$tstsetup_vsel
     tstsetup_rk <- args_pr_cvvs[[tstsetup]]$tstsetup_rk
     nterms_max_expected_crr <- args_rk_cvvs[[tstsetup_rk]][["nterms_max"]]
@@ -653,10 +687,10 @@ test_that(paste(
       }
     }
     cv_proportions_tester(
-      prs_cvvs[[tstsetup]],
+      get_pr_cvvs(tstsetup),
       cumulate_expected = args_pr_cvvs[[tstsetup]][["cumulate"]],
       nterms_max_expected = nterms_max_expected_crr,
-      cnms_expected = cvvss[[tstsetup_cvvs]][["predictor_ranking"]],
+      cnms_expected = get_cvvs(tstsetup_cvvs)[["predictor_ranking"]],
       info_str = tstsetup
     )
   }
@@ -664,14 +698,14 @@ test_that(paste(
 
 test_that("cv_proportions.vsel() is a shortcut", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(prs_cvvs)) {
+  for (tstsetup in kept_tst("pr_cvvs", names(args_pr_cvvs))) {
     args_pr_cvvs_i <- args_pr_cvvs[[tstsetup]]
     args_rk_cvvs_i <- args_rk_cvvs[[args_pr_cvvs_i$tstsetup_rk]]
     pr_from_vsel <- do.call(cv_proportions, c(
-      list(object = cvvss[[args_pr_cvvs_i$tstsetup_vsel]]),
+      list(object = get_cvvs(args_pr_cvvs_i$tstsetup_vsel)),
       excl_nonargs(args_pr_cvvs_i), excl_nonargs(args_rk_cvvs_i)
     ))
-    expect_identical(pr_from_vsel, prs_cvvs[[tstsetup]], info = tstsetup)
+    expect_identical(pr_from_vsel, get_pr_cvvs(tstsetup), info = tstsetup)
   }
 })
 
@@ -703,9 +737,10 @@ test_that("ranking proportions are computed correctly", {
   # With `cumulate = FALSE`:
   cv_proportions_tester(pr_cF, nterms_max_expected = ntrms,
                         cnms_expected = rk_fdata, info_str = "cumulate = FALSE")
-  expect_true(all(abs(pr_cF - 1 / ntrms) < tol_abs), info = "cumulate = FALSE")
-  expect_true(all(abs(rowSums(pr_cF) - 1) < tol_abs), info = "cumulate = FALSE")
-  expect_true(all(abs(colSums(pr_cF) - 1) < tol_abs), info = "cumulate = FALSE")
+  expect_equal(as.vector(pr_cF), rep(1 / ntrms, ntrms^2),
+               info = "cumulate = FALSE")
+  expect_equal(unname(rowSums(pr_cF)), rep(1, ntrms), info = "cumulate = FALSE")
+  expect_equal(unname(colSums(pr_cF)), rep(1, ntrms), info = "cumulate = FALSE")
 
   # With `cumulate = TRUE`:
   cv_proportions_tester(pr_cT, cumulate_expected = TRUE,
@@ -713,32 +748,33 @@ test_that("ranking proportions are computed correctly", {
                         info_str = "cumulate = TRUE")
   pr_cT_expected <- matrix(1:ntrms / ntrms, nrow = ntrms, ncol = ntrms)
   class(pr_cT_expected) <- c("cv_proportions_cumul", "cv_proportions")
-  expect_equal(pr_cT, pr_cT_expected, check.attributes = FALSE,
-               tolerance = .Machine$double.eps, info = "cumulate = TRUE")
-  has_1_colwise <- all(apply(pr_cT, 2, function(x_col) {
+  expect_equal(pr_cT, pr_cT_expected, ignore_attr = TRUE,
+               tolerance = 1e2 * .Machine$double.eps,
+               info = "cumulate = TRUE")
+  # Each column has an element equal to 1:
+  expect_all_true_tst(apply(pr_cT, 2, function(x_col) {
     any(abs(x_col - 1) < tol_abs)
-  }))
-  expect_true(has_1_colwise, info = "cumulate = TRUE")
+  }), info = "cumulate = TRUE")
 })
 
 # plot.cv_proportions() ---------------------------------------------------
 
 test_that("`x` of class `cv_proportions` works", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(plotprs)) {
-    expect_s3_class(plotprs[[tstsetup]], c("gg", "ggplot"))
+  for (tstsetup in kept_tst("plotpr", names(args_plotpr))) {
+    expect_s3_class(get_plotpr(tstsetup), c("gg", "ggplot"))
     if (run_snaps) {
-      expect_doppelganger_cust(tstsetup, plotprs[[tstsetup]])
+      expect_doppelganger_cust(tstsetup, get_plotpr(tstsetup))
     }
   }
 })
 
 test_that("plot.ranking() is a shortcut", {
   skip_if_not(run_cvvs)
-  for (tstsetup in names(plotprs)) {
+  for (tstsetup in kept_tst("plotpr", names(args_plotpr))) {
     args_plotpr_i <- args_plotpr[[tstsetup]]
     plotpr_from_rk <- do.call(plot, c(
-      list(x = rks_cvvs[[args_plotpr_i$tstsetup_rk]]),
+      list(x = get_rk_cvvs(args_plotpr_i$tstsetup_rk)),
       excl_nonargs(args_plotpr_i),
       excl_nonargs(args_pr_cvvs[[args_plotpr_i$tstsetup_pr]])
     ))
@@ -837,7 +873,7 @@ test_that("\"acc\" has a logit-normal interval without a baseline", {
   # `NA` predictions (as for a `datafit`):
   res <- get_stat(list(mu = rep(NA, n), lppd = rep(NA, n)),
                   y_wobs_test = y_wobs_test, stat = "acc", alpha = alpha)
-  expect_true(all(is.na(c(res$value, res$lq, res$uq))))
+  expect_all_true_tst(is.na(c(res$value, res$lq, res$uq)))
 
   # Subsampled LOO-CV with an estimate above 1 uses the normal approximation:
   loo_inds <- seq(1, 19, by = 2)
@@ -959,11 +995,11 @@ test_that(paste("a negative variance estimate from subsampled LOO-CV gives a",
 test_that("plot.vsel() names the logit-normal interval of \"acc\"", {
   skip_if_not(run_vs)
   tstsetups <- Filter(function(tstsetup) {
-    fam <- vss[[tstsetup]]$refmodel$family
+    fam <- get_vs(tstsetup)$refmodel$family
     identical(fam$family, "binomial") && !fam$for_latent
-  }, names(vss))
+  }, kept_tst("vs", names(args_vs)))
   skip_if(length(tstsetups) == 0, "no binomial `vsel` object in the setup")
-  vs <- vss[[tstsetups[1]]]
+  vs <- get_vs(tstsetups[1])
   pp <- suppressMessages(plot(vs, stats = "acc", deltas = FALSE))
   expect_match(pp$labels$subtitle, "logit-normal-approximation")
   pp <- suppressMessages(plot(vs, stats = "acc", deltas = TRUE))
@@ -977,4 +1013,417 @@ test_that("plot.vsel() names the logit-normal interval of \"acc\"", {
     expect_no_match(pp$labels$subtitle, "normal-approximation",
                     info = paste(stats, collapse = ","))
   }
+})
+
+## show_fulldata_path ---------------------------------------------------
+
+# The test setups with a LOO validated search (not K-fold CV, not
+# `validate_search = FALSE`) whose names match `nloo_pattern`; without the
+# latent and the augmented-data projection if `prj_pattern` is `NULL`, else
+# those that match `prj_pattern`
+cvvs_valsearch_tst <- function(nloo_pattern, prj_pattern = NULL) {
+  tstsetups <- Filter(function(tstsetup) {
+    args_i <- args_cvvs[[tstsetup]]
+    !isFALSE(args_i$validate_search) && !identical(args_i$cv_method, "kfold")
+  }, grep(nloo_pattern, names(args_cvvs), value = TRUE))
+  if (is.null(prj_pattern)) {
+    tstsetups[!grepl("\\.latent\\.|\\.augdat\\.", tstsetups)]
+  } else {
+    grep(prj_pattern, tstsetups, value = TRUE)
+  }
+}
+# The layers that plot.vsel() adds for `show_fulldata_path = TRUE`:
+gray_layers <- function(pp) {
+  Filter(function(layer) identical(layer$aes_params$colour, "gray60"),
+         pp$layers)
+}
+gray_point_idx <- function(pp) {
+  which(vapply(pp$layers, function(layer) {
+    identical(layer$aes_params$colour, "gray60") &&
+      inherits(layer$geom, "GeomPoint")
+  }, logical(1)))
+}
+sum_diff <- function(lppd_list, lppd_bs = 0) {
+  vapply(lppd_list, function(lppd) sum(lppd - lppd_bs), numeric(1))
+}
+alpha_plot <- 2 * pnorm(-1)
+# The `cvvs` object of a test setup, computed again with `fulldata_path = TRUE`
+# (kept in a cache environment):
+cvvs_fd_cache <- new.env(parent = emptyenv())
+get_cvvs_fd <- function(tstsetup) {
+  if (is.null(cvvs_fd_cache[[tstsetup]])) {
+    args_i <- args_cvvs[[tstsetup]]
+    cvvs_fd_cache[[tstsetup]] <- suppressWarnings(do.call(cv_varsel, c(
+      list(object = get_ref(args_i$tstsetup_ref), fulldata_path = TRUE),
+      excl_nonargs(args_i)
+    )))
+  }
+  cvvs_fd_cache[[tstsetup]]
+}
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "re-use the results of the folds with the same ranking"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 2),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs_fd(tstsetup)
+    fd <- cvvs$summaries_fulldata_path
+    expect_false(is.null(fd), info = tstsetup)
+    # the results with validated search do not change
+    expect_equal(cvvs$summaries, get_cvvs(tstsetup)$summaries,
+                 info = tstsetup)
+    expect_null(get_cvvs(tstsetup)$summaries_fulldata_path, info = tstsetup)
+    rk <- cvvs$predictor_ranking
+    rk_cv <- cvvs$predictor_ranking_cv
+    for (k in seq_along(fd$sub) - 1L) {
+      info_k <- paste(tstsetup, "size", k)
+      is_obs <- !is.na(cvvs$summaries$sub[[k + 1]]$lppd)
+      # folds whose ranking starts with the set of the first `k` terms of `rk`
+      is_same <- is_obs & vapply(seq_len(nrow(rk_cv)), function(i) {
+        setequal(rk_cv[i, seq_len(k)], rk[seq_len(k)])
+      }, logical(1))
+      expect_identical(fd$sub[[k + 1]]$lppd[is_same],
+                       cvvs$summaries$sub[[k + 1]]$lppd[is_same],
+                       info = info_k)
+      expect_identical(is.na(fd$sub[[k + 1]]$lppd), !is_obs, info = info_k)
+      # the folds with other terms have other submodels
+      is_other <- is_obs & !is_same
+      if (any(is_other)) {
+        expect_false(isTRUE(all.equal(
+          fd$sub[[k + 1]]$lppd[is_other],
+          cvvs$summaries$sub[[k + 1]]$lppd[is_other]
+        )), info = info_k)
+      }
+    }
+  }
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "work with `refit_prj = FALSE` and need a LOO validated",
+                "search"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  refm <- get_ref(args_cvvs[[tstsetups[1]]]$tstsetup_ref)
+  args_cv <- list(refm, cv_method = "LOO", validate_search = TRUE,
+                  nterms_max = 3, nclusters = 2, refit_prj = FALSE, seed = 5,
+                  verbose = FALSE, fulldata_path = TRUE)
+  # forward search: the projections with the draws of the fold-wise searches;
+  # the sizes up to the first difference re-use the results of the fold
+  cvvs_fw <- suppressWarnings(do.call(cv_varsel,
+                                      c(args_cv, method = "forward")))
+  fd <- cvvs_fw$summaries_fulldata_path
+  expect_false(is.null(fd))
+  rk_cv <- cvvs_fw$predictor_ranking_cv
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs_fw), nrow(rk_cv))
+  for (k in seq_along(fd$sub) - 1L) {
+    is_same <- vapply(seq_len(nrow(rk_cv)), function(i) {
+      setequal(rk_cv[i, seq_len(k)], cvvs_fw$predictor_ranking[seq_len(k)])
+    }, logical(1))
+    expect_identical(fd$sub[[k + 1]]$lppd[is_same],
+                     cvvs_fw$summaries$sub[[k + 1]]$lppd[is_same],
+                     info = paste("size", k))
+    expect_false(anyNA(fd$sub[[k + 1]]$lppd), info = paste("size", k))
+  }
+  # L1 search: its submodels are not projections, so there are no results
+  warns_l1 <- capture_warnings(
+    cvvs_l1 <- do.call(cv_varsel, c(args_cv, method = "L1"))
+  )
+  expect_true(any(grepl("`fulldata_path = TRUE` has no effect", warns_l1,
+                        fixed = TRUE)))
+  expect_null(cvvs_l1$summaries_fulldata_path)
+  # without `fulldata_path = TRUE`: no results, the same validated results
+  args_cv$fulldata_path <- NULL
+  cvvs_off <- suppressWarnings(do.call(cv_varsel,
+                                       c(args_cv, method = "forward")))
+  expect_null(cvvs_off$summaries_fulldata_path)
+  expect_equal(cvvs_off$summaries, cvvs_fw$summaries)
+  # `fulldata_path = TRUE` needs a LOO validated search
+  expect_error(cv_varsel(refm, validate_search = FALSE, fulldata_path = TRUE,
+                         nterms_max = 2, verbose = FALSE),
+               "needs `cv_method = \"LOO\"` and `validate_search = TRUE`",
+               fixed = TRUE)
+  expect_error(cv_varsel(refm, fulldata_path = NA),
+               "must be `TRUE` or `FALSE`", fixed = TRUE)
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "equal a LOO validated search with this ranking in each fold"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  refm <- get_ref(args_cvvs[[tstsetups[1]]]$tstsetup_ref)
+  # thinned projected draws, so that the projections do not depend on the
+  # state of the random number generator
+  args_cv <- list(refm, cv_method = "LOO", validate_search = TRUE,
+                  nterms_max = 3, nclusters = 2, ndraws_pred = 10,
+                  nclusters_pred = NULL, seed = 5, verbose = FALSE,
+                  fulldata_path = TRUE)
+  cvvs <- suppressWarnings(do.call(cv_varsel, args_cv))
+  # some folds have another ranking, so some results are not re-used
+  expect_gt(n_perf_eval_loo(cvvs), nrow(cvvs$predictor_ranking_cv))
+  # the same LOO validated search, with the full-data predictor ranking as
+  # the ranking of each fold (the fold-wise rankings are re-used)
+  cvvs_rk <- cvvs
+  cvvs_rk$predictor_ranking_cv[] <- rep(cvvs$predictor_ranking,
+                                        each = nrow(cvvs$predictor_ranking_cv))
+  cvvs_fd <- suppressWarnings(cv_varsel(
+    cvvs_rk, ndraws_pred = 10, nclusters_pred = NULL, seed = 5,
+    verbose = FALSE, fulldata_path = TRUE
+  ))
+  expect_equal(cvvs$summaries_fulldata_path$sub, cvvs_fd$summaries$sub)
+  # with the same ranking in each fold, both results are the same
+  expect_identical(cvvs_fd$summaries_fulldata_path$sub, cvvs_fd$summaries$sub)
+})
+
+test_that(paste("the LOO-CV results along the full-data predictor ranking",
+                "are tabulated and plotted with `show_fulldata_path = TRUE`"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 2),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs_fd(tstsetup)
+    subsmpl <- isTRUE(cvvs$nloo < cvvs$refmodel$nobs)
+    lppd_ref <- cvvs$summaries$ref$lppd
+    lppd_fd <- lapply(cvvs$summaries_fulldata_path$sub, "[[", "lppd")
+
+    # .tabulate_stats() (`alpha` as in plot.vsel())
+    tab_v <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot)
+    tab_fd <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot,
+                              fulldata_path = TRUE)
+    is_sub <- tab_fd$size != Inf
+    expect_identical(tab_fd[!is_sub, ], tab_v[tab_v$size == Inf, ],
+                     info = tstsetup)
+    expect_true(all(is.finite(tab_fd$value[is_sub])), info = tstsetup)
+    if (!subsmpl) {
+      expect_equal(tab_fd$value[is_sub], sum_diff(lppd_fd), info = tstsetup)
+      expect_equal(tab_fd$se[is_sub],
+                   vapply(lppd_fd, function(lppd) {
+                     sd(lppd) * sqrt(length(lppd))
+                   }, numeric(1)), info = tstsetup)
+      expect_equal(tab_fd$diff[is_sub], sum_diff(lppd_fd, lppd_ref),
+                   info = tstsetup)
+      # the baseline of a finite size is the submodel with validated search
+      tab_fd_bs <- .tabulate_stats(cvvs, "elpd", nfeat_baseline = 1,
+                                   fulldata_path = TRUE)
+      expect_equal(tab_fd_bs$value[tab_fd_bs$size != Inf],
+                   sum_diff(lppd_fd, cvvs$summaries$sub[[2]]$lppd),
+                   info = tstsetup)
+    }
+
+    # plot.vsel(): three gray layers with these results
+    for (deltas in list(FALSE, TRUE, "mixed")) {
+      info_d <- paste(tstsetup, format(deltas))
+      pp0 <- plot(cvvs, deltas = deltas)
+      pp <- plot(cvvs, deltas = deltas, show_fulldata_path = TRUE)
+      expect_s3_class(pp, c("gg", "ggplot"))
+      expect_length(pp$layers, length(pp0$layers) + 3L)
+      expect_length(gray_layers(pp0), 0L)
+      expect_length(gray_layers(pp), 3L)
+      dat_gray <- pp$layers[[gray_point_idx(pp)]]$data
+      tab_exp <- tab_fd[is_sub, ]
+      if (isTRUE(deltas)) {
+        tab_exp$value <- tab_exp$diff
+      }
+      expect_equal(dat_gray$value, tab_exp$value, info = info_d)
+      if (identical(deltas, "mixed")) {
+        expect_equal(dat_gray$lq, tab_exp$diff.lq + tab_v$value[!is_sub],
+                     info = info_d)
+      }
+      # the x limits keep the moved gray points
+      expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
+      expect_equal(ld$x, tab_exp$size + 0.2, info = info_d)
+      expect_false(anyNA(ld$y), info = info_d)
+      expect_match(pp$labels$subtitle, paste(
+        "Gray triangles: submodels along the full-data predictor ranking",
+        "(LOO-CV with the projections in the folds)"
+      ), fixed = TRUE)
+      expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
+    }
+  }
+})
+
+test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
+                "PSIS-LOO CV results along the full-data search path"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- c(
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1),
+    kept_tst("cvvs", cvvs_valsearch_tst("\\.subsmpl"), 1)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    cvvs <- get_cvvs(tstsetup)
+    expect_null(cvvs$summaries_fulldata_path, info = tstsetup)
+    # the fast results have all observations, also with subsampled LOO-CV
+    lppd_fast <- lapply(cvvs$summaries_fast$sub, "[[", "lppd")
+    expect_false(anyNA(unlist(lppd_fast)), info = tstsetup)
+    tab_fd <- .tabulate_stats(cvvs, "elpd", alpha = alpha_plot,
+                              fulldata_path = TRUE)
+    is_sub <- tab_fd$size != Inf
+    expect_equal(tab_fd$value[is_sub], sum_diff(lppd_fast), info = tstsetup)
+    expect_equal(tab_fd$se[is_sub],
+                 vapply(lppd_fast, function(lppd) {
+                   sd(lppd) * sqrt(length(lppd))
+                 }, numeric(1)), info = tstsetup)
+    pp <- plot(cvvs, deltas = TRUE, show_fulldata_path = TRUE)
+    expect_length(gray_layers(pp), 3L)
+    expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                 tab_fd$diff[is_sub], info = tstsetup)
+    expect_match(pp$labels$subtitle, paste(
+      "Gray triangles: submodels along the full-data predictor ranking",
+      "(PSIS-LOO CV with one projection)"
+    ), fixed = TRUE)
+  }
+  # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
+  # summary.vsel(), it would replace the results with validated search
+  msg_fd <- "has no argument `fulldata_path`, which is an argument of"
+  expect_error(plot(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
+  expect_error(summary(cvvs, fulldata_path = TRUE), msg_fd, fixed = TRUE)
+})
+
+test_that(paste("`show_fulldata_path = TRUE` works with the other",
+                "plot.vsel() options"), {
+  skip_if_not(run_cvvs)
+  tstsetups <- kept_tst("cvvs", cvvs_valsearch_tst("\\.default_nloo"), 1)
+  skip_if(length(tstsetups) == 0)
+  cvvs <- get_cvvs_fd(tstsetups[1])
+  args_list <- list(
+    list(size_position = "primary_x_bottom"),
+    list(size_position = "secondary_x"),
+    list(ranking_nterms_max = NA, size_position = "primary_x_bottom"),
+    list(ranking_colored = TRUE, show_cv_proportions = TRUE),
+    list(stats = c("elpd", "rmse")),
+    list(baseline = "best", deltas = TRUE),
+    list(baseline = "best", deltas = "mixed"),
+    list(nterms_max = 1)
+  )
+  if (requireNamespace("ggrepel", quietly = TRUE)) {
+    args_list <- c(args_list, list(list(ranking_repel = "text")))
+  }
+  lppd_fd <- lapply(cvvs$summaries_fulldata_path$sub, "[[", "lppd")
+  for (args_i in args_list) {
+    info_i <- paste(deparse(args_i), collapse = "")
+    pp <- do.call(plot, c(list(cvvs, show_fulldata_path = TRUE), args_i))
+    expect_length(gray_layers(pp), 3L)
+    expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
+    expect_false(anyNA(ld$x), info = info_i)
+    expect_false(anyNA(ld$y), info = info_i)
+    nterms_i <- if (is.null(args_i$nterms_max)) {
+      length(lppd_fd) - 1L
+    } else {
+      args_i$nterms_max
+    }
+    expect_equal(sort(unique(ld$x)), seq(0, nterms_i) + 0.2, info = info_i)
+    if (identical(args_i$baseline, "best") && isTRUE(args_i$deltas)) {
+      # differences to the best submodel with validated search
+      nfeat_bs <- get_nfeat_baseline(cvvs, "best", "elpd")
+      expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                   sum_diff(lppd_fd, cvvs$summaries$sub[[nfeat_bs + 1]]$lppd),
+                   info = info_i)
+    }
+  }
+})
+
+test_that("`show_fulldata_path = TRUE` works for the latent projection", {
+  skip_on_cran()
+  # (The test setups have no LOO validated search for the latent projection.)
+  set.seed(4127)
+  n <- 30
+  S <- 40
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n),
+                    x4 = rnorm(n))
+  dat$y <- rbinom(n, 1, plogis(0.5 * dat$x1 - 0.45 * dat$x2 + 0.3 * dat$x3))
+  fit <- list(beta = c(0, 0.5, -0.45, 0.3, 0) +
+                matrix(rnorm(5 * S, sd = 0.1), 5), data = dat)
+  ref_lat <- suppressWarnings(init_refmodel(
+    fit, data = dat, formula = y ~ x1 + x2 + x3 + x4, family = binomial(),
+    ref_predfun = function(fit, newdata = NULL) {
+      model.matrix(~ x1 + x2 + x3 + x4, newdata %||% fit$data) %*% fit$beta
+    },
+    dis = rep(1, S), latent = TRUE
+  ))
+  cvvs <- suppressMessages(suppressWarnings(cv_varsel(
+    ref_lat, cv_method = "LOO", validate_search = TRUE, nterms_max = 3,
+    nclusters = 3, ndraws_pred = 20, seed = 5, verbose = FALSE,
+    fulldata_path = TRUE
+  )))
+  # some folds project the submodels along the full-data ranking
+  expect_gt(n_perf_eval_loo(cvvs), nrow(cvvs$predictor_ranking_cv))
+  fd <- cvvs$summaries_fulldata_path
+  expect_false(is.null(fd$sub[[1]]$oscale))
+  for (r_oscale in c(TRUE, FALSE)) {
+    info_i <- paste("resp_oscale:", r_oscale)
+    tab_fd <- suppressMessages(.tabulate_stats(
+      cvvs, "elpd", alpha = alpha_plot, resp_oscale = r_oscale,
+      fulldata_path = TRUE
+    ))
+    lppd_fd <- lapply(fd$sub, function(smmry) {
+      if (r_oscale) smmry$oscale$lppd else smmry$lppd
+    })
+    expect_equal(tab_fd$value[tab_fd$size != Inf], sum_diff(lppd_fd),
+                 info = info_i)
+    expect_false(anyNA(tab_fd$value), info = info_i)
+    pp <- suppressMessages(plot(cvvs, resp_oscale = r_oscale,
+                                show_fulldata_path = TRUE))
+    expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
+                 tab_fd$value[tab_fd$size != Inf], info = info_i)
+  }
+  # the fast PSIS-LOO source on the response scale
+  cvvs_ps <- cvvs
+  cvvs_ps$summaries_fulldata_path <- NULL
+  tab_ps <- .tabulate_stats(cvvs_ps, "elpd", alpha = alpha_plot,
+                            fulldata_path = TRUE)
+  expect_equal(tab_ps$value[tab_ps$size != Inf],
+               sum_diff(lapply(cvvs$summaries_fast$sub, function(smmry) {
+                 smmry$oscale$lppd
+               })))
+})
+
+test_that(paste("`show_fulldata_path = TRUE` fails without LOO-CV results",
+                "along the full-data predictor ranking"), {
+  skip_if_not(run_vs)
+  objs <- list()
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
+    objs[[tstsetup]] <- get_vs(tstsetup)
+  }
+  if (run_cvvs) {
+    is_kfold <- vapply(args_cvvs, function(args_i) {
+      identical(args_i$cv_method, "kfold")
+    }, logical(1))
+    is_nonval <- vapply(args_cvvs, function(args_i) {
+      isFALSE(args_i$validate_search)
+    }, logical(1))
+    for (tstsetup in c(kept_tst("cvvs", names(args_cvvs)[is_kfold], 1),
+                       kept_tst("cvvs", names(args_cvvs)[is_nonval &
+                                                            !is_kfold], 1))) {
+      objs[[tstsetup]] <- get_cvvs(tstsetup)
+    }
+  }
+  skip_if(length(objs) == 0)
+  for (nm in names(objs)) {
+    obj <- objs[[nm]]
+    expect_null(obj$summaries_fulldata_path, info = nm)
+    expect_error(plot(obj, show_fulldata_path = TRUE),
+                 "needs the results of the submodels along the",
+                 fixed = TRUE, info = nm)
+    expect_error(.tabulate_stats(obj, "elpd", fulldata_path = TRUE),
+                 "has no results for the submodels along the", fixed = TRUE,
+                 info = nm)
+    # the global option alone gives the plot without these results
+    pp <- withr::with_options(
+      list(projpred.plot_vsel_show_fulldata_path = TRUE),
+      suppressMessages(plot(obj))
+    )
+    expect_length(gray_layers(pp), 0L)
+  }
+  expect_error(plot(objs[[1]], show_fulldata_path = NA),
+               "must be `TRUE` or `FALSE`", fixed = TRUE)
 })

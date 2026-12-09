@@ -36,7 +36,7 @@ test_that("perturb_weights() sums to n and does not change the RNG state", {
   w <- perturb_weights(50, 10, 123L)
   expect_identical(.Random.seed, rng_before)
   expect_equal(sum(w), 50)
-  expect_true(all(w > 0))
+  expect_all_true_tst(w > 0)
   # The same weights for another RNG kind (as in the parallel workers):
   RNGkind("L'Ecuyer-CMRG")
   set.seed(2)
@@ -61,6 +61,41 @@ test_that("perturb_refmodel() returns NULL for non-finite shifted draws", {
                                  alpha = 10, seed = 99L),
                 info = format(val))
   }
+})
+
+test_that(paste(
+  "perturb_refmodel() uses the range of the linear predictor that the caller",
+  "computes once for all folds"
+), {
+  r <- cre_ref_wp()
+  refm <- r$ref
+  ll <- t(refm$family$ll_fun(refm$mu_offs, refm$dis, refm$y, refm$wobs))
+  lw <- weights(suppressWarnings(loo::psis(-ll, r_eff = NA)))
+  i <- 5
+  # (a range with an infinite value gives non-finite shifted draws, so the
+  # check uses the given range)
+  expect_false(is.null(perturb_refmodel(refm, i = i, ll = ll, lw_i = lw[, i],
+                                        alpha = 10, seed = 99L)))
+  expect_null(perturb_refmodel(refm, i = i, ll = ll, lw_i = lw[, i],
+                               alpha = 10, seed = 99L,
+                               eta_range = c(-Inf, 1)))
+  # cv_varsel() passes the range of the full-data linear predictor in each
+  # fold:
+  seen <- new.env()
+  seen$passed <- logical()
+  ns <- asNamespace("projpred")
+  suppressMessages(trace(
+    "perturb_refmodel", where = ns, print = FALSE,
+    tracer = bquote({
+      assign("passed", c(get("passed", envir = .(seen)), !missing(eta_range)),
+             envir = .(seen))
+      assign("value", eta_range, envir = .(seen))
+    })
+  ))
+  withr::defer(suppressMessages(untrace("perturb_refmodel", where = ns)))
+  run_cv_wp(refm, nloo = 3)
+  expect_identical(seen$passed, rep(TRUE, 3L))
+  expect_identical(seen$value, range(refm$eta))
 })
 
 test_that(paste(
@@ -110,8 +145,8 @@ test_that(paste(
   refm_v <- refm
   refm_v$eta[3, s] <- Inf
   eta_shift <- refm_v$eta + drop(refm_v$eta %*% cd)
-  expect_true(all(eta_shift[3, ] == Inf))
-  expect_true(all(is.finite(refm_v$family$linkinv(eta_shift))))
+  expect_all_true_tst(eta_shift[3, ] == Inf)
+  expect_all_true_tst(is.finite(refm_v$family$linkinv(eta_shift)))
   expect_null(perturb_refmodel(refm_v, i = i, ll = pp$ll, lw_i = pp$lw_i,
                                alpha = 10, seed = 99L))
   # Log link with an offset: `mu` is finite, but `mu_offs` is not.
@@ -241,13 +276,14 @@ test_that(paste(
   get_p_clust_ns <- function(...) {
     get("get_p_clust", envir = asNamespace("projpred"))(...)
   }
+  expect_warning(fam_t <- Student_t(nu = 4), "deprecated")
   # `n_shift`: the number of calls that add the shift to the cluster means.
   cases <- list(
     several = list(cl = cl_several, w = w, n_shift = 1L),
     several_thinned = list(cl = replace(cl_several, 1:3, NA), w = w,
                            n_shift = 1L),
     student_t = list(cl = cl_several, w = w, n_shift = 1L,
-                     family = extend_family(Student_t(nu = 4))),
+                     family = extend_family(fam_t)),
     latent = list(cl = cl_several, w = w, n_shift = 1L,
                   family = extend_family(binomial(), latent = TRUE)),
     several_special = list(cl = cl_several, w = w_special, n_shift = 0L),

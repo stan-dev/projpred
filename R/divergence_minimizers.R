@@ -9,6 +9,9 @@ divmin <- function(
     verbose_divmin,
     throw_warn_sdivmin = getOption("projpred.warn_proj_drawwise", TRUE),
     do_check_conv = getOption("projpred.check_convergence", TRUE),
+    projpred_mo_signs = NULL,
+    projpred_mo_force = NULL,
+    projpred_wdraws = NULL,
     ...
 ) {
   if (missing(throw_warn_sdivmin) &&
@@ -34,6 +37,16 @@ divmin <- function(
   trms_all <- extract_terms_response(formula)
   has_grp <- length(trms_all$group_terms) > 0
   has_add <- length(trms_all$additive_terms) > 0
+  # Negative binomial: the shape of each draw for the fit of the coefficients
+  # (see proj_to_submodl()). Each draw gets the family with its shape fixed.
+  nb_phi <- list(...)$projpred_nb_phi
+  if (!is.null(nb_phi) && (has_grp || has_add)) {
+    stop("Currently, projpred supports the negative binomial family only for ",
+         "submodels without group-level and without additive terms.",
+         call. = FALSE)
+  }
+  check_offs_fitter(list(...)[["offset"]], has_grp = has_grp,
+                    has_add = has_add)
   projpred_formulas_no_random <- NA
   projpred_random <- NA
   # Define sdivmin(), the divergence minimizer for each draw s = 1, ..., S (and
@@ -62,11 +75,69 @@ divmin <- function(
     )
     projpred_random <- formula_random$random
   }
+  if (!is.null(projpred_mo_signs) &&
+      !identical(sdivmin, fit_glm_ridge_callback) &&
+      !(identical(sdivmin, fit_glmer_callback) &&
+        mo_lmm_supported(list(...)$family))) {
+    stop_mo_unsupported(paste0(
+      "additive submodels, other submodel fitters than the default one, ",
+      "and ", mo_lmm_unsupported_why()
+    ))
+  }
   formulas <- validate_response_formula(formula)
+  # Gaussian additive submodels without group-level terms: all draws on a
+  # fixed basis (see divmin_smooth()):
+  if (has_add && !has_grp && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_smooth(formulas, dot_args = list(...),
+                             do_check_conv = do_check_conv,
+                             wdraws = projpred_wdraws)
+    if (!is.null(outdmin)) {
+      return(outdmin)
+    }
+  }
+  if (!is.null(projpred_mo_signs) &&
+      NROW(projpred_mo_signs) != length(formulas)) {
+    stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
+         "from the number of projected draws. Please notify the package ",
+         "maintainer.")
+  }
+  # `projpred_mo_force` (logical, one element per draw): fit these draws with
+  # the sign constraint also if their unconstrained fit is monotonic (see
+  # nb_alternate()):
+  mo_force <- rep(FALSE, length(formulas))
+  if (!is.null(projpred_mo_force)) {
+    if (is.null(projpred_mo_signs) ||
+        length(projpred_mo_force) != length(formulas)) {
+      stop("Internal error: `projpred_mo_force` needs `projpred_mo_signs` ",
+           "and one element per projected draw. Please notify the package ",
+           "maintainer.")
+    }
+    if (any(projpred_mo_force) &&
+        !identical(sdivmin, fit_glm_ridge_callback)) {
+      stop("Internal error: `projpred_mo_force` needs the default submodel ",
+           "fitter and a submodel without group-level and additive terms. ",
+           "Please notify the package maintainer.")
+    }
+    mo_force <- projpred_mo_force
+  }
+  # The arguments of the draw-wise fits for the monotonic projection of mo()
+  # terms (only if needed, because custom fitters from global option
+  # `projpred.glm_fitter` might not accept them): the signs of the sign groups
+  # in the full model, and `projpred_mo_force`:
+  mo_args <- lapply(seq_along(formulas), function(s) {
+    if (is.null(projpred_mo_signs)) {
+      return(NULL)
+    }
+    c(list(projpred_mo_signs = stats::setNames(projpred_mo_signs[s, ],
+                                               colnames(projpred_mo_signs))),
+      if (mo_force[s]) list(projpred_mo_force = TRUE))
+  })
   # Gaussian multilevel submodels: one lFormula() for all draws (see
   # lmer_shared_callback()). The options and the lme4 check run here, because
-  # the draw-wise calls may run in parallel workers:
+  # the draw-wise calls may run in parallel workers. The setup does not apply
+  # the sign constraints of mo() terms (see fit_glmer_callback()):
   if (identical(sdivmin, fit_glmer_callback) && length(formulas) > 1 &&
+      is.null(projpred_mo_signs) &&
       !getOption("projpred.PQL", FALSE) &&
       getOption("projpred.gaussian_not_as_generalized", TRUE) &&
       identical(list(...)$family$family, "gaussian") &&
@@ -97,23 +168,65 @@ divmin <- function(
   }
   # The draw-wise formulas of a non-multilevel non-additive submodel differ only
   # in the response, so fit_glm_ridge_callback() can use one model matrix for
-  # all draws (and the joint Gaussian solve can fit them, also for a single
-  # draw):
+  # all draws (and divmin_multi() can fit them, also for a single draw). For
+  # the monotonic projection of mo() terms, divmin_multi() gives the
+  # unconstrained fits, and the draws whose fit is not monotonic are fitted
+  # again below. The messages of each draw come from the fit that is kept.
+  # The draws to fit below (all, except after divmin_multi()):
+  draws_todo <- seq_along(formulas)
+  outdmin_pre <- NULL
+  mssgs_warns_capts_pre <- NULL
   if (identical(sdivmin, fit_glm_ridge_callback) && length(formulas) >= 1) {
-    shared_x <- shared_model_matrix(formulas, data = list(...)$data)
+    shared_x <- shared_model_matrix(formulas, data = list(...)$data,
+                                    mo_groups = !is.null(projpred_mo_signs))
     if (!is.null(shared_x)) {
-      outdmin <- divmin_multi(formulas, shared_x = shared_x,
-                              dot_args = list(...),
-                              throw_warn_sdivmin = throw_warn_sdivmin,
-                              do_check_conv = do_check_conv)
+      # The multi-draw fitters do not use the families of the draws, so the
+      # negative binomial fits are draw-wise (also with mo() terms):
+      outdmin <- NULL
+      if (is.null(nb_phi)) {
+        outdmin <- divmin_multi(formulas, shared_x = shared_x,
+                                dot_args = list(...),
+                                throw_warn_sdivmin = throw_warn_sdivmin,
+                                do_check_conv = do_check_conv,
+                                report = is.null(projpred_mo_signs))
+      }
       if (!is.null(outdmin)) {
-        return(outdmin)
+        if (is.null(projpred_mo_signs)) {
+          return(outdmin)
+        }
+        mssgs_warns_capts_pre <- attr(outdmin, "mssgs_warns_capts") %||%
+          rep(list(character()), length(outdmin))
+        attr(outdmin, "mssgs_warns_capts") <- NULL
+        # Monotonic projection of mo() terms: fit those draws again (below)
+        # whose unconstrained solution is not monotonic (or that
+        # `projpred_mo_force` names):
+        scale_x <- mo_col_scale(shared_x$x, weights = list(...)$weights)
+        draws_todo <- which(mo_force | vapply(outdmin, function(sub) {
+          mo_binding(sub$beta, shared_x$x, shared_x$mo_groups,
+                     scale = scale_x)
+        }, logical(1)))
+        if (length(draws_todo) == 0) {
+          # As in divmin_multi():
+          warn_prj_drawwise(mssgs_warns_capts_pre,
+                            throw_warn = throw_warn_sdivmin)
+          if (any(lengths(mssgs_warns_capts_pre) > 0)) {
+            check_conv(outdmin, lengths(mssgs_warns_capts_pre),
+                       do_check = do_check_conv)
+          }
+          return(outdmin)
+        }
+        outdmin_pre <- outdmin
       }
       sdivmin <- glm_ridge_callback_shared(shared_x)
     }
   }
 
   dot_args <- list(...)
+  dot_args$projpred_nb_phi <- NULL
+  # The family of draw s (`NULL`: the family in `dot_args`):
+  family_draw <- function(s) {
+    if (is.null(nb_phi)) NULL else dot_args$family$fixed_dis_family(nb_phi[s])
+  }
   # The option of the Laplace fit (see mlvl_laplace()) is read here, because the
   # draw-wise calls may run in parallel workers:
   if (identical(sdivmin, fit_glmer_callback)) {
@@ -129,18 +242,21 @@ divmin <- function(
   # If `weights` and `data` differ in length (not in projpred's own calls),
   # nothing is removed.
   lost_lvls <- NULL
-  if ((has_grp || has_add) &&
-      is.data.frame(dot_args$data) && length(dot_args$weights) > 0 &&
-      any(dot_args$weights == 0) &&
-      length(dot_args$weights) == nrow(dot_args$data)) {
-    keep <- dot_args$weights != 0
-    lost_lvls <- lost_levels(dot_args$data, keep = keep, formula = formula)
-    dot_args$data <- drop_lost_levels(dot_args$data[keep, , drop = FALSE],
-                                      lost_lvls)
+  rm_w0 <- NULL
+  if (has_grp || has_add) {
+    rm_w0 <- data_without_weight0(dot_args$data, dot_args$weights, formula)
+  }
+  if (!is.null(rm_w0)) {
+    keep <- rm_w0$keep
+    lost_lvls <- rm_w0$lost_lvls
+    dot_args$data <- rm_w0$data
     dot_args$weights <- dot_args$weights[keep]
+    if (!is.null(dot_args[["offset"]])) {
+      stopifnot(length(dot_args[["offset"]]) == length(keep))
+      dot_args[["offset"]] <- dot_args[["offset"]][keep]
+    }
     projpred_var <- projpred_var[keep, , drop = FALSE]
   }
-
   if (is.null(getOption("projpred.parallel_proj_trigger")) &&
       !is.null(getOption("projpred.prll_prj_trigger"))) {
     warning(
@@ -152,20 +268,59 @@ divmin <- function(
   } else {
     prll_prj_trigger <- getOption("projpred.parallel_proj_trigger", Inf)
   }
+  # Gaussian submodels with random intercepts only: all draws on a fixed basis
+  # (see divmin_mlvl_fixed()):
+  if (has_grp && !has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_mlvl_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv,
+                                 wdraws = projpred_wdraws)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
+  }
+  # Gaussian additive submodels with random intercepts: all draws on a fixed
+  # basis (see divmin_gamm_fixed()):
+  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+    outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
+                                 do_check_conv = do_check_conv,
+                                 wdraws = projpred_wdraws)
+    if (!is.null(outdmin)) {
+      attr(outdmin, "projpred_lost_lvls") <- lost_lvls
+      return(outdmin)
+    }
+  }
+  # Other Gaussian multilevel submodels (for example with group-level slopes),
+  # with or without smooth terms: one relative covariance factor for all draws,
+  # and the fit of lme4::lmer() or gamm4::gamm4() at this factor for each draw
+  # (see slopes_fixed_setup()):
+  slopes_setup <- NULL
+  if (has_grp && is.null(projpred_mo_signs)) {
+    slopes_setup <- slopes_fixed_setup(
+      formulas, projpred_formulas_no_random = projpred_formulas_no_random,
+      projpred_random = projpred_random, dot_args = dot_args,
+      has_add = has_add, wdraws = projpred_wdraws,
+      do_check_conv = do_check_conv
+    )
+    if (!is.null(slopes_setup)) {
+      sdivmin <- slopes_setup$sdivmin
+    }
+  }
   # The backend of the parallel case (`NULL` without parallel workers):
-  backend <- if (length(formulas) >= prll_prj_trigger) {
+  backend <- if (length(draws_todo) >= prll_prj_trigger) {
     par_backend(warn_once = TRUE)
   }
   if (is.null(backend)) {
     # Sequential case.
     if (verbose_divmin) {
-      pb <- utils::txtProgressBar(min = 0, max = length(formulas), style = 3,
+      pb <- utils::txtProgressBar(min = 0, max = length(draws_todo), style = 3,
                                   initial = 0, file = stderr())
       on.exit(close(pb))
     }
-    outdmin <- lapply(seq_along(formulas), function(s) {
+    outdmin <- lapply(seq_along(draws_todo), function(i) {
+      s <- draws_todo[i]
       if (verbose_divmin) {
-        on.exit(utils::setTxtProgressBar(pb, s))
+        on.exit(utils::setTxtProgressBar(pb, i))
       }
       mssgs_warns_capt <- capt_fun(
         soutdmin <- do.call(sdivmin, c(
@@ -173,7 +328,8 @@ divmin <- function(
                projpred_var = projpred_var[, s, drop = FALSE],
                projpred_formula_no_random = projpred_formulas_no_random[[s]],
                projpred_random = projpred_random),
-          dot_args
+          mo_args[[s]],
+          dot_args_family(dot_args, family_draw(s))
         ))
       )
       return(nlist(soutdmin = strip_call_data(soutdmin), mssgs_warns_capt))
@@ -183,7 +339,8 @@ divmin <- function(
     # the objects that it uses (see fun_with_objs()) and the projpred
     # namespace as parent:
     one_draw <- fun_with_objs(function(formula_s, projpred_var_s,
-                                       projpred_formula_no_random_s) {
+                                       projpred_formula_no_random_s,
+                                       mo_args_s, family_s = NULL) {
       mssgs_warns_capt <- capt_fun(
         soutdmin <- do.call(
           sdivmin,
@@ -191,15 +348,18 @@ divmin <- function(
                  projpred_var = projpred_var_s,
                  projpred_formula_no_random = projpred_formula_no_random_s,
                  projpred_random = projpred_random),
-            dot_args)
+            mo_args_s,
+            dot_args_family(dot_args, family_s))
         )
       )
       return(nlist(soutdmin = strip_call_data(soutdmin), mssgs_warns_capt))
     }, c("sdivmin", "projpred_random", "dot_args", "capt_fun"))
-    args_draws <- lapply(seq_along(formulas), function(s) {
+    args_draws <- lapply(draws_todo, function(s) {
       list(formula_s = formulas[[s]],
            projpred_var_s = projpred_var[, s, drop = FALSE],
-           projpred_formula_no_random_s = projpred_formulas_no_random[[s]])
+           projpred_formula_no_random_s = projpred_formulas_no_random[[s]],
+           mo_args_s = mo_args[[s]],
+           family_s = family_draw(s))
     })
     outdmin <- par_lapply(args_draws, call_with_args, .fun = one_draw,
                           .backend = backend, .progress = verbose_divmin)
@@ -207,10 +367,82 @@ divmin <- function(
   mssgs_warns_capts <- lapply(outdmin, "[[", "mssgs_warns_capt")
   outdmin <- lapply(outdmin, "[[", "soutdmin")
   mssgs_warns_capts <- lapply(mssgs_warns_capts, filter_mssgs_warns)
+  if (!is.null(slopes_setup)) {
+    outdmin <- slopes_fixed_attach(outdmin, slopes_setup)
+  }
+  if (!is.null(outdmin_pre)) {
+    # Insert the constrained fits into the fits of divmin_multi():
+    outdmin_pre[draws_todo] <- outdmin
+    outdmin <- outdmin_pre
+    mssgs_warns_capts_pre[draws_todo] <- mssgs_warns_capts
+    mssgs_warns_capts <- mssgs_warns_capts_pre
+  }
   warn_prj_drawwise(mssgs_warns_capts, throw_warn = throw_warn_sdivmin)
   check_conv(outdmin, lengths(mssgs_warns_capts), do_check = do_check_conv)
   attr(outdmin, "projpred_lost_lvls") <- lost_lvls
   return(outdmin)
+}
+
+# `dot_args` with element `family` replaced by `family` (if not `NULL`):
+dot_args_family <- function(dot_args, family) {
+  if (!is.null(family)) {
+    dot_args$family <- family
+  }
+  dot_args
+}
+
+# Stop if the submodel fitter of divmin() or divmin_augdat() cannot take the
+# offsets `offset` (see proj_to_submodl()) as an argument that its predictions
+# for new data ignore. `has_grp` and `has_add`: whether the submodel has
+# group-level and additive terms. stats::glm() adds its offsets again in its
+# predictions, MASS::glmmPQL() does not use argument `offset`, and
+# gamm4::gamm4() takes offsets only as a formula term. The errors have class
+# "projpred_offs_error" (see mo_full_signs()).
+check_offs_fitter <- function(offset, has_grp, has_add) {
+  if (!isTRUE(any(offset != 0))) {
+    return(invisible(NULL))
+  }
+  stop_offs <- function(...) {
+    stop(errorCondition(paste0(...), class = "projpred_offs_error"))
+  }
+  if (!has_grp && !has_add &&
+      !identical(getOption("projpred.glm_fitter", "fit_glm_ridge_callback"),
+                 "fit_glm_ridge_callback")) {
+    stop_offs("For a reference model with offsets, global option ",
+              "`projpred.glm_fitter` must be \"fit_glm_ridge_callback\".")
+  }
+  if (has_grp && !has_add && getOption("projpred.PQL", FALSE)) {
+    stop_offs("For a reference model with offsets, global option ",
+              "`projpred.PQL` must be `FALSE`.")
+  }
+  if (has_grp && has_add) {
+    stop_offs("Currently, projpred does not support offsets for submodels ",
+              "with group-level and additive terms.")
+  }
+  return(invisible(NULL))
+}
+
+# The name of the data column with the offsets for the fitters that take
+# offsets only as a formula term (MASS::polr() and ordinal::clmm(); see
+# fit_cumul() and fit_cumul_mlvl()):
+offs_aug_nm <- function() {
+  return("projpred_internal_offs_aug")
+}
+
+# The data for the multilevel and additive submodel fitters of divmin(): `data`
+# without the rows with weight 0, and without the levels that only these rows
+# have. Returns `NULL` if no row is removed (also if `weights` and `data`
+# differ in length), otherwise a list with the logical vector `keep`, the
+# output `lost_lvls` of lost_levels() and the reduced `data`.
+data_without_weight0 <- function(data, weights, formula) {
+  if (!is.data.frame(data) || length(weights) == 0 || !any(weights == 0) ||
+      length(weights) != nrow(data)) {
+    return(NULL)
+  }
+  keep <- weights != 0
+  lost_lvls <- lost_levels(data, keep = keep, formula = formula)
+  return(list(keep = keep, lost_lvls = lost_lvls,
+              data = drop_lost_levels(data[keep, , drop = FALSE], lost_lvls)))
 }
 
 # Draw-wise divergence minimizer for divmin() that builds the shared setup
@@ -316,6 +548,62 @@ gam_shared_callback <- function(formulas, dot_args) {
   })
 }
 
+# For the factor smooths (`bs = "fs"`) of the `gam` fit `fit`: `newdata` with
+# the levels of the factor that the fit does not know set to the first level of
+# the fit (predict.gam() would give `NA`), and for each factor smooth with such
+# levels the rows `rows` and the coefficient positions `cols`. In these rows,
+# the factor smooth gets the contribution 0 (the prediction for an average
+# level, as on the fixed basis of divmin_smooth()).
+gam_fs_newdata <- function(fit, newdata) {
+  out <- list(newdata = newdata, zero = list())
+  if (is.null(newdata)) {
+    return(out)
+  }
+  for (sm in fit$smooth) {
+    if (!inherits(sm, "fs.interaction") || is.null(newdata[[sm$fterm]])) {
+      next
+    }
+    lvls <- as.character(newdata[[sm$fterm]])
+    rows <- which(!is.na(lvls) & !lvls %in% sm$flev)
+    lvls[rows] <- sm$flev[1]
+    # The levels of the fit (also without unknown rows: unused levels of
+    # `newdata` would give a warning of predict.gam()):
+    out$newdata[[sm$fterm]] <- factor(lvls, levels = sm$flev)
+    if (length(rows)) {
+      out$zero <- c(out$zero, list(list(rows = rows,
+                                        cols = sm$first.para:sm$last.para)))
+    }
+  }
+  return(out)
+}
+
+# predict.gam() with `type = "lpmatrix"`, with the contribution 0 of a factor
+# smooth for a level that the fit does not know (see gam_fs_newdata()).
+gam_lpmatrix <- function(fit, newdata) {
+  fs_nd <- gam_fs_newdata(fit, newdata)
+  x_lp <- stats::predict(fit, newdata = fs_nd$newdata, type = "lpmatrix")
+  for (z in fs_nd$zero) {
+    x_lp[z$rows, z$cols] <- 0
+  }
+  return(x_lp)
+}
+
+# predict.gam() (linear predictor), with the contribution 0 of a factor smooth
+# for a level that the fit does not know (see gam_fs_newdata()).
+gam_predict <- function(fit, newdata) {
+  fs_nd <- gam_fs_newdata(fit, newdata)
+  prd <- stats::predict(fit, newdata = fs_nd$newdata)
+  if (length(fs_nd$zero)) {
+    x_lp <- stats::predict(fit, newdata = fs_nd$newdata, type = "lpmatrix")
+    coefs <- stats::coef(fit)
+    for (z in fs_nd$zero) {
+      prd[z$rows] <- prd[z$rows] -
+        drop(x_lp[z$rows, z$cols, drop = FALSE] %*% coefs[z$cols])
+    }
+  }
+  return(prd)
+}
+
 # Linear predictors of `gam` fits (without group-level terms) of the same
 # submodel for `newdata`, from one linear-predictor matrix (predict.gam() with
 # `type = "lpmatrix"`) for all draws, instead of one predict.gam() call per
@@ -330,7 +618,7 @@ subprd_gam_direct <- function(fits, newdata) {
   if (!gam_same_submodel(fits)) {
     return(NULL)
   }
-  x_lp <- stats::predict(fits[[1]], newdata = newdata, type = "lpmatrix")
+  x_lp <- gam_lpmatrix(fits[[1]], newdata)
   prd <- x_lp %*% do.call(cbind, lapply(fits, stats::coef))
   dimnames(prd) <- list(rownames(x_lp), NULL)
   return(prd)
@@ -403,7 +691,7 @@ subprd_gamm4_direct <- function(fits, newdata) {
     return(NULL)
   }
   # The population-level part first, as in predict.gamm4():
-  x_lp <- stats::predict(gams[[1]], newdata = newdata, type = "lpmatrix")
+  x_lp <- gam_lpmatrix(gams[[1]], newdata)
   prep <- gamm4_re_prep(fit_1, newdata = newdata, ranef_tmp = ranefs[[1]])
   bs <- do.call(cbind, Map(function(fit, ranef_s) {
     gamm4_re_b(fit, prep = prep, ranef_tmp = ranef_s)
@@ -484,8 +772,10 @@ rename_sym <- function(x, old, new) {
 
 # Fits the lmer() submodel `formula` (response: a column of `data`) from the
 # shared lFormula() result `lmod0` (of the same submodel for another draw).
-# `lmer_args` are the arguments of the lmer() call that this fit replaces.
-lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
+# `lmer_args` are the arguments of the lmer() call that this fit replaces, and
+# `start` is the start value of theta (`NULL`: lme4's default).
+lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args,
+                            start = NULL) {
   resp_old <- as.character(lmod0$formula[[2]])
   resp_new <- as.character(formula[[2]])
   lmod <- lmod0
@@ -505,7 +795,8 @@ lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
   mcout$formula <- formula
   lmod$formula <- NULL
   devfun <- do.call(lme4::mkLmerDevfun,
-                    c(lmod, list(start = NULL, verbose = 0L, control = control)))
+                    c(lmod, list(start = start, verbose = 0L,
+                                 control = control)))
   rho <- environment(devfun)
   nobs <- nrow(lmod$fr)
   npar <- length(rho$lower)
@@ -515,7 +806,7 @@ lmer_shared_fit <- function(lmod0, formula, data, control, lmer_args) {
   opt <- lme4::optimizeLmer(
     devfun, optimizer = control$optimizer,
     restart_edge = control$restart_edge, boundary.tol = control$boundary.tol,
-    control = control$optCtrl, verbose = 0L, start = NULL,
+    control = control$optCtrl, verbose = 0L, start = start,
     calc.derivs = calc.derivs,
     force.calc.derivs = control$calc.derivs %||% FALSE,
     use.last.params = control$use.last.params
@@ -692,7 +983,11 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # example, also as a group-level slope). Grouping factors are left out, because
 # repair_re() treats a lost group as a new group.
 # For each variable, returns the lost levels and the reference level (the first
-# level that remains). Returns `NULL` if no level is lost.
+# level that remains). For a variable in mo() calls, lost_levels_mo() gives
+# the lost levels, each with a neighboring level as its reference level. For a
+# factor, this also applies where the factor occurs outside mo(). A numeric
+# variable that also occurs outside mo() gets no lost levels. Returns `NULL`
+# if no level is lost.
 #
 # recode_lost_levels() sets a lost level to the reference level before the
 # prediction. The GLM fitter of divmin() keeps the rows with weight 0 and does
@@ -706,10 +1001,20 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 #   level. For two other levels, this is their midpoint.
 # With other contrasts (for example, sum contrasts), the prediction for a lost
 # level comes from the ridge solution of glm_ridge().
+# For a mo() term, the GLM fitter predicts a lost top or lowest level as its
+# neighboring level, as recode_lost_levels() does. For a lost middle level,
+# two indicator columns are equal, and the prediction is near the midpoint of
+# the predictions for the two neighboring levels.
 lost_levels <- function(data, keep, formula) {
   fml_fixed <- reformulas::nobars(formula)
   bars <- reformulas::findbars(formula)
   grp_nms <- unlist(lapply(bars, function(bar) all.vars(bar[[3]])))
+  # The factors of the factor smooths (`bs = "fs"`) are left out, too: a level
+  # that the fit does not know gets the contribution 0 of the factor smooth
+  # (see gam_fs_newdata()):
+  add_trms <- extract_terms_response(formula)$additive_terms
+  grp_nms <- c(grp_nms,
+               unquote_names(unlist(lapply(add_trms, smooth_fs_factor))))
   # The population-level part and the left-hand sides of the group-level terms
   # (lme4::mkNewReTrms() stops for a level that the fit does not know):
   rhs_all <- as.call(c(
@@ -724,6 +1029,11 @@ lost_levels <- function(data, keep, formula) {
       if (fn %in% fac_fns) {
         return(list(inside = all.vars(e), outside = character()))
       }
+      if (is_mo_call(e)) {
+        # lost_levels_mo() handles the variables of mo() calls, so `vars_rhs`
+        # holds only their occurrences outside mo():
+        return(list(inside = character(), outside = character()))
+      }
       res <- lapply(as.list(e)[-1], find_vars)
       return(list(inside = unlist(lapply(res, "[[", "inside")),
                   outside = unlist(lapply(res, "[[", "outside"))))
@@ -735,9 +1045,22 @@ lost_levels <- function(data, keep, formula) {
   }
   vars_rhs <- find_vars(rhs_all)
   fac_only <- setdiff(vars_rhs$inside, vars_rhs$outside)
+  mo_vars <- unlist(lapply(mo_calls(rhs_all), function(mo_call) {
+    all.vars(mo_call[[2L]])
+  }))
+  # Variables outside mo(), also in the group-level terms:
+  vars_no_mo <- c(vars_rhs$inside, vars_rhs$outside)
   x_nms <- setdiff(intersect(all.vars(rhs_all), names(data)), grp_nms)
   out <- lapply(setNames(nm = x_nms), function(x_nm) {
     x <- data[[x_nm]]
+    if (x_nm %in% mo_vars) {
+      if (is.numeric(x) && x_nm %in% vars_no_mo) {
+        # Do not recode, because a recoded value would change the terms
+        # outside mo(). Then mo() throws an error at the prediction:
+        return(NULL)
+      }
+      return(lost_levels_mo(x, keep))
+    }
     if (!(is.factor(x) || is.character(x) || is.logical(x) ||
           (is.numeric(x) && x_nm %in% fac_only))) {
       return(NULL)
@@ -776,17 +1099,20 @@ recode_lost_levels <- function(newdata, lost_lvls) {
   for (x_nm in intersect(names(lost_lvls), names(newdata))) {
     x <- newdata[[x_nm]]
     lost <- lost_lvls[[x_nm]]$lost
-    ref <- lost_lvls[[x_nm]]$ref
+    # (one reference level for all lost levels, or one for each)
+    ref <- rep_len(lost_lvls[[x_nm]]$ref, length(lost))
     if (is.factor(x)) {
       # Drop the lost levels, because the predict() method of
       # mclogit::mblogit() uses all levels of `newdata`:
       lvls <- union(setdiff(levels(x), lost), ref)
       x_chr <- as.character(x)
-      x_chr[x_chr %in% lost] <- ref
+      is_lost <- x_chr %in% lost
+      x_chr[is_lost] <- ref[match(x_chr[is_lost], lost)]
       x <- factor(x_chr, levels = lvls, ordered = is.ordered(x))
     } else if (typeof(x) == typeof(ref) ||
                (is.numeric(x) && is.numeric(ref))) {
-      x[x %in% lost] <- ref
+      is_lost <- x %in% lost
+      x[is_lost] <- ref[match(x[is_lost], lost)]
     }
     newdata[[x_nm]] <- x
   }
@@ -818,7 +1144,9 @@ drop_lost_levels <- function(data, lost_lvls) {
 fit_glm_ridge_callback <- function(formula, data,
                                    projpred_var = matrix(nrow = nrow(data)),
                                    regul = 1e-4, thresh_conv = 1e-7,
-                                   projpred_shared_x = NULL, ...) {
+                                   projpred_shared_x = NULL,
+                                   projpred_mo_signs = NULL,
+                                   projpred_mo_force = FALSE, ...) {
   # Preparations:
   if (!is.null(projpred_shared_x)) {
     # Model matrix built once by shared_model_matrix(); only the response
@@ -831,13 +1159,20 @@ fit_glm_ridge_callback <- function(formula, data,
     terms_train <- projpred_shared_x$terms
     y <- data[[all.vars(formula[[2]])]]
     names(y) <- projpred_shared_x$y_names
+    mo_groups <- projpred_shared_x$mo_groups
   } else {
-    xy <- glm_model_matrix(formula, data = data)
+    xy <- glm_model_matrix(formula, data = data,
+                           mo_groups = !is.null(projpred_mo_signs))
     x <- xy$x
     xlvls <- xy$xlvls
     ctrs <- xy$contrasts
     terms_train <- xy$terms
     y <- xy$y
+    mo_groups <- xy$mo_groups
+  }
+  if (!is.null(projpred_mo_signs) && is.null(mo_groups)) {
+    stop("Internal error: the sign groups of the mo() terms are missing. ",
+         "Please notify the package maintainer.")
   }
   # Exclude arguments from `...` which cannot be passed to glm_ridge():
   dot_args <- list(...)
@@ -847,12 +1182,24 @@ fit_glm_ridge_callback <- function(formula, data,
   )]
   # Call the submodel fitter (it returns its warning messages instead of
   # printing them):
-  fit <- do.call(glm_ridge, c(
-    list(x = x, y = y, obsvar = projpred_var, lambda = regul,
-         thresh = thresh_conv, print_msgs = FALSE),
-    dot_args
-  ))
-  out_capt <- unique(grep("[Ww]arning|bug", fit$msgs, value = TRUE))
+  args_fit <- c(list(x = x, y = y, obsvar = projpred_var, lambda = regul,
+                     thresh = thresh_conv, print_msgs = FALSE),
+                dot_args)
+  fit <- do.call(glm_ridge, args_fit)
+  msgs <- fit$msgs
+  # Monotonic projection of mo() terms: if a sign group of the unconstrained
+  # solution has coefficients of both signs (or with `projpred_mo_force`), fit
+  # again with the signs of the groups fixed (see mo_cons_signs()):
+  mo_constrained <- !is.null(projpred_mo_signs) &&
+    (isTRUE(projpred_mo_force) ||
+       mo_binding(fit$beta, x, mo_groups, weights = dot_args$weights))
+  if (mo_constrained) {
+    fit <- do.call(glm_ridge, c(
+      args_fit, mo_cons_args(fit, x, mo_groups, projpred_mo_signs, dot_args)
+    ))
+    msgs <- c(msgs, fit$msgs)
+  }
+  out_capt <- unique(grep("[Ww]arning|bug", msgs, value = TRUE))
   if (length(out_capt) > 0) {
     warning(paste(out_capt, collapse = "\n"))
   }
@@ -862,14 +1209,19 @@ fit_glm_ridge_callback <- function(formula, data,
   # "predvars"), for predictions for new data:
   sub <- nlist(alpha = fit$beta0, beta = fit$beta, w = fit$w, formula, x, y,
                xlvls, terms = terms_train, contrasts = ctrs)
+  if (mo_constrained) {
+    # The fit has the sign constraint of mo() terms (see nb_alternate()):
+    sub$mo_constrained <- TRUE
+  }
   class(sub) <- "subfit"
   return(sub)
 }
 
 # Model frame preparations for fit_glm_ridge_callback(): predictor model matrix
 # (without intercept column), levels of character and factor predictors, and
-# response.
-glm_model_matrix <- function(formula, data) {
+# response. With `mo_groups = TRUE`, also the sign groups of mo() terms (see
+# mo_groups_x()).
+glm_model_matrix <- function(formula, data, mo_groups = FALSE) {
   fr <- model.frame(formula, data = data, drop.unused.levels = TRUE)
   da_classes <- attr(attr(fr, "terms"), "dataClasses")
   nms_chr_fac <- names(da_classes)[da_classes %in% c("character", "factor")]
@@ -886,16 +1238,21 @@ glm_model_matrix <- function(formula, data) {
   # set_contrasts()), and model.matrix() uses them:
   x <- model.matrix(formula, data = fr)
   ctrs <- attr(x, "contrasts")
+  groups <- if (mo_groups) mo_groups_x(fr, x) else NULL
   x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
   return(list(x = x, xlvls = xlvls, y = model.response(fr), n_fr = nrow(fr),
-              terms = attr(fr, "terms"), contrasts = ctrs))
+              terms = attr(fr, "terms"), mo_groups = groups,
+              contrasts = ctrs))
 }
 
 # Model matrix shared by the draw-wise formulas `formulas` (which have to differ
 # only in the response). Returns `NULL` if sharing is not possible: different
 # right-hand sides, a response that is not a plain column of `data`, or missing
-# values (which would make the model frames differ between the draws).
-shared_model_matrix <- function(formulas, data) {
+# values (which would make the model frames differ between the draws). With
+# `mo_groups = TRUE`, the output also has the sign groups of mo() terms
+# (element `mo_groups`, see mo_groups_x()). Otherwise, it has the elements of
+# the output of shared_x_from_design().
+shared_model_matrix <- function(formulas, data, mo_groups = FALSE) {
   if (!is.data.frame(data)) {
     return(NULL)
   }
@@ -912,14 +1269,18 @@ shared_model_matrix <- function(formulas, data) {
       anyNA(data[resp_nms])) {
     return(NULL)
   }
-  xy <- glm_model_matrix(formulas[[1]], data = data)
+  xy <- glm_model_matrix(formulas[[1]], data = data, mo_groups = mo_groups)
   if (xy$n_fr != nrow(data)) {
     return(NULL)
   }
   # The response names (as from model.response()) are also shared, so the
   # draw-wise responses do not each get their own copy:
-  return(list(x = xy$x, xlvls = xy$xlvls, y_names = names(xy$y),
-              terms = xy$terms, contrasts = xy$contrasts))
+  out <- list(x = xy$x, xlvls = xy$xlvls, y_names = names(xy$y),
+              terms = xy$terms, contrasts = xy$contrasts)
+  if (mo_groups) {
+    out$mo_groups <- xy$mo_groups
+  }
+  return(out)
 }
 
 # The model frame and the model matrix of all main-effect terms of `formula` for
@@ -1022,9 +1383,10 @@ glm_ridge_callback_shared <- function(shared_x) {
 # shared model matrix `shared_x`: glm_ridge_gauss_multi() and
 # glm_ridge_native_multi(). `y` (optional) is the matrix of the draw-wise
 # responses (otherwise taken from `dot_args$data`). Returns `NULL` if neither
-# fitter covers the case.
+# fitter covers the case. With `report = FALSE`, the messages of the draws are
+# not reported but kept in attribute `mssgs_warns_capts` (if any).
 divmin_multi <- function(formulas, shared_x, dot_args, throw_warn_sdivmin,
-                         do_check_conv, y = NULL) {
+                         do_check_conv, y = NULL, report = TRUE) {
   # Gaussian submodels with the identity link: one solve for all draws (this
   # fitter cannot throw messages or warnings in this case):
   outdmin <- glm_ridge_gauss_multi(formulas, shared_x = shared_x,
@@ -1036,6 +1398,9 @@ divmin_multi <- function(formulas, shared_x, dot_args, throw_warn_sdivmin,
   outdmin <- glm_ridge_native_multi(formulas, shared_x = shared_x,
                                     dot_args = dot_args, y = y)
   if (!is.null(outdmin)) {
+    if (!report) {
+      return(outdmin)
+    }
     mssgs_warns_capts <- attr(outdmin, "mssgs_warns_capts")
     attr(outdmin, "mssgs_warns_capts") <- NULL
     warn_prj_drawwise(mssgs_warns_capts, throw_warn = throw_warn_sdivmin)
@@ -1166,8 +1531,8 @@ glm_ridge_native_multi <- function(formulas, shared_x, dot_args, y = NULL) {
   # fit_glm_ridge_callback() passes only the formal arguments of glm_ridge() on.
   # Of these, the following are reproduced here:
   args_glm_ridge <- intersect(names(dot_args), methods::formalArgs(glm_ridge))
-  if (!all(args_glm_ridge %in% c("family", "weights", "qa_updates_max",
-                                 "ls_iter_max"))) {
+  if (!all(args_glm_ridge %in% c("family", "weights", "offset",
+                                 "qa_updates_max", "ls_iter_max"))) {
     return(NULL)
   }
   x <- shared_x$x
@@ -1177,6 +1542,10 @@ glm_ridge_native_multi <- function(formulas, shared_x, dot_args, y = NULL) {
   data <- dot_args$data
   weights <- dot_args$weights %||% rep(1.0, nrow(x))
   if (length(weights) != nrow(x) || anyNA(weights)) {
+    return(NULL)
+  }
+  offset <- dot_args[["offset"]] %||% rep(0.0, nrow(x))
+  if (length(offset) != nrow(x) || anyNA(offset)) {
     return(NULL)
   }
   regul <- dot_args$regul %||% 1e-4
@@ -1201,7 +1570,7 @@ glm_ridge_native_multi <- function(formulas, shared_x, dot_args, y = NULL) {
   transf$scale[transf$scale == 0] <- 1
   x_std <- t((t(x) - transf$shift) / transf$scale)
   out <- glm_ridge_native_multi_c(
-    x_std, y, as.numeric(weights), rep(0.0, nrow(x)), codes[1], codes[2],
+    x_std, y, as.numeric(weights), as.numeric(offset), codes[1], codes[2],
     regul, TRUE, penalty, rep(0, ncol(x) + 1), weights, thresh,
     qa_updates_max, ls_iter_max
   )
@@ -1435,7 +1804,8 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
       mlvl_laplace_use(formula, family, list(...), use = mlvl_laplace)) {
     ml_args <- list(...)
     fit <- mlvl_laplace(formula, data = ml_args$data, family = family,
-                        weights = ml_args$weights)
+                        weights = ml_args$weights,
+                        offset = ml_args[["offset"]])
     if (!is.null(fit)) {
       if (fit$convergence == 0) return(fit)
       fit_glmer <- fit_glmer_callback(
@@ -1529,13 +1899,21 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
                getOption("projpred.gaussian_not_as_generalized", TRUE)) {
       # Exclude arguments from `...` which cannot be passed to lme4::lmer():
       dot_args <- list(...)
+      mo_signs <- dot_args$projpred_mo_signs
       dot_args <- dot_args[intersect(
         names(dot_args),
         methods::formalArgs(lme4::lmer)
       )]
       # Call the submodel fitter:
-      return(do.call(lme4::lmer, c(list(formula = formula, control = control),
-                                   dot_args)))
+      fit <- do.call(lme4::lmer, c(list(formula = formula, control = control),
+                                   dot_args))
+      if (!is.null(mo_signs)) {
+        # Monotonic projection of mo() terms:
+        fit <- mo_lmer_cons(fit, formula = formula,
+                            lmer_args = c(list(control = control), dot_args),
+                            signs_full = mo_signs)
+      }
+      return(fit)
     } else {
       # Exclude arguments from `...` which cannot be passed to lme4::glmer():
       dot_args <- list(...)
@@ -1983,6 +2361,28 @@ divmin_augdat <- function(
     stop("Family `", family$family, "` is not supported by divmin_augdat().")
   }
 
+  # Offsets (see proj_to_submodl()): one per observation, so they are repeated
+  # for the augmented rows. The fitters get them as argument `offset`:
+  dot_args <- list(...)
+  offset <- dot_args[["offset"]]
+  dot_args[["offset"]] <- NULL
+  if (isTRUE(any(offset != 0))) {
+    if (family$family == "categorical") {
+      stop("Currently, offsets are not supported in case of the ",
+           "brms::categorical() family.", call. = FALSE)
+    }
+    if (family$family == "binomial") {
+      check_offs_fitter(offset, has_grp = has_grp, has_add = FALSE)
+    }
+    if (!is.data.frame(data) || nrow(data) %% length(offset) != 0) {
+      stop("The number of augmented rows is not a multiple of the number of ",
+           "offsets.")
+    }
+    offset <- rep(offset, times = nrow(data) / length(offset))
+  } else {
+    offset <- NULL
+  }
+
   # Coerce augmented-data matrices to ordinary matrices and augmented-length
   # vectors to ordinary vectors so that external packages may subset as usual:
   projpred_ws_aug <- unclass(projpred_ws_aug)
@@ -2003,14 +2403,18 @@ divmin_augdat <- function(
     lost_lvls <- lost_levels(data, keep = keep, formula = formula)
     data <- drop_lost_levels(data[keep, , drop = FALSE], lost_lvls)
     projpred_ws_aug <- projpred_ws_aug[keep, , drop = FALSE]
+    if (!is.null(offset)) {
+      offset <- offset[keep]
+    }
   }
+  dot_args[["offset"]] <- offset
 
   # Cumulative-link submodels without group-level terms: all draws in one C++
   # call (see cumul_native_multi()):
   if (identical(sdivmin, fit_cumul)) {
     outdmin <- cumul_native_multi(formula, data = data, family = family,
                                   ws_aug = projpred_ws_aug,
-                                  dot_args = list(...))
+                                  dot_args = dot_args)
     if (!is.null(outdmin)) {
       check_conv(outdmin, rep(0L, length(outdmin)), do_check = do_check_conv)
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
@@ -2023,7 +2427,7 @@ divmin_augdat <- function(
   if (identical(sdivmin, fit_categ)) {
     outdmin <- categ_native_multi(formula, data = data, family = family,
                                   ws_aug = projpred_ws_aug,
-                                  dot_args = list(...))
+                                  dot_args = dot_args)
     if (!is.null(outdmin)) {
       check_conv(outdmin, rep(0L, length(outdmin)), do_check = do_check_conv)
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
@@ -2047,7 +2451,15 @@ divmin_augdat <- function(
     par_backend(warn_once = TRUE)
   }
   if (is.null(backend)) {
-    # Sequential case.
+    # Sequential case. sdivmin() with the offsets of the augmented rows instead
+    # of the offsets in `...` (a call with the arguments evaluated, as from
+    # do.call(), would give long calls in the captured warnings):
+    sdivmin_offs <- function(..., offset) {
+      if (is.null(dot_args[["offset"]])) {
+        return(sdivmin(...))
+      }
+      return(sdivmin(..., offset = dot_args[["offset"]]))
+    }
     if (verbose_divmin) {
       pb <- utils::txtProgressBar(min = 0, max = ncol(projpred_ws_aug),
                                   style = 3, initial = 0, file = stderr())
@@ -2058,7 +2470,7 @@ divmin_augdat <- function(
         on.exit(utils::setTxtProgressBar(pb, s))
       }
       mssgs_warns_capt <- capt_mssgs_warns(
-        soutdmin <- sdivmin(
+        soutdmin <- sdivmin_offs(
           formula = formula,
           data = data,
           family = family,
@@ -2073,8 +2485,7 @@ divmin_augdat <- function(
   } else {
     # Parallel case. The projection of one draw, in an environment with only
     # the objects that it uses (see fun_with_objs()) and the projpred
-    # namespace as parent:
-    dot_args <- list(...)
+    # namespace as parent.
     # The option of the Laplace fit (see mlvl_laplace() and
     # mlvl_laplace_cumul()), read in this R process:
     if (identical(sdivmin, fit_glmer_callback) ||
@@ -2129,8 +2540,10 @@ divmin_augdat <- function(
   return(outdmin)
 }
 
-# Use MASS::polr() to fit submodels for the brms::cumulative() family:
-fit_cumul <- function(formula, data, family, weights, ...) {
+# Use MASS::polr() to fit submodels for the brms::cumulative() family. The
+# offsets `offset` (`NULL` for none) enter the fit as an offset term of the
+# formula; the predictions of the fit do not use them (see below).
+fit_cumul <- function(formula, data, family, weights, offset = NULL, ...) {
   # Argument `weights` of MASS::polr() expects a column name (as a symbol):
   if ("projpred_internal_w_aug" %in% names(data)) {
     stop("Need to write to column `projpred_internal_w_aug` of `data`, but ",
@@ -2139,6 +2552,18 @@ fit_cumul <- function(formula, data, family, weights, ...) {
   }
   stopifnot(length(weights) == nrow(data))
   data$projpred_internal_w_aug <- weights
+  formula_fit <- formula
+  if (!is.null(offset)) {
+    if (offs_aug_nm() %in% names(data)) {
+      stop("Need to write to column `", offs_aug_nm(), "` of `data`, but ",
+           "that column already exists. Please rename this column in `data` ",
+           "and try again.")
+    }
+    stopifnot(length(offset) == nrow(data))
+    data[[offs_aug_nm()]] <- offset
+    formula_fit[[3]] <- call("+", formula[[3]],
+                             call("offset", as.name(offs_aug_nm())))
+  }
   # Exclude arguments from `...` which cannot be passed to MASS::polr():
   dot_args <- list(...)
   dot_args <- dot_args[intersect(
@@ -2155,7 +2580,7 @@ fit_cumul <- function(formula, data, family, weights, ...) {
   }
   # Call the submodel fitter:
   fitobj <- try(do.call(MASS::polr, c(
-    list(formula = formula,
+    list(formula = formula_fit,
          data = data,
          weights = quote(projpred_internal_w_aug),
          model = FALSE,
@@ -2178,10 +2603,13 @@ fit_cumul <- function(formula, data, family, weights, ...) {
     ncats <- length(unique(eval_lhs(formula = formula, data = data)))
     nthres <- ncats - 1L
     # Start with thresholds which imply equal probabilities for the response
-    # categories:
+    # categories (shifted by the weighted mean offset):
     start_thres <- linkfun_raw(seq_len(nthres) / ncats, link_nm = link_nm)
+    if (!is.null(offset)) {
+      start_thres <- start_thres + sum(weights * offset) / sum(weights)
+    }
     fitobj <- do.call(MASS::polr, c(
-      list(formula = formula,
+      list(formula = formula_fit,
            data = data,
            weights = quote(projpred_internal_w_aug),
            model = FALSE,
@@ -2191,6 +2619,11 @@ fit_cumul <- function(formula, data, family, weights, ...) {
     ))
   } else if (inherits(fitobj, "try-error")) {
     stop(attr(fitobj, "condition")$message)
+  }
+  if (!is.null(offset)) {
+    # predict.polr() does not add the offsets, but it needs their column in new
+    # data. The terms without the offset term do not:
+    fitobj$terms <- attr(model.frame(formula, data = data), "terms")
   }
   return(fitobj)
 }
@@ -2264,10 +2697,22 @@ cumul_native_multi <- function(formula, data, family, ws_aug, dot_args) {
        !isTRUE(all(x == x1[rep(seq_len(n), ncat), , drop = FALSE])))) {
     return(NULL)
   }
+  # The offsets (see divmin_augdat()) have to be the same in all response
+  # categories. The predictions of the fits do not use them:
+  offset_aug <- dot_args[["offset"]]
+  if (is.null(offset_aug)) {
+    offset_1 <- rep(0, n)
+  } else {
+    offset_1 <- offset_aug[seq_len(n)]
+    if (length(offset_aug) != nrow(x) || !all(is.finite(offset_aug)) ||
+        !isTRUE(all(offset_aug == rep(offset_1, ncat)))) {
+      return(NULL)
+    }
+  }
   nprj <- ncol(ws_aug)
   out <- cumul_fit_multi_c(
-    unname(x1), matrix(ws_aug, nrow = n), ncat, rep(0, n), link_code,
-    thresh = 1e-12, maxit = 100L
+    unname(x1), matrix(ws_aug, nrow = n), ncat, as.numeric(offset_1),
+    link_code, thresh = 1e-12, maxit = 100L
   )
   xlvls <- .getXlevels(trms, mfr)
   zeta_nms <- paste(lev[-ncat], lev[-1L], sep = "|")
@@ -2292,8 +2737,10 @@ cumul_native_multi <- function(formula, data, family, ws_aug, dot_args) {
 }
 
 # Fit multilevel submodels for the brms::cumulative() family: projpred's own
-# Laplace fit for a single group-level intercept term, else ordinal::clmm():
-fit_cumul_mlvl <- function(formula, data, family, weights,
+# Laplace fit for a single group-level intercept term, else ordinal::clmm().
+# The fits use the offsets `offset` (`NULL` for none); their predictions do not
+# (see subprd_augdat()).
+fit_cumul_mlvl <- function(formula, data, family, weights, offset = NULL,
                            mlvl_laplace = getOption("projpred.mlvl_laplace",
                                                     TRUE),
                            ...) {
@@ -2324,11 +2771,12 @@ fit_cumul_mlvl <- function(formula, data, family, weights,
   # is converted to the same class):
   if (isTRUE(mlvl_laplace) && !length(dot_args)) {
     fit <- mlvl_laplace_cumul(formula, data = data, family = family,
-                              weights = weights)
+                              weights = weights, offset = offset)
     if (!is.null(fit)) {
       if (fit$convergence == 0) return(fit)
       fit_clmm <- fit_cumul_mlvl(formula, data = data, family = family,
-                                 weights = weights, mlvl_laplace = FALSE, ...)
+                                 weights = weights, offset = offset,
+                                 mlvl_laplace = FALSE, ...)
       return(mlvl_cumul_from_clmm(fit_clmm, formula, failed = fit))
     }
   }
@@ -2346,7 +2794,25 @@ fit_cumul_mlvl <- function(formula, data, family, weights,
   # an intercept, add it here (note that this is a quite "hacky" solution;
   # perhaps reformulate() could be used instead):
   stopifnot(attr(terms(formula), "intercept") == 1)
-  formula[[3]] <- str2lang(paste0("1 + ", as.character(formula)[[3]]))
+  # The offsets: an offset term of the formula (ordinal::clmm() has no argument
+  # for them). clmm() gives the model frame of the full formula the terms of
+  # the fixed-effects formula, so the offset term must come before the
+  # group-level terms (ordinal 2026.7.26); it comes first.
+  # ordinal:::predict.clm() adds the offsets of new data, so subprd_augdat()
+  # sets this column to 0 there:
+  offs_term <- ""
+  if (!is.null(offset)) {
+    if (offs_aug_nm() %in% names(data)) {
+      stop("Need to write to column `", offs_aug_nm(), "` of `data`, but ",
+           "that column already exists. Please rename this column in `data` ",
+           "and try again.")
+    }
+    stopifnot(length(offset) == nrow(data))
+    data[[offs_aug_nm()]] <- offset
+    offs_term <- paste0("offset(", offs_aug_nm(), ") + ")
+  }
+  formula[[3]] <- str2lang(paste0(offs_term, "1 + ",
+                                  as.character(formula)[[3]]))
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm == "probit_approx") {
@@ -2719,6 +3185,48 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
       cls <- class(outdmin[[1]])
     }
     cls <- paste0("c(", paste(paste0("\"", cls, "\""), collapse = ", "), ")")
+    if (inherits(outdmin[[1]], "subfit_smooth")) {
+      # Other arguments in `...` give the fits of mgcv::gam() (see
+      # smooth_fit_ok()):
+      warning(
+        "The smoothing parameters of the additive submodel fits on the fixed ",
+        "basis (shared by the ", length(is_conv), " projected draws) might ",
+        "not be at the minimum of the GCV score. Option ",
+        "`projpred.smooth_fixed_basis = FALSE` gives fits of mgcv::gam() ",
+        "instead. Current submodel formula (right-hand side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
+    if (inherits(outdmin[[1]], "projpred_gamm_fixed")) {
+      # Other arguments in `...` give the fits of gamm4::gamm4() (see
+      # gamm_fixed_ok()):
+      warning(
+        "The penalties of the smooth and the group-level terms in the ",
+        "additive multilevel submodel fits on the fixed basis (shared by the ",
+        length(is_conv), " projected draws) might not be at the minimum of ",
+        "the REML criterion. Global option `projpred.mlvl_fixed_basis = ",
+        "FALSE` gives fits of gamm4::gamm4() instead. Current submodel ",
+        "formula (right-hand side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
+    if (inherits(outdmin[[1]], "projpred_mlvl") &&
+        identical(outdmin[[1]]$family, "gaussian")) {
+      # The fits of divmin_mlvl_fixed() (other arguments in `...` give the
+      # fits of lme4::lmer(); see mlvl_fixed_ok()):
+      warning(
+        "The penalties of the group-level effects in the multilevel submodel ",
+        "fits on the fixed basis (shared by the ", length(is_conv),
+        " projected draws) might not be at the minimum of the REML ",
+        "criterion. Global option `projpred.mlvl_fixed_basis = FALSE` gives ",
+        "fits of lme4::lmer() instead. Current submodel formula (right-hand ",
+        "side): ",
+        update(formula(outdmin[[1]]), NULL ~ .)
+      )
+      return()
+    }
     warning(
       not_conv, " out of ", length(is_conv), " submodel fits (there is one ",
       "submodel fit per projected draw) might not have converged ",
@@ -2739,7 +3247,11 @@ check_conv <- function(outdmin, lengths_mssgs_warns, do_check = TRUE) {
 # Helper function for checking the convergence of a single submodel fit (not of
 # a whole `outdmin` object):
 check_conv_s <- function(fit_s) {
-  if (inherits(fit_s, "projpred_mlvl")) {
+  if (inherits(fit_s, "subfit_smooth")) {
+    # The optimization of the smoothing parameters (see smooth_pls()):
+    return(isTRUE(fit_s$converged))
+  } else if (inherits(fit_s, "projpred_mlvl") ||
+             inherits(fit_s, "projpred_gamm_fixed")) {
     return(isTRUE(fit_s$convergence == 0))
   } else if (inherits(fit_s, "mmblogit")) {
     return(fit_s$converged)
@@ -2858,7 +3370,14 @@ subprd_fitted <- function(fits, nobs) {
 }
 
 subprd <- function(fits, newdata) {
-  # Fits of projpred's Laplace fitter (see mlvl_laplace()): all draws at once:
+  # Fits of class `projpred_gamm_fixed` (see divmin_gamm_fixed()): all draws
+  # at once:
+  if (length(fits) &&
+      all(vapply(fits, inherits, logical(1), "projpred_gamm_fixed"))) {
+    return(subprd_gamm_fixed(fits, newdata))
+  }
+  # Fits of class `projpred_mlvl` (see mlvl_laplace() and
+  # divmin_mlvl_fixed()): all draws at once:
   if (length(fits) &&
       all(vapply(fits, inherits, logical(1), "projpred_mlvl"))) {
     return(subprd_mlvl(fits, newdata))
@@ -2868,6 +3387,14 @@ subprd <- function(fits, newdata) {
   prd_direct <- subprd_mer_direct(fits, newdata)
   if (!is.null(prd_direct)) {
     return(prd_direct)
+  }
+  # Fits on a fixed basis (see divmin_smooth()): all draws at once:
+  if (!is.null(newdata) && length(fits) > 0 &&
+      all(vapply(fits, inherits, logical(1), "subfit_smooth"))) {
+    prd <- subprd_smooth(fits, newdata)
+    if (!is.null(prd)) {
+      return(prd)
+    }
   }
   # mgcv fits of one submodel: all draws at once (see subprd_gam_direct()):
   if (!is.null(newdata) && length(fits) > 1 && inherits(fits[[1]], "gam")) {
@@ -2943,6 +3470,8 @@ subprd <- function(fits, newdata) {
                 allow.new.levels = TRUE) +
           repair_re(fit, newdata = newdata)
       )
+    } else if (inherits(fit, "gam") && !inherits(fit, "gamm4")) {
+      return(gam_predict(fit, newdata = newdata))
     } else {
       return(predict(fit, newdata = newdata))
     }
@@ -3076,11 +3605,13 @@ subprd_augdat <- function(fits, newdata) {
       # Note: There is also `type = "linear.predictor"`, but that returns the
       # predictions for each j and j - 1 (with j = 1, ..., C_cat indexing the
       # response categories), so performs redundant calculations.
+      # Remove the response so ordinal:::predict.clm() returns predictions for
+      # *all* response categories. The offsets of the fit (see
+      # fit_cumul_mlvl()) do not enter the predictions:
+      newdata_clm <- within(newdata, assign(y_nm, NULL))
+      newdata_clm[[offs_aug_nm()]] <- rep(0, nrow(newdata_clm))
       prbs <- predict(structure(fit, class = c(oldClass(fit), "clm")),
-                      # Remove the response so ordinal:::predict.clm() returns
-                      # predictions for *all* response categories:
-                      newdata = within(newdata, assign(y_nm, NULL)),
-                      type = "prob")$fit
+                      newdata = newdata_clm, type = "prob")$fit
       link_nm <- fit$link
     } else if (inherits(fit, "multinom")) {
       prbs <- predict(fit, newdata = newdata, type = "probs")
@@ -3337,7 +3868,7 @@ predict.gamm4 <- function(object, newdata = NULL, ...) {
   if (is.null(newdata)) {
     newdata <- object$gam$model
   }
-  gamm_pred <- as.vector(predict(object$gam, newdata = newdata))
+  gamm_pred <- as.vector(gam_predict(object$gam, newdata = newdata))
   if (!is.null(object$random)) {
     gamm_pred <- gamm_pred + repair_re(object, newdata = newdata)
   }
@@ -3509,7 +4040,15 @@ repair_re.merMod <- function(object, newdata) {
                                    allow.new.levels = TRUE)
   names(ranefs_prep$b) <- rownames(ranefs_prep$Zt)
 
-  VarCorr_tmp <- lme4::VarCorr(object)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object)
+  flist_new <- ranefs_prep$flist
+  asgn_new <- attr(flist_new, "assign")
+  term_rows <- re_term_rows(
+    term_vnms = names(flist_new)[asgn_new],
+    term_lvls = lapply(asgn_new, function(a) levels(factor(flist_new[[a]]))),
+    fit_cnms = object@cnms, n_rows = length(ranefs_prep$b)
+  )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -3518,12 +4057,9 @@ repair_re.merMod <- function(object, newdata) {
       ranefs_prep$b[names(ranefs_prep$b) %in% lvls_exist] <- 0
     }
     if (length(lvls_new) > 0) {
-      ranefs_prep$b[names(ranefs_prep$b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
+                                   lvls_new = lvls_new, vc = VarCorr_tmp,
+                                   term_rows = term_rows)
     }
   }
   return(drop(as(ranefs_prep$b %*% ranefs_prep$Zt, "matrix")))
@@ -3714,7 +4250,13 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
   b <- mkNewRe_b(ranef_tmp, new_levels = prep$new_levels, cnms = prep$cnms)
   names(b) <- rownames(prep$Zt)
 
-  VarCorr_tmp <- lme4::VarCorr(object$mer)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  VarCorr_tmp <- projpred_varcorr(object$mer, object$projpred_vc)
+  term_rows <- re_term_rows(
+    term_vnms = names(prep$cnms),
+    term_lvls = unname(prep$new_levels[names(prep$cnms)]),
+    fit_cnms = object$mer@cnms, n_rows = length(b), term_cnms = prep$cnms
+  )
   for (vnm in names(ranef_tmp)) {
     lvls_new <- prep$lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -3722,13 +4264,94 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      b[names(b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      b <- re_draw_new(b, vnm = vnm, lvls_new = lvls_new, vc = VarCorr_tmp,
+                       term_rows = term_rows)
     }
+  }
+  return(b)
+}
+
+# The rows of the group-level effects `b` of new data (in the order of the rows
+# of the `Zt` of lme4::mkNewReTrms() or mkNewReTrms_man()) for each group-level
+# term. `term_vnms` are the grouping variables of the terms in this order and
+# `term_lvls` their levels; `fit_cnms` are the terms of the fit (element `cnms`
+# of an lme4 fit). With the coefficient names `term_cnms` of the terms (as
+# element `cnms` of mkNewReTrms_man()), a term is the term of the fit with the
+# same grouping variable and the same coefficient names. Without them (from
+# lme4::mkNewReTrms(), which uses the same functions as the fit for the same
+# terms), the terms of one grouping variable come in the same order as in the
+# fit. (The fits of gamm4::gamm4() can have another order of the terms of one
+# grouping variable than the group-level formula of mkNewReTrms_man().)
+# Returns one element per term: the index `k` of the term in the fit, its
+# grouping variable `vnm` and the row indices as a matrix with one row per
+# coefficient and one column per level. Returns `NULL` if a term has no match
+# or the rows do not add up to `n_rows`.
+re_term_rows <- function(term_vnms, term_lvls, fit_cnms, n_rows,
+                         term_cnms = NULL) {
+  fit_vnms <- names(fit_cnms)
+  n_seen <- list()
+  start <- 0L
+  out <- vector("list", length(term_vnms))
+  for (t in seq_along(term_vnms)) {
+    vnm <- term_vnms[t]
+    if (is.null(term_cnms)) {
+      i <- (n_seen[[vnm]] %||% 0L) + 1L
+      n_seen[[vnm]] <- i
+      k <- which(fit_vnms == vnm)[i]
+    } else {
+      k <- which(fit_vnms == vnm &
+                   vapply(fit_cnms, identical, logical(1), term_cnms[[t]]))
+      if (length(k) != 1L) {
+        return(NULL)
+      }
+    }
+    if (is.na(k)) {
+      return(NULL)
+    }
+    nc <- length(fit_cnms[[k]])
+    lvls <- term_lvls[[t]]
+    rows <- start + seq_len(nc * length(lvls))
+    out[[t]] <- list(k = k, vnm = vnm,
+                     rows = matrix(rows, nrow = nc,
+                                   dimnames = list(NULL, lvls)))
+    start <- start + length(rows)
+  }
+  if (start != n_rows) {
+    return(NULL)
+  }
+  return(out)
+}
+
+# The group-level effects `b` (see re_term_rows()) with draws from the
+# (multivariate) Gaussian distribution of each term of grouping variable `vnm`
+# (covariance matrix from `vc`, as from lme4::VarCorr(), one element per term
+# of the fit) for the levels `lvls_new`. The draws of a term are independent of
+# those of the other terms of `vnm`. For one term per grouping variable, the
+# draws are those of one rmvnorm() call per grouping variable. Without
+# `term_rows`, all rows of `vnm` get the draws of its first term.
+re_draw_new <- function(b, vnm, lvls_new, vc, term_rows) {
+  if (is.null(term_rows)) {
+    b[names(b) %in% lvls_new] <- t(mvtnorm::rmvnorm(
+      n = length(lvls_new),
+      # Add `[, , drop = FALSE]` to drop attributes:
+      sigma = vc[[vnm]][, , drop = FALSE],
+      checkSymmetry = FALSE
+    ))
+    return(b)
+  }
+  for (tr in term_rows) {
+    if (tr$vnm != vnm) {
+      next
+    }
+    is_new <- colnames(tr$rows) %in% lvls_new
+    if (!any(is_new)) {
+      next
+    }
+    b[tr$rows[, is_new]] <- t(mvtnorm::rmvnorm(
+      n = sum(is_new),
+      sigma = vc[[tr$k]][, , drop = FALSE],
+      checkSymmetry = FALSE
+    ))
   }
   return(b)
 }

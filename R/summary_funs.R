@@ -30,13 +30,16 @@
 #   can (but must not necessarily) have an `NA` in `wdraws_ref`.
 # @param eta `NULL` or the linear predictor (offsets included) that gives `mu`,
 #   passed to `family$ll_fun()`.
+# @param lost_sd For the latent projection, the SDs of the lost signal (one per
+#   column of `mu`; see latent_lost_sd()), or `0` (no lost signal, for
+#   example for the reference model).
 #
 # @return A `list` with elements `mu` and `lppd` which are both vectors
 #   containing the values for the quantities from the description above.
 weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                                    mu, dis, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref)),
-                                   eta = NULL) {
+                                   eta = NULL, lost_sd = 0) {
   if (!is.matrix(mu) || any(dim(mu) == 0)) {
     stop("Unexpected structure for `mu`. Do the return values of ",
          "`proj_predfun` and `ref_predfun` have the correct structure?")
@@ -54,23 +57,24 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     lppd = apply(loglik, 1, log_weighted_mean_exp, wdraws)
   )
   if (family$for_latent) {
-    mu_oscale <- family$latent_ilink(t(mu), cl_ref = cl_ref,
-                                     wdraws_ref = wdraws_ref)
+    data_oscale <- latent_oscale_data(family, data_aux_test)
+    mu_oscale <- call_oscale(family$latent_ilink, t(mu), cl_ref = cl_ref,
+                             wdraws_ref = wdraws_ref, data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    loglik_oscale <- family$latent_ll_oscale(
-      mu_oscale, dis = dis, y_oscale = y_wobs_test$y_oscale,
-      wobs = y_wobs_test$wobs,
+    oscale_out <- latent_oscale_lost(
+      family, lpreds = t(mu), ilpreds = mu_oscale, lost_sd = lost_sd,
+      dis = dis, y_oscale = y_wobs_test$y_oscale, wobs = y_wobs_test$wobs,
       cens = eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
                                data_aux_test),
-      cl_ref = cl_ref, wdraws_ref = wdraws_ref
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
     )
+    loglik_oscale <- oscale_out$ll
     if (!is.matrix(loglik_oscale)) {
       stop("Unexpected structure for the output of `latent_ll_oscale`.")
     }
-    mu_oscale <- latent_epred_apply(family, mu_oscale, dis = dis,
-                                    cl_ref = cl_ref, wdraws_ref = wdraws_ref)
+    mu_oscale <- oscale_out$epred
     if (length(dim(mu_oscale)) == 3) {
       # In this case, `mu_oscale` is a 3-dimensional array (S x N x C), so
       # coerce it to an augmented-rows matrix:
@@ -105,23 +109,47 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 # particular, `nfeat_baseline_diff = Inf` designates the reference model).
 # `warn_negvar = FALSE` turns off the warning about negative variance estimates
 # from subsampled LOO-CV (for internal calls whose table the user does not see).
+# `fulldata_path = TRUE` gives the submodel rows for the submodels along the
+# full-data predictor ranking (see fulldata_path_source()): the LOO-CV results
+# of the folds of the validated search (`varsel$summaries_fulldata_path`) if
+# they exist, otherwise the PSIS-LOO CV results without refits in the folds
+# (`varsel$summaries_fast`, all observations). The baseline of a finite size
+# is still the submodel of `varsel$summaries`.
 .tabulate_stats <- function(varsel, stats, alpha = 0.05,
                             nfeat_baseline = NULL, nfeat_baseline_diff = NULL,
                             resp_oscale = TRUE, custom_stats = list(),
-                            warn_negvar = TRUE, ...) {
+                            warn_negvar = TRUE, fulldata_path = FALSE, ...) {
   stat_tab <- data.frame()
   summaries_ref <- varsel$summaries$ref
   summaries_sub <- varsel$summaries$sub
   summaries_fast_sub <- varsel$summaries_fast$sub
+  # subsampled LOO-CV: `summaries_fast` also exists for full LOO-CV
+  subsampled <- !is.null(summaries_fast_sub) &&
+    length(varsel$loo_inds) < length(summaries_fast_sub[[1]]$lppd)
+  summaries_fd_sub <- NULL
+  fd_source <- NULL
+  if (fulldata_path) {
+    fd_source <- fulldata_path_source(varsel)
+    if (is.null(fd_source)) {
+      stop("The `vsel` object has no results for the submodels along the ",
+           "full-data predictor ranking.")
+    }
+    summaries_fd_sub <- if (fd_source == "folds") {
+      varsel$summaries_fulldata_path$sub
+    } else {
+      summaries_fast_sub
+    }
+  }
+  # the PSIS-LOO results have all observations, so no subsampling estimator
+  subsampled_tab <- subsampled && !identical(fd_source, "psis")
   is_agg <- vapply(custom_stats, function(cs) cs$type == "aggregate",
                    logical(1))
-  if (!is.null(summaries_fast_sub) &&
-      any(stats %in% names(custom_stats)[is_agg])) {
+  if (subsampled_tab && any(stats %in% names(custom_stats)[is_agg])) {
     stop("Subsampled LOO-CV with an aggregate custom statistic is not ",
          "implemented. Use a pointwise custom statistic, full (i.e., ",
          "non-subsampled) LOO-CV or K-fold CV.")
   }
-  if (!is.null(summaries_fast_sub) && any(stats %in% c("auc"))) {
+  if (subsampled_tab && any(stats %in% c("auc"))) {
     stop("Subsampled LOO-CV with AUC not implemented. Alternatives using ",
          "`validate_search = TRUE` are full (i.e., non-subsampled) LOO-CV and ",
          "K-fold CV. Otherwise, results from `validate_search = FALSE` (which ",
@@ -140,6 +168,9 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
       summaries_sub <- lapply(summaries_sub, "[[", "oscale")
       if (!is.null(summaries_fast_sub)) {
         summaries_fast_sub <- lapply(summaries_fast_sub, "[[", "oscale")
+      }
+      if (!is.null(summaries_fd_sub)) {
+        summaries_fd_sub <- lapply(summaries_fd_sub, "[[", "oscale")
       }
       ref_lppd_NA <- all(is.na(summaries_ref$lppd))
       sub_lppd_NA <- any(sapply(summaries_sub, check_sub_NA, el_nm = "lppd"))
@@ -219,6 +250,13 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                                       lvls = varsel$refmodel$family$cats)
       return(summaries_sub_k)
     })
+    if (!is.null(summaries_fd_sub)) {
+      summaries_fd_sub <- lapply(summaries_fd_sub, function(summaries_fd_k) {
+        summaries_fd_k$mu <- catmaxprb(summaries_fd_k$mu,
+                                       lvls = varsel$refmodel$family$cats)
+        return(summaries_fd_k)
+      })
+    }
     if (!is.null(summaries_fast_sub)) {
       summaries_fast_sub <- lapply(
         summaries_fast_sub,
@@ -291,22 +329,27 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     stat_tab <- rbind(stat_tab, row)
 
     ## submodel statistics
-    for (k in seq_along(summaries_sub)) {
-      negvar_where <- paste0("`", stat, "` (size ", k - 1, ")")
-      res <- get_stat(summaries = summaries_sub[[k]],
+    summaries_tab <- if (fulldata_path) summaries_fd_sub else summaries_sub
+    summaries_fast_tab <- if (subsampled_tab) summaries_fast_sub
+    loo_inds_tab <- if (!identical(fd_source, "psis")) varsel$loo_inds
+    path_txt <- if (fulldata_path) " along the full-data predictor ranking"
+    for (k in seq_along(summaries_tab)) {
+      negvar_where <- paste0("`", stat, "` (size ", k - 1, path_txt, ")")
+      res <- get_stat(summaries = summaries_tab[[k]],
                       summaries_baseline = summaries_baseline,
-                      summaries_fast = summaries_fast_sub[[k]],
-                      loo_inds = varsel$loo_inds,
+                      summaries_fast = summaries_fast_tab[[k]],
+                      loo_inds = loo_inds_tab,
                       varsel$y_wobs_test, stat, alpha = alpha,
                       custom_stats = custom_stats, ...)
       # TODO: If `!is.null(nfeat_baseline) && nfeat_baseline == Inf` and
       # `is.null(nfeat_baseline_diff)`, we should be able to set `diff <- res`
       # and hence avoid a second call to get_stat().
-      negvar_where <- paste0("`", stat, ".diff` (size ", k - 1, ")")
-      diff <- get_stat(summaries = summaries_sub[[k]],
+      negvar_where <- paste0("`", stat, ".diff` (size ", k - 1, path_txt,
+                             ")")
+      diff <- get_stat(summaries = summaries_tab[[k]],
                        summaries_baseline = summaries_baseline_diff,
-                       summaries_fast = summaries_fast_sub[[k]],
-                       loo_inds = varsel$loo_inds,
+                       summaries_fast = summaries_fast_tab[[k]],
+                       loo_inds = loo_inds_tab,
                        varsel$y_wobs_test, stat, alpha = alpha,
                        custom_stats = custom_stats, ...)
       row <- data.frame(
@@ -329,6 +372,33 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   }
 
   return(stat_tab)
+}
+
+# The source of the results for the submodels along the full-data predictor
+# ranking in a `vsel` object of a LOO validated search: "folds" for the LOO-CV
+# with the projections in the folds (`cv_varsel(fulldata_path = TRUE)`), "psis"
+# for the PSIS-LOO CV with one projection (`summaries_fast`), or `NULL` if
+# neither exists.
+fulldata_path_source <- function(varsel) {
+  if (!is.null(varsel$summaries_fulldata_path)) {
+    return("folds")
+  }
+  if (!is.null(varsel$summaries_fast)) {
+    return("psis")
+  }
+  return(NULL)
+}
+
+# Stops if the `...` of plot.vsel() or summary.vsel() (`fun`) contain
+# `fulldata_path`: otherwise, these `...` would reach the argument of
+# .tabulate_stats(), and the results with validated search would be replaced.
+stop_fulldata_path_dots <- function(fun, ...) {
+  if ("fulldata_path" %in% names(list(...))) {
+    stop(fun, " has no argument `fulldata_path`, which is an argument of ",
+         "cv_varsel(). To show the results along the full-data predictor ",
+         "ranking in plot.vsel(), use `show_fulldata_path = TRUE`.")
+  }
+  return(invisible(NULL))
 }
 
 # Helper function checking whether all entries of a summaries vector are `NA`.
@@ -723,36 +793,56 @@ get_nfeat_baseline <- function(object, baseline, stat, custom_stats = list(),
 }
 
 ## Difference estimation using SRS-WOR sampling (Magnusson et al., 2020)
-## copied from loo:::srs_diff_est and added weights
+## based on loo:::srs_diff_est(), with observation weights
 .srs_diff_est_w <- function(y_approx, y, y_idx, wobs = 1) {
 
   N <- length(y_approx)
   m <- length(y)
-  y_approx_m <- y_approx[y_idx]
+  # weights with mean 1 over all observations and over the subsample
   wobs_m <- 1
   if (length(wobs) > 1) {
     wobs_m <- wobs[y_idx]
     wobs_m <- length(wobs_m) * wobs_m / sum(wobs_m)
     wobs <- length(wobs) * wobs / sum(wobs)
   }
+  # Subtract the (weighted) mean of `y_approx` from all values, so that the
+  # sums of squares in eq (9) do not cancel when the values have a large
+  # common offset. In exact arithmetic, `v_y_hat` and `hat_v_y` do not depend
+  # on the shift; `N * shift` is added to `y_hat` at the end. A non-finite
+  # mean (`NA` or infinite values) gives no shift.
+  shift <- sum(wobs * y_approx) / N
+  if (!is.finite(shift)) {
+    shift <- 0
+  }
+  y_approx <- y_approx - shift
+  y <- y - shift
+  y_approx_m <- y_approx[y_idx]
 
   e_i <- y - y_approx_m
   t_pi_tilde <- sum(wobs * y_approx)
   t_pi2_tilde <- sum(wobs * y_approx^2)
   t_e <- N * mean(wobs_m * e_i)
-  t_hat_epsilon <- N * mean(wobs_m * (y^2 - y_approx_m^2))
+  t_hat_epsilon <- N * mean(wobs_m * e_i * (y + y_approx_m))
 
   est_list <- nlist(m, N)
   # eq (7)
   est_list$y_hat <- t_pi_tilde + t_e
-  # eq (8)
-  var_e_i <- .weighted_sd(e_i, w = wobs_m)^2
-  est_list$v_y_hat <- N^2 * (1 - m / N) * var_e_i / m
+  # eq (8); with weights, the difference term is a ratio estimator, and its
+  # linearization variance is the sample variance of `wobs_m * (e_i -
+  # e_mean_w)` (with `wobs_m` scaled by the subsample mean of the weights, not
+  # by the mean over all observations)
+  e_mean_w <- t_e / N
+  est_list$v_y_hat <- if (m < 2) {
+    NA_real_
+  } else {
+    N^2 * (1 - m / N) * sum((wobs_m * (e_i - e_mean_w))^2) / ((m - 1) * m)
+  }
   # eq (9) first row second `+` should be `-`
   # Supplementary material eq (6) has this correct
   # Here the variance is for sum, while in the paper the variance is for mean
   # which explains the proportional difference of 1/N
   est_list$hat_v_y <- (t_pi2_tilde + t_hat_epsilon) - # a (has been checked)
     (1 / N) * (t_e^2 - est_list$v_y_hat + 2 * t_pi_tilde * est_list$y_hat - t_pi_tilde^2) # b
+  est_list$y_hat <- est_list$y_hat + N * shift
   return(est_list)
 }

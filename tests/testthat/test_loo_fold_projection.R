@@ -24,6 +24,9 @@ test_that(paste(
   "left-out observation in the projections of its fold"
 ), {
   skip_on_cran()
+  # The default option `projpred.full_size_ref` avoids the projection onto
+  # the full model (see test_full_size_ref.R):
+  withr::local_options(projpred.full_size_ref = FALSE)
   r <- cre_ref_interp()
   cvvs <- suppressWarnings(cv_varsel(
     r$ref, cv_method = "LOO", validate_search = TRUE, method = "forward",
@@ -47,20 +50,26 @@ test_that(paste(
 ), {
   skip_if_not(run_prj)
   # Changes the reference target of observation `i` in a way that changes the
-  # projection if the observation has a positive weight:
+  # projection if the observation has a positive weight. The target is
+  # `p_ref$mu` or, if the fits use the offsets (see proj_offs_fit()),
+  # `p_ref$mu_offs`; both are changed:
   change_target <- function(p_ref, refm, i) {
     fam <- refm$family
-    if (fam$for_augdat) {
-      # Reverse the order of the category probabilities of observation `i`:
-      n <- refm$nobs
-      idx <- i + n * (seq_len(nrow(p_ref$mu) / n) - 1L)
-      p_ref$mu[idx, ] <- p_ref$mu[rev(idx), ]
-    } else if (fam$for_latent || fam$family %in% c("gaussian", "Student_t")) {
-      p_ref$mu[i, ] <- p_ref$mu[i, ] + 5
-    } else if (fam$family == "binomial") {
-      p_ref$mu[i, ] <- 1 - p_ref$mu[i, ]
-    } else {
-      p_ref$mu[i, ] <- 3 * p_ref$mu[i, ] + 1
+    for (el in c("mu", "mu_offs")) {
+      mu <- p_ref[[el]]
+      if (fam$for_augdat) {
+        # Reverse the order of the category probabilities of observation `i`:
+        n <- refm$nobs
+        idx <- i + n * (seq_len(nrow(mu) / n) - 1L)
+        mu[idx, ] <- mu[rev(idx), ]
+      } else if (fam$for_latent || fam$family %in% c("gaussian", "Student_t")) {
+        mu[i, ] <- mu[i, ] + 5
+      } else if (fam$family == "binomial") {
+        mu[i, ] <- 1 - mu[i, ]
+      } else {
+        mu[i, ] <- 3 * mu[i, ] + 1
+      }
+      p_ref[[el]] <- mu
     }
     p_ref
   }
@@ -78,23 +87,24 @@ test_that(paste(
   # One test setup per combination of model type, family, projection type and
   # observation weights:
   case_key <- function(tstsetup) {
-    refm <- refmods[[tstsetup]]
+    refm <- get_ref(tstsetup)
     mod_nm <- sub("^[^.]+\\.([^.]+)\\..*$", "\\1", tstsetup)
     paste(mod_nm, refm$family$family, refm$family$for_latent,
           refm$family$for_augdat, any(refm$wobs != 1))
   }
   # The augmented-data projection supports only these families:
   is_projectable <- function(tstsetup) {
-    fam <- refmods[[tstsetup]]$family
+    fam <- get_ref(tstsetup)$family
     !fam$for_augdat ||
       fam$family %in% c("cumulative", "cumulative_rstanarm", "categorical")
   }
-  keys <- vapply(names(refmods), case_key, character(1))
-  tstsetups <- names(refmods)[!duplicated(keys)]
+  tstsetups <- kept_tst("ref", names(args_ref))
+  keys <- vapply(tstsetups, case_key, character(1))
+  tstsetups <- tstsetups[!duplicated(keys)]
   tstsetups <- Filter(is_projectable, tstsetups)
   expect_gt(length(tstsetups), 5)
   for (tstsetup in tstsetups) {
-    refm <- refmods[[tstsetup]]
+    refm <- get_ref(tstsetup)
     trms <- terms_case(refm)
     p_ref <- get_refdist(refm, ndraws = 3)
     p_ref_chg <- change_target(p_ref, refm, i = 1)
@@ -124,15 +134,27 @@ test_that(paste(
       )$outdmin))
       unclass(refm$mu_fun(outdmin, offset = refm$offset))
     }
+    # Additive submodels without group-level terms can get the fits on the fixed
+    # basis, which use the predictor values of all rows for the smooth bases.
+    # For them, `w0_x` is checked with the fits of mgcv::gam(); the fits on the
+    # fixed basis are checked with `w0_chg` only:
+    is_fixed_basis <- any(grepl("^s\\(", trms)) && !any(grepl("\\|", trms))
+    prd_w0_x <- function() {
+      if (is_fixed_basis) {
+        withr::local_options(projpred.smooth_fixed_basis = FALSE)
+        return(list(w0_x = prd(p_ref, refm_w0_x), w0 = prd(p_ref, refm_w0)))
+      }
+      list(w0_x = prd(p_ref, refm_w0_x), w0 = NULL)
+    }
     # An error in one setup is a failure for that setup only:
     res <- tryCatch(
       list(w0_chg = prd(p_ref_chg, refm_w0), w0 = prd(p_ref, refm_w0),
            w1_chg = prd(p_ref_chg, refm), w1 = prd(p_ref, refm),
-           w0_x = if (is_mlvl_add) prd(p_ref, refm_w0_x)),
+           w0x = if (is_mlvl_add) prd_w0_x()),
       error = function(e) conditionMessage(e)
     )
     if (is.character(res)) {
-      if (grepl("\\.gamm\\.", tstsetup) && is_gamm_backsolve_msg(res)) {
+      if (grepl("\\.gamm\\.", tstsetup) && is_gamm_getvb_msg(res)) {
         next
       }
       expect_true(FALSE, label = paste(tstsetup, "error:", res))
@@ -140,11 +162,12 @@ test_that(paste(
     }
     # With weight 0, the changed target of observation 1 does not matter:
     expect_equal(res$w0_chg, res$w0, tolerance = 1e-5, info = tstsetup)
-    # The multilevel and additive fitters get the data without the rows with
+    # The multilevel fitters and mgcv::gam() get the data without the rows with
     # weight 0, so the predictor values of observation 1 must not matter
     # either:
     if (is_mlvl_add) {
-      expect_equal(res$w0_x, res$w0, tolerance = 1e-5, info = tstsetup)
+      expect_equal(res$w0x$w0_x, res$w0x$w0 %||% res$w0, tolerance = 1e-5,
+                   info = tstsetup)
     }
     # With its original weight, it does:
     expect_gt(max(abs(res$w1_chg - res$w1)), 1e-4, label = tstsetup)
@@ -156,6 +179,9 @@ test_that(paste(
   "weight 0 has as the reference level"
 ), {
   skip_on_cran()
+  # The gam() fits (the fits on the fixed basis are checked below):
+  opts_old <- options(projpred.smooth_fixed_basis = FALSE)
+  on.exit(options(opts_old), add = TRUE)
   set.seed(4)
   n <- 40
   dat <- data.frame(x = rnorm(n), g = factor(rep(paste0("g", 1:5), 8)),
@@ -216,6 +242,25 @@ test_that(paste(
     expect_identical(prd, subprd(fits, dat_ref), info = nm)
     expect_equal(prd, subprd(divmin_w0(fmls[[nm]]), dat_ref), info = nm)
   }
+  # The fits on the fixed basis recode the lost level in the same way, also
+  # with sum contrasts:
+  options(projpred.smooth_fixed_basis = TRUE)
+  prd_fixed <- list()
+  for (dat_crr in list(dat, dat_sum)) {
+    fits_fixed <- divmin_w0(fmls$gam, data = dat_crr)
+    expect_s3_class(fits_fixed[[1]], "subfit_smooth")
+    expect_identical(attr(fits_fixed, "projpred_lost_lvls"),
+                     list(xc = list(lost = "r", ref = "a")))
+    prd <- subprd(fits_fixed, recode_lost_levels(
+      strip_contrasts(dat_crr), attr(fits_fixed, "projpred_lost_lvls")
+    ))
+    expect_equal(prd, subprd(fits_fixed, dat_ref), tolerance = 1e-12)
+    prd_fixed <- c(prd_fixed, list(prd))
+  }
+  # Without the lost level, the contrasts are those of the default; the fits
+  # differ only by the ridge (which depends on the coding of the columns):
+  expect_equal(prd_fixed[[2]], prd_fixed[[1]], tolerance = 1e-4)
+  options(projpred.smooth_fixed_basis = FALSE)
   # Augmented-data projection (rows: the observations within the response
   # categories):
   ncat <- 3
@@ -501,7 +546,7 @@ test_that(paste(
       expect_s3_class(cvvs, "vsel")
       expect_gt(zero_calls$n, 0L, label = info)
       lppd <- sapply(cvvs$summaries$sub, `[[`, "lppd")
-      expect_true(all(is.finite(lppd)), info = info)
+      expect_all_true_tst(is.finite(lppd), info = info)
     }
   }
 })

@@ -346,11 +346,20 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                                            extract_y = extract_y_ind)
   weights <- mdat$weights
   offset <- mdat$offset
-  pred_sub <- proj$refmodel$mu_fun(proj$outdmin, newdata = newdata,
-                                   offset = offset, transform = transform)
+  pred_sub <- proj_mu(proj, newdata = newdata, offset = offset,
+                      transform = transform)
+  lpreds_sub <- NULL
+  # (only the response-scale functions need these variables)
+  data_oscale <- NULL
   if (proj$refmodel$family$for_latent && transform) {
-    pred_sub <- proj$refmodel$family$latent_ilink(
-      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+    # (latent predictions for the lost signal, see latent_ll_lost())
+    lpreds_sub <- t(pred_sub)
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    pred_sub <- call_oscale(
+      proj$refmodel$family$latent_ilink,
+      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+      data_oscale = data_oscale
     )
     if (length(dim(pred_sub)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
@@ -377,11 +386,14 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   lpd_out <- compute_lpd(ynew = ynew, newdata = newdata, pred_sub = pred_sub,
                          proj = proj, weights = weights,
-                         transformed = transform)
+                         transformed = transform, lpreds_sub = lpreds_sub,
+                         data_oscale = data_oscale)
   if (proj$refmodel$family$for_latent && transform) {
-    pred_sub <- latent_epred_apply(proj$refmodel$family, pred_sub,
-                                   dis = proj$dis, cl_ref = proj$cl_ref,
-                                   wdraws_ref = proj$wdraws_ref)
+    pred_sub <- latent_epred_lost(proj$refmodel$family, lpreds = lpreds_sub,
+                                  ilpreds = pred_sub, lost_sd = proj$lost_sd,
+                                  dis = proj$dis, cl_ref = proj$cl_ref,
+                                  wdraws_ref = proj$wdraws_ref,
+                                  data_oscale = data_oscale)
     if (all(is.na(pred_sub))) {
       message(
         "`latent_ilink` (or `latent_epred`) returned only `NA`s, so the ",
@@ -444,7 +456,11 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   return(nlist(pred = pred_sub, lpd = lpd_out))
 }
 
-compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed) {
+# `lpreds_sub`: for the latent projection with `transformed = TRUE`, the latent
+# predictions that give `pred_sub` (for the lost signal, see latent_ll_lost()).
+# `data_oscale`: as in call_oscale().
+compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
+                        lpreds_sub = NULL, data_oscale = NULL) {
   if (!is.null(ynew)) {
     ## compute also the log-density
     target <- get_standard_y(ynew, weights, proj$refmodel$family)
@@ -479,12 +495,14 @@ compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed) {
       pred_sub <- proj$refmodel$family$linkinv(pred_sub)
     }
     if (proj$refmodel$family$for_latent && transformed) {
-      ll_oscale_out <- proj$refmodel$family$latent_ll_oscale(
-        pred_sub, dis = proj$dis, y_oscale = ynew, wobs = weights,
+      ll_oscale_out <- latent_ll_lost(
+        proj$refmodel$family, lpreds = lpreds_sub, ilpreds = pred_sub,
+        lost_sd = proj$lost_sd, dis = proj$dis, y_oscale = ynew, wobs = weights,
         cens = eval_el2_not_null(attr(proj$refmodel$family$latent_ll_oscale,
                                       "cens_var"),
                                  newdata %||% proj$refmodel$fetch_data()),
-        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref
+        cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+        data_oscale = data_oscale
       )
       if (!is.matrix(ll_oscale_out)) {
         stop("Unexpected structure for the output of `latent_ll_oscale`.")
@@ -576,7 +594,7 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
                                            extract_y = FALSE)
   weights <- mdat$weights
   offset <- mdat$offset
-  mu <- proj$refmodel$mu_fun(proj$outdmin, newdata = newdata, offset = offset)
+  mu <- proj_mu(proj, newdata = newdata, offset = offset)
   if (!proj[["const_wdraws_prj"]]) {
     # In this case, the posterior draws have nonconstant weights.
     draw_inds <- sample(x = seq_along(proj$wdraws_prj),
@@ -587,20 +605,25 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
   }
   cats_aug <- proj$refmodel$family$cats
   if (proj$refmodel$family$for_latent && resp_oscale) {
-    mu_oscale <- proj$refmodel$family$latent_ilink(t(mu), cl_ref = proj$cl_ref,
-                                                   wdraws_ref = proj$wdraws_ref)
+    data_oscale <- latent_oscale_data(proj$refmodel$family,
+                                      newdata %||% proj$refmodel$fetch_data())
+    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
+                             cl_ref = proj$cl_ref,
+                             wdraws_ref = proj$wdraws_ref,
+                             data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    if (length(dim(mu_oscale)) == 3) {
-      mu_oscale_resamp <- mu_oscale[draw_inds, , , drop = FALSE]
-    } else {
-      mu_oscale_resamp <- mu_oscale[draw_inds, , drop = FALSE]
-    }
-    pppd_out <- proj$refmodel$family$latent_ppd_oscale(
+    mu_oscale_resamp <- latent_ilink_resamp_lost(
+      proj$refmodel$family, lpreds = t(mu), ilpreds = mu_oscale,
+      lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
+      wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
+    )
+    pppd_out <- call_oscale(
+      proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
       cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
-      idxs_prjdraws = draw_inds
+      idxs_prjdraws = draw_inds, data_oscale = data_oscale
     )
     if (!is.matrix(pppd_out)) {
       stop("Unexpected structure for the output of `latent_ppd_oscale`.")
@@ -738,6 +761,11 @@ utils::globalVariables("fontsize")
 #'   x-axis. Currently, `"primary_x_top"` and `"secondary_x"` may not be
 #'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
 #'   works with `ranking_nterms_max = NA`).
+#' @param show_fulldata_path A single logical value. If `TRUE`, the plot
+#'   also shows (in gray, moved slightly to the right) the LOO CV results of
+#'   the submodels along the full-data predictor ranking. Only for
+#'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
+#'   TRUE`. See section "Search overfit" below.
 #'
 #' @inherit summary.vsel details
 #'
@@ -759,6 +787,35 @@ utils::globalVariables("fontsize")
 #' shown as a dot-dashed gray horizontal line for the reference model and, if
 #' `baseline = "best"`, as a long-dashed green horizontal line for the baseline
 #' model.
+#'
+#' # Search overfit
+#'
+#' With `validate_search = TRUE`, the search is repeated in each LOO CV fold,
+#' so the results include the selection of the predictor terms. With
+#' `show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
+#' results of the submodels along the full-data predictor ranking. For a
+#' submodel size, the gray value minus the black value estimates the search
+#' overfit: how much better the full-data predictor ranking seems because its
+#' search used all observations. The subtitle names the source of the gray
+#' results:
+#'
+#' * By default, [cv_varsel()] stores the fast PSIS-LOO CV along the full-data
+#'   search path, as with `validate_search = FALSE`. It projects only once
+#'   with all observations and uses PSIS-LOO weights on the projected draws.
+#'   So the gray minus black difference also contains a difference of the
+#'   two methods, which the submodel of size 0 (no search) shows. Its size
+#'   depends on the projected draws (`ndraws_pred`, `nclusters_pred`) and on
+#'   `refit_prj`.
+#' * With `cv_varsel(fulldata_path = TRUE)`, each fold also evaluates the
+#'   submodels along the full-data predictor ranking, in the same way as the
+#'   submodels along the predictor ranking of the fold. For a submodel size
+#'   where the first terms of both rankings are the same set, both submodels
+#'   are the same, so the difference is zero there.
+#'
+#' The searches of the folds can use weight perturbation (see [cv_varsel()]),
+#' so they are not exactly the full-data search without one observation. For
+#' `deltas = TRUE` and `deltas = "mixed"`, both series use the same baseline
+#' model (from the results with validated search if `baseline = "best"`).
 #'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
@@ -807,6 +864,9 @@ plot.vsel <- function(
     text_angle = getOption("projpred.plot_vsel_text_angle", 45),
     size_position = getOption("projpred.plot_vsel_size_position",
                               "primary_x_top"),
+    show_fulldata_path = getOption(
+      "projpred.plot_vsel_show_fulldata_path", FALSE
+    ),
     ...
 ) {
   # Parse input:
@@ -817,6 +877,22 @@ plot.vsel <- function(
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
+  if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
+    stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
+  }
+  stop_fulldata_path_dots("plot.vsel()", ...)
+  fd_source <- fulldata_path_source(object)
+  if (show_fulldata_path && is.null(fd_source)) {
+    if (missing(show_fulldata_path)) {
+      # from the global option: plot without these results
+      show_fulldata_path <- FALSE
+    } else {
+      stop("`show_fulldata_path = TRUE` needs the results of the ",
+           "submodels along the full-data predictor ranking. cv_varsel() ",
+           "computes them for `cv_method = \"LOO\"` with `validate_search = ",
+           "TRUE`.")
+    }
+  }
   if (!is.null(ranking_repel) && !requireNamespace("ggrepel", quietly = TRUE)) {
     warning("Package 'ggrepel' is needed for a non-`NULL` argument ",
             "`ranking_repel`, but could not be found. Setting `ranking_repel` ",
@@ -848,28 +924,23 @@ plot.vsel <- function(
                                      nfeat_baseline_diff = nfeat_baseline_mixed,
                                      resp_oscale = resp_oscale,
                                      custom_stats = custom_stats, ...)
+  if (show_fulldata_path) {
+    # the submodels along the full-data predictor ranking, evaluated in the
+    # LOO-CV folds; the baseline is the same as above
+    stats_table_fd <- .tabulate_stats(object, stats, alpha = alpha,
+                                      nfeat_baseline = nfeat_baseline_for_tab,
+                                      nfeat_baseline_diff = nfeat_baseline_mixed,
+                                      resp_oscale = resp_oscale,
+                                      custom_stats = custom_stats,
+                                      fulldata_path = TRUE, ...)
+  }
   if (identical(deltas, "mixed")) {
-    stats_bs_init <- subset(stats_table_all,
-                            stats_table_all$size == nfeat_baseline)
-    names(stats_bs_init)[names(stats_bs_init) == "value"] <- "value_bs"
-    stats_table_all <- merge(stats_table_all,
-                             stats_bs_init[, c("statistic", "value_bs")],
-                             by = "statistic", all.x = TRUE, all.y = FALSE,
-                             sort = FALSE)
-    is_gmpd_entry <- stats_table_all[["statistic"]] == "gmpd"
-    cols_for_log_exp <- c("diff.lq", "diff.uq", "value_bs")
-    for (col_for_log in cols_for_log_exp) {
-      stats_table_all[[col_for_log]][is_gmpd_entry] <-
-        log(stats_table_all[[col_for_log]][is_gmpd_entry])
+    if (show_fulldata_path) {
+      stats_table_fd <- mix_deltas(stats_table_fd, stats_table_all,
+                                   nfeat_baseline)
     }
-    stats_table_all[["lq"]] <- stats_table_all[["diff.lq"]] +
-      stats_table_all[["value_bs"]]
-    stats_table_all[["uq"]] <- stats_table_all[["diff.uq"]] +
-      stats_table_all[["value_bs"]]
-    for (col_for_exp in c(cols_for_log_exp, "lq", "uq")) {
-      stats_table_all[[col_for_exp]][is_gmpd_entry] <-
-        exp(stats_table_all[[col_for_exp]][is_gmpd_entry])
-    }
+    stats_table_all <- mix_deltas(stats_table_all, stats_table_all,
+                                  nfeat_baseline)
   }
   stats_ref <- subset(stats_table_all, stats_table_all$size == Inf)
   stats_sub <- subset(stats_table_all, stats_table_all$size != Inf)
@@ -965,6 +1036,10 @@ plot.vsel <- function(
                 exp(thres_elpd / object$nobs_test))
     )
   }
+
+  # The x offset of the results along the full-data predictor ranking
+  # (`show_fulldata_path`):
+  nudge_fd <- 0.2
 
   # Start x-axis label (title):
   xlab <- "Submodel size (number of predictor terms)"
@@ -1157,12 +1232,33 @@ plot.vsel <- function(
   } else {
     tick_labs_x <- waiver()
   }
-  # The submodel-specific graphical elements:
+  # The submodel-specific graphical elements. The point of the size whose
+  # results are those of the reference model (see full_ref_size()) is open:
+  size_full <- full_ref_size(object)
+  is_full_pt <- !is.null(size_full) & data_gg[["size"]] %in% size_full
+  if (show_fulldata_path) {
+    # gray, moved to the right by `nudge_fd`
+    data_gg_fd <- subset(stats_table_fd, stats_table_fd$size != Inf &
+                           stats_table_fd$size <= nterms_max)
+    pos_fd <- position_nudge(x = nudge_fd)
+    pp <- pp +
+      geom_linerange(data = data_gg_fd, color = "gray60", alpha = 0.55,
+                     linewidth = bar_thickness, position = pos_fd) +
+      geom_line(data = data_gg_fd, color = "gray60", position = pos_fd) +
+      geom_point(data = data_gg_fd, color = "gray60", size = point_size,
+                 shape = 17, position = pos_fd)
+  }
   pp <- pp +
     geom_linerange(aes_linerg_pt, alpha = alpha_linerg,
                    linewidth = bar_thickness) +
     geom_line() +
-    geom_point(aes_linerg_pt, size = point_size)
+    geom_point(aes_linerg_pt, data = data_gg[!is_full_pt, , drop = FALSE],
+               size = point_size)
+  if (any(is_full_pt)) {
+    pp <- pp +
+      geom_point(aes_linerg_pt, data = data_gg[is_full_pt, , drop = FALSE],
+                 size = point_size, shape = 1, stroke = 1)
+  }
   if (identical(size_position, "primary_x_top")) {
     x_color_txt <- calc_element("axis.text.x.bottom", theme_get())[["colour"]]
     if (!is.character(x_color_txt) || length(x_color_txt) != 1) {
@@ -1233,6 +1329,23 @@ plot.vsel <- function(
     interval_description <- paste0(interval_description, diff_pretty, " vs. ",
                                    baseline_pretty)
   }
+  if (any(is_full_pt)) {
+    interval_description <- paste0(
+      interval_description, "\nOpen point: reference model (all search terms)"
+    )
+  }
+  if (show_fulldata_path) {
+    interval_description <- paste0(
+      interval_description,
+      "\nGray triangles: submodels along the full-data predictor ranking (",
+      if (identical(fd_source, "folds")) {
+        "LOO-CV with the projections in the folds"
+      } else {
+        "PSIS-LOO CV with one projection"
+      },
+      ")"
+    )
+  }
   if (identical(size_position, "secondary_x")) {
     tick_labs_x_sec <- as.character(rk_dfr[
       order(match(rk_dfr[["size"]], breaks), na.last = NA),
@@ -1267,7 +1380,8 @@ plot.vsel <- function(
   }
   pp <- pp +
     scale_x_continuous(breaks = breaks, minor_breaks = minor_breaks,
-                       limits = c(min(breaks), max(breaks)),
+                       limits = c(min(breaks), max(breaks) +
+                                    show_fulldata_path * nudge_fd),
                        labels = tick_labs_x,
                        sec.axis = x_axis_sec) +
     labs(x = xlab, y = ylab, title = "Predictive performance",
@@ -1294,6 +1408,32 @@ plot.vsel <- function(
     ]
   }
   return(pp)
+}
+
+# For plot.vsel()'s `deltas = "mixed"`: the uncertainty bounds of the
+# difference (ratio for the GMPD) to the baseline model, shifted (multiplied)
+# by the baseline value from `stats_table_bs`
+mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
+  stats_bs_init <- subset(stats_table_bs,
+                          stats_table_bs$size == nfeat_baseline)
+  names(stats_bs_init)[names(stats_bs_init) == "value"] <- "value_bs"
+  stats_table <- merge(stats_table,
+                       stats_bs_init[, c("statistic", "value_bs")],
+                       by = "statistic", all.x = TRUE, all.y = FALSE,
+                       sort = FALSE)
+  is_gmpd_entry <- stats_table[["statistic"]] == "gmpd"
+  cols_for_log_exp <- c("diff.lq", "diff.uq", "value_bs")
+  for (col_for_log in cols_for_log_exp) {
+    stats_table[[col_for_log]][is_gmpd_entry] <-
+      log(stats_table[[col_for_log]][is_gmpd_entry])
+  }
+  stats_table[["lq"]] <- stats_table[["diff.lq"]] + stats_table[["value_bs"]]
+  stats_table[["uq"]] <- stats_table[["diff.uq"]] + stats_table[["value_bs"]]
+  for (col_for_exp in c(cols_for_log_exp, "lq", "uq")) {
+    stats_table[[col_for_exp]][is_gmpd_entry] <-
+      exp(stats_table[[col_for_exp]][is_gmpd_entry])
+  }
+  stats_table
 }
 
 #' Summary of a [varsel()] or [cv_varsel()] run
@@ -1486,6 +1626,7 @@ summary.vsel <- function(
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
+  stop_fulldata_path_dots("summary.vsel()", ...)
 
   # Initialize output:
   out <- c(
@@ -1579,12 +1720,29 @@ summary.vsel <- function(
   }
   out$nterms <- nterms_max
   out$perf_sub <- subset(perf_sub, perf_sub$size <= nterms_max)
+  # The size whose results are those of the reference model (see global option
+  # `projpred.full_size_ref`), if it is in the table:
+  out$full_ref_size <- full_ref_size(object)
+  if (isTRUE(out$full_ref_size > nterms_max)) {
+    out$full_ref_size <- NULL
+  }
   stopifnot(nrow(perf_ref) == 1)
   out$perf_ref <- as.matrix(perf_ref)[1, ]
   out$resp_oscale <- resp_oscale
   out$deltas <- deltas
   out$cumulate <- cumulate
   return(out)
+}
+
+# The submodel size of the `vsel` object `object` whose results are those of the
+# reference model (the submodel with all search terms, see full_size_ref_ok()),
+# or `NULL`. Objects from projpred versions without element `full_ref` give
+# `NULL`.
+full_ref_size <- function(object) {
+  if (!isTRUE(object$full_ref)) {
+    return(NULL)
+  }
+  return(length(object$predictor_ranking))
 }
 
 # Helper function for renaming columns of the two main output tables of
@@ -1710,6 +1868,11 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
       "`deltas = ", x$deltas, "` and `cumulate = ", x$cumulate, "`:\n",
       sep = "")
   print(x$perf_sub, row.names = FALSE, digits = digits, ...)
+  if (!is.null(x$full_ref_size)) {
+    cat("Size ", x$full_ref_size, " (all search terms) shows the results of ",
+        "the reference model, not of a projection (see global option ",
+        "`projpred.full_size_ref`).\n", sep = "")
+  }
   cat("\n")
   cat("Reference model performance evaluation summary", scale_string, " with ",
       "`deltas = ", x$deltas, "`:\n", sep = "")
@@ -2375,7 +2538,8 @@ get_subparams.glmmPQL <- function(x, ...) {
 get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
-  group_vc_raw <- lme4::VarCorr(x)
+  # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
+  group_vc_raw <- projpred_varcorr(x)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
@@ -2439,11 +2603,32 @@ get_subparams.projpred_mlvl_cumul <- function(x, ...) {
 #' @noRd
 #' @export
 get_subparams.gamm4 <- function(x, ...) {
-  # coef() of a gamm4 fit is `NULL`, so get_subparams.lm() would return no
-  # parameters:
-  stop("as.matrix.projection() and as_draws_matrix.projection() do not ",
-       "support submodels with smooth and group-level terms (GAMMs) yet.",
-       call. = FALSE)
+  # A gamm4 fit has two parts: `x$gam` (an mgcv `gam` object) holds the
+  # population-level and the smooth coefficients in the basis of mgcv, and
+  # `x$mer` (an lme4 fit) holds the group-level terms. The penalized parts of
+  # the smooth terms are also group-level terms of `x$mer` (named in element
+  # `lmer.name` of the smooths); these are left out here, as.matrix.projection()
+  # gives the smooth SDs.
+  population_effects <- get_subparams.lm(x$gam, ...)
+
+  group_vc_raw <- projpred_varcorr(x$mer, x$projpred_vc)
+  sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
+  is_grp <- !names(group_vc_raw) %in% sm_nms
+  group_vc_raw <- unclass(group_vc_raw)[is_grp]
+  coef_nms <- lapply(group_vc_raw, rownames)
+  group_vc <- proc_VarCorr(group_vc_raw, coef_nms = coef_nms, ...)
+
+  subparams <- c(population_effects, group_vc)
+
+  if (!getOption("projpred.mlvl_pred_new", FALSE)) {
+    group_ef_raw <- lme4::ranef(x$mer, condVar = FALSE)
+    group_ef_raw <- unclass(group_ef_raw)[names(group_ef_raw) %in%
+                                            names(group_vc_raw)]
+    group_ef <- proc_ranef(group_ef_raw, coef_nms = coef_nms, ...)
+    subparams <- c(subparams, group_ef)
+  }
+
+  return(subparams)
 }
 
 #' @noRd
@@ -2550,7 +2735,11 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   group-level variances and covariances (per group, the lower triangle of
 #'   the covariance matrix in column-major order). With `nm_scheme = "brms"`,
 #'   the columns `sd_<group>__<a>` and `cor_<group>__<a>__<b>` contain the
-#'   group-level standard deviations and correlations.
+#'   group-level standard deviations and correlations. For the fits of
+#'   Gaussian submodels with random intercepts on a fixed basis (see section
+#'   "Draw-wise divergence minimizers" of [projpred-package]), the standard
+#'   deviation of a projected draw is the root mean square of its group-level
+#'   effects plus their mean conditional variance.
 #'
 #'   In case of the augmented-data projection for a multilevel submodel
 #'   of a [brms::categorical()] reference model, the multilevel parameters (and
@@ -2558,12 +2747,31 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   reference model fit (see section "Augmented-data projection" in
 #'   [extend_family()]'s documentation).
 #'
-#'   For a submodel with smooth terms (fitted with [mgcv::gam()]), the columns
-#'   of the smooth terms are the coefficients in the basis of `gam()`. The
-#'   reference model fit can use another basis ([rstanarm::stan_gamm4()] and
-#'   \pkg{brms} do so for `s()` terms). Then these columns do not match the
-#'   reference model parameters. For a submodel with smooth and group-level
-#'   terms (GAMM), the projected draws cannot be extracted yet (error).
+#'   For a submodel with smooth terms (fitted on the fixed basis of global
+#'   option `projpred.smooth_fixed_basis` or with [mgcv::gam()]), the columns
+#'   of the smooth terms use the basis and the parameter names of the
+#'   reference model fit if the fit gives them: a \pkg{brms} fit with
+#'   `nm_scheme = "brms"` (columns `bs_<label>_<k>`, `sds_<label>_<k>` and
+#'   `s_<label>_<k>[<i>]`) or a [rstanarm::stan_gamm4()] fit with `nm_scheme =
+#'   "rstanarm"` (columns `<term>.<i>` and `smooth_sd[<name>]`). The change of
+#'   basis does not change the projection. A constant part of a smooth term
+#'   goes into the intercept. The SD columns come from the smoothing parameters
+#'   and the scale of each `gam()` fit (by default, `gam()` estimates the
+#'   smoothing parameters with GCV, or with UBRE for a known scale), as in the
+#'   mixed-model form of the smooth term, so they are point estimates for each
+#'   projected draw. For the fits on the fixed basis, one smoothing parameter
+#'   serves all projected draws, so the SD of a block of coefficients is the
+#'   root mean square of the coefficients of the block in each projected draw
+#'   (in the basis of the reference model fit, where the coefficients of a
+#'   block have the prior N(0, SD^2)); these fits also give the SDs of the
+#'   null spaces of [rstanarm::stan_gamm4()]. Otherwise, the columns of the
+#'   smooth terms are the coefficients in the basis of the submodel fit.
+#'
+#'   For a submodel with smooth and group-level terms (fitted with
+#'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
+#'   submodel, and the group-level columns are as for a multilevel submodel.
+#'   The SD columns of the smooth terms are the SDs of the variance components
+#'   of the smooth terms in the \pkg{lme4} part of the `gamm4()` fit.
 #'
 #'   For the latent projection, column `sigma` contains the projected latent
 #'   dispersion. If `<refmodel>$dis` consists of only `NA`s (see argument `dis`
@@ -2618,6 +2826,7 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     stop("as.matrix.projection() does not work for objects based on ",
          "`datafit`s.")
   }
+  stop_ref_draws(x, "as.matrix() and as_draws_matrix()")
   if (!x[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj) {
     stop("The projected draws have different (i.e., nonconstant) weights, so ",
          "please use either `allow_nonconst_wdraws_prj = TRUE` (and then ",
@@ -2630,6 +2839,7 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
             "be removed in the future. Please use `nm_scheme = NULL` instead.")
     nm_scheme <- NULL
   }
+  nm_scheme_given <- !is.null(nm_scheme)
   if (is.null(nm_scheme)) {
     if (inherits(x$refmodel$fit, "brmsfit")) {
       nm_scheme <- "brms"
@@ -2639,6 +2849,28 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
   }
   stopifnot(nm_scheme %in% c("rstanarm", "brms"))
   res <- do.call(rbind, lapply(x$outdmin, get_subparams, nm_scheme = nm_scheme))
+  if (all(vapply(x$outdmin, inherits, logical(1), what = "gamm4"))) {
+    # The smooth terms of the `gam` parts (see get_subparams.gamm4()).
+    # gamm4::gamm4() (0.3-0) sets the smoothing parameter of a variance
+    # component of 0 in the lme4 part to 1e10; attribute `projpred_sp_zero`
+    # tells smooth_sds() that such a smoothing parameter means an SD of 0:
+    gam_fits <- lapply(x$outdmin, function(fit_s) {
+      structure(fit_s$gam, projpred_sp_zero = 1e10)
+    })
+  } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "subfit_smooth")) ||
+             all(vapply(x$outdmin, inherits, logical(1),
+                        what = "projpred_gamm_fixed"))) {
+    gam_fits <- x$outdmin
+  } else {
+    gam_fits <- NULL
+  }
+  if (!is.null(gam_fits)) {
+    res <- smooth_to_ref_basis(res, fits = gam_fits, refmodel = x$refmodel,
+                               nm_scheme = nm_scheme,
+                               warn_no_basis = nm_scheme_given)
+  }
   # If `<refmodel>$dis` is all `NA` (latent projection), there is no `sigma`
   # column:
   if (x$refmodel$family$family == "gaussian" &&
@@ -2944,6 +3176,93 @@ predictor_terms <- function(object, ...) {
 #' @export
 predictor_terms.projection <- function(object, ...) {
   return(object[["predictor_terms"]])
+}
+
+#' Formula of the submodel of a [project()] run
+#'
+#' For a `projection` object (returned by [project()]), this method gives the
+#' formula of the submodel of the projection. The formula has the form that
+#' \pkg{projpred} uses for the submodel fits. Use it, for example, to set up the
+#' submodel in another package. For a `list` of `projection` objects, use
+#' [lapply()].
+#'
+#' @param x An object of class `projection` (returned by [project()]).
+#' @param ... Currently ignored.
+#'
+#' @details The right-hand side has an intercept and the predictor terms of `x`
+#'   (see [predictor_terms()]), with two changes that \pkg{projpred} applies to
+#'   its submodel fits:
+#'   * The group-level terms of one grouping factor are merged into one term.
+#'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
+#'   * A linear main-effect term is dropped if the submodel also has a smooth
+#'   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`.
+#'
+#'   The term labels of the formula can differ from [predictor_terms()] in the
+#'   order of the variables of an interaction (for example, `x2:x1` instead of
+#'   `x1:x2`).
+#'
+#'   The left-hand side is the response of the formula of the reference model
+#'   object (element `formula` of the output of [get_refmodel()]). It has only
+#'   the response variable, so it can differ from the left-hand side of the
+#'   reference model fit:
+#'   * For a two-column binomial response (`cbind(successes, failures)`), the
+#'   left-hand side is only the first column. The projection still uses the
+#'   numbers of trials (`successes + failures`): \pkg{projpred} keeps them in
+#'   the reference model object (element `wobs`), not in the formula.
+#'   * For a \pkg{brms} reference model, the left-hand side is only the
+#'   response variable, without addition terms such as `trials()` or
+#'   `weights()`. The projection still uses them: \pkg{projpred} keeps the
+#'   numbers of trials (or the weights) in the reference model object (element
+#'   `wobs`), not in the formula.
+#'   * For the latent projection, the left-hand side is the latent response.
+#'
+#'   Observation weights and offsets are not part of the formula.
+#'   \pkg{projpred} fits the submodels with the offsets of the reference model
+#'   (as an argument of the submodel fitter) and adds the offsets to the
+#'   predictions. If you fit the submodel in another package, add the offsets
+#'   there.
+#'
+#'   The environment of the formula is that of the reference model formula,
+#'   with one exception. For `mo()` terms, \pkg{projpred} gives the reference
+#'   model formula an additional environment that holds only \pkg{projpred}'s
+#'   `mo()`. Its parent is the original environment (the global environment if
+#'   the formula had none). The formula gets the original environment, so `mo`
+#'   in the formula is the `mo()` that this environment finds (for example,
+#'   `brms::mo()`), or none. Thus \pkg{brms} can use the formula, but
+#'   [stats::model.frame()] cannot evaluate its `mo()` terms.
+#'
+#'   With `refit_prj = FALSE` in [project()], the submodel fits come from the
+#'   search. After an L1 search, these fits are the L1-penalized fits of the
+#'   search path. A fit of this formula in another package gives other
+#'   coefficients.
+#'
+#' @return A [`formula`].
+#'
+#' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
+#' # Data:
+#' dat_gauss <- data.frame(y = df_gaussian$y, df_gaussian$x)
+#'
+#' # The `stanreg` fit which will be used as the reference model (with small
+#' # values for `chains` and `iter`, but only for technical reasons in this
+#' # example; this is not recommended in general):
+#' fit <- rstanarm::stan_glm(
+#'   y ~ X1 + X2 + X3 + X4 + X5, family = gaussian(), data = dat_gauss,
+#'   QR = TRUE, chains = 2, iter = 500, refresh = 0, seed = 9876
+#' )
+#'
+#' # Projection onto an arbitrary combination of predictor terms (with a small
+#' # value for `nclusters`, but only for the sake of speed in this example;
+#' # this is not recommended in general):
+#' prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
+#'                seed = 9182)
+#' print(formula(prj)) # gives `y ~ X1 + X3 + X5`
+#'
+#' @export
+formula.projection <- function(x, ...) {
+  return(mo_formula_env_drop(flatten_formula(
+    make_formula(predictor_terms(x), formula = x[["refmodel"]][["formula"]]),
+    duplicates = FALSE
+  )))
 }
 
 #' Predictor ranking(s)

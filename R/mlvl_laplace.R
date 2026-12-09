@@ -43,13 +43,20 @@ mlvl_laplace_grps <- function(formula) {
 mlvl_laplace_max_levels <- 500L
 
 # Design of mlvl_laplace(): the fixed-effects model matrix, the response, the
-# weights and the level codes of the grouping variables, in the term order of
-# lme4 (reformulas::mkReTrms() sorts the terms by decreasing number of levels if
-# they are not in this order).  Returns `NULL` for cases that the fit does not
-# handle (missing values, offsets, a rank-deficient model matrix, a response
-# outside the range of the family, more than `mlvl_laplace_max_levels` group
-# levels).
-mlvl_laplace_design <- function(formula, data, weights, grps, fam) {
+# weights, the offsets (argument `offset`, `NULL` for zeros) and the level codes
+# of the grouping variables, in the term order of lme4 (reformulas::mkReTrms()
+# sorts the terms by decreasing number of levels if they are not in this
+# order).  Returns `NULL` for cases that the fit does not handle (missing
+# values, offset terms in the formula, non-finite offsets, a rank-deficient
+# model matrix, a response outside the range of the family, more than
+# `mlvl_laplace_max_levels` group levels). With `center_rank = TRUE`, the
+# rank check uses the centered columns (except the intercept), so that a
+# column with a large offset and a small spread passes. The centering does
+# not change the rank; it changes only what the tolerance of qr() compares
+# with. Only a fitter that centers the columns itself (mlvl_fixed_pls()) may
+# set it; the Laplace fit uses the uncentered columns.
+mlvl_laplace_design <- function(formula, data, weights, grps, fam,
+                                offset = NULL, center_rank = FALSE) {
   if (!is.data.frame(data) || !all(grps %in% names(data))) return(NULL)
   n <- nrow(data)
   fixed <- reformulas::nobars(formula)
@@ -68,13 +75,24 @@ mlvl_laplace_design <- function(formula, data, weights, grps, fam) {
   if (fam == 0L && (is.factor(y) || is.logical(y))) {
     y <- if (is.factor(y)) as.numeric(y != levels(y)[1]) else as.numeric(y)
   }
-  if (anyNA(x) || !is.numeric(y) || !is.null(dim(y)) || anyNA(y) ||
-      qr(x)$rank < ncol(x)) {
+  if (anyNA(x) || !is.numeric(y) || !is.null(dim(y)) || anyNA(y)) {
     return(NULL)
   }
-  if (any(y < 0) || (fam == 0L && any(y > 1))) return(NULL)
+  x_rk <- x
+  # (Unweighted means, as in divmin_gamm_fixed(): qr() ignores the weights.)
+  if (center_rank && ncol(x) > 1L) {
+    x_rk[, -1] <- sweep(x[, -1, drop = FALSE], 2,
+                        colMeans(x[, -1, drop = FALSE]))
+  }
+  if (qr(x_rk)$rank < ncol(x)) {
+    return(NULL)
+  }
+  # (`fam` 2: the Gaussian family of mlvl_fixed_pls(), any response.)
+  if (fam != 2L && (any(y < 0) || (fam == 0L && any(y > 1)))) return(NULL)
   if (is.null(weights)) weights <- rep(1, n)
   if (length(weights) != n || anyNA(weights) || any(weights < 0)) return(NULL)
+  if (is.null(offset)) offset <- rep(0, n)
+  if (length(offset) != n || !all(is.finite(offset))) return(NULL)
   facs <- lapply(setNames(nm = grps), function(g) {
     droplevels(as.factor(data[[g]]))
   })
@@ -86,6 +104,7 @@ mlvl_laplace_design <- function(formula, data, weights, grps, fam) {
   facs <- facs[ord]
   return(list(
     x = x, y = as.vector(y), w = as.vector(weights),
+    offset = as.numeric(offset),
     grp = matrix(vapply(facs, as.integer, integer(n)) - 1L, nrow = n),
     nlev = nlev[ord], lvls = lapply(facs, levels),
     terms = delete.response(trms), xlevels = .getXlevels(trms, mf),
@@ -97,8 +116,8 @@ mlvl_laplace_design <- function(formula, data, weights, grps, fam) {
 # found from u = 0:
 mlvl_laplace_dev <- function(des, fam, theta, beta) {
   return(mlvl_laplace_c(theta, beta, des$x, des$grp, des$nlev, des$y, des$w,
-                        rep(0, nrow(des$x)), rep(0, sum(des$nlev)), fam,
-                        FALSE)$D)
+                        des$offset %||% rep(0, nrow(des$x)),
+                        rep(0, sum(des$nlev)), fam, FALSE)$D)
 }
 
 # Minimize the Laplace deviance over (theta, beta) with nlminb().  Start: theta
@@ -110,13 +129,12 @@ mlvl_laplace_optim <- function(des, fam, rel_tol = 1e-10, small_theta = 1e-3,
                                restart_theta = 0.3) {
   k <- length(des$nlev)
   p <- ncol(des$x)
-  n <- nrow(des$x)
-  offs <- rep(0, n)
+  offs <- des$offset %||% rep(0, nrow(des$x))
   # Start values from glm.fit(), without its aic(): for non-integer responses,
   # dpois() warns once per observation, which takes most of the time of a fit:
   fam_start <- if (fam == 1L) poisson() else binomial()
   fam_start$aic <- function(...) 0
-  g0 <- suppressWarnings(glm.fit(des$x, des$y, weights = des$w,
+  g0 <- suppressWarnings(glm.fit(des$x, des$y, weights = des$w, offset = offs,
                                  family = fam_start))
   beta0 <- coef(g0)
   if (anyNA(beta0) || !all(is.finite(beta0))) beta0 <- rep(0, p)
@@ -182,7 +200,7 @@ new_projpred_mlvl <- function(formula, family, link, terms, xlevels,
 # `projpred.mlvl_laplace`, read by divmin() in the main R process) is `TRUE`,
 # global option `projpred.PQL` is not set, the family and the group-level
 # terms are supported, and `dot_args` has no lme4::glmer() arguments other
-# than `data` and `weights`.
+# than `data`, `weights` and `offset`.
 mlvl_laplace_use <- function(formula, family, dot_args, use = TRUE) {
   if (!isTRUE(use) || getOption("projpred.PQL", FALSE) ||
       is.null(mlvl_laplace_fam(family)) ||
@@ -190,18 +208,21 @@ mlvl_laplace_use <- function(formula, family, dot_args, use = TRUE) {
     return(FALSE)
   }
   glmer_args <- intersect(names(dot_args), methods::formalArgs(lme4::glmer))
-  return(all(glmer_args %in% c("data", "weights")))
+  return(all(glmer_args %in% c("data", "weights", "offset")))
 }
 
 # The Laplace fit.  Returns `NULL` if the design does not apply (see
 # mlvl_laplace_design()), and an object with `convergence != 0` if nlminb()
 # failed or did not converge (then `optinfo$message` says why).  The design is
-# in attribute "des" of an object with `convergence != 0`.
-mlvl_laplace <- function(formula, data, family, weights = NULL) {
+# in attribute "des" of an object with `convergence != 0`.  The fit uses the
+# offsets `offset` (`NULL` for zeros); its predictions do not.
+mlvl_laplace <- function(formula, data, family, weights = NULL,
+                         offset = NULL) {
   fam <- mlvl_laplace_fam(family)
   grps <- mlvl_laplace_grps(formula)
   if (is.null(fam) || is.null(grps)) return(NULL)
-  des <- mlvl_laplace_design(formula, data, weights, grps, fam)
+  des <- mlvl_laplace_design(formula, data, weights, grps, fam,
+                             offset = offset)
   if (is.null(des)) return(NULL)
   opt <- tryCatch(mlvl_laplace_optim(des, fam), error = function(e) e)
   if (inherits(opt, "error")) {
@@ -272,6 +293,15 @@ mlvl_from_merMod <- function(fit, formula, failed) {
   ))
 }
 
+# The population-level model matrix of the `projpred_mlvl` fit `fit` for
+# `newdata`, with the columns of the coefficients of the fit:
+subprd_mlvl_x <- function(fit, newdata) {
+  mfr <- model.frame(fit$terms, newdata, na.action = na.pass,
+                     xlev = fit$xlevels)
+  x <- model.matrix(fit$terms, mfr, contrasts.arg = fit$contrasts)
+  x[, names(fit$coefficients), drop = FALSE]
+}
+
 # Linear predictors of `projpred_mlvl` fits (the draws of one submodel) for
 # `newdata`: X beta_s plus the random intercepts of the existing group levels;
 # for new group levels (and for all levels if global option
@@ -306,14 +336,29 @@ subprd_mlvl <- function(fits, newdata) {
     stop("Currently, projpred requires all variables with group-level effects ",
          "to have disjoint level sets.")
   }
+  # The draws of one submodel usually have the same population-level design
+  # (terms, factor levels, contrasts, coefficient names). Then one model
+  # matrix serves all draws. The terms of each fit have their own environment,
+  # so the comparison leaves it out (the variables come from `newdata`):
+  fit1 <- fits[[1]]
+  trms_noenv <- function(trms) {
+    attr(trms, ".Environment") <- NULL
+    trms
+  }
+  trms1 <- trms_noenv(fit1$terms)
+  same_design <- all(vapply(fits[-1], function(fit) {
+    identical(trms_noenv(fit$terms), trms1) &&
+      identical(fit$xlevels, fit1$xlevels) &&
+      identical(fit$contrasts, fit1$contrasts) &&
+      identical(names(fit$coefficients), names(fit1$coefficients))
+  }, logical(1)))
+  x_shared <- if (same_design) subprd_mlvl_x(fit1, newdata)
+  lv_grps <- lapply(setNames(nm = grps), function(g) as.character(newdata[[g]]))
   prd_list <- lapply(fits, function(fit) {
-    mfr <- model.frame(fit$terms, newdata, na.action = na.pass,
-                       xlev = fit$xlevels)
-    x <- model.matrix(fit$terms, mfr, contrasts.arg = fit$contrasts)
-    eta <- drop(x[, names(fit$coefficients), drop = FALSE] %*%
-                  fit$coefficients)
+    x <- x_shared %||% subprd_mlvl_x(fit, newdata)
+    eta <- drop(x %*% fit$coefficients)
     for (g in names(fit$sd)) {
-      lv <- as.character(newdata[[g]])
+      lv <- lv_grps[[g]] %||% as.character(newdata[[g]])
       b <- fit$ranef[[g]]
       lv_new <- if (pred_new) lvls_new[[g]] else setdiff(lvls_new[[g]], names(b))
       b_lv <- if (pred_new) rep(0, length(lv)) else unname(b[lv])
@@ -355,6 +400,11 @@ subprd_mlvl <- function(fits, newdata) {
 #' @param weights A numeric vector of the observation weights that `object` was
 #'   fitted with, or `NULL` for weights of 1. Rows of `data` with weight 0 are
 #'   removed, as \pkg{projpred} does before it fits a multilevel submodel.
+#' @param offset A numeric vector of the offsets that `object` was fitted with
+#'   (element `offset` of the reference model object, see [refmodel-init-get]),
+#'   or `NULL` for offsets of 0. For a reference model with offsets,
+#'   \pkg{projpred} fits the submodels with the offsets, and the response is
+#'   the vector of the reference model's predicted means with offsets.
 #'
 #' @details The group-level intercepts of the returned object are computed by
 #'   \pkg{lme4} from `data` and `weights`. If they or the value of the
@@ -405,12 +455,17 @@ subprd_mlvl <- function(fits, newdata) {
 #' lme4::ranef(fit_lme4)
 #'
 #' @export
-as_glmerMod <- function(object, data, weights = NULL) {
+as_glmerMod <- function(object, data, weights = NULL, offset = NULL) {
   if (!inherits(object, "projpred_mlvl")) {
     stop("`object` must be of class `projpred_mlvl`.")
   }
   if (inherits(object, "projpred_mlvl_cumul")) {
     stop("as_glmerMod() does not support fits of the cumulative family.")
+  }
+  if (identical(object$family, "gaussian")) {
+    stop("as_glmerMod() does not support the Gaussian fits on a fixed basis. ",
+         "Global option `projpred.mlvl_fixed_basis = FALSE` gives fits of ",
+         "lme4::lmer() instead.")
   }
   if (is.null(object$coefficients) || is.null(object$sd)) {
     stop("`object` has no parameter estimates.")
@@ -424,8 +479,15 @@ as_glmerMod <- function(object, data, weights = NULL) {
     stop("`weights` must be a numeric vector of non-negative values with one ",
          "element per row of `data`.")
   }
-  if (".projpred_wobs" %in% names(data)) {
-    stop("`data` must not have a column named `.projpred_wobs`.")
+  if (!is.null(offset) &&
+      (!is.numeric(offset) || length(offset) != nrow(data) ||
+         !all(is.finite(offset)))) {
+    stop("`offset` must be a numeric vector of finite values with one ",
+         "element per row of `data`.")
+  }
+  if (any(c(".projpred_wobs", ".projpred_offs") %in% names(data))) {
+    stop("`data` must not have a column named `.projpred_wobs` or ",
+         "`.projpred_offs`.")
   }
   fam <- switch(object$family,
                 binomial = binomial(link = object$link),
@@ -436,10 +498,12 @@ as_glmerMod <- function(object, data, weights = NULL) {
   mc <- as.call(c(
     list(quote(lme4::glmer), formula = object$formula, data = mc_in$data,
          family = call(object$family, link = object$link)),
-    if (!is.null(mc_in$weights)) list(weights = mc_in$weights)
+    if (!is.null(mc_in$weights)) list(weights = mc_in$weights),
+    if (!is.null(mc_in$offset)) list(offset = mc_in$offset)
   ))
   # As divmin() does before the fit:
   if (any(weights == 0)) {
+    if (!is.null(offset)) offset <- offset[weights != 0]
     data <- data[weights != 0, , drop = FALSE]
     weights <- weights[weights != 0]
   }
@@ -447,7 +511,7 @@ as_glmerMod <- function(object, data, weights = NULL) {
   # `object`:
   des <- mlvl_laplace_design(object$formula, data, weights,
                              mlvl_laplace_grps(object$formula),
-                             mlvl_laplace_fam(fam))
+                             mlvl_laplace_fam(fam), offset = offset)
   dev <- if (is.null(des)) {
     NA_real_
   } else {
@@ -459,12 +523,16 @@ as_glmerMod <- function(object, data, weights = NULL) {
     )
   }
   data$.projpred_wobs <- weights
+  if (!is.null(offset)) {
+    data$.projpred_offs <- offset
+  }
   # The responses of a projection are not integers, so the warnings of the
   # family functions about non-integer responses are expected:
   out <- withCallingHandlers({
-    glmod <- do.call(lme4::glFormula, list(
-      formula = object$formula, data = data, family = fam,
-      weights = quote(.projpred_wobs)
+    glmod <- do.call(lme4::glFormula, c(
+      list(formula = object$formula, data = data, family = fam,
+           weights = quote(.projpred_wobs)),
+      if (!is.null(offset)) list(offset = quote(.projpred_offs))
     ))
     nms_x <- colnames(glmod$X)
     nms_g <- names(glmod$reTrms$cnms)
@@ -539,7 +607,12 @@ predict.projpred_mlvl <- function(object, newdata, ...) {
 #' @noRd
 #' @export
 print.projpred_mlvl <- function(x, ...) {
-  cat("Multilevel submodel fit (projpred's Laplace fit)\n")
+  if (identical(x$family, "gaussian")) {
+    cat("Multilevel submodel fit (projpred's penalized least-squares fit on a ",
+        "fixed basis)\n", sep = "")
+  } else {
+    cat("Multilevel submodel fit (projpred's Laplace fit)\n")
+  }
   cat("Family: ", x$family, " (link: ", x$link, ")\n", sep = "")
   cat("Formula: ", paste(deparse(x$formula), collapse = " "), "\n", sep = "")
   cat("Fixed effects:\n")

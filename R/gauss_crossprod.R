@@ -15,7 +15,10 @@
 #   sum(W * (M[, s] - fit_s)^2) = sum(W * (M[, s] - ybar_s)^2) - q_s,
 #   sum(W * (-2 * M[, s] * fit_s + fit_s^2)) = -ybar_s^2 * sum(W) - q_s.
 # These give the projected dispersion (dis_gauss()) and the cross-entropy
-# (ce_gauss()) without the n-dimensional fitted values.
+# (ce_gauss()) without the n-dimensional fitted values. For other coefficients
+# beta_s (with the intercept ybar_s - m[J]' beta_s), for example under the
+# constraint of mo() terms, the same equations hold with
+# q_s = 2 * beta_s' C[J, s] - beta_s' G[J, J] beta_s.
 
 # The condition for the cross-product computations: Gaussian family with the
 # identity link (traditional or latent projection), the default divergence
@@ -27,7 +30,7 @@ gauss_crossprod_regul <- function(refmodel, divmin_args) {
   glm_fitter <- getOption("projpred.glm_fitter", "fit_glm_ridge_callback")
   if (fam$family != "gaussian" || fam$link != "identity" ||
       isTRUE(fam$for_augdat) ||
-      !identical(refmodel$div_minimizer, divmin) ||
+      !uses_divmin(refmodel) ||
       !identical(glm_fitter, "fit_glm_ridge_callback") ||
       any(refmodel$offset != 0)) {
     return(NULL)
@@ -51,12 +54,18 @@ gauss_crossprod_regul <- function(refmodel, divmin_args) {
 # several terms, for example "x1 + x2 + x1:x2") for the training data of
 # `refmodel`, and its cross-products. Returns `NULL` for group-level or smooth
 # terms, a factor in an interaction term (its dummy coding depends on the other
-# terms of a submodel), missing values, or a zero-variance column.
-gauss_crossprod_design <- function(refmodel, term_strings, regul) {
+# terms of a submodel), missing values, or a zero-variance column. For mo()
+# terms with monotonic projections, element `mo_groups` holds the sign groups
+# (see mo_groups_x()) as columns of `x_c`, and `mo_scale` the column scales of
+# mo_binding(); gauss_mo_fix() applies the constraint. `data` replaces the
+# training data of `refmodel` (see smooth_search_basis()).
+gauss_crossprod_design <- function(refmodel, term_strings, regul,
+                                   data = NULL) {
   terms_all <- setdiff(unique(split_plus(term_strings)), "1")
   if (length(terms_all) == 0) {
     return(NULL)
   }
+  with_mo <- mo_monotone() && has_mo_term(terms_all)
   trms <- extract_terms_response(make_formula(terms_all))
   if (length(trms$group_terms) > 0 || length(trms$additive_terms) > 0) {
     return(NULL)
@@ -65,7 +74,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   # projections (for functions that the formula calls):
   tt <- terms(as.formula(paste("~", paste(terms_all, collapse = " + ")),
                          env = environment(refmodel$formula)))
-  data <- set_contrasts(refmodel$fetch_data(), refmodel$contrasts)
+  data <- set_contrasts(data %||% refmodel$fetch_data(), refmodel$contrasts)
   mf <- model.frame(tt, data = data, drop.unused.levels = TRUE)
   if (nrow(mf) != nrow(data)) {
     return(NULL)
@@ -80,6 +89,22 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   }
   x <- model.matrix(tt, data = mf)
   ctrs <- attr(x, "contrasts")
+  mo_groups <- list()
+  if (with_mo) {
+    # mo_groups_x() gives positions among the columns without the intercept,
+    # as in `x_c` below. Cases that mo_sign_groups() does not support (for
+    # example, two mo() calls in one term) go to the draw-wise path, which
+    # throws the error:
+    mo_groups <- tryCatch(mo_groups_x(mf, x), error = function(e) {
+      if (grepl("^Internal error", conditionMessage(e))) {
+        stop(e)
+      }
+      NULL
+    })
+    if (is.null(mo_groups)) {
+      return(NULL)
+    }
+  }
   assign_x <- attr(x, "assign")
   keep <- assign_x > 0
   x <- x[, keep, drop = FALSE]
@@ -103,9 +128,253 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul) {
   diag(a_full) <- diag(a_full) + lambda_x
   # For new data, the terms of the model frame keep the data-dependent bases
   # of the training data (attribute "predvars", for example of poly()):
+  mo_scale <- if (length(mo_groups) > 0) mo_col_scale(x, weights = wobs)
   return(nlist(tt_pred = attr(mf, "terms"), xlev = .getXlevels(tt, mf), keep,
-               x_c, x_cw, x_means, cols_by_term, g_mat, a_full, lambda_x,
-               wobs, sum_w, contrasts = ctrs))
+               x_c, x_cw, x_means, cols_by_term, g_mat, a_full, lambda_x, sd_x,
+               wobs, sum_w, mo_groups, mo_scale, contrasts = ctrs))
+}
+
+# The search terms and the data for the cross-product search with smooth
+# terms. The search ranks a smooth term by the ridge least-squares fit on a
+# fixed basis, not by the fit of the submodel fitter. mgcv::smoothCon() builds
+# the basis of each smooth term from the training data of `refmodel`. The
+# basis is a matrix column of `data` and one term of `search_terms`. A smooth
+# term can enter only after the linear terms of its variables that are search
+# terms (as in select_possible_terms_size()). Its columns are then the part of
+# the basis that the intercept and these linear terms do not span. A smooth
+# term with a factor `by` variable has one smooth for each level; its search
+# term also has the factor, and its columns are also outside the span of the
+# dummy columns of the factor. The same holds for the factor of a factor smooth
+# if this factor is a linear search term. `map` gives the smooth term of each
+# basis term. The bases of two smooth terms with a
+# common variable overlap; then only the ridge term makes the system regular.
+# Returns `NULL` if no search term is a smooth term, with option
+# `projpred.smooth_fixed_basis = FALSE`, or in a case that is not covered:
+# a search term with a smooth term and other terms, a search term without an
+# intercept, a search term with several terms that has a variable of a smooth
+# term, a basis that mgcv::smoothCon() cannot build or that has non-finite
+# values, a linear term that is not a numeric column of the data.
+smooth_search_basis <- function(refmodel, search_terms) {
+  # search_term_info() is cached and gives `NULL` only if a search term has a
+  # smooth, group-level or offset term or no intercept:
+  if (!getOption("projpred.smooth_fixed_basis", TRUE) ||
+      !is.null(search_term_info(search_terms))) {
+    return(NULL)
+  }
+  trms <- lapply(search_terms, function(x) {
+    extract_terms_response(make_formula(x))
+  })
+  is_sm <- vapply(trms, function(tt) length(tt$additive_terms) > 0,
+                  logical(1))
+  if (!any(is_sm)) {
+    return(NULL)
+  }
+  # A smooth term with a factor `by` variable comes with the factor (see
+  # split_additive_term()):
+  only_sm <- vapply(trms[is_sm], function(tt) {
+    by <- if (length(tt$additive_terms) == 1) {
+      unquote_names(smooth_by(tt$additive_terms))
+    }
+    length(tt$additive_terms) == 1 &&
+      identical(unquote_names(tt$individual_terms), by %||% character(0)) &&
+      length(tt$interaction_terms) == 0 && length(tt$group_terms) == 0 &&
+      length(tt$offset_terms) == 0 && isTRUE(tt$global_intercept)
+  }, logical(1))
+  if (!all(only_sm)) {
+    return(NULL)
+  }
+  sm_labs <- vapply(trms[is_sm], `[[`, character(1), "additive_terms")
+  sm_bys <- lapply(sm_labs, smooth_by)
+  sm_vars <- lapply(sm_labs, function(lab) {
+    unquote_names(smooth_lin_preds(lab))
+  })
+  lin <- unique(unlist(lapply(trms[!is_sm], `[[`, "individual_terms")))
+  # The factor of a factor smooth that is a linear search term (as in
+  # select_possible_terms_size(), the factor smooth enters after it):
+  sm_facs <- lapply(sm_labs, function(lab) {
+    fac <- smooth_fs_factor(lab)
+    if (!is.null(fac) && unquote_names(fac) %in% unquote_names(lin)) {
+      return(fac)
+    }
+    return(NULL)
+  })
+  # A search term with several terms can give a step without candidates.
+  # After such a step, the size of a candidate does not show that the linear
+  # terms of a smooth term are chosen:
+  multi_lin <- unlist(lapply(trms[!is_sm], function(tt) {
+    if (length(tt$individual_terms) + length(tt$interaction_terms) > 1) {
+      return(tt$individual_terms)
+    }
+  }))
+  if (any(unquote_names(multi_lin) %in%
+          c(unlist(sm_vars), unquote_names(unlist(c(sm_bys, sm_facs)))))) {
+    return(NULL)
+  }
+  data <- refmodel$fetch_data()
+  nms <- paste0(smooth_basis_prefix, seq_along(sm_labs))
+  if (any(nms %in% names(data))) {
+    return(NULL)
+  }
+  map <- character()
+  for (k in seq_along(nms)) {
+    spec <- eval(str2lang(sm_labs[k]), list(s = mgcv::s, t2 = mgcv::t2),
+                 baseenv())
+    # The basis of the fits on the fixed basis (see smooth_design()):
+    sm <- tryCatch(mgcv::smoothCon(spec, data = data, absorb.cons = TRUE,
+                                   modCon = 3),
+                   error = function(e) NULL)
+    # With a factor `by` variable, one smooth for each level (the columns of
+    # all levels form the basis):
+    by_k <- sm_bys[[k]]
+    n_sm <- if (is.null(by_k)) 1L else nlevels(data[[unquote_names(by_k)]])
+    if (length(sm) != n_sm || n_sm == 0) {
+      return(NULL)
+    }
+    b <- do.call(cbind, lapply(sm, `[[`, "X"))
+    if (!is.matrix(b) || nrow(b) != nrow(data) || !all(is.finite(b))) {
+      return(NULL)
+    }
+    lin_k <- lin[unquote_names(lin) %in% sm_vars[[k]]]
+    # The factor of the term: a `by` factor, or the factor of a factor smooth
+    # that is a linear search term:
+    fac_k <- by_k %||% sm_facs[[k]]
+    x_by <- NULL
+    if (!is.null(fac_k)) {
+      # The dummy columns of the factor (the smooths of the levels of a `by`
+      # factor do not span the level means; the basis of a factor smooth
+      # contains them, and the dummy columns remove them):
+      x_by <- stats::model.matrix(~ f, data.frame(
+        f = data[[unquote_names(fac_k)]]
+      ))[, -1, drop = FALSE]
+    }
+    if (length(lin_k) > 0 || !is.null(x_by)) {
+      x_lin <- data[intersect(unquote_names(lin_k), names(data))]
+      if (ncol(x_lin) != length(lin_k) ||
+          !all(vapply(x_lin, is.numeric, logical(1)))) {
+        return(NULL)
+      }
+      # The part of the basis outside the span of the intercept, the linear
+      # terms and the factor, with orthogonal columns (a direction that the
+      # basis shares with these terms has a singular value near 0). The
+      # observation weights are not used: they do not change the span.
+      sv <- svd(qr.resid(qr(cbind(1, as.matrix(x_lin), x_by)), b), nv = 0)
+      keep <- sv$d > 1e-7 * sv$d[1]
+      if (!any(keep)) {
+        return(NULL)
+      }
+      b <- sv$u[, keep, drop = FALSE] * sqrt(nrow(b))
+    }
+    dimnames(b) <- NULL
+    data[[nms[k]]] <- b
+    search_terms[which(is_sm)[k]] <- paste(c(lin_k, fac_k, nms[k]),
+                                           collapse = " + ")
+    map[nms[k]] <- to_character_rhs(flatten_formula(make_formula(sm_labs[k])))
+  }
+  return(nlist(search_terms, data, map))
+}
+
+# The prefix of the data columns of smooth_search_basis():
+smooth_basis_prefix <- "projpred_smooth_basis_"
+
+# The sign groups of `des$mo_groups` (output of gauss_crossprod_design()) whose
+# columns are all among `cols`, as positions in `cols` (with attribute "keys").
+gauss_mo_groups_in <- function(des, cols) {
+  grps <- des$mo_groups
+  if (length(grps) == 0 || length(cols) == 0) {
+    return(list())
+  }
+  inside <- vapply(grps, function(g) all(g %in% cols), logical(1))
+  partly <- vapply(grps, function(g) any(g %in% cols), logical(1))
+  if (any(partly & !inside)) {
+    stop("Internal error: a sign group of a mo() term is only partly in the ",
+         "submodel. Please notify the package maintainer.")
+  }
+  out <- lapply(grps[inside], match, table = cols)
+  attr(out, "keys") <- attr(grps, "keys")[inside]
+  return(out)
+}
+
+# The monotonicity constraint of mo() terms in the cross-product computations.
+# `beta` holds the unconstrained coefficients of the columns `cols` of
+# `des$x_c` (one column per projected draw), and `c_mat` the cross-products C
+# (see the top of this file). `grps` are the sign groups in `cols`. As in the
+# submodel fitters, only a draw with a sign group that has coefficients of
+# both signs (mo_binding()) gets the constraint. Its signs come from
+# `signs_fun()` (an S x G matrix, see mo_full_signs()) or from
+# mo_cons_signs(). bls_c() solves the weighted ridge problem with these signs
+# on the scale of the standardized columns, as glm_ridge() does. Returns
+# `beta` with the constrained solutions and the indices `fixed` of the changed
+# draws, or `NULL` if bls_c() does not converge. gauss_quad_cols() gives q_s
+# for the changed draws.
+gauss_mo_fix <- function(beta, cols, des, c_mat, signs_fun,
+                         grps = gauss_mo_groups_in(des, cols)) {
+  if (length(grps) == 0) {
+    return(list(beta = beta, fixed = integer(0)))
+  }
+  scale_cols <- des$mo_scale[cols]
+  fixed <- which(vapply(seq_len(ncol(beta)), function(s) {
+    mo_binding(beta[, s], x = NULL, groups = grps, scale = scale_cols)
+  }, logical(1)))
+  if (length(fixed) == 0) {
+    return(list(beta = beta, fixed = fixed))
+  }
+  signs_full <- signs_fun()
+  # With the standardized coefficients b = sd * beta, the problem is
+  # min 0.5 * b' (A / (sd sd')) b - (C / sd)' b:
+  sd_cols <- des$sd_x[cols]
+  q_std <- des$a_full[cols, cols, drop = FALSE] / tcrossprod(sd_cols)
+  cons <- unlist(grps, use.names = FALSE)
+  for (s in fixed) {
+    s_g <- mo_cons_signs(beta[, s], grps,
+                         if (ncol(signs_full) > 0) signs_full[s, ])
+    flip <- rep(1, length(cols))
+    flip[cons] <- rep(s_g, lengths(grps))
+    b_init <- flip * sd_cols * beta[, s]
+    b_init[cons] <- pmax(b_init[cons], 0)
+    res <- bls_c(q_std * tcrossprod(flip), flip * c_mat[cols, s] / sd_cols,
+                 cons, b_init)
+    if (!isTRUE(res$converged)) {
+      return(NULL)
+    }
+    beta[, s] <- flip * as.vector(res$b) / sd_cols
+  }
+  return(list(beta = beta, fixed = fixed))
+}
+
+# q_s (see the top of this file) for any coefficients `beta` of the columns
+# `cols`, for the draws `draws` (columns of `beta` and `c_mat`).
+gauss_quad_cols <- function(beta, cols, des, c_mat, draws) {
+  b <- beta[, draws, drop = FALSE]
+  return(2 * colSums(b * c_mat[cols, draws, drop = FALSE]) -
+           colSums(b * (des$g_mat[cols, cols, drop = FALSE] %*% b)))
+}
+
+# A function that gives the signs of mo_full_signs() for `p_ref` (computed
+# at the first call). `divmin_args` as in gauss_crossprod_regul(). The
+# projection onto the full model runs only if a draw needs the constraint, so
+# its warning for a failed projection also appears only then (the draw-wise
+# path runs it for each submodel with mo() terms). For a `p_ref` without the
+# draw matrices (see get_p_clust(as_moments = TRUE)), `p_ref_full` (a function
+# without arguments) gives the `p_ref` with them, also only at that call.
+gauss_mo_signs_fun <- function(p_ref, refmodel, divmin_args,
+                               p_ref_full = NULL) {
+  force(p_ref_full)
+  signs <- NULL
+  return(function() {
+    if (is.null(signs)) {
+      if (!is.null(p_ref_full)) {
+        p_ref <- p_ref_full()
+      }
+      args_divmin <- c(
+        list(family = refmodel$family, weights = refmodel$wobs,
+             projpred_var = p_ref$var, projpred_ws_aug = p_ref$mu,
+             verbose_divmin = FALSE),
+        divmin_args
+      )
+      signs <<- mo_full_signs(p_ref, refmodel, args_divmin)
+    }
+    return(signs)
+  })
 }
 
 # The term labels of a term string (see norm_term_labels()).
@@ -132,6 +401,7 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
                             divmin_args, p_ref_full) {
   regul <- gauss_crossprod_regul(refmodel, divmin_args)
   ranking <- search_path$predictor_ranking
+  lost_mode <- latent_lost_mode(refmodel$family)
   if (is.null(regul) || length(nterms) == 0 || any(nterms > length(ranking)) ||
       any(offset_test != 0)) {
     return(NULL)
@@ -178,11 +448,12 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     ws <- p_ref$ws
     sum_wvar <- p_ref$draws_predvar * sum_w
     if (identical(idx, seq_len(ncol(draws)))) {
-      c_mat <- crossprod(des$x_cw, draws)
+      draws_prj <- draws
     } else {
-      # Thinned draws: the product only for the projected draws.
-      c_mat <- crossprod(des$x_cw, draws[, idx, drop = FALSE])
+      # Thinned draws: the products only for the projected draws.
+      draws_prj <- draws[, idx, drop = FALSE]
     }
+    c_mat <- crossprod(des$x_cw, draws_prj)
     c_mat <- c_mat * rep(ws, each = nrow(c_mat))
   } else {
     mu_ref <- unclass(p_ref$mu_offs)
@@ -191,9 +462,38 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     sum_wvar <- drop(crossprod(wobs, unclass(p_ref$var)))
     c_mat <- crossprod(des$x_cw, mu_ref)
   }
+  # The weighted sum of the variances within the clusters, for the lost signal
+  # (see latent_lost_sd(); 0 for one draw per cluster):
+  sum_wvar_eta <- 0
+  if (lost_mode == "draws" && !isTRUE(p_ref$moments_only)) {
+    if (is.null(p_ref$cl_eta_var)) {
+      return(NULL)
+    }
+    if (is.matrix(p_ref$cl_eta_var)) {
+      sum_wvar_eta <- drop(crossprod(wobs, unclass(p_ref$cl_eta_var)))
+    }
+  }
   ybar <- mom$mean
   sum_wr2 <- mom$ss
   nprj <- length(ybar)
+  if (lost_mode == "mean") {
+    # The lost signal of the means over the projected draws (see
+    # latent_lost_sd()). The fit is linear in its target, so the mean of the
+    # submodel fits is the fit of the mean of the reference draws, and its
+    # residual sum of squares comes from the same cross-products:
+    wprj <- p_ref$wdraws_prj / sum(p_ref$wdraws_prj)
+    mbar <- if (isTRUE(p_ref$moments_only)) {
+      drop(draws_prj %*% (ws * wprj))
+    } else {
+      drop(mu_ref %*% wprj)
+    }
+    ss_mean <- wcol_moments_c(matrix(mbar, ncol = 1L), 0L, 1, wobs, sum_w)$ss
+  }
+  # (the signs from the full model need the draw matrices of `p_ref`)
+  signs_fun <- gauss_mo_signs_fun(
+    p_ref, refmodel, divmin_args,
+    p_ref_full = if (isTRUE(p_ref$moments_only)) p_ref_full
+  )
 
   # Columns of the submodel of each size (the submodels are nested):
   labels_size <- lapply(seq_along(ranking), function(j) {
@@ -210,10 +510,38 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
     } else {
       beta <- backsolve(r_chol, y_mat)
       quad <- colSums(y_mat^2) + colSums(des$lambda_x[cols] * beta^2)
+      if (lost_mode == "mean") {
+        y_mean <- y_mat %*% wprj
+        beta_mean <- beta %*% wprj
+        quad_mean <- sum(y_mean^2) + sum(des$lambda_x[cols] * beta_mean^2)
+      }
+      mo_out <- gauss_mo_fix(beta, cols, des, c_mat, signs_fun)
+      if (is.null(mo_out)) {
+        return(NULL)
+      }
+      if (length(mo_out$fixed) > 0) {
+        if (lost_mode == "mean") {
+          # (the constrained fits are not linear in the target)
+          return(NULL)
+        }
+        beta <- mo_out$beta
+        quad[mo_out$fixed] <- gauss_quad_cols(beta, cols, des, c_mat,
+                                              mo_out$fixed)
+      }
       mu_test <- sweep(x_test_c[, cols, drop = FALSE] %*% beta, 2, ybar, "+")
     }
     rownames(mu_test) <- rownames(x_test)
     dis <- sqrt((sum_wvar + sum_wr2 - quad) / sum_w)
+    lost_sd <- if (lost_mode == "draws") {
+      sqrt(pmax((sum_wvar_eta + sum_wr2 - quad) / sum_w, 0))
+    } else if (lost_mode == "mean") {
+      if (length(cols) == 0) {
+        quad_mean <- 0
+      }
+      rep(sqrt(max((ss_mean - quad_mean) / sum_w, 0)), nprj)
+    } else {
+      rep(0, nprj)
+    }
     ce <- weighted.mean((-ybar^2 * sum_w - quad) / sum_w, p_ref$wdraws_prj)
     sub_summary <- weighted_summary_means(
       y_wobs_test = data.frame(y = y_test, y_oscale = y_oscale_test,
@@ -224,9 +552,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
       mu = mu_test,
       dis = dis,
       cl_ref = p_ref$cl,
-      wdraws_ref = p_ref$wdraws_orig
+      wdraws_ref = p_ref$wdraws_orig,
+      lost_sd = lost_sd
     )
-    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis))
+    return(list(sub_summary = sub_summary, ce = ce, dis_sub = dis,
+                lost_sd_sub = lost_sd))
   }
 
   # Grow the Cholesky factor along the ranking (block Cholesky):
@@ -269,7 +599,11 @@ perf_eval_gauss <- function(search_path, nterms, refmodel, p_ref,
       }
     }
     for (k in which(nterms == size_j)) {
-      out_by_size[[k]] <- out_size(cols, r_chol, y_mat)
+      out_k <- out_size(cols, r_chol, y_mat)
+      if (is.null(out_k)) {
+        return(NULL)
+      }
+      out_by_size[[k]] <- out_k
     }
   }
   return(out_by_size)

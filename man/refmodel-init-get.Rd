@@ -88,7 +88,8 @@ variance is the same for all observations). May be \code{NULL} if the submodels
 have no dispersion parameter or if the submodels do have a dispersion
 parameter, but \code{object} is \code{NULL} (in which case \code{0} is used for \code{dis}).
 Note that for the \code{\link[=gaussian]{gaussian()}} \code{family}, \code{dis} is the standard deviation,
-not the variance.}
+not the variance. For the negative binomial family, \code{dis} holds the draws
+of the shape parameter.}
 
 \item{cvfun}{For \eqn{K}-fold CV only. A function that, given a fold indices
 vector, fits the reference model separately for each fold and returns the
@@ -237,15 +238,113 @@ supported. If a grouping factor has more than one group term, such as
 correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning (no
 warning if all these terms have the same \pkg{brms} correlation ID).
 
-For additive models (still an experimental feature), only \code{\link[mgcv:s]{mgcv::s()}} and
-\code{\link[mgcv:t2]{mgcv::t2()}} are currently supported as smooth terms. Furthermore, these need
-to be called without any arguments apart from the predictor names (symbols).
-For example, for smoothing the effect of a predictor \code{x}, only \code{s(x)} or
-\code{t2(x)} are allowed. As another example, for smoothing the joint effect of
-two predictors \code{x} and \code{z}, only \code{s(x, z)} or \code{t2(x, z)} are allowed (and
-analogously for higher-order joint effects, e.g., of three predictors). Note
+For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
+supported as smooth terms, written without a
+namespace (\code{s(x)}, not \code{mgcv::s(x)}). Apart from the
+predictors, these can have only the arguments \code{k} (the basis dimension) and
+\code{bs} (the basis type; one of \code{"tp"}, \code{"cr"}, and \code{"ps"}). The value of \code{k}
+needs to be a whole number and the value of \code{bs} a string (not a variable or
+another expression). In \code{\link[mgcv:t2]{mgcv::t2()}}, they can also be given with \code{c()}, with
+one value per predictor. In \code{\link[mgcv:s]{mgcv::s()}}, the bases \code{"cr"} and \code{"ps"} need a
+single predictor. For example, for smoothing the effect of a predictor
+\code{x}, \code{s(x)}, \code{s(x, k = 5)}, \code{s(x, bs = "cr")}, and \code{t2(x)} are allowed. For
+smoothing the joint effect of two predictors \code{x} and \code{z}, \code{s(x, z)},
+\code{t2(x, z)}, and \code{t2(x, z, k = c(4, 6))} are allowed (and analogously for
+higher-order joint effects, e.g., of three predictors). A value of \code{k} below
+the smallest basis dimension that \pkg{mgcv} uses for the basis gives an
+error, and so do two smooth terms of the same predictors that differ only in
+\code{k} or \code{bs}. A smooth term can also have the argument \code{by} with the name of
+an unordered factor with at least two levels, for example \code{s(x, by = id)}
+(one smooth for each level of \code{id}). The search adds such a term together
+with the main effect of the factor (here \code{id + s(x, by = id)}), and the main
+effect is also a search term of its own. A smooth term with \code{by} and a
+smooth term of the same predictors without \code{by} (for example \code{s(x)} and
+\code{s(x, by = id)}) are not allowed in one formula. A character \code{by} variable
+becomes a factor. Numeric and ordered-factor \code{by} variables are not
+supported. A \code{by} variable must not be a grouping factor of a group-level
+term (for example \code{s(x, by = g) + (1 | g)}), also not in argument
+\code{search_terms} of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}}, because a level that the fit
+does not know has no prediction; use a factor smooth \code{s(x, g, bs = "fs")}
+instead. In
+\code{\link[mgcv:s]{mgcv::s()}}, \code{bs = "fs"} gives a factor smooth (a smooth
+with penalized effects for each level of a factor, as a group-level term),
+for example \code{s(x, id, bs = "fs")}. The factor must be the last predictor
+and an unordered factor (a character variable becomes a factor), and
+argument \code{by} is not allowed with it. The search adds a factor smooth after
+the linear terms of its other predictors, without the main effect of the
+factor. For a level of the factor that the submodel fit does not know (for
+example in new data or in a LOO CV fold), the factor smooth contributes 0
+(the prediction for an average level). The factor must not be a \code{by}
+variable or a variable of a population-level term other than its main
+effect. A group-level term of the same factor (for example \code{(1 | id)})
+overlaps the penalized level effects of the factor smooth. With
+\code{s(x, g, bs = "fs") + (1 | g)}, the factor smooth takes the intercepts of
+the levels, so the projected SD of \code{(1 | g)} can be 0, and new levels of \code{g}
+then get no variation between the groups. Note
 that all smooth terms need to be included in \code{formula} (there is no \code{random}
 argument as in \code{\link[rstanarm:stan_gamm4]{rstanarm::stan_gamm4()}}, for example).
+}
+
+\section{Monotonic terms}{
+Monotonic terms \code{mo(x)} (see \code{\link[brms:mo]{brms::mo()}}) are supported for an ordered
+factor \code{x} or an integer \code{x}. In the submodels, \pkg{projpred} codes \code{mo(x)}
+by the indicators of \eqn{x \geq l_k}{x >= l_k} for the levels \eqn{l_1,
+\ldots, l_D}{l_1, ..., l_D} of \code{x} above the lowest level \eqn{l_0}{l_0}. As
+in \pkg{brms}, the levels of an integer \code{x} are all integers from
+\eqn{\min(x)}{min(x)} to \eqn{\max(x)}{max(x)} in the training data, also
+those that do not occur in the data (the indicators of such values are equal
+to those of the next value). Argument \code{id} of \code{\link[brms:mo]{brms::mo()}} has no effect in
+\pkg{projpred}. New data must not have values of \code{x} outside the levels of
+the training data (in \eqn{K}-fold CV, the training data of a fold). An
+ordered factor \code{x} must be a factor or a character vector in new data, and an
+integer \code{x} must be an integer. Monotonic terms are not supported in
+group-level terms and in additive multilevel models.
+
+If no observation has a value inside the range of an integer \code{x}, the
+indicator of this value equals the indicator of the next value. In LOO CV
+with validated search, this also occurs if only the left-out observation
+has the value. The GLM submodel fitter handles equal indicators.
+\code{\link[lme4:lmer]{lme4::lmer()}} and \code{\link[lme4:glmer]{lme4::glmer()}} drop one of them with a warning, and the
+predictions of \code{\link[MASS:polr]{MASS::polr()}} fail. To avoid this, use an ordered factor
+without unused levels.
+
+By default (global option \code{projpred.mo_monotone = TRUE}), the projected
+effect of each \code{mo()} term is monotonic: the coefficients of its indicators
+have the same sign. If the unconstrained projection of a projected draw (or
+cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
+takes the sign from the unconstrained projection of the same draw onto the
+full model (all predictor terms of \code{formula}): the sign of the sum of the
+coefficients of the same term (same name and same coding of its factors).
+In \code{mo(x) * z}, for example, the full-model term \code{mo(x)} is the effect of
+\code{x} at \code{z = 0}. If the full model does not have the term (possible with
+custom \code{search_terms}) or if the projection onto the full model fails,
+\pkg{projpred} takes the sign of the sum of the unconstrained coefficients
+in the submodel. In an interaction of a \code{mo()} term with a factor (for
+example \code{mo(x):f}), each column of the factor has its own monotonic effect,
+as in \pkg{brms}. So in \code{mo(x) * f}, the effect of \code{x} within a level of \code{f}
+other than the first is the sum of two monotonic effects, and this sum is
+not necessarily monotonic. \code{\link[=mo_effects]{mo_effects()}} gives the projected effects in the
+parametrization of \pkg{brms}.
+
+Monotonic projections are supported for forward search. They are supported
+for submodels without group-level and smooth terms (with the default
+submodel fitter) and for multilevel submodels with the \code{\link[=gaussian]{gaussian()}} family
+(also in the latent projection). \pkg{projpred} throws an error before the
+search or the projection starts for L1 search, the augmented-data
+projection, custom divergence minimizers, reference models with smooth
+terms, multilevel submodels with another family, terms with more than one
+\code{mo()} call, and \code{mo()} calls inside other calls.
+With \code{options(projpred.mo_monotone = FALSE)}, the coefficients of the
+indicators are not constrained (so the projected effect of \code{x} is not
+necessarily monotonic), and these cases are supported. \pkg{projpred} reads
+the option when it projects. With \code{refit_prj = FALSE}, the submodel fits of
+the search are reused, so the value of the option at the time of the search
+applies. In a parallel run, the workers get the value of the option from
+the main R session if the option is set there; otherwise, each worker uses
+the value of its own R session. In a screened forward search (argument
+\code{search_screen} of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}}), the screening criterion
+ranks the candidates without the monotonicity constraint; the exact
+projections onto the m best candidates apply it.
 }
 
 \section{Arguments \code{ref_predfun}, \code{proj_predfun}, and \code{div_minimizer}}{
@@ -303,7 +402,11 @@ In case of the augmented-data projection, this dataset has
 numeric vector) or \code{NULL} (for using a vector of ones as weights). In
 LOO CV with \code{validate_search = TRUE}, the left-out observation gets
 weight 0. \code{div_minimizer} must then give the fit without this
-observation.
+observation. The default \code{div_minimizer} gives this fit without the
+response of this observation. For Gaussian additive submodels without
+group-level terms, its fixed basis of the smooth terms uses the predictor
+values of this observation (see option \code{projpred.smooth_fixed_basis} in
+\link{internal-global-options}).
 \item \code{projpred_var} accepts an \eqn{N \times S_{\mathrm{prj}}}{N x S_prj}
 matrix of predictive variances (necessary for \pkg{projpred}'s internal
 GLM fitter) in case of the traditional or the latent projection and an

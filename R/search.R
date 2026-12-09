@@ -1,11 +1,13 @@
 # `return_outdmins = FALSE` tells the search that the caller does not use the
 # submodel fits along the ranking (element `outdmins`), so
 # search_forward_gauss() does not compute them. The draw-wise search computes
-# them anyway.
+# them anyway. `skip_full = TRUE` means that the last step (the submodel with
+# all search terms, if `nterms_max` is its size) adds its term without a
+# projection and stores `NULL` in `outdmins` (see .select()).
 search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
                            search_terms, est_runtime = TRUE,
                            search_terms_was_null, return_outdmins = TRUE,
-                           search_screen = NULL, ...) {
+                           search_screen = NULL, skip_full = FALSE, ...) {
   nterms_max_with_icpt <- nterms_max + 1L
   iq <- ceiling(quantile(seq_len(nterms_max_with_icpt), 1:10 / 10))
   if (is.null(search_terms)) {
@@ -18,7 +20,7 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
     out_gauss <- search_forward_gauss(
       p_ref = p_ref, refmodel = refmodel, nterms_max = nterms_max,
       verbose = verbose, search_terms = search_terms,
-      return_outdmins = return_outdmins, ...
+      return_outdmins = return_outdmins, skip_full = skip_full, ...
     )
     if (!is.null(out_gauss)) {
       return(out_gauss)
@@ -30,7 +32,7 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
   out_fast <- search_forward_fast(
     p_ref = p_ref, refmodel = refmodel, nterms_max = nterms_max,
     verbose = verbose, search_terms = search_terms,
-    search_screen = search_screen, ...
+    search_screen = search_screen, skip_full = skip_full, ...
   )
   if (!is.null(out_fast)) {
     return(out_fast)
@@ -45,6 +47,13 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
                                         use_term_info = TRUE)
     if (is.null(cands))
       next
+    if (skip_full && size == nterms_max_with_icpt) {
+      # Each candidate gives the submodel with all search terms:
+      chosen <- c(chosen, cands[1])
+      outdmins <- c(outdmins, list(NULL))
+      latent_verb_progress(chosen, iq, verbose)
+      break
+    }
     full_cands <- lapply(cands, function(cand) c(chosen, cand))
 
     # Perform the projections (for the intercept-only model, we measure the
@@ -68,7 +77,9 @@ search_forward <- function(p_ref, refmodel, nterms_max, verbose = TRUE,
       # Adjust for multilevel and/or additive terms if necessary (see PR #459
       # for an empirical derivation of the factors):
       has_mlvl <- any(grepl("\\|", search_terms))
-      has_smooth <- length(parse_additive_terms(search_terms)) > 0
+      has_smooth <- any(vapply(smooth_funs, function(fun) {
+        any(grepl(make_function_regexp(fun), search_terms))
+      }, logical(1)))
       if (has_mlvl && !has_smooth) {
         time_est_max <- time_est_max * 26.9
       } else if (!has_mlvl && has_smooth) {
@@ -243,7 +254,8 @@ cands_single_label <- function(single, labels_chosen, size) {
 # if one of its conditions does not hold; then search_forward() continues with
 # its own search.
 search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
-                                 search_terms, return_outdmins = TRUE, ...) {
+                                 search_terms, return_outdmins = TRUE,
+                                 skip_full = FALSE, ...) {
   # The arguments for the divergence minimizer, as in proj_to_submodl():
   dot_args <- list(...)
   divmin_args <- dot_args$search_control %||%
@@ -254,8 +266,14 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   }
   # Custom search terms are possible, because the candidates come from
   # select_possible_terms_size() (or cands_single_label(), which gives the same
-  # result), as in search_forward():
-  des <- gauss_crossprod_design(refmodel, search_terms, regul)
+  # result), as in search_forward(). Smooth terms are ranked on a fixed basis
+  # (see smooth_search_basis()):
+  smooth_basis <- smooth_search_basis(refmodel, search_terms)
+  if (!is.null(smooth_basis)) {
+    search_terms <- smooth_basis$search_terms
+  }
+  des <- gauss_crossprod_design(refmodel, search_terms, regul,
+                                data = smooth_basis$data)
   if (is.null(des)) {
     return(NULL)
   }
@@ -265,6 +283,7 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   lambda_x <- des$lambda_x
   a_full <- des$a_full
   wdraws <- p_ref$wdraws_prj
+  signs_fun <- gauss_mo_signs_fun(p_ref, refmodel, divmin_args)
 
   # The term labels of a candidate string. The same strings come back in every
   # step, so the labels are computed once. `[[` and assign() make a symbol from
@@ -321,6 +340,21 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
       beta_c <- backsolve(r_chosen, y_c)
       quad <- quad + colSums(y_chosen^2) +
         colSums(lambda_x[cols_chosen] * beta_c^2)
+    }
+    # The monotonicity constraint of mo() terms (see gauss_mo_fix()):
+    cols_all <- c(cols_chosen, cols_new)
+    grps <- gauss_mo_groups_in(des, cols_all)
+    if (length(grps) > 0) {
+      beta_all <- rbind(if (length(cols_chosen) > 0) beta_c, beta_n)
+      mo_out <- gauss_mo_fix(beta_all, cols_all, des, c_mat, signs_fun,
+                             grps = grps)
+      if (is.null(mo_out)) {
+        return(list(crit = NA_real_))
+      }
+      if (length(mo_out$fixed) > 0) {
+        quad[mo_out$fixed] <- gauss_quad_cols(mo_out$beta, cols_all, des,
+                                              c_mat, mo_out$fixed)
+      }
     }
     return(list(crit = -sum(wdraws * quad), r_cn = r_cn, r_n = r_n, y_n = y_n))
   }
@@ -405,7 +439,10 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
       })
     }
     crits <- rep(NA_real_, length(cands))
-    is_single <- lengths(cols_cands) == 1L
+    # (crit_single() does not apply the constraint of mo() terms. A sign group
+    # has at least two columns, so a candidate with one column adds none.)
+    is_single <- lengths(cols_cands) == 1L &
+      length(gauss_mo_groups_in(des, cols_chosen)) == 0
     if (any(is_single)) {
       crits[is_single] <- crit_single(unlist(cols_cands[is_single]),
                                       cols_chosen, r_chosen, y_chosen)
@@ -448,11 +485,31 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
     }
   }
 
+  if (!is.null(smooth_basis)) {
+    # The smooth terms of the basis terms:
+    is_basis <- chosen %in% names(smooth_basis$map)
+    chosen[is_basis] <- unname(smooth_basis$map[chosen[is_basis]])
+    if (any(grepl(smooth_basis_prefix, chosen, fixed = TRUE))) {
+      return(NULL)
+    }
+  }
+
   # The submodel fits along the ranking (as stored by search_forward()), if the
-  # caller uses them:
+  # caller uses them (for smooth terms: the fits of the submodel fitter). With
+  # `skip_full`, the submodel with all search terms (size `nterms_max`) is not
+  # projected:
   outdmins <- NULL
   if (return_outdmins) {
+    j_skip <- if (skip_full &&
+                  count_terms_chosen(chosen) == nterms_max + 1L) {
+      length(chosen)
+    } else {
+      0L
+    }
     outdmins <- lapply(seq_along(chosen), function(j) {
+      if (j == j_skip) {
+        return(NULL)
+      }
       proj_to_submodl(predictor_terms = chosen[seq_len(j)], p_ref = p_ref,
                       refmodel = refmodel, verbose = verbose, ...)$outdmin
     })
@@ -472,10 +529,33 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'   selected first.
 #' @param optional_terms A character vector of predictor terms that should be
 #'   subject to the variable selection after the inclusion of the "forced"
-#'   terms.
+#'   terms. If `NULL` (the default), [varsel()] and [cv_varsel()] take the
+#'   optional terms from their default `search_terms` (all terms of the
+#'   reference model). See section "Details".
+#'
+#' @details With `optional_terms = NULL`, [varsel()] and [cv_varsel()] make
+#'   the search terms from the elements of the default `search_terms`. They
+#'   remove the forced terms from each element and drop the elements that
+#'   then have no term. They also remove the terms that the forced terms
+#'   contain, for example `(1 | g)` if `(x1 | g)` is forced. If the reference
+#'   model has no intercept, the forced terms get `0`. A forced term that is
+#'   not a term of the reference model gives an error. A forced smooth term
+#'   contains the linear terms of its variables (a factor smooth contains
+#'   only the linear term of its factor). These linear terms are
+#'   therefore not search terms, also if you force them. The forced smooth
+#'   term then counts as one term in the submodel size. A forced smooth term
+#'   with a `by` factor also forces the `by` factor, as in the default search
+#'   terms (the `by` factor counts as a second term). To search the nonlinear
+#'   part of a smooth term, force the linear terms of its variables (and its
+#'   `by` factor) instead. The smooth term then enters the search after them,
+#'   as in the default search.
 #'
 #' @return A character vector that may be used as input for argument
-#'   `search_terms` of [varsel()] or [cv_varsel()].
+#'   `search_terms` of [varsel()] or [cv_varsel()]. If `optional_terms` is
+#'   `NULL`, the function returns `forced_terms` with class
+#'   `forced_search_terms`. Only [varsel()] and [cv_varsel()] make the search
+#'   terms from this object. Do not combine this object with other search
+#'   terms (for example with [c()]).
 #'
 #' @seealso [varsel()], [cv_varsel()]
 #'
@@ -505,12 +585,111 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #' # Now see, for example, `?print.vsel`, `?plot.vsel`, `?suggest_size.vsel`,
 #' # and `?ranking` for possible post-processing functions.
 #'
+#' # The same search terms without a list of the optional terms (varsel()
+#' # takes them from the reference model):
+#' search_terms_forced_dflt <- force_search_terms(paste0("X", 1:2))
+#'
 #' @export
-force_search_terms <- function(forced_terms, optional_terms) {
+force_search_terms <- function(forced_terms, optional_terms = NULL) {
   stopifnot(length(forced_terms) > 0)
+  if (is.null(optional_terms)) {
+    stopifnot(is.character(forced_terms))
+    return(structure(forced_terms, class = "forced_search_terms"))
+  }
   stopifnot(length(optional_terms) > 0)
   forced_terms <- paste(forced_terms, collapse = " + ")
   return(c(forced_terms, paste0(forced_terms, " + ", optional_terms)))
+}
+
+#' @export
+c.forced_search_terms <- function(...) {
+  stop("Give all forced terms in one call of force_search_terms().")
+}
+
+#' @export
+print.forced_search_terms <- function(x, ...) {
+  cat("Forced search terms (the optional terms come from the reference ",
+      "model):\n", sep = "")
+  print(unclass(x), ...)
+  return(invisible(x))
+}
+
+# The search terms of force_search_terms() with the forced terms `forced` (a
+# `forced_search_terms` object) and the default search terms `terms_dflt` (see
+# split_formula()). See section "Details" of force_search_terms().
+expand_forced_search_terms <- function(forced, terms_dflt) {
+  # the pieces of the forced terms (single terms); "1" and "0" are dropped
+  # (the reference model decides about the intercept, see below)
+  pieces_forced <- setdiff(unique(split_plus(unclass(forced))), c("1", "0"))
+  lbls_pieces <- lapply(pieces_forced, flat_term_labels)
+  no_lbl <- !lengths(lbls_pieces)
+  if (any(no_lbl)) {
+    stop("The forced term(s) ", paste(pieces_forced[no_lbl], collapse = ", "),
+         " are not predictor terms.")
+  }
+  if (!any(lengths(lbls_pieces) > 0)) {
+    stop("Give at least one forced predictor term.")
+  }
+  # A forced smooth term contains the linear terms of some of its predictors
+  # (see smooth_covered_preds(); a factor smooth contains only the main effect
+  # of its factor). These linear terms are therefore neither forced nor
+  # optional terms. As optional terms, they could not enter the search after
+  # the smooth term (see select_possible_terms_size()).
+  smooths_forced <- unlist(lapply(pieces_forced, function(piece) {
+    extract_terms_response(make_formula(piece))$additive_terms
+  }))
+  # (smooth_args() gives names without backticks, term labels have them)
+  smooth_vars <- unique(unquote_names(unlist(lapply(smooths_forced,
+                                                    smooth_covered_preds))))
+  is_lin_smooth <- function(piece) {
+    lbls <- unquote_names(flat_term_labels(piece))
+    length(lbls) == 1 && lbls %in% smooth_vars
+  }
+  # all term labels of the default search terms (label by label: the labels
+  # of several group terms together are merged), which the forced terms must
+  # be in (except the linear terms that a forced smooth term contains)
+  terms_opt <- setdiff(terms_dflt, "1")
+  lbls_dflt <- unique(unlist(lapply(unique(split_plus(terms_opt)),
+                                    flat_term_labels)))
+  miss <- vapply(seq_along(pieces_forced), function(i) {
+    !all(lbls_pieces[[i]] %in% lbls_dflt) && !is_lin_smooth(pieces_forced[i])
+  }, logical(1))
+  if (any(miss)) {
+    stop("The forced term(s) ", paste(pieces_forced[miss], collapse = ", "),
+         " are not terms of the reference model. Use force_search_terms() ",
+         "with argument `optional_terms` for such terms.")
+  }
+  # The smooth terms of a `by` factor are centered for each level, so the
+  # `by` factor is forced with them (as in the default search terms, see
+  # split_additive_term()). A `by` factor is never the factor of a factor
+  # smooth (see check_smooth_by_data()), so is_lin_smooth() does not apply.
+  by_vars <- unique(unlist(lapply(smooths_forced, smooth_by)))
+  forced <- Filter(Negate(is_lin_smooth), pieces_forced)
+  by_new <- by_vars[!unquote_names(by_vars) %in% unquote_names(forced)]
+  forced <- c(by_new, forced)
+  # a piece is optional if it changes the submodel of the forced terms (for
+  # example, "(1 | g)" does not change it if "(x1 | g)" is forced); the pieces
+  # without a term label ("0") are in the forced terms
+  trms_forced <- setdiff(forced, "0")
+  lbls_forced <- flat_term_labels(trms_forced)
+  optional <- unlist(lapply(terms_opt, function(trm) {
+    pieces <- Filter(function(piece) {
+      length(flat_term_labels(piece)) && !is_lin_smooth(piece) &&
+        !setequal(flat_term_labels(c(trms_forced, piece)), lbls_forced)
+    }, unique(split_plus(trm)))
+    if (!length(pieces)) {
+      return(NULL)
+    }
+    paste(pieces, collapse = " + ")
+  }))
+  optional <- unique(optional)
+  if (!"1" %in% terms_dflt) {
+    forced <- union(forced, "0")
+  }
+  if (!length(optional)) {
+    return(paste(forced, collapse = " + "))
+  }
+  return(force_search_terms(forced, optional))
 }
 
 search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
@@ -535,8 +714,9 @@ search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
       d_train$x, mu, family,
       lambda_min_ratio = search_control$lambda_min_ratio %||% 1e-5,
       nlambda = search_control$nlambda %||% 150, pmax = nterms_max + 1,
-      pmax_strict = FALSE, weights = d_train$weights, intercept = intercept,
-      obsvar = v, penalty = penalty, thresh = search_control$thresh %||% 1e-6
+      pmax_strict = FALSE, weights = d_train$weights,
+      offset = d_train$offset, intercept = intercept, obsvar = v,
+      penalty = penalty, thresh = search_control$thresh %||% 1e-6
     )
   )
   out_capt <- unique(grep("[Ww]arning|bug", out_capt, value = TRUE))
@@ -644,8 +824,23 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control) {
   ## in which lasso will estimate the parameters
   tt <- terms(refmodel$formula)
   terms_ <- attr(tt, "term.labels")
+  fam_L1 <- refmodel$family
+  d_train <- nlist(x, weights = refmodel$wobs)
+  if (identical(fam_L1$family, "negbinomial")) {
+    # The L1 path of the negative binomial family uses the shape of the
+    # reference model (aggregated over the draws of the single cluster) as a
+    # fixed shape. The projections after the search (`refit_prj = TRUE`)
+    # project the shape:
+    fam_L1 <- fam_L1$fixed_dis_family(min(p_ref$dis, nb_phi_max()))
+  }
+  # With offsets, the path uses the means with offsets as the response and
+  # passes the offsets to the fitter (as proj_to_submodl()):
+  if (proj_offs_fit(refmodel)) {
+    p_ref$mu <- p_ref$mu_offs
+    d_train$offset <- refmodel$offset
+  }
   search_path <- search_L1_surrogate(
-    p_ref, nlist(x, weights = refmodel$wobs), refmodel$family,
+    p_ref, d_train, fam_L1,
     intercept = TRUE, ncol(x), penalty, search_control
   )
 

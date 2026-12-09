@@ -44,6 +44,27 @@ entry_general <- function(refm, terms_, y) {
   return(proj_prepare_general(refm, terms_, y)[c("fml_divmin", "prep")])
 }
 
+# Checks that the cache entry `ent` equals the entry `ent_ref`. Both paths call
+# poly(), which computes a QR decomposition. Some BLAS libraries (for example
+# MKL) can round two calls with the same data differently, so the model matrix
+# and the coefficients of poly() in the `predvars` of the terms can differ in
+# the last bits. Compare these two parts with the default tolerance of
+# all.equal() (1.5e-8); all other parts must be identical:
+expect_entry_equal <- function(ent, ent_ref, info) {
+  blas_parts <- function(e) {
+    pv <- as.list(attr(e$prep$shared_x$terms, "predvars"))[-1]
+    pv <- lapply(pv, function(el) if (is.call(el)) as.list(el) else el)
+    list(x = e$prep$shared_x$x, predvars = pv)
+  }
+  other_parts <- function(e) {
+    e$prep$shared_x$x <- NULL
+    attr(e$prep$shared_x$terms, "predvars") <- NULL
+    e
+  }
+  expect_identical(other_parts(ent), other_parts(ent_ref), info = info)
+  expect_equal(blas_parts(ent), blas_parts(ent_ref), info = info)
+}
+
 # Checks that proj_prepare_design() gives the entry of the general path for
 # each element of `sets` that it covers, and returns the number of these sets.
 expect_design_entries <- function(refm, sets, y, store = new_store()) {
@@ -54,8 +75,8 @@ expect_design_entries <- function(refm, sets, y, store = new_store()) {
       next
     }
     n_design <- n_design + 1L
-    expect_identical(ent, entry_general(refm, s, y),
-                     info = paste(c(s, ncol(y)), collapse = " "))
+    expect_entry_equal(ent, entry_general(refm, s, y),
+                       info = paste(c(s, ncol(y)), collapse = " "))
   }
   return(n_design)
 }
@@ -247,4 +268,19 @@ test_that(paste(
     expect_identical(res_design[[nm]]$summaries,
                      res_general[[nm]]$summaries, info = nm)
   }
+})
+
+test_that(paste(
+  "proj_prepare_design() gives the cache entries of the general path for a",
+  "reference model with mo() terms"
+), {
+  # (The cache is used only for unconstrained projections, for example with
+  # `options(projpred.mo_monotone = FALSE)` or for submodels without mo()
+  # terms.)
+  dat <- dat_design()
+  dat$k <- sample(rep_len(0:3, nrow(dat)))
+  refm <- refm_parts(dat, y ~ mo(k) + mo(o1) + x1 + f1)
+  y <- matrix(runif(nrow(dat) * 3), ncol = 3)
+  sets <- list("x1", "mo(k)", c("mo(o1)", "f1"), c("mo(k)", "mo(o1)", "x1"))
+  expect_identical(expect_design_entries(refm, sets, y), length(sets))
 })

@@ -6,12 +6,12 @@ test_that(paste(
   "get_refdist(): `ndraws = NULL` and `nclusters = NULL` leads to",
   "`ndraws = S` (and `nclusters = NULL`)"
 ), {
-  skip_if_no_setups(refmods)
+  skip_if_no_setups(args_ref)
   withr::local_seed(seed2_tst)
-  for (tstsetup in names(refmods)) {
-    refdist <- get_refdist(refmods[[tstsetup]])
+  for (tstsetup in kept_tst("ref", names(args_ref))) {
+    refdist <- get_refdist(get_ref(tstsetup))
     if (args_ref[[tstsetup]]$prj_nm == "augdat") {
-      nobsv_fac <- length(refmods[[tstsetup]]$family$cats)
+      nobsv_fac <- length(get_ref(tstsetup)$family$cats)
     } else {
       nobsv_fac <- 1L
     }
@@ -23,7 +23,7 @@ test_that(paste(
       nobsv_expected = nobsv * nobsv_fac,
       nprjdraws_expected = nrefdraws,
       clust_expected = FALSE,
-      fam_expected = refmods[[tstsetup]]$family$family,
+      fam_expected = get_ref(tstsetup)$family$family,
       info_str = tstsetup
     )
   }
@@ -33,16 +33,16 @@ test_that(paste(
   "`ndraws` and/or `nclusters` too big causes them to be cut off at the number",
   "of posterior draws in the reference model"
 ), {
-  skip_if_no_setups(refmods)
+  skip_if_no_setups(args_ref)
   withr::local_seed(seed2_tst)
-  for (tstsetup in names(refmods)) {
+  for (tstsetup in kept_tst("ref", names(args_ref))) {
     for (ndraws_crr in list(nrefdraws + 1L)) {
       for (nclusters_crr in list(NULL, nrefdraws + 1L)) {
-        refdist <- get_refdist(refmods[[tstsetup]],
+        refdist <- get_refdist(get_ref(tstsetup),
                                ndraws = ndraws_crr,
                                nclusters = nclusters_crr)
         if (args_ref[[tstsetup]]$prj_nm == "augdat") {
-          nobsv_fac <- length(refmods[[tstsetup]]$family$cats)
+          nobsv_fac <- length(get_ref(tstsetup)$family$cats)
         } else {
           nobsv_fac <- 1L
         }
@@ -51,7 +51,7 @@ test_that(paste(
           nobsv_expected = nobsv * nobsv_fac,
           nprjdraws_expected = nrefdraws,
           clust_expected = FALSE,
-          fam_expected = refmods[[tstsetup]]$family$family,
+          fam_expected = get_ref(tstsetup)$family$family,
           info_str = paste(tstsetup, ndraws_crr, nclusters_crr, sep = "__")
         )
       }
@@ -112,6 +112,237 @@ test_that("force_search_terms() works", {
   )
 })
 
+test_that(paste(
+  "force_search_terms() without `optional_terms` takes the optional terms",
+  "from the default search terms"
+), {
+  frc <- force_search_terms(c("x1", "x2"))
+  expect_s3_class(frc, "forced_search_terms", exact = TRUE)
+  expect_identical(unclass(frc), c("x1", "x2"))
+  expect_error(force_search_terms(character()), "length\\(forced_terms\\)")
+  expect_error(c(frc, "x3"), "in one call of force_search_terms")
+  expect_output(print(frc), "optional terms come from the reference model")
+  # the elements of the default search terms without the forced terms; an
+  # element with only forced terms is dropped
+  trms <- split_formula(y ~ x1 + x2 + x3 + f + x1:x2 + poly(x3, 2))
+  expect_identical(
+    expand_forced_search_terms(frc, trms),
+    force_search_terms(c("x1", "x2"),
+                       c("x1:x2", "x3", "f", "poly(x3, 2)"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"), trms),
+    force_search_terms("x1", c("x2 + x1:x2", "x2", "x3", "f", "poly(x3, 2)"))
+  )
+  # other spacing and another order of an interaction
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("poly(x3,2)"), trms),
+    force_search_terms("poly(x3, 2)",
+                       c("x1 + x2 + x1:x2", "x1", "x2", "x3", "f"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x2:x1"), trms),
+    force_search_terms("x2:x1", c("x1 + x2", "x1", "x2", "x3", "f",
+                                  "poly(x3, 2)"))
+  )
+  # group-level terms: "(1 | g)" adds nothing to a forced "(x1 | g)"
+  trms_mlvl <- split_formula(y ~ x1 + (x1 | g))
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("(1 | g)"), trms_mlvl),
+    force_search_terms("(1 | g)", c("x1 + (x1 | g)", "x1"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("(x1|g)"), trms_mlvl),
+    force_search_terms("(x1 | g)", "x1")
+  )
+  # a monotonic term
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("mo(e)"),
+                               split_formula(y ~ mo(e) + x2)),
+    force_search_terms("mo(e)", "x2")
+  )
+  # a reference model without an intercept
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"),
+                               split_formula(y ~ 0 + x1 + x2)),
+    force_search_terms(c("x1", "0"), "x2")
+  )
+  # all terms forced
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x2", "x1")),
+                               split_formula(y ~ x1 + x2)),
+    "x2 + x1"
+  )
+  # errors
+  expect_error(expand_forced_search_terms(force_search_terms("z"), trms),
+               "forced term\\(s\\) z are not terms of the reference model")
+  expect_error(
+    expand_forced_search_terms(force_search_terms("offset(o)"), trms),
+    "forced term\\(s\\) offset\\(o\\) are not predictor terms"
+  )
+  expect_error(expand_forced_search_terms(force_search_terms("1"), trms),
+               "at least one forced predictor term")
+  expect_error(expand_forced_search_terms(force_search_terms("0"), trms),
+               "at least one forced predictor term")
+  # a forced smooth term: the linear terms of its variables are neither forced
+  # nor optional terms
+  dat_s <- data.frame(y = rnorm(20), x1 = rnorm(20), x2 = rnorm(20),
+                      x3 = rnorm(20))
+  trms_s <- split_formula(y ~ s(x1) + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(x1)"), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", "s(x1)")), trms_s),
+    force_search_terms("s(x1)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(
+      force_search_terms("t2(x1, x2)"),
+      split_formula(y ~ t2(x1, x2) + x3, data = dat_s)
+    ),
+    force_search_terms("t2(x1, x2)", "x3")
+  )
+  # a factor smooth contains only the linear term of its factor, so the linear
+  # term of its other variable is an optional term
+  dat_s$g <- gl(4, 5)
+  fs <- "s(x1, g, bs = \"fs\")"
+  trms_fs <- split_formula(y ~ s(x1, g, bs = "fs") + x2, data = dat_s)
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(fs), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("x1", fs)), trms_fs),
+    force_search_terms(c("x1", fs), "x2")
+  )
+  # the factor of a factor smooth is not a search term, but a forced factor
+  # smooth contains it
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("g", fs)), trms_fs),
+    force_search_terms(fs, c("x2", "x1"))
+  )
+  expect_error(
+    expand_forced_search_terms(force_search_terms("g"), trms_fs),
+    "g are not terms of the reference model"
+  )
+  # a smooth term with a `by` factor: the `by` factor is forced with it
+  bys <- "s(x1, by = g)"
+  trms_by <- split_formula(y ~ s(x1, by = g) + x2, data = dat_s)
+  for (frc in list(bys, c("g", bys), c("x1", bys))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_by),
+      force_search_terms(c("g", bys), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c(bys, "g")), trms_by),
+    force_search_terms(c(bys, "g"), "x2")
+  )
+  # two smooth terms with the same `by` factor
+  expect_identical(
+    expand_forced_search_terms(
+      force_search_terms(c(bys, "s(x2, by = g)")),
+      split_formula(y ~ s(x1, by = g) + s(x2, by = g), data = dat_s)
+    ),
+    "g + s(x1, by = g) + s(x2, by = g)"
+  )
+  # a non-syntactic name of the `by` factor (default search terms written by
+  # hand, see below)
+  trms_nm_by <- c("1", "`my g`", "`my g` + s(x1, by = `my g`)", "x2", "x1")
+  for (frc in list("s(x1, by = `my g`)",
+                   c("`my g`", "s(x1, by = `my g`)"))) {
+    expect_identical(
+      expand_forced_search_terms(force_search_terms(frc), trms_nm_by),
+      force_search_terms(c("`my g`", "s(x1, by = `my g`)"), "x2"),
+      info = paste(frc, collapse = ", ")
+    )
+  }
+  # a non-syntactic variable name (default search terms written by hand, in the
+  # form of split_formula(y ~ s(x1) + x2, data = dat_s), because
+  # split_formula() fails for such a smooth term)
+  trms_nm <- c("1", "s(`my x`)", "x2", "`my x`")
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("s(`my x`)"), trms_nm),
+    force_search_terms("s(`my x`)", "x2")
+  )
+  expect_identical(
+    expand_forced_search_terms(force_search_terms(c("`my x`", "s(`my x`)")),
+                               trms_nm),
+    force_search_terms("s(`my x`)", "x2")
+  )
+  # a forced linear term of the variable of a smooth term: the smooth term is
+  # an optional term
+  expect_identical(
+    expand_forced_search_terms(force_search_terms("x1"),
+                               split_formula(y ~ s(x1) + x2, data = dat_s)),
+    force_search_terms("x1", c("s(x1)", "x2"))
+  )
+})
+
+test_that(paste(
+  "force_search_terms() without `optional_terms` gives a full search with",
+  "a forced linear term or a forced smooth term"
+), {
+  withr::local_options(projpred.warn_proj_drawwise = FALSE,
+                       projpred.check_convergence = FALSE,
+                       projpred.mssg_smooth_linear = FALSE)
+  withr::local_seed(7350)
+  n <- 60L
+  dat <- data.frame(x1 = runif(n), x2 = rnorm(n))
+  mu0 <- sin(2 * pi * dat$x1) + 0.5 * dat$x2
+  dat$y <- mu0 + rnorm(n, sd = 0.3)
+  # Simulated reference model draws (no model fit is necessary):
+  ndraws <- 20L
+  mu <- mu0 + matrix(rnorm(n * ndraws, sd = 0.05), n, ndraws)
+  refm <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ s(x1) + x2, family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  vs <- suppressWarnings(varsel(
+    refm, search_terms = force_search_terms("x1"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk <- ranking(vs)$fulldata
+  expect_identical(rk[1], "x1")
+  expect_setequal(rk[-1], c("s(x1)", "x2"))
+  expect_true(ranking_is_full(rk, vs$nterms_all))
+  # a forced smooth term: the search reaches the submodel with all terms
+  vs_s <- suppressWarnings(varsel(
+    refm, search_terms = force_search_terms("s(x1)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_s <- ranking(vs_s)$fulldata
+  expect_identical(rk_s, c("s(x1)", "x2"))
+  expect_identical(vs_s$nterms_all, 2L)
+  expect_true(ranking_is_full(rk_s, vs_s$nterms_all))
+  # a forced smooth term with a `by` factor: the `by` factor is forced with it
+  dat$g <- gl(3, n / 3)
+  refm_by <- suppressWarnings(init_refmodel(
+    list(mu = mu), data = dat, formula = y ~ s(x1, by = g) + x2,
+    family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$mu
+    },
+    dis = rep(0.3, ndraws)
+  ))
+  vs_by <- suppressWarnings(varsel(
+    refm_by, search_terms = force_search_terms("s(x1, by = g)"), ndraws = 2,
+    nclusters_pred = 2, verbose = FALSE, seed = 1
+  ))
+  rk_by <- ranking(vs_by)$fulldata
+  expect_identical(rk_by, c("g + s(x1, by = g)", "x2"))
+  expect_identical(vs_by$nterms_all, 3L)
+  expect_true(ranking_is_full(rk_by, vs_by$nterms_all))
+})
+
 # rstanarm: special formulas ----------------------------------------------
 
 test_that("rstanarm: special formulas work", {
@@ -121,14 +352,14 @@ test_that("rstanarm: special formulas work", {
   # Within projpred, arithmetic expressions on the left-hand side of a formula
   # are handled by get_refmodel() and init_refmodel(); arithmetic expressions on
   # the right-hand side of a formula are handled by the `div_minimizer`.
-  tstsetups <- grep("^rstanarm.*\\.spclformul", names(fits), value = TRUE)
+  tstsetups <- grep("^rstanarm.*\\.spclformul", names(args_fit), value = TRUE)
   # Compare the "special formula" fit with the corresponding "standard formula"
   # fit (which does not have the special formula elements):
   for (tstsetup in tstsetups) {
-    mf_spclformul <- fits[[tstsetup]]$model
+    mf_spclformul <- get_fit(tstsetup)$model
     if (grepl("\\.glmm\\.", tstsetup)) {
       expect_null(mf_spclformul, info = tstsetup)
-      mf_spclformul <- fits[[tstsetup]]$glmod$fr
+      mf_spclformul <- get_fit(tstsetup)$glmod$fr
     } else {
       expect_false(is.null(mf_spclformul), info = tstsetup)
     }
@@ -136,11 +367,11 @@ test_that("rstanarm: special formulas work", {
 
     tstsetup_stdformul <- sub("\\.spclformul", ".stdformul", tstsetup)
     stopifnot(tstsetup_stdformul != tstsetup)
-    if (tstsetup_stdformul %in% names(fits)) {
-      mf_stdformul <- fits[[tstsetup_stdformul]]$model
+    if (tstsetup_stdformul %in% names(args_fit)) {
+      mf_stdformul <- get_fit(tstsetup_stdformul)$model
       if (grepl("\\.glmm\\.", tstsetup_stdformul)) {
         expect_null(mf_stdformul, info = tstsetup_stdformul)
-        mf_stdformul <- fits[[tstsetup_stdformul]]$glmod$fr
+        mf_stdformul <- get_fit(tstsetup_stdformul)$glmod$fr
       } else {
         expect_false(is.null(mf_stdformul), info = tstsetup_stdformul)
       }
@@ -200,21 +431,21 @@ test_that(".srs_diff_est_w() works as expected", {
     se_y_hat[i] <- sqrt(res$v_y_hat)
     sigma_hat[i] <- sqrt(res$hat_v_y)
   }
-  expect_equal(mean(y_hat), sum(y_true), tol = 0.1)
+  expect_equal(mean(y_hat), sum(y_true), tolerance = 0.1)
 
   in_ki <- y_hat + 2 * se_y_hat > sum(y_true) & y_hat - 2*se_y_hat < sum(y_true)
-  expect_equal(mean(in_ki), 0.95, tol = 0.01)
+  expect_equal(mean(in_ki), 0.95, tolerance = 0.01)
 
   # Should be  unbiased
-  expect_equal(mean(sigma_hat), sigma_hat_true, tol = 0.1)
+  expect_equal(mean(sigma_hat), sigma_hat_true, tolerance = 0.1)
 
   m <- N
   y_idx <- sample(1:N, size = m)
   y <- y_true[y_idx]
   res <- .srs_diff_est_w(y_approx, y, y_idx)
-  expect_equal(res$y_hat, 500500, tol = 0.0001)
-  expect_equal(res$v_y_hat, 0, tol = 0.0001)
-  expect_equal(sqrt(res$hat_v_y), sigma_hat_true, tol = 0.1)
+  expect_equal(res$y_hat, 500500, tolerance = 0.0001)
+  expect_equal(res$v_y_hat, 0, tolerance = 0.0001)
+  expect_equal(sqrt(res$hat_v_y), sigma_hat_true, tolerance = 0.1)
 })
 
 # Adapted from the test above:
@@ -241,16 +472,16 @@ test_that(".srs_diff_est_w() works as expected with `wobs` not full of ones", {
     sigma_hat[i] <- sqrt(res$hat_v_y)
   }
   sum_y_true <- N * weighted.mean(y_true, w = wobs)
-  expect_equal(mean(y_hat), sum_y_true, tol = 1e-1)
+  expect_equal(mean(y_hat), sum_y_true, tolerance = 1e-1)
 
   alpha_ci <- 0.05
   q_ci <- qnorm(1 - alpha_ci / 2)
   in_ci <- y_hat - q_ci * se_y_hat < sum_y_true &
     sum_y_true < y_hat + q_ci * se_y_hat
-  expect_equal(mean(in_ci), 1 - alpha_ci, tol = 1e-1)
+  expect_equal(mean(in_ci), 1 - alpha_ci, tolerance = 1e-1)
 
   # Should be unbiased:
-  expect_equal(mean(sigma_hat), sigma_hat_true, tol = 1e-1)
+  expect_equal(mean(sigma_hat), sigma_hat_true, tolerance = 1e-1)
 
   m <- N
   y_idx <- sample.int(N, size = m)
@@ -259,9 +490,80 @@ test_that(".srs_diff_est_w() works as expected with `wobs` not full of ones", {
                          y = y,
                          y_idx = y_idx,
                          wobs = wobs)
-  expect_equal(res$y_hat, 500845, tol = 1e-4)
-  expect_equal(res$v_y_hat, 0, tol = 1e-4)
-  expect_equal(sqrt(res$hat_v_y), sigma_hat_true, tol = 1e-1)
+  expect_equal(res$y_hat, 500845, tolerance = 1e-4)
+  expect_equal(res$v_y_hat, 0, tolerance = 1e-4)
+  expect_equal(sqrt(res$hat_v_y), sigma_hat_true, tolerance = 1e-1)
+})
+
+test_that(".srs_diff_est_w() gives a correct `v_y_hat` with unequal `wobs`", {
+  withr::local_seed(3)
+  N <- 1e3
+  m <- 1e2
+  S <- 1e4
+  wobs <- rlnorm(N)
+  y_true <- rnorm(N, -1, 1)
+  y_approx <- y_true + rnorm(N, 0.2, 0.5)
+  sum_y_true <- N * weighted.mean(y_true, w = wobs)
+  y_hat <- v_y_hat <- numeric(S)
+  for (i in seq_len(S)) {
+    y_idx <- sample.int(N, size = m)
+    res <- .srs_diff_est_w(y_approx = y_approx,
+                           y = y_true[y_idx],
+                           y_idx = y_idx,
+                           wobs = wobs)
+    y_hat[i] <- res$y_hat
+    v_y_hat[i] <- res$v_y_hat
+  }
+  # `v_y_hat` estimates the variance of `y_hat` over the subsamples (the
+  # linearization variance is a little too small for heavy-tailed `wobs`):
+  expect_equal(mean(v_y_hat), var(y_hat), tolerance = 2e-1)
+  q_ci <- qnorm(0.975)
+  in_ci <- abs(y_hat - sum_y_true) < q_ci * sqrt(v_y_hat)
+  # Here, the coverage is 0.931 (0.737 with the old variance formula):
+  expect_equal(mean(in_ci), 0.95, tolerance = 4e-2)
+})
+
+test_that(".srs_diff_est_w() is stable for values with a large common offset", {
+  withr::local_seed(4)
+  N <- 1e5
+  m <- 1e3
+  wobs <- rlnorm(N)
+  y_true <- rnorm(N, 0, 0.3)
+  y_approx <- y_true + rnorm(N, 0, 0.1)
+  y_idx <- sample.int(N, size = m)
+  res_ref <- .srs_diff_est_w(y_approx = y_approx,
+                             y = y_true[y_idx],
+                             y_idx = y_idx,
+                             wobs = wobs)
+  offs <- 1e8
+  res_offs <- .srs_diff_est_w(y_approx = y_approx + offs,
+                              y = y_true[y_idx] + offs,
+                              y_idx = y_idx,
+                              wobs = wobs)
+  expect_equal(res_offs$hat_v_y, res_ref$hat_v_y, tolerance = 1e-6)
+  expect_equal(res_offs$v_y_hat, res_ref$v_y_hat, tolerance = 1e-6)
+  expect_equal(res_offs$y_hat, res_ref$y_hat + N * offs, tolerance = 1e-12)
+})
+
+test_that(".srs_diff_est_w() with equal `wobs` equals the unweighted case", {
+  withr::local_seed(5)
+  N <- 1e3
+  m <- 1e2
+  y_true <- rnorm(N)
+  y_approx <- y_true + rnorm(N, 0.2, 0.5)
+  y_idx <- sample.int(N, size = m)
+  res_unw <- .srs_diff_est_w(y_approx = y_approx,
+                             y = y_true[y_idx],
+                             y_idx = y_idx)
+  res_w <- .srs_diff_est_w(y_approx = y_approx,
+                           y = y_true[y_idx],
+                           y_idx = y_idx,
+                           wobs = rep(3, N))
+  expect_equal(res_w, res_unw, tolerance = 1e-12)
+  e_i <- y_true[y_idx] - y_approx[y_idx]
+  expect_equal(res_unw$y_hat, sum(y_approx) + N * mean(e_i), tolerance = 1e-12)
+  expect_equal(res_unw$v_y_hat, N^2 * (1 - m / N) * var(e_i) / m,
+               tolerance = 1e-12)
 })
 
 test_that(".srs_diff_est_w() propagates input `NA`s to its output", {

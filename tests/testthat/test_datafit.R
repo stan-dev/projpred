@@ -1,7 +1,7 @@
 # Setup -------------------------------------------------------------------
 
 # Note: Since PR #351, offsets are not supported anymore for `datafit`s. Here,
-# we use the data as generated in `setup.R`, i.e., sometimes with offsets. So
+# we use the data of `helpers/data.R`, i.e., sometimes with offsets. So
 # far, this doesn't seem to cause problems in the submodel fitting routines, but
 # it might do in the future. Then, either the scenarios including offsets have
 # to be excluded or new data has to be generated without offsets.
@@ -34,7 +34,7 @@
 # model fit, it doesn't make a difference if rstanarm or brms is used as the
 # basis here for retrieving the formula, data, and family):
 args_datafit <- lapply(setNames(
-  nm = grep("^brms\\.", names(refmods), value = TRUE, invert = TRUE)
+  nm = grep("^brms\\.", names(args_ref), value = TRUE, invert = TRUE)
 ), function(tstsetup_ref) {
   tstsetup_fit <- args_ref[[tstsetup_ref]]$tstsetup_fit
   c(nlist(tstsetup_fit), only_nonargs(args_fit[[tstsetup_fit]]))
@@ -207,7 +207,7 @@ test_that("init_refmodel(): `object` of class `datafit` works", {
       is_datafit = TRUE,
       pkg_nm = args_datafit[[tstsetup]]$pkg_nm,
       fit_expected = NULL,
-      formul_expected = get_formul_from_fit(fits[[tstsetup_fit]]),
+      formul_expected = get_formul_from_fit(get_fit(tstsetup_fit)),
       with_spclformul = with_spclformul_crr,
       wobs_expected = wobs_expected_crr,
       offs_expected = rep(0, nobsv),
@@ -351,13 +351,11 @@ test_that(paste(
       ### TODO: Currently, the as.matrix() call below is not possible for
       ### `datafit`s. Fix this.
       # if (run_snaps) {
-      #   if (testthat_ed_max2) local_edition(3)
       #   m <- as.matrix(prjs_vs_datafit[[tstsetup]])
       #   expect_snapshot({
       #     print(tstsetup)
       #     print(rlang::hash(m)) # message(m)
       #   })
-      #   if (testthat_ed_max2) local_edition(2)
       # }
       ###
     } else {
@@ -376,7 +374,6 @@ test_that(paste(
       ### TODO: Currently, the as.matrix() call below is not possible for
       ### `datafit`s. Fix this.
       # if (run_snaps) {
-      #   if (testthat_ed_max2) local_edition(3)
       #   res_vs <- lapply(prjs_vs_datafit[[tstsetup]], function(prjs_vs_i) {
       #     m <- as.matrix(prjs_vs_i)
       #     expect_snapshot({
@@ -386,7 +383,6 @@ test_that(paste(
       #     })
       #     return(invisible(TRUE))
       #   })
-      #   if (testthat_ed_max2) local_edition(2)
       # }
       ###
     }
@@ -429,14 +425,12 @@ test_that(paste(
               nobsv_expected = tail(nobsv_tst, 1),
               info_str = paste(tstsetup, "with_args", sep = "__"))
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
           print(rlang::hash(pl_with_args))
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
@@ -470,14 +464,12 @@ test_that(paste(
               nobsv_expected = tail(nobsv_tst, 1),
               info_str = paste(tstsetup, "with_args", sep = "__"))
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
           print(rlang::hash(pp_with_args))
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
@@ -537,14 +529,12 @@ test_that(paste(
       from_datafit = TRUE
     )
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
           print(smmry, digits = 6)
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
@@ -580,14 +570,12 @@ test_that(paste(
       from_datafit = TRUE
     )
     if (run_snaps) {
-      if (testthat_ed_max2) local_edition(3)
       withr::with_options(list(width = 145), {
         expect_snapshot({
           print(tstsetup)
           print(smmry, digits = 6)
         })
       })
-      if (testthat_ed_max2) local_edition(2)
     }
   }
 })
