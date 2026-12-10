@@ -138,6 +138,9 @@
   with LOO CV, validated search and weight perturbation is faster for
   the Gaussian family and the latent projection. (GitHub:
   [\#699](https://github.com/stan-dev/projpred/issues/699))
+- Gaussian multilevel and additive multilevel submodel fits on a fixed
+  basis choose their penalties faster. (GitHub:
+  [\#718](https://github.com/stan-dev/projpred/issues/718))
 - The latent projection accepts the **brms** families `beta_binomial()`,
   `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again,
   with observation weights of 1. Without user-supplied response-scale
