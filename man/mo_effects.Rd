@@ -15,8 +15,9 @@ possibly as elements of a \code{list}).}
 \value{
 For a \code{projection} object, a \code{\link[posterior:draws_matrix]{posterior::draws_matrix()}} with one
 row per projected draw (weighted by the weights of the projected draws)
-and the columns \verb{bsp_<term>} and \verb{simo_<term>1[k]} (names as in
-\pkg{brms}, for example \code{bsp_mox} and \code{simo_mox1[1]} for \code{mo(x)}). For a
+and the columns \verb{bsp_<term>} and \verb{simo_<term>1[k]} (names as in a
+\pkg{brms} model with the formula of the reference model, for example
+\code{bsp_mox} and \code{simo_mox1[1]} for \code{mo(x)}). For a
 \code{list} of \code{projection} objects, a \code{list} of such matrices.
 }
 \description{
@@ -31,9 +32,10 @@ the number of levels minus 1.
 For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
   ..., beta_D} of the levels of a \code{mo()} term, \eqn{b = \sum_k \beta_k / D}{b
   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
-  beta_k / sum(beta)}. If all coefficients are 0, \code{zeta} is \code{NA}. In the
-default monotonic projection (global option \code{projpred.mo_monotone}), all
-coefficients of a term have the same sign, so \code{zeta} is on the simplex.
+  beta_k / sum(beta)}. If all coefficients are 0, \code{zeta} is \code{NA}. In a
+monotonic projection (the default; global option \code{projpred.mo_monotone}),
+all coefficients of a term have the same sign, so \code{zeta} is on the
+simplex.
 In an unconstrained projection, elements of \code{zeta} can be negative or
 larger than 1.
 

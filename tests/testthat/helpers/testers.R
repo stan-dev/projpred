@@ -341,7 +341,7 @@ refmodel_tester <- function(
     "fit", "formula", "div_minimizer", "family", "eta", "mu", "mu_offs", "dis",
     "y", "fetch_data", "wobs", "wdraws_ref", "offset", "cvfun", "cvfits",
     "extract_model_data", "ref_predfun", "mu_fun", "cvrefbuilder", "y_oscale",
-    "nobs", "contrasts"
+    "nobs", "contrasts", "mo_order"
   )
   refmod_class_expected <- "refmodel"
   if (is_datafit) {

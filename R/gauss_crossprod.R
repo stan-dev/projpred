@@ -65,9 +65,15 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
   if (length(terms_all) == 0) {
     return(NULL)
   }
-  with_mo <- mo_monotone() && has_mo_term(terms_all)
+  with_mo <- has_mo_term(terms_all) && mo_monotone(refmodel)
   trms <- extract_terms_response(make_formula(terms_all))
   if (length(trms$group_terms) > 0 || length(trms$additive_terms) > 0) {
+    return(NULL)
+  }
+  # The projections drop a linear term next to a mo() term of the same
+  # variable (see smooth_covered_terms()); the columns of the cross-products
+  # would keep it. Then the whole search (also a screened one) is draw-wise:
+  if (length(smooth_covered_terms(make_formula(terms_all))) > 0) {
     return(NULL)
   }
   # The environment of the reference model formula, as in the draw-wise
@@ -301,8 +307,8 @@ gauss_mo_groups_in <- function(des, cols) {
 # submodel fitters, only a draw with a sign group that has coefficients of
 # both signs (mo_binding()) gets the constraint. Its signs come from
 # `signs_fun()` (an S x G matrix, see mo_full_signs()) or from
-# mo_cons_signs(). bls_c() solves the weighted ridge problem with these signs
-# on the scale of the standardized columns, as glm_ridge() does. Returns
+# mo_cons_signs(). mo_bls_draw() solves the weighted ridge problem with these
+# signs on the scale of the standardized columns, as glm_ridge() does. Returns
 # `beta` with the constrained solutions and the indices `fixed` of the changed
 # draws, or `NULL` if bls_c() does not converge. gauss_quad_cols() gives q_s
 # for the changed draws.
@@ -323,20 +329,14 @@ gauss_mo_fix <- function(beta, cols, des, c_mat, signs_fun,
   # min 0.5 * b' (A / (sd sd')) b - (C / sd)' b:
   sd_cols <- des$sd_x[cols]
   q_std <- des$a_full[cols, cols, drop = FALSE] / tcrossprod(sd_cols)
-  cons <- unlist(grps, use.names = FALSE)
   for (s in fixed) {
-    s_g <- mo_cons_signs(beta[, s], grps,
-                         if (ncol(signs_full) > 0) signs_full[s, ])
-    flip <- rep(1, length(cols))
-    flip[cons] <- rep(s_g, lengths(grps))
-    b_init <- flip * sd_cols * beta[, s]
-    b_init[cons] <- pmax(b_init[cons], 0)
-    res <- bls_c(q_std * tcrossprod(flip), flip * c_mat[cols, s] / sd_cols,
-                 cons, b_init)
-    if (!isTRUE(res$converged)) {
+    b <- mo_bls_draw(q_std, c_mat[cols, s] / sd_cols, sd_cols * beta[, s],
+                     beta = beta[, s], groups = grps,
+                     signs_full = mo_signs_row(signs_full, s))
+    if (is.null(b)) {
       return(NULL)
     }
-    beta[, s] <- flip * as.vector(res$b) / sd_cols
+    beta[, s] <- b / sd_cols
   }
   return(list(beta = beta, fixed = fixed))
 }

@@ -100,8 +100,9 @@
 #'   `search_terms` can enter the search only after a smooth term that contains
 #'   it, where it adds nothing, the forward search drops it from the elements
 #'   that also have this smooth term, with a message. (A factor smooth contains
-#'   only the linear term of its factor.) Element `args_search` of the output
-#'   then holds the changed `search_terms`.
+#'   only the linear term of its factor.) The same holds for a `mo()` term of
+#'   the variable of the linear term if the submodels have an intercept.
+#'   Element `args_search` of the output then holds the changed `search_terms`.
 #' @param search_screen Only relevant for forward search. `NULL` (default) for
 #'   the plain forward search, or a single positive integer m for a screened
 #'   forward search: in each step, a cheap criterion ranks the candidates, and
@@ -347,6 +348,9 @@ varsel.refmodel <- function(
     seed = NA,
     ...
 ) {
+  # A new record of the fallbacks of the monotonic projection (see
+  # mo_smooth_fallback()):
+  mo_fallback_message(start = TRUE)
   if (!missing(lambda_min_ratio)) {
     warning("Argument `lambda_min_ratio` is deprecated. Please specify ",
             "control arguments for the search via argument `search_control`. ",
@@ -606,6 +610,9 @@ varsel.refmodel <- function(
               refit_prj,
               projpred_version = utils::packageVersion("projpred"))
   class(vs) <- "vsel"
+  # The additive submodels with unconstrained projections of mo() terms (see
+  # mo_smooth_fallback()):
+  mo_fallback_message()
 
   return(vs)
 }
