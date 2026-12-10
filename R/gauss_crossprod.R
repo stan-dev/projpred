@@ -65,9 +65,15 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
   if (length(terms_all) == 0) {
     return(NULL)
   }
-  with_mo <- mo_monotone() && has_mo_term(terms_all)
+  with_mo <- has_mo_term(terms_all) && mo_monotone(refmodel)
   trms <- extract_terms_response(make_formula(terms_all))
   if (length(trms$group_terms) > 0 || length(trms$additive_terms) > 0) {
+    return(NULL)
+  }
+  # The projections drop a linear term next to a mo() term of the same
+  # variable (see smooth_covered_terms()); the columns of the cross-products
+  # would keep it. Then the whole search (also a screened one) is draw-wise:
+  if (length(smooth_covered_terms(make_formula(terms_all))) > 0) {
     return(NULL)
   }
   # The environment of the reference model formula, as in the draw-wise

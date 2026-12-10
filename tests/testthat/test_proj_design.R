@@ -275,7 +275,7 @@ test_that(paste(
   "reference model with mo() terms"
 ), {
   # (The cache is used only for unconstrained projections, for example with
-  # `options(projpred.mo_monotone = FALSE)` or for submodels without mo()
+  # `options(projpred.mo_monotone = FALSE)`, or for submodels without mo()
   # terms.)
   dat <- dat_design()
   dat$k <- sample(rep_len(0:3, nrow(dat)))

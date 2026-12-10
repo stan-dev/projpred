@@ -125,6 +125,69 @@ test_that(paste(
 })
 
 test_that(paste(
+  "select_possible_terms_size() does not count a linear term next to a chosen",
+  "mo() term of its variable (with an intercept)"
+), {
+  expect_identical(
+    select_possible_terms_size(c("1", "mo(x)"), c("1", "mo(x)", "x + z"), 3),
+    "z"
+  )
+  expect_identical(
+    select_possible_terms_size(c("1", "mo(`my x`)"),
+                               c("1", "mo(`my x`)", "`my x` + z"), 3),
+    "z"
+  )
+  # a chosen element with the mo() term and its linear term
+  st <- c("1", "x + mo(x)", "x + mo(x) + z")
+  expect_identical(select_possible_terms_size(c("1", st[2]), st, 4), "z")
+  # without an intercept, mo(x) does not contain `x`
+  st <- c("0", "mo(x)", "x + z")
+  expect_identical(select_possible_terms_size(c("0", "mo(x)"), st, 4),
+                   "x + z")
+})
+
+test_that(paste(
+  "drop_unreachable_linear() drops the linear terms that can enter the",
+  "search only after their mo() terms (with an intercept)"
+), {
+  msg <- "x can enter the forward search only after their smooth terms"
+  expect_message(
+    out <- drop_unreachable_linear(c("1", "mo(x)", "x + mo(x) + s(z)",
+                                     "s(z)")),
+    msg
+  )
+  expect_identical(out, c("1", "mo(x)", "mo(x) + s(z)", "s(z)"))
+  expect_message(
+    out <- drop_unreachable_linear(c("1", "mo(`my x`)",
+                                     "`my x` + mo(`my x`) + s(z)")),
+    "my x can enter"
+  )
+  expect_identical(out, c("1", "mo(`my x`)", "mo(`my x`) + s(z)"))
+  # no change: elements with mo() terms but without smooth terms (the linear
+  # term blocks the mo() term), or no intercept
+  for (st in list(
+    c("1", "mo(x)", "x + mo(x)"),
+    c("1", "x", "mo(x) + x"),
+    c("1", "0", "mo(x)", "x + mo(x) + s(z)", "s(z)")
+  )) {
+    expect_message(out <- drop_unreachable_linear(st), NA,
+                   info = paste(st, collapse = ", "))
+    expect_identical(out, st, info = paste(st, collapse = ", "))
+  }
+  # after the drop, the search reaches all search terms
+  st <- suppressMessages(drop_unreachable_linear(
+    c("1", "mo(x)", "x + mo(x) + s(z)", "s(z)")
+  ))
+  chosen <- "1"
+  for (size in 2:3) {
+    cands <- select_possible_terms_size(chosen, st, size)
+    expect_gt(length(cands), 0, label = paste("size", size))
+    chosen <- c(chosen, cands[1])
+  }
+  expect_identical(nterms_search_all(st), 2L)
+})
+
+test_that(paste(
   "the forward search reaches the linear term of a smaller block before an",
   "element with the smooth term alone (the case that",
   "drop_unreachable_linear() must not change)"

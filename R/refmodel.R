@@ -227,23 +227,31 @@
 #' the training data (in \eqn{K}-fold CV, the training data of a fold). An
 #' ordered factor `x` must be a factor or a character vector in new data, and an
 #' integer `x` must be an integer. Monotonic terms are not supported in
-#' group-level terms and in additive multilevel models.
+#' group-level terms. A group-level slope of `x` (for example `(x | g)`) is
+#' supported: in the default search terms, its population-level part is
+#' `mo(x)`. The intercept and the indicators of `mo(x)` span the linear term
+#' `x`, so `mo(x)` enters the forward search only after `x` if `x` is a search
+#' term (as a smooth term `s(x)` does), and [project()] drops `x` from a
+#' submodel with an intercept and `mo(x)` (with a message).
 #'
 #' If no observation has a value inside the range of an integer `x`, the
 #' indicator of this value equals the indicator of the next value. In LOO CV
 #' with validated search, this also occurs if only the left-out observation
-#' has the value. The GLM submodel fitter handles equal indicators.
-#' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, and the
-#' predictions of [MASS::polr()] fail. To avoid this, use an ordered factor
-#' without unused levels.
+#' has the value. The GLM submodel fitter and the fits of additive submodels
+#' on a fixed basis handle equal indicators.
+#' [lme4::lmer()] and [lme4::glmer()] drop one of them with a warning, the
+#' fits of [gamm4::gamm4()] (submodels with group-level and smooth terms)
+#' stop with an error, and the predictions of [MASS::polr()] fail. To avoid
+#' this, use an ordered factor without unused levels.
 #'
-#' By default (global option `projpred.mo_monotone = TRUE`), the projected
-#' effect of each `mo()` term is monotonic: the coefficients of its indicators
-#' have the same sign. If the unconstrained projection of a projected draw (or
-#' cluster) is monotonic, \pkg{projpred} keeps it. Otherwise, \pkg{projpred}
-#' takes the sign from the unconstrained projection of the same draw onto the
-#' full model (all predictor terms of `formula`): the sign of the sum of the
-#' coefficients of the same term (same name and same coding of its factors).
+#' In a monotonic projection (see global option `projpred.mo_monotone` below),
+#' the projected effect of each `mo()` term is monotonic: the coefficients of
+#' its indicators have the same sign. If the unconstrained projection of a
+#' projected draw (or cluster) is monotonic, \pkg{projpred} keeps it.
+#' Otherwise, \pkg{projpred} takes the sign from the unconstrained projection
+#' of the same draw onto the full model (all predictor terms of `formula`):
+#' the sign of the sum of the coefficients of the same term (same name and
+#' same coding of its factors).
 #' In `mo(x) * z`, for example, the full-model term `mo(x)` is the effect of
 #' `x` at `z = 0`. If the full model does not have the term (possible with
 #' custom `search_terms`) or if the projection onto the full model fails,
@@ -257,23 +265,45 @@
 #'
 #' Monotonic projections are supported for forward search. They are supported
 #' for submodels without group-level and smooth terms (with the default
-#' submodel fitter) and for multilevel submodels with the [gaussian()] family
-#' (also in the latent projection). \pkg{projpred} throws an error before the
-#' search or the projection starts for L1 search, the augmented-data
-#' projection, custom divergence minimizers, reference models with smooth
-#' terms, multilevel submodels with another family, terms with more than one
-#' `mo()` call, and `mo()` calls inside other calls.
-#' With `options(projpred.mo_monotone = FALSE)`, the coefficients of the
-#' indicators are not constrained (so the projected effect of `x` is not
-#' necessarily monotonic), and these cases are supported. \pkg{projpred} reads
-#' the option when it projects. With `refit_prj = FALSE`, the submodel fits of
-#' the search are reused, so the value of the option at the time of the search
-#' applies. In a parallel run, the workers get the value of the option from
-#' the main R session if the option is set there; otherwise, each worker uses
-#' the value of its own R session. In a screened forward search (argument
-#' `search_screen` of [varsel()] and [cv_varsel()]), the screening criterion
-#' ranks the candidates without the monotonicity constraint; the exact
-#' projections onto the m best candidates apply it.
+#' submodel fitter), for multilevel submodels with the [gaussian()] family
+#' (also in the latent projection), and for additive submodels with a fit on
+#' a fixed basis (the [gaussian()] family with the identity link, also in the
+#' latent projection, without group-level terms or with random intercepts
+#' only; see section "Draw-wise divergence minimizers" in `?projpred`). The
+#' constrained fit of an additive submodel keeps the smoothing parameters of
+#' the unconstrained fit. They are not supported for L1 search, the
+#' augmented-data projection, custom divergence minimizers, multilevel
+#' submodels without smooth terms with another family, terms with more than
+#' one `mo()` call, and `mo()` calls inside other calls. An additive submodel
+#' without a constrained fit on a fixed basis (for example with a [mgcv::t2()]
+#' term and group-level terms, with group-level slopes, or with another
+#' family) gets the unconstrained projection. With group-level terms and
+#' another family than [gaussian()] (not in the latent projection), [varsel()]
+#' and [cv_varsel()] stop, because the search can reach a multilevel submodel
+#' without smooth terms; [project()] stops only if it projects such a submodel.
+#'
+#' Global option `projpred.mo_monotone` has three values:
+#' * `NA` (the default, also if the option is not set): monotonic
+#'   projections. For an additive submodel without a constrained fit on a
+#'   fixed basis, the coefficients of the indicators are not constrained, and
+#'   \pkg{projpred} gives one message per call of [varsel()], [cv_varsel()] or
+#'   [project()] that names these submodels. For the other unsupported cases,
+#'   \pkg{projpred} throws an error before the search or the projection starts.
+#' * `TRUE`: monotonic projections. \pkg{projpred} throws an error for all
+#'   cases that are not supported, also for an additive submodel without a
+#'   constrained fit on a fixed basis (this error comes when the submodel is
+#'   projected).
+#' * `FALSE`: the coefficients of the indicators are not constrained (so the
+#'   projected effect of `x` is not necessarily monotonic), and all these
+#'   cases are supported. \pkg{projpred} gives no message.
+#'
+#' \pkg{projpred} reads the option when it projects. With `refit_prj = FALSE`,
+#' the submodel fits of the search are reused, so the value of the option at
+#' the time of the search applies. In a parallel run, the workers use the
+#' value of the option in the main R session. In a screened forward search
+#' (argument `search_screen` of [varsel()] and [cv_varsel()]), the screening
+#' criterion ranks the candidates without the monotonicity constraint; the
+#' exact projections onto the m best candidates apply it.
 #'
 #' # Arguments `ref_predfun`, `proj_predfun`, and `div_minimizer`
 #'
@@ -1365,6 +1395,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   stopifnot(inherits(formula, "formula"))
   data <- na.fail(data)
   stopifnot(is.data.frame(data))
+  # (Before update() below changes the order of the variables.)
+  mo_order <- mo_vars_order(formula)
   formula <- mo_formula_env(formula)
   fml_ids <- rm_group_ids(formula, verbose = !called_from_cvrefbuilder)
   formula <- expand_formula(fml_ids$formula, data)
@@ -2057,7 +2089,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     fit = object, formula, div_minimizer, family, eta, mu, mu_offs, dis, y,
     fetch_data = fetch_data_wrapper, wobs = weights, wdraws_ref, offset, cvfun,
     cvfits, extract_model_data, ref_predfun, mu_fun, cvrefbuilder,
-    y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs
+    y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs,
+    mo_order
   )
   if (proper_model) {
     class(refmodel) <- "refmodel"

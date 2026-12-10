@@ -69,16 +69,19 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   fam <- refmodel$family
   has_add <- formula_contains_additive_terms(fml)
   bars <- reformulas::findbars(fml)
+  # Monotonic projections of mo() terms are on the fixed basis only for random
+  # intercepts (see divmin_mlvl_fixed() and divmin_gamm_fixed()). Without
+  # smooth terms, other group-level terms give the constrained lmer() fits;
+  # with smooth terms, they give the unconstrained fits at one relative
+  # covariance factor (see mo_smooth_fallback()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||
       !getOption("projpred.gaussian_not_as_generalized", TRUE) ||
       !uses_divmin(refmodel) || !identical(fam$link, "identity") ||
       isTRUE(fam$for_augdat) || length(bars) == 0 ||
-      # (Monotonic projections of mo() terms are on the fixed basis only for
-      # random intercepts without smooth terms, see divmin_mlvl_fixed().)
-      (has_mo_term(predictor_terms) &&
-         (has_add || (mo_monotone() && is.null(mlvl_laplace_grps(fml)))))) {
+      (has_mo_term(predictor_terms) && mo_monotone(refmodel) && !has_add &&
+         is.null(mlvl_laplace_grps(fml)))) {
     return(TRUE)
   }
   # The limits of slopes_fixed_setup() on the group-level coefficients:
@@ -95,7 +98,7 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   # Monotonic projections of mo() terms with more group levels than
   # divmin_mlvl_fixed() takes are draw-wise (the other cases that it leaves
   # to lme4::lmer(), for example offsets, are not checked here):
-  if (has_mo_term(predictor_terms) && mo_monotone() &&
+  if (has_mo_term(predictor_terms) && mo_monotone(refmodel) && !has_add &&
       sum(nlev) > mlvl_laplace_max_levels) {
     return(TRUE)
   }
@@ -148,12 +151,7 @@ divmin_mlvl_fixed <- function(formulas, dot_args, do_check_conv = TRUE,
   fit <- tryCatch(mlvl_fixed_pls(des, y, regul = dot_args$regul %||% 1e-4,
                                  wd = draw_wts(wdraws, ncol(y)),
                                  mo_groups = mo_groups, mo_signs = mo_signs),
-                  error = function(e) {
-                    if (grepl("^Internal error", conditionMessage(e))) {
-                      stop(e)
-                    }
-                    NULL
-                  })
+                  error = null_unless_internal)
   if (is.null(fit)) {
     return(NULL)
   }
@@ -413,9 +411,10 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
 # c_C - A_CF A_FF^-1 c_F, and b_F = A_FF^-1 (c_F - A_FC b_C). As in
 # gauss_mo_fix(), mo_bls_draw() solves the problem of each draw with a
 # binding constraint on the scale of the standardized columns. The reduced
-# system is small. A large penalty (for example a group-level variance near 0)
-# of a column outside the sign groups enters it only through A_FF^-1, so it
-# does not make the reduced system ill-conditioned. Returns `f` with the
+# system is small. A large penalty of a column outside the sign groups (for
+# example a group-level variance near 0, or a smooth term that is linear in
+# the projected draws) enters it only through A_FF^-1, so it does not make the
+# reduced system ill-conditioned. Returns `f` with the
 # constrained solutions and their penalized residual sums of squares.
 mlvl_fixed_mo_fix <- function(f, mo_groups, keys, mo_signs, c_mat, yy, sd_k) {
   attr(mo_groups, "keys") <- keys

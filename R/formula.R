@@ -304,17 +304,22 @@ unquote_names <- function(nms) {
 }
 
 # Returns the linear terms of `formula` that are also a predictor of a smooth
-# term, for example `x` next to `s(x)` or `s(x, k = 5)`. With the bases that
+# term or (in a formula with an intercept) the variable of a mo() term, for
+# example `x` next to `s(x)`, `s(x, k = 5)` or `mo(x)`. With the bases that
 # projpred allows (`smooth_bs_allowed`), the smooth term contains the linear
-# term, so the coefficient of the linear term is not identifiable. A factor
-# smooth covers only the main effect of its factor (see
-# smooth_covered_preds()). Interaction terms (such as `x:z` next to
-# `t2(x, z)`) are not checked.
+# term, and the intercept and the columns of `mo(x)` span the linear term, so
+# the coefficient of the linear term is not identifiable. A factor smooth
+# covers only the main effect of its factor (see smooth_covered_preds()).
+# Interaction terms (such as `x:z` next to `t2(x, z)` or next to `mo(x):z`)
+# are not checked.
 smooth_covered_terms <- function(formula) {
   terms <- extract_terms_response(formula)
   linear <- terms$individual_terms
-  covered <- unique(unlist(lapply(terms$additive_terms, smooth_covered_preds)))
-  return(linear[linear %in% covered])
+  covered <- unlist(lapply(terms$additive_terms, smooth_covered_preds))
+  if (isTRUE(terms$global_intercept)) {
+    covered <- c(covered, mo_term_vars(linear))
+  }
+  return(linear[linear %in% unique(covered)])
 }
 
 # The predictors of the smooth term `smooth` whose linear terms the smooth term
@@ -738,6 +743,24 @@ split_formula <- function(formula, data = NULL, add_lower_terms = TRUE) {
     regexpr("\\w+(?![^(]*\\))", replacement, perl = TRUE)
   ) <- smooth_repl
   group_split <- c(not_replace, replacement)
+  # For a group-level slope of the variable of a mo() term, the population-level
+  # part of the search term is the mo() term (for example `mo(x) + (x | g)`),
+  # as for a smooth term above:
+  mo_trms <- individual_terms[vapply(individual_terms, function(trm) {
+    is_mo_call(str2lang(trm))
+  }, logical(1))]
+  mo_map <- stats::setNames(mo_trms, vapply(mo_trms, function(trm) {
+    mo_term_vars(trm)[1] %||% NA_character_
+  }, character(1)))
+  mo_map <- mo_map[!is.na(names(mo_map))]
+  if (length(mo_map) > 0) {
+    group_split <- vapply(group_split, function(trm) {
+      parts <- split_plus(trm)
+      hit <- !grepl("|", parts, fixed = TRUE) & parts %in% names(mo_map)
+      parts[hit] <- mo_map[parts[hit]]
+      paste(parts, collapse = " + ")
+    }, character(1), USE.NAMES = FALSE)
+  }
   nodups <- unique(c(individual_terms, additive))
   allterms_ <- c(allterms_, group_split, nodups)
 
@@ -1309,6 +1332,13 @@ search_term_info_uncached <- function(search_terms) {
   if (any(vapply(info, is.null, logical(1)))) {
     return(NULL)
   }
+  # A linear term next to a mo() term of the same variable does not enter the
+  # search after the mo() term (see select_possible_terms_size()); the fast
+  # path does not cover this rule:
+  lbls_all <- unlist(lapply(info, "[[", "labels"))
+  if (any(mo_term_vars(lbls_all) %in% lbls_all)) {
+    return(NULL)
+  }
   return(setNames(info, search_terms))
 }
 
@@ -1379,20 +1409,28 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
                                              terms_chosen))
   }
   # The predictors of the chosen smooth terms whose linear terms these smooth
-  # terms contain (see smooth_covered_preds()) and the chosen linear terms
-  # (the chosen elements can be sums of terms), without backticks:
-  additive <- unquote_names(unlist(lapply(terms_chosen$additive_terms,
-                                          smooth_covered_preds)))
+  # terms contain (see smooth_covered_preds()) and, with an intercept, the
+  # variables of the chosen mo() terms (see smooth_covered_terms()), without
+  # backticks:
+  additive <- unquote_names(c(
+    unlist(lapply(terms_chosen$additive_terms, smooth_covered_preds)),
+    if (isTRUE(terms_chosen$global_intercept)) {
+      mo_term_vars(terms_chosen$individual_terms)
+    }
+  ))
+  # The chosen linear terms (the chosen elements can be sums of terms), without
+  # backticks:
   linear_chosen <- unquote_names(terms_chosen$individual_terms)
-  # A smooth term can enter only after the linear terms of its variables (also
-  # the factor of a factor smooth and the `by` factor) if these linear terms
-  # are search terms (without a smooth term). With the bases that projpred
-  # allows, a smooth term contains the linear term, so the smooth term then
-  # adds the nonlinear part (a factor smooth adds penalized effects of the
-  # levels), and a submodel has the same size on all search paths. A factor
-  # smooth contains the main effect of its factor, so the factor could not
-  # enter after it. Names are compared without backticks, as smooth_args()
-  # gives them:
+  # A smooth term or a mo() term can enter only after the linear terms of its
+  # variables (also the factor of a factor smooth and the `by` factor) if these
+  # linear terms are search terms (without a smooth term). With the bases that
+  # projpred allows, a smooth term contains the linear term (and with the
+  # intercept, a mo() term does), so the term then adds the nonlinear part (a
+  # factor smooth adds penalized effects of the levels), and a submodel has the
+  # same size on all search paths. A factor smooth contains the main effect of
+  # its factor, so the factor could not enter after it. (The order of a mo()
+  # term also applies without an intercept; it does not change the sizes
+  # there.) Names are compared without backticks, as smooth_args() gives them:
   linear_search <- unique(unquote_names(unlist(lapply(terms, function(x) {
     tt <- extract_terms_response(make_formula(x))
     if (length(tt$additive_terms) > 0) {
@@ -1405,18 +1443,22 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     ## included, we reject it
     terms_new <- extract_terms_response(make_formula(x))
     linear <- terms_new$individual_terms
-    smooth_vars <- unquote_names(unlist(lapply(
-      terms_new$additive_terms,
-      function(trm) c(smooth_args(trm), smooth_by(trm))
-    )))
+    smooth_vars <- unquote_names(c(
+      unlist(lapply(terms_new$additive_terms, function(trm) {
+        c(smooth_args(trm), smooth_by(trm))
+      })),
+      mo_term_vars(linear)
+    ))
     if (!all(intersect(smooth_vars, linear_search) %in%
                unquote_names(c(terms_chosen$individual_terms,
                                linear)))) {
       return(NA)
     }
-    # The linear terms of the candidate whose smooth term is chosen but which
-    # are not chosen themselves. The projection drops them (a smooth term
-    # contains its linear term), so they do not count in the size:
+    # The linear terms of the candidate whose smooth term (or, with an
+    # intercept, whose mo() term) is chosen but which are not chosen
+    # themselves. The projection drops them (a smooth term contains its linear
+    # term, and so does a mo() term with an intercept), so they do not count in
+    # the size:
     linear_u <- unquote_names(linear)
     dups <- unique(linear[linear_u %in% additive &
                             !linear_u %in% linear_chosen])
@@ -1492,24 +1534,42 @@ count_terms_chosen <- function(list_of_terms, duplicates = TRUE) {
 
 # Custom search terms `search_terms` without the linear terms that cannot enter
 # the forward search. A linear term v is dropped from an element E if
-#  * E also has a smooth term that contains v (see smooth_covered_preds()),
+#  * E also has a smooth term that contains v (see smooth_covered_preds()) or,
+#    with an intercept, a mo() term of v,
 #  * no element has v without a smooth term, and
-#  * another element F has a smooth term that contains v, but not v, and
-#    the term labels of F are a subset of those of E without v (all labels,
-#    also a linear term next to its smooth term).
+#  * another element F has a smooth term or (with an intercept) a mo() term
+#    that contains v, but not v, and the term labels of F are a subset of
+#    those of E without v (all labels, also a linear term next to its smooth
+#    term).
 # While v is not chosen, F gives a smaller size increase than E, so the search
-# chooses F (and the smooth term) before E. After the smooth term, v adds
-# nothing (a smooth term contains its linear term), and
-# select_possible_terms_size() never selects it. F can still be blocked by the
-# rule that a smooth term enters only after its linear terms; this function
-# does not check that case. Gives a message that names the dropped terms.
+# chooses F (and the smooth or mo() term) before E. After that term, v adds
+# nothing (a smooth term contains its linear term, and so does a mo() term
+# with an intercept), and select_possible_terms_size() never selects it. F can
+# still be blocked by the rule that a smooth or mo() term enters only after
+# its linear terms; this function does not check that case. The mo() rule
+# applies only if no element removes the intercept. Gives a message that names
+# the dropped terms.
 drop_unreachable_linear <- function(search_terms) {
-  info <- lapply(search_terms, function(x) {
-    tt <- extract_terms_response(make_formula(x))
+  tts <- lapply(search_terms, function(x) {
+    extract_terms_response(make_formula(x))
+  })
+  icpt <- all(vapply(tts, function(tt) isTRUE(tt$global_intercept),
+                     logical(1)))
+  info <- lapply(seq_along(search_terms), function(j) {
+    x <- search_terms[j]
+    tt <- tts[[j]]
+    sm_vars <- unquote_names(unlist(lapply(tt$additive_terms,
+                                           smooth_covered_preds)))
     list(linear_raw = tt$individual_terms,
          linear = unquote_names(tt$individual_terms),
-         smooth_vars = unquote_names(unlist(lapply(tt$additive_terms,
-                                                   smooth_covered_preds))),
+         # Whether the element has a smooth term. A mo() term does not count,
+         # as for `linear_search` in select_possible_terms_size(), so a linear
+         # term next to a mo() term without a smooth term stays a linear
+         # search term:
+         has_smooth = length(sm_vars) > 0,
+         smooth_vars = c(sm_vars, if (icpt) {
+           unquote_names(mo_term_vars(tt$individual_terms))
+         }),
          # all term labels, also a linear term next to its smooth term (so
          # that a subset of term labels means a smaller size), without
          # backticks
@@ -1522,10 +1582,11 @@ drop_unreachable_linear <- function(search_terms) {
          })
   })
   linear_search <- unique(unlist(lapply(info, function(i) {
-    if (length(i$smooth_vars) == 0) i$linear else NULL
+    if (!i$has_smooth) i$linear else NULL
   })))
-  # an element other than `j` with a smooth term of `v` but without `v`, whose
-  # term labels are a subset of those of element `j` without `v`
+  # an element other than `j` with a smooth term of `v` (or, with an intercept,
+  # a mo() term of `v`) but without `v`, whose term labels are a subset of
+  # those of element `j` without `v`
   smaller_without <- function(v, j) {
     any(vapply(seq_along(info)[-j], function(k) {
       f <- info[[k]]
@@ -1556,8 +1617,9 @@ drop_unreachable_linear <- function(search_terms) {
   }, character(1))
   if (length(dropped)) {
     message("The linear term(s) ", paste(unique(dropped), collapse = ", "),
-            " can enter the forward search only after their smooth terms, ",
-            "where they add nothing. They are dropped from `search_terms`.")
+            " can enter the forward search only after their smooth terms ",
+            "(or mo() terms), where they add nothing. They are dropped from ",
+            "`search_terms`.")
   }
   return(unique(out))
 }
