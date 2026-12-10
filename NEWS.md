@@ -28,6 +28,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Projections onto Gaussian submodels with `mo()` terms are faster, also in the latent projection. projpred fits all draws of a multilevel submodel with random intercepts at once and solves the constrained Gaussian projections exactly. (GitHub: #715)
 * projpred supports `mo()` terms in reference models with smooth terms, also with group-level terms, and projects them monotonically by default. `project()` drops a linear term `x` next to `mo(x)`, as it does next to `s(x)`. (GitHub: #716)
 * `cv_varsel()` with LOO CV, validated search and weight perturbation is faster for the Gaussian family and the latent projection. (GitHub: #699)
+* Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
 

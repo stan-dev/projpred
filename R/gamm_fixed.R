@@ -235,21 +235,24 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
   if (n - p0 < 1) {
     stop("No degrees of freedom for the residual variance.")
   }
-  solve_rho <- function(rho, with_inv = FALSE) {
+  # With A = R'R, c' A^(-1) c = ||z||^2 for z = R'^(-1) c, so the criterion
+  # needs only z; the coefficients b = R^(-1) z only for `with_b = TRUE`:
+  solve_rho <- function(rho, with_inv = FALSE, with_b = TRUE) {
     a_mat <- base
     for (k in seq_along(pens)) {
       a_mat <- a_mat + exp(rho[k]) * pens[[k]]
     }
     r <- chol(a_mat)
-    b <- backsolve(r, forwardsolve(t(r), c_mat))
-    dpen <- pmax(yy - colSums(b * c_mat), 1e-10 * yy, 1e-300)
-    list(b = b, dpen = dpen, logdet = 2 * sum(log(diag(r))),
+    z <- backsolve(r, c_mat, transpose = TRUE)
+    dpen <- pmax(yy - colSums(z^2), 1e-10 * yy, 1e-300)
+    list(b = if (with_b) backsolve(r, z), dpen = dpen,
+         logdet = 2 * sum(log(diag(r))),
          d_inv = if (with_inv) diag(chol2inv(r)))
   }
   # The REML criterion summed over the draws, divided by the number of draws
   # and the number of observations:
   crit <- function(rho) {
-    f <- tryCatch(solve_rho(rho), error = function(e) NULL)
+    f <- tryCatch(solve_rho(rho, with_b = FALSE), error = function(e) NULL)
     if (is.null(f)) {
       return(Inf)
     }
