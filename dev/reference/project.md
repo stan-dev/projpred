@@ -57,10 +57,10 @@ project(
   terms for the submodel onto which the projection will be performed.
   Argument `nterms` is ignored in that case. For an `object` which is
   not of class `vsel`, `predictor_terms` must not be `NULL`. If a
-  submodel has a linear term and a smooth term of the same variable (for
-  example, `x` and `s(x)`), the projection drops the linear term and
-  gives a message. The coefficient of this linear term is not
-  identifiable.
+  submodel has a linear term and a smooth term or a `mo()` term of the
+  same variable (for example, `x` and `s(x)`, or `x` and `mo(x)`), the
+  projection drops the linear term and gives a message. The coefficient
+  of this linear term is not identifiable.
 
 - refit_prj:
 

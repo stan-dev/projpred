@@ -124,9 +124,10 @@ instead.</p></dd>
 vector of predictor terms for the submodel onto which the projection will
 be performed. Argument <code>nterms</code> is ignored in that case. For an <code>object</code>
 which is not of class <code>vsel</code>, <code>predictor_terms</code> must not be <code>NULL</code>. If a
-submodel has a linear term and a smooth term of the same variable (for
-example, <code>x</code> and <code>s(x)</code>), the projection drops the linear term and gives a
-message. The coefficient of this linear term is not identifiable.</p></dd>
+submodel has a linear term and a smooth term or a <code>mo()</code> term of the same
+variable (for example, <code>x</code> and <code>s(x)</code>, or <code>x</code> and <code>mo(x)</code>), the projection
+drops the linear term and gives a message. The coefficient of this linear
+term is not identifiable.</p></dd>
 
 
 <dt id="arg-refit-prj">refit_prj<a class="anchor" aria-label="anchor" href="#arg-refit-prj"></a></dt>

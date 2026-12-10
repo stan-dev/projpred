@@ -241,11 +241,10 @@ by projpred's internal default `div_minimizer` functions, see
 
 - Submodel without multilevel but additive terms, with the
   [`gaussian()`](https://rdrr.io/r/stats/family.html) family and the
-  identity link (also in the latent projection), without `mo()` terms,
-  offsets or arguments for
-  [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html) in `...`:
-  projpred's own penalized least-squares fit on a fixed basis (see
-  global option `projpred.smooth_fixed_basis` in section "Global
+  identity link (also in the latent projection), without offsets or
+  arguments for [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html)
+  in `...`: projpred's own penalized least-squares fit on a fixed basis
+  (see global option `projpred.smooth_fixed_basis` in section "Global
   options"), for all projected draws at once (class `subfit_smooth`;
   argument `regul` as for the GLM submodels). A `regul` below `1e-6` or
   a missing value in the projected responses gives fits of
@@ -296,12 +295,11 @@ by projpred's internal default `div_minimizer` functions, see
   covariance matrices of the group-level effects are those above).
   projpred fits each draw with
   [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) instead
-  if the submodel has `mo()` terms, offsets, missing values, a
-  rank-deficient unpenalized part (the parametric terms and the null
-  spaces of the smooth terms) or more than 3000 group-level coefficients
-  (including the random columns of the smooth terms), if `...` contains
-  arguments of
-  [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) or
+  if the submodel has offsets, missing values, a rank-deficient
+  unpenalized part (the parametric terms and the null spaces of the
+  smooth terms) or more than 3000 group-level coefficients (including
+  the random columns of the smooth terms), if `...` contains arguments
+  of [`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) or
   [`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html), if gamm4 or
   lme4 stops for the design of the submodel, if the shared fit fails, or
   if global option `projpred.mlvl_fixed_basis` or
@@ -433,9 +431,11 @@ the workers are shown in the main R session.
 
 ## Monotonic terms
 
-Global option `projpred.mo_monotone` (default `TRUE`) controls whether
-the projected effects of monotonic terms `mo()` are monotonic. See
-section "Monotonic terms" in
+Global option `projpred.mo_monotone` (`NA`, `TRUE`, or `FALSE`; default
+`NA`) controls whether the projected effects of monotonic terms `mo()`
+are monotonic. With the default, they are monotonic; an additive
+submodel without a constrained fit on a fixed basis gets an
+unconstrained projection and a message. See section "Monotonic terms" in
 [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
 and
 [`mo_effects()`](https://mc-stan.org/projpred/dev/reference/mo_effects.md).

@@ -31,16 +31,16 @@ For a `projection` object, a
 [`posterior::draws_matrix()`](https://mc-stan.org/posterior/reference/draws_matrix.html)
 with one row per projected draw (weighted by the weights of the
 projected draws) and the columns `bsp_<term>` and `simo_<term>1[k]`
-(names as in brms, for example `bsp_mox` and `simo_mox1[1]` for
-`mo(x)`). For a `list` of `projection` objects, a `list` of such
-matrices.
+(names as in a brms model with the formula of the reference model, for
+example `bsp_mox` and `simo_mox1[1]` for `mo(x)`). For a `list` of
+`projection` objects, a `list` of such matrices.
 
 ## Details
 
 For the projected coefficients \\\beta_1, \ldots, \beta_D\\ of the
 levels of a `mo()` term, \\b = \sum_k \beta_k / D\\ and \\\zeta_k =
 \beta_k / \sum_l \beta_l\\. If all coefficients are 0, `zeta` is `NA`.
-In the default monotonic projection (global option
+In a monotonic projection (the default; global option
 `projpred.mo_monotone`), all coefficients of a term have the same sign,
 so `zeta` is on the simplex. In an unconstrained projection, elements of
 `zeta` can be negative or larger than 1.

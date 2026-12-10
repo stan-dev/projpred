@@ -128,6 +128,12 @@
   submodel with random intercepts at once and solves the constrained
   Gaussian projections exactly. (GitHub:
   [\#715](https://github.com/stan-dev/projpred/issues/715))
+- projpred supports `mo()` terms in reference models with smooth terms,
+  also with group-level terms, and projects them monotonically by
+  default.
+  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
+  drops a linear term `x` next to `mo(x)`, as it does next to `s(x)`.
+  (GitHub: [\#716](https://github.com/stan-dev/projpred/issues/716))
 - [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
   with LOO CV, validated search and weight perturbation is faster for
   the Gaussian family and the latent projection. (GitHub:

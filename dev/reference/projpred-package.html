@@ -250,7 +250,7 @@ uses the other of these two links. For the <code><a href="https://paulbuerkner.c
 </ul></li>
 <li><p>Submodel without multilevel but additive terms, with the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">gaussian()</a></code>
 family and the identity link (also in the latent projection), without
-<code>mo()</code> terms, offsets or arguments for <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code> in <code>...</code>:
+offsets or arguments for <code><a href="https://rdrr.io/pkg/mgcv/man/gam.html" class="external-link">mgcv::gam()</a></code> in <code>...</code>:
 <span class="pkg">projpred</span>'s own penalized least-squares fit on a fixed basis (see
 global option <code>projpred.smooth_fixed_basis</code> in section "Global options"),
 for all projected draws at once (class <code>subfit_smooth</code>; argument <code>regul</code>
@@ -288,7 +288,7 @@ additive terms above, and each draw gets the fit of <code><a href="https://rdrr.
 this factor (the returned objects inherit from class <code>gamm4</code>; the
 covariance matrices of the group-level effects are those above).
 <span class="pkg">projpred</span> fits each draw with <code><a href="https://rdrr.io/pkg/gamm4/man/gamm4.html" class="external-link">gamm4::gamm4()</a></code> instead if the
-submodel has <code>mo()</code> terms, offsets, missing values, a rank-deficient
+submodel has offsets, missing values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
 terms) or more than 3000 group-level coefficients (including the random
 columns of the smooth terms), if <code>...</code> contains arguments of
@@ -397,9 +397,12 @@ are shown in the main R session.</p>
     </div>
     <div class="section level2">
     <h2 id="monotonic-terms">Monotonic terms<a class="anchor" aria-label="anchor" href="#monotonic-terms"></a></h2>
-    <p>Global option <code>projpred.mo_monotone</code> (default <code>TRUE</code>) controls whether the
-projected effects of monotonic terms <code>mo()</code> are monotonic. See section
-"Monotonic terms" in <code><a href="refmodel-init-get.html">init_refmodel()</a></code> and <code><a href="mo_effects.html">mo_effects()</a></code>.</p>
+    <p>Global option <code>projpred.mo_monotone</code> (<code>NA</code>, <code>TRUE</code>, or <code>FALSE</code>; default
+<code>NA</code>) controls whether the projected effects of monotonic terms <code>mo()</code> are
+monotonic. With the default, they are monotonic; an additive submodel
+without a constrained fit on a fixed basis gets an unconstrained projection
+and a message. See section "Monotonic terms" in <code><a href="refmodel-init-get.html">init_refmodel()</a></code> and
+<code><a href="mo_effects.html">mo_effects()</a></code>.</p>
     </div>
     <div class="section level2">
     <h2 id="multilevel-models-integrating-out-group-level-effects">Multilevel models: "Integrating out" group-level effects<a class="anchor" aria-label="anchor" href="#multilevel-models-integrating-out-group-level-effects"></a></h2>
