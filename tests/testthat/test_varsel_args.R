@@ -1,5 +1,6 @@
 # A Gaussian reference model with simulated draws (no model fit is necessary).
-refm_args <- function(S = 30, n = 40, seed = 4719) {
+# With `parts = TRUE`, the fit and the other arguments of init_refmodel().
+refm_args <- function(S = 30, n = 40, seed = 4719, parts = FALSE) {
   withr::local_seed(seed)
   dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
   dat$y <- dat$x1 + rnorm(n)
@@ -10,10 +11,12 @@ refm_args <- function(S = 30, n = 40, seed = 4719) {
     nd <- if (is.null(newdata)) fit$data else newdata
     cbind(1, nd$x1, nd$x2) %*% fit$beta
   }
-  suppressWarnings(init_refmodel(
-    fit, data = dat, formula = y ~ x1 + x2, family = gaussian(),
-    ref_predfun = ref_predfun, dis = rep(1, S)
-  ))
+  args_ref <- list(data = dat, formula = y ~ x1 + x2, family = gaussian(),
+                   ref_predfun = ref_predfun, dis = rep(1, S))
+  if (parts) {
+    return(list(fit = fit, args_ref = args_ref))
+  }
+  suppressWarnings(do.call(init_refmodel, c(list(fit), args_ref)))
 }
 
 # Ignored `ndraws` --------------------------------------------------------
@@ -284,4 +287,67 @@ test_that(paste(
   )))
   expect_length(warns, 1)
   expect_match(warns, "`ndrws` (did you mean `ndraws`?)", fixed = TRUE)
+})
+
+# Defunct functions, arguments and options --------------------------------
+
+test_that("defunct functions, arguments and options give an error or warning", {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  ref <- refm_args()
+  vs <- varsel(ref, nclusters = 2, nterms_max = 2, verbose = 0)
+  prj <- project(vs, nterms = 1, verbose = 0)
+  # Functions:
+  expect_error(cvfolds(10, K = 2), "cvfolds\\(\\) is defunct",
+               class = "defunctError")
+  expect_error(solution_terms(vs), "ranking\\(\\)\\$fulldata",
+               class = "defunctError")
+  expect_error(solution_terms(prj), "predictor_terms\\(\\)",
+               class = "defunctError")
+  expect_error(solution_terms.vsel(vs), "ranking\\(object\\)\\$fulldata",
+               class = "defunctError")
+  # Arguments:
+  for (arg in c("lambda_min_ratio", "nlambda", "thresh")) {
+    expect_error(
+      do.call(varsel, c(list(ref, verbose = 0), setNames(list(1), arg))),
+      paste0("Argument `", arg, "` of varsel\\(\\) was removed. Use element `",
+             arg, "` of argument `search_control` instead."),
+      info = arg
+    )
+  }
+  expect_error(cv_varsel(ref, nlambda = 10, verbose = 0),
+               "Argument `nlambda` of cv_varsel\\(\\) was removed")
+  # A prefix of a removed argument, as R matched it before:
+  expect_error(varsel(ref, thr = 1e-4, verbose = 0),
+               "Argument `thresh` of varsel\\(\\) was removed")
+  expect_error(project(vs, solution = "x1", verbose = 0),
+               "Argument `solution_terms` of project\\(\\) was removed")
+  expect_error(project(vs, solution_terms = "x1", verbose = 0),
+               "Use argument `predictor_terms` instead")
+  expect_error(proj_linpred(vs, solution_terms = "x1", verbose = 0),
+               "Argument `solution_terms` of project\\(\\) was removed")
+  expect_error(as.matrix(prj, nm_scheme = "auto"),
+               "Use `nm_scheme = NULL` instead")
+  expect_error(
+    cv_varsel(ref, cv_method = "kfold",
+              cvfits = structure(list(fits = list(1, 2)), folds = c(1, 2)),
+              verbose = 0),
+    "Move the content of `cvfits\\$fits` one level up"
+  )
+  # Global options:
+  withr::local_options(projpred.prll_cv = TRUE, projpred.check_conv = FALSE)
+  warns <- capture_warnings(
+    varsel(ref, nclusters = 2, nterms_max = 1, verbose = 0)
+  )
+  expect_identical(warns, c(
+    paste("Global option `projpred.prll_cv` has no effect. Use global option",
+          "`projpred.parallel_cv` instead."),
+    paste("Global option `projpred.check_conv` has no effect. Use global",
+          "option `projpred.check_convergence` instead.")
+  ))  # One warning per option, also when project() calls itself without the
+  # arguments of init_refmodel():
+  p <- refm_args(parts = TRUE)
+  warns <- capture_warnings(do.call(project, c(
+    list(p$fit, predictor_terms = "x1", verbose = 0), p$args_ref
+  )))
+  expect_length(grep("has no effect", warns), 2)
 })

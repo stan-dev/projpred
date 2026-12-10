@@ -286,12 +286,6 @@ proj_fast_ok <- function(dot_args) {
                  "fit_glm_ridge_callback")) {
     return(FALSE)
   }
-  if ((is.null(getOption("projpred.warn_proj_drawwise")) &&
-       !is.null(getOption("projpred.warn_prj_drawwise"))) ||
-      (is.null(getOption("projpred.check_convergence")) &&
-       !is.null(getOption("projpred.check_conv")))) {
-    return(FALSE)
-  }
   return(!any(names(dot_args) %in% c("throw_warn_sdivmin", "do_check_conv",
                                      "formula", "data", "family", "weights",
                                      "projpred_var", "projpred_ws_aug",

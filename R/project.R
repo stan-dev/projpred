@@ -17,8 +17,6 @@
 #'   is taken (with default arguments for [suggest_size()], implying that this
 #'   suggested size is based on the ELPD). Note that `nterms` does not count the
 #'   intercept, so use `nterms = 0` for the intercept-only model.
-#' @param solution_terms Deprecated. Please use argument `predictor_terms`
-#'   instead.
 #' @param predictor_terms If not `NULL`, then this needs to be a character
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
@@ -169,7 +167,6 @@
 project <- function(
     object,
     nterms = NULL,
-    solution_terms = predictor_terms,
     predictor_terms = NULL,
     refit_prj = TRUE,
     ndraws = 400,
@@ -183,15 +180,10 @@ project <- function(
   mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
-  if (!missing(solution_terms)) {
-    warning("Argument `solution_terms` is deprecated. Please use argument ",
-            "`predictor_terms` instead.")
-    predictor_terms <- solution_terms
-  }
+  stop_defunct_args("project()",
+                    c(solution_terms = "argument `predictor_terms`"), ...)
   prd_trms_given <- !is.null(predictor_terms)
 
-  verbose <- verbose_from_deprecated_options(verbose, with_cv = FALSE,
-                                             proj_only = TRUE)
   verbose <- as.integer(verbose)
 
   ## `object` ---------------------------------------------------------------
@@ -222,6 +214,7 @@ project <- function(
       )))
     }
   }
+  warn_old_options()
   warn_unused_dots("project()", names(formals(project)), ..., strict = FALSE)
 
   ## `seed` -----------------------------------------------------------------

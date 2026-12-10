@@ -361,9 +361,6 @@ cv_varsel.refmodel <- function(
     K = if (!inherits(object, "datafit")) 5 else 10,
     cvfits = object$cvfits,
     search_control = NULL,
-    lambda_min_ratio = 1e-5,
-    nlambda = 150,
-    thresh = 1e-6,
     validate_search = TRUE,
     loo_perturb_alpha = 10,
     fulldata_path = FALSE,
@@ -380,36 +377,8 @@ cv_varsel.refmodel <- function(
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
-  if (!missing(lambda_min_ratio)) {
-    warning("Argument `lambda_min_ratio` is deprecated. Please specify ",
-            "control arguments for the search via argument `search_control`. ",
-            "Now using `lambda_min_ratio` as element `lambda_min_ratio` of ",
-            "`search_control`.")
-    search_control$lambda_min_ratio <- lambda_min_ratio
-  }
-  if (!missing(nlambda)) {
-    warning("Argument `nlambda` is deprecated. Please specify control ",
-            "arguments for the search via argument `search_control`. ",
-            "Now using `nlambda` as element `nlambda` of `search_control`.")
-    search_control$nlambda <- nlambda
-  }
-  if (!missing(thresh)) {
-    warning("Argument `thresh` is deprecated. Please specify control ",
-            "arguments for the search via argument `search_control`. ",
-            "Now using `thresh` as element `thresh` of `search_control`.")
-    search_control$thresh <- thresh
-  }
-  if (missing(parallel) && is.null(getOption("projpred.parallel_cv")) &&
-      !is.null(getOption("projpred.prll_cv"))) {
-    warning(
-      "Global option `projpred.prll_cv` is deprecated. Please use global ",
-      "option `projpred.parallel_cv` instead (or use argument `parallel` ",
-      "directly). Now using the value from global option `projpred.prll_cv` ",
-      "for argument `parallel`."
-    )
-    parallel <- getOption("projpred.prll_cv")
-  }
-  verbose <- verbose_from_deprecated_options(verbose, with_cv = TRUE)
+  stop_defunct_args("cv_varsel()", args_search_control(), ...)
+  warn_old_options()
   warn_unused_dots("cv_varsel()", names(formals(cv_varsel.refmodel)), ...,
                    strict = FALSE)
 
@@ -692,12 +661,8 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
   if (cv_method == "kfold") {
     if (!is.null(cvfits)) {
       if (identical(names(cvfits), "fits")) {
-        warning(
-          "The content of `cvfits`'s sub-list called `fits` should be moved ",
-          "one level up (and element `fits` removed). The old structure will ",
-          "continue to work for a while, but is deprecated."
-        )
-        cvfits <- structure(cvfits$fits, folds = attr(cvfits, "folds"))
+        stop("`cvfits` with a sub-list called `fits` is no longer supported. ",
+             "Move the content of `cvfits$fits` one level up.")
       }
       K <- length(cvfits)
     }

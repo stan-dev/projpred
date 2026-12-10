@@ -11,6 +11,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * The traditional projection supports the negative binomial family (`rstanarm::neg_binomial_2()`, `brms::negbinomial()`, `MASS::negative.binomial()`) for submodels without group-level and additive terms. The shape parameter is projected, too. (GitHub: #361, #675)
 * With offsets, the submodels are fitted with the offsets to the reference model's means with offsets (the KL projection). This changes the results except for the Gaussian family with the identity link and the latent projection. Non-finite offsets, and offsets with `gamm4` submodels or the `brms::categorical()` family, now give an error. See `?projpred-package`. (GitHub: #680)
 * In the latent projection, the response-scale results of a submodel now include the latent signal that the submodel does not predict, as noise on the latent scale (argument `latent_lost` of `extend_family()`). The `proj_predict()` draws for a given `.seed` change. (GitHub: #705)
+* These now give an error that names the replacement: `cvfolds()`, `solution_terms()`, arguments `lambda_min_ratio`, `nlambda` and `thresh` of `varsel()` and `cv_varsel()`, argument `solution_terms` of `project()`, `nm_scheme = "auto"` of `as.matrix()`, and a sub-list `fits` in `cvfits`. (GitHub: #TODO)
+* The global options that projpred 2.9.0 renamed or replaced (for example `projpred.prll_cv`) have no effect and give a warning that names the replacement. (GitHub: #TODO)
 
 ## Minor changes
 

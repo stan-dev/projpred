@@ -1667,8 +1667,7 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
   opts <- options()
   opts <- opts[grepl("^projpred\\.", names(opts)) |
                  names(opts) %in% c("contrasts", "na.action")]
-  opts_prll <- c("projpred.parallel_proj_trigger", "projpred.prll_prj_trigger",
-                 "projpred.parallel_cv", "projpred.prll_cv")
+  opts_prll <- c("projpred.parallel_proj_trigger", "projpred.parallel_cv")
   opts[opts_prll] <- list(NULL)
   # If projpred.mo_monotone is not set, send its default `NA` (see
   # mo_monotone_opt()), so that a worker does not use the value of its own R
@@ -1957,65 +1956,48 @@ sqrt_cut0 <- function(x, neg_to_zero = FALSE, stat = NULL) {
   return(sqrt(x))
 }
 
-verbose_from_deprecated_options <- function(verbose, with_cv = FALSE,
-                                            proj_only = FALSE) {
-  if (!is.logical(verbose) || !is.null(getOption("projpred.verbose"))) {
-    return(verbose)
+# Warns about each global option that was renamed or replaced in projpred 2.9.0
+# and is set. These options have no effect any more.
+warn_old_options <- function() {
+  opts_new <- c(
+    projpred.prll_cv = "global option `projpred.parallel_cv`",
+    projpred.warn_prj_drawwise = "global option `projpred.warn_proj_drawwise`",
+    projpred.check_conv = "global option `projpred.check_convergence`",
+    projpred.prll_prj_trigger =
+      "global option `projpred.parallel_proj_trigger`",
+    projpred.extra_verbose = "argument `verbose`",
+    projpred.verbose_project = "argument `verbose`"
+  )
+  for (opt in names(opts_new)) {
+    if (!is.null(getOption(opt))) {
+      warning("Global option `", opt, "` has no effect. Use ", opts_new[[opt]],
+              " instead.", call. = FALSE)
+    }
   }
-  if (!is.null(getOption("projpred.extra_verbose")) &&
-      !is.null(getOption("projpred.verbose_project"))) {
-    warning(
-      "Global options `projpred.extra_verbose` and `projpred.verbose_project` ",
-      "are deprecated. Please use argument ",
-      "`verbose` instead. This argument can also be controlled via a ",
-      "corresponding global option. Now trying to find an appropriate value ",
-      "for argument `verbose`."
-    )
-    verbose <- as.logical(verbose) * (
-      proj_only * 2L +
-        (!proj_only) * (
-          (getOption("projpred.extra_verbose") ||
-             getOption("projpred.verbose_project")) *
-            (1L + with_cv + getOption("projpred.verbose_project")) +
-            1L
-        )
-    )
-  } else {
-    verbose <- verbose_from_deprecated_option(
-      verbose,
-      with_cv = with_cv,
-      proj_only = proj_only,
-      nm_option = "projpred.extra_verbose"
-    )
-    verbose <- verbose_from_deprecated_option(
-      verbose,
-      with_cv = with_cv,
-      proj_only = proj_only,
-      nm_option = "projpred.verbose_project"
-    )
-  }
-  return(verbose)
+  return(invisible(NULL))
 }
 
-verbose_from_deprecated_option <- function(verbose, with_cv = FALSE,
-                                           proj_only = FALSE, nm_option) {
-  if (!is.null(getOption(nm_option))) {
-    warning(
-      "Global option `", nm_option, "` is deprecated. Please use argument ",
-      "`verbose` instead. This argument can also be controlled via a ",
-      "corresponding global option. Now trying to find an appropriate value ",
-      "for argument `verbose`."
-    )
-    verbose <- as.logical(verbose) * (
-      proj_only * 2L +
-        (!proj_only) * (
-          getOption(nm_option) *
-            (1L + with_cv + identical(nm_option, "projpred.verbose_project")) +
-            1L
-        )
-    )
+# Stops if the `...` of function `fun` (a string) contain an argument that was
+# removed. `args_new` gives the replacement of each removed argument. As R did it
+# for the removed argument, a unique prefix matches, too.
+stop_defunct_args <- function(fun, args_new, ...) {
+  nms <- ...names()
+  nms <- nms[!is.na(nms) & nzchar(nms)]
+  used <- names(args_new)[pmatch(nms, names(args_new), duplicates.ok = TRUE)]
+  used <- used[!is.na(used)]
+  if (length(used) > 0) {
+    stop("Argument `", used[1], "` of ", fun, " was removed. Use ",
+         args_new[[used[1]]], " instead.", call. = FALSE)
   }
-  return(verbose)
+  return(invisible(NULL))
+}
+
+# The removed arguments of varsel() and cv_varsel() for the L1 search, with
+# their replacements (for stop_defunct_args()).
+args_search_control <- function() {
+  nms <- c("lambda_min_ratio", "nlambda", "thresh")
+  return(setNames(paste0("element `", nms, "` of argument `search_control`"),
+                  nms))
 }
 
 # The contrast matrices of the factor columns `vars` of `data` that have a

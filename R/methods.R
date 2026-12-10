@@ -2849,9 +2849,8 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
          "recommended.")
   }
   if (identical(nm_scheme, "auto")) {
-    warning("The possibility of `nm_scheme = \"auto\"` is deprecated and will ",
-            "be removed in the future. Please use `nm_scheme = NULL` instead.")
-    nm_scheme <- NULL
+    stop("`nm_scheme = \"auto\"` is no longer supported. Use ",
+         "`nm_scheme = NULL` instead.")
   }
   nm_scheme_given <- !is.null(nm_scheme)
   if (is.null(nm_scheme)) {
@@ -2994,10 +2993,9 @@ mat2drmat <- function(xmat) {
 #' split up the indices from 1 to `n` into `K` subsets ("folds") for
 #' \eqn{K}-fold CV. These functions are potentially useful when creating the
 #' input for arguments `cvfits` and `cvfun` of [init_refmodel()] (or argument
-#' `cvfits` of [cv_varsel.refmodel()]). Function [cvfolds()] is deprecated;
-#' please use [cv_folds()] instead (apart from the name, they are the same). The
-#' return value of [cv_folds()] and [cv_ids()] is different, see below for
-#' details.
+#' `cvfits` of [cv_varsel.refmodel()]). Function [cvfolds()] is defunct and
+#' gives an error; use [cv_folds()] instead. The return value of [cv_folds()]
+#' and [cv_ids()] is different, see below for details.
 #'
 #' @name cv-indices
 #'
@@ -3057,8 +3055,7 @@ cv_folds <- function(n, K, seed = NA) {
 #' @rdname cv-indices
 #' @export
 cvfolds <- function(n, K, seed = NA) {
-  warning("cvfolds() is deprecated. Please use cv_folds() instead.")
-  cv_folds(n = n, K = K, seed = seed)
+  .Defunct(msg = "cvfolds() is defunct. Use cv_folds() instead.")
 }
 
 #' @rdname cv-indices
@@ -3102,51 +3099,37 @@ cv_ids <- function(n, K, out = c("foldwise", "indices"), seed = NA) {
   return(cv)
 }
 
-#' Retrieve the full-data solution path from a [varsel()] or [cv_varsel()] run
-#' or the predictor combination from a [project()] run
+#' Defunct: predictor terms of a [varsel()], [cv_varsel()] or [project()] run
 #'
-#' The [solution_terms.vsel()] method retrieves the solution path from a
-#' full-data search (`vsel` objects are returned by [varsel()] or
-#' [cv_varsel()]). The [solution_terms.projection()] method retrieves the
-#' predictor combination onto which a projection was performed (`projection`
-#' objects are returned by [project()], possibly as elements of a `list`). Both
-#' methods (and hence also the [solution_terms()] generic) are deprecated and
-#' will be removed in a future release. Please use [ranking()] instead of
-#' [solution_terms.vsel()] ([ranking()]'s output element `fulldata` contains the
-#' full-data predictor ranking that is extracted by [solution_terms.vsel()];
-#' [ranking()]'s output element `foldwise` contains the fold-wise predictor
-#' rankings---if available---which were previously not accessible via a built-in
-#' function) and [predictor_terms()] instead of [solution_terms.projection()].
+#' The [solution_terms()] generic and its methods are defunct and give an error.
+#' Use [ranking()] instead of [solution_terms.vsel()] (output element
+#' `fulldata` of [ranking()] is the full-data predictor ranking), and
+#' [predictor_terms()] instead of [solution_terms.projection()].
 #'
-#' @param object The object from which to retrieve the predictor terms. Possible
-#'   classes may be inferred from the names of the corresponding methods (see
-#'   also the description).
-#' @param ... Currently ignored.
+#' @param object An object of class `vsel` or `projection`.
+#' @param ... Ignored.
 #'
-#' @return A character vector of predictor terms.
+#' @return None; these functions give an error.
 #'
 #' @export
 solution_terms <- function(object, ...) {
-  UseMethod("solution_terms")
+  .Defunct(msg = paste("solution_terms() is defunct. Use ranking()$fulldata",
+                       "for a `vsel` object and predictor_terms() for a",
+                       "`projection` object instead."))
 }
 
 #' @rdname solution_terms
 #' @export
 solution_terms.vsel <- function(object, ...) {
-  warning("solution_terms.vsel() is deprecated. Please use ranking() instead ",
-          "(ranking()'s output element `fulldata` contains the full-data ",
-          "predictor ranking that is also extracted by solution_terms.vsel(); ",
-          "ranking()'s output element `foldwise` contains fold-wise predictor ",
-          "rankings which were previously not accessible via a function).")
-  return(ranking(object)[["fulldata"]])
+  .Defunct(msg = paste("solution_terms.vsel() is defunct. Use",
+                       "ranking(object)$fulldata instead."))
 }
 
 #' @rdname solution_terms
 #' @export
 solution_terms.projection <- function(object, ...) {
-  warning("solution_terms.projection() is deprecated. Please use ",
-          "predictor_terms() instead.")
-  return(predictor_terms(object))
+  .Defunct(msg = paste("solution_terms.projection() is defunct. Use",
+                       "predictor_terms() instead."))
 }
 
 #' Predictor terms used in a [project()] run
