@@ -10,7 +10,7 @@
 |collate  |en_GB.UTF-8                    |
 |ctype    |en_GB.UTF-8                    |
 |tz       |Europe/Helsinki                |
-|date     |2026-11-20                     |
+|date     |2026-12-10                     |
 |pandoc   |3.1.3 @ /usr/bin/pandoc        |
 |quarto   |1.9.37 @ /usr/local/bin/quarto |
 
@@ -18,7 +18,7 @@
 
 |package        |old         |new         |Δ  |
 |:--------------|:-----------|:-----------|:--|
-|projpred       |2.11.0      |2.11.0.9000 |*  |
+|projpred       |3.0.0       |3.0.0.9000  |*  |
 |abind          |1.4-8       |1.4-8       |   |
 |backports      |1.5.1       |1.5.1       |   |
 |checkmate      |2.3.4       |2.3.4       |   |
@@ -30,10 +30,9 @@
 |farver         |2.1.2       |2.1.2       |   |
 |gamm4          |0.3-0       |0.3-0       |   |
 |generics       |0.1.4       |0.1.4       |   |
-|ggplot2        |4.0.4       |4.0.4       |   |
+|ggplot2        |4.0.5       |4.0.5       |   |
 |glue           |1.8.1       |1.8.1       |   |
 |gtable         |0.3.6       |0.3.6       |   |
-|gtools         |3.9.5       |NA          |*  |
 |isoband        |0.3.0       |0.3.0       |   |
 |jsonlite       |2.0.0       |2.0.0       |   |
 |labeling       |0.4.3       |0.4.3       |   |
@@ -45,26 +44,26 @@
 |mclogit        |0.9.15      |0.9.15      |   |
 |memisc         |0.99.31.8.3 |0.99.31.8.3 |   |
 |minqa          |1.2.8       |1.2.8       |   |
-|mvtnorm        |1.4-2       |1.4-2       |   |
+|mvtnorm        |1.5-0       |1.5-0       |   |
 |nloptr         |2.2.1       |2.2.1       |   |
 |numDeriv       |2016.8-1.1  |2016.8-1.1  |   |
 |ordinal        |2026.7-26   |2026.7-26   |   |
 |pillar         |1.11.1      |1.11.1      |   |
 |pkgconfig      |2.0.3       |2.0.3       |   |
-|posterior      |1.8.0       |1.8.0       |   |
+|posterior      |1.8.1       |1.8.1       |   |
 |QuickJSR       |1.11.0      |1.11.0      |   |
 |R6             |2.6.1       |2.6.1       |   |
 |rbibutils      |2.4.1       |2.4.1       |   |
 |RColorBrewer   |1.1-3       |1.1-3       |   |
 |Rcpp           |1.1.2       |1.1.2       |   |
-|RcppArmadillo  |15.6.2-1    |15.6.2-1    |   |
-|RcppEigen      |0.3.4.0.2   |0.3.4.0.2   |   |
+|RcppArmadillo  |15.8.0-1    |15.8.0-1    |   |
+|RcppEigen      |0.5.0.1-1   |0.5.0.1-1   |   |
 |RcppParallel   |6.2.1       |6.2.1       |   |
 |Rdpack         |2.6.6       |2.6.6       |   |
 |reformulas     |0.4.4       |0.4.4       |   |
 |rlang          |1.3.0       |1.3.0       |   |
 |rstantools     |2.7.1       |2.7.1       |   |
-|S7             |1.0.0       |1.0.0       |   |
+|S7             |1.0.1       |1.0.1       |   |
 |scales         |1.4.0       |1.4.0       |   |
 |tensorA        |0.36.2.1    |0.36.2.1    |   |
 |tibble         |3.3.1       |3.3.1       |   |
