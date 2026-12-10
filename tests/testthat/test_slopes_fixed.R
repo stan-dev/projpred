@@ -324,13 +324,6 @@ test_that("the other cases keep the draw-wise fits", {
       expect_null(attr(fits[[1]], "projpred_vc"), info = nm)
     }
   }
-  # mo() terms in additive multilevel submodels:
-  expect_false(slopes_fixed_ok(.y.1 ~ mo(x1) + s(x2) + (x1 | g),
-                               dot_args = list(data = dat,
-                                               family = extend_family(
-                                                 gaussian()
-                                               )),
-                               has_add = TRUE))
 })
 
 test_that(paste(
@@ -620,7 +613,8 @@ test_that(paste(
 
 test_that(paste(
   "the fits at one theta cover the intercept-only cases that the fits on a",
-  "fixed basis leave out, t2() terms and unconstrained mo() terms"
+  "fixed basis leave out, t2() terms and unconstrained mo() terms (also with",
+  "smooth terms)"
 ), {
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
@@ -637,6 +631,9 @@ test_that(paste(
                     cls = "lmerMod"),
     t2 = list(fml = cbind(.y.1, .y.2) ~ x1 + t2(x2, x3) + (1 | g),
               cls = "gamm4"),
+    mo_smooth = list(fml = cbind(.y.1, .y.2) ~ mo(xm) + s(x2) + (x1 | g),
+                     cls = "gamm4"),
+    # (The last case: the predictions below use its fits.)
     mo = list(fml = cbind(.y.1, .y.2) ~ mo(xm) + (x1 | g), cls = "lmerMod")
   )
   for (nm in names(cases)) {

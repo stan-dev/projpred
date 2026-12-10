@@ -131,8 +131,10 @@ is_mo_call <- function(expr) {
 # of `mo(x):f` for one column of `f` (as in brms). Groups with one column are
 # left out. Returns a named list of column indices of `mm`, ordered by level,
 # named like `mo(x)` or `mo(x):fb`. Attribute "keys" adds the coding of the
-# factors of the term, for matching groups between models. Terms with more
-# than one mo() call give an error, or are left out with `skip_multi = TRUE`.
+# factors of the term, for matching groups between models. Attribute
+# "term_vars" gives the variables of the term of each group, in the order of
+# the parts of the group name. Terms with more than one mo() call give an
+# error, or are left out with `skip_multi = TRUE`.
 mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
   trms <- attr(fr, "terms")
   fcts <- attr(trms, "factors")
@@ -166,6 +168,7 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
   cnms <- colnames(mm)
   out <- list()
   keys <- character()
+  term_vars <- list()
   for (t_idx in seq_len(ncol(fcts))) {
     mo_vars <- which(is_mo & fcts[, t_idx] > 0)
     if (length(mo_vars) == 0) {
@@ -231,11 +234,13 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
     }, logical(1))
     term_coding <- paste(fcts[vars_term[is_fac], t_idx], collapse = "")
     keys <- c(keys, rep(term_coding, length(grps)))
+    term_vars <- c(term_vars, rep(list(var_nms[vars_term]), length(grps)))
     out <- c(out, grps)
   }
   if (length(out) > 0) {
     names(out) <- make.unique(names(out))
     attr(out, "keys") <- paste0(names(out), "#", keys)
+    attr(out, "term_vars") <- term_vars
   }
   return(out)
 }
@@ -353,34 +358,56 @@ lost_levels_mo <- function(x, keep) {
   return(list(lost = lost, ref = ifelse(lost < rng[1], rng[1], rng[2])))
 }
 
-# Throw an error for mo() terms in the cases that projpred does not support:
-# in group-level terms and in additive multilevel models (the predictions of
-# such submodels for new data would not use the levels of the training data).
-# `fml_extractions` is the output of extract_terms_response().
+# Throw an error for mo() terms in group-level terms: the group-level part of
+# the predictions for new data builds its model frame from the group-level
+# formula, not from stored terms, so it would not use the levels of the
+# training data. `fml_extractions` is the output of extract_terms_response().
 check_mo_terms <- function(fml_extractions) {
-  has_mo <- function(trms) {
-    any(vapply(trms, function(trm) has_mo_call(str2lang(trm)), logical(1)))
-  }
-  grp_trms <- fml_extractions$group_terms
-  if (length(grp_trms) > 0 && has_mo(grp_trms)) {
+  is_mo <- vapply(fml_extractions$group_terms, function(trm) {
+    has_mo_call(str2lang(trm))
+  }, logical(1))
+  if (any(is_mo)) {
     stop("mo() terms are not supported in group-level terms.")
-  }
-  other_trms <- c(fml_extractions$individual_terms,
-                  fml_extractions$interaction_terms)
-  if (length(grp_trms) > 0 && length(fml_extractions$additive_terms) > 0 &&
-      length(other_trms) > 0 && has_mo(other_trms)) {
-    stop("mo() terms are not supported in additive multilevel models (models ",
-         "with group-level and smooth terms).")
   }
   return(invisible(TRUE))
 }
 
 # Monotonic projections ---------------------------------------------------
 
-# Are the projections of mo() terms monotonic (global option
-# `projpred.mo_monotone`)?
-mo_monotone <- function() {
-  return(isTRUE(getOption("projpred.mo_monotone", TRUE)))
+# The value of global option `projpred.mo_monotone`: `TRUE`, `FALSE`, or `NA`
+# (the default; also if the option is not set).
+mo_monotone_opt <- function() {
+  opt <- getOption("projpred.mo_monotone", NA)
+  if (!is.logical(opt) || length(opt) != 1L) {
+    stop("Global option `projpred.mo_monotone` must be `TRUE`, `FALSE`, or ",
+         "`NA`.", call. = FALSE)
+  }
+  return(opt)
+}
+
+# Are the projections of the mo() terms of `refmodel` monotonic (global option
+# `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
+# monotonic; an additive submodel without a constrained fit on a fixed basis
+# then gets the unconstrained projection and a message (see
+# mo_smooth_fallback()).
+mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
+  # (`refmodel` is evaluated so that a call without it fails in all tests.)
+  force(refmodel)
+  if (!is.na(opt)) {
+    return(opt)
+  }
+  return(TRUE)
+}
+
+# The variables of the terms among the term labels `trms` that are a mo() call
+# (for example "x" for "mo(x)"). For such a variable, the linear term lies in
+# the span of the intercept and the columns of the mo() term.
+mo_term_vars <- function(trms) {
+  out <- lapply(trms, function(trm) {
+    e <- str2lang(trm)
+    if (is_mo_call(e) && length(e) >= 2L) deparse_combine(e[[2L]])
+  })
+  return(unique(unlist(out)))
 }
 
 # Does one of the predictor terms `terms_` (character) contain a mo() call?
@@ -428,10 +455,9 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   # The contrasts of the reference model, as in the submodel fits (the
   # columns of a sign group and their names depend on the contrasts):
   subset$data <- set_contrasts(subset$data, refmodel$contrasts)
-  fml_full <- flatten_formula(subset$formula)
-  if (formula_contains_additive_terms(fml_full)) {
-    stop_mo_unsupported("reference models with smooth terms")
-  }
+  # Without a linear term next to a mo() or smooth term of the same variable,
+  # as in the submodel fits (see smooth_covered_terms()):
+  fml_full <- flatten_formula(subset$formula, duplicates = FALSE)
   args_divmin$formula <- fml_full
   args_divmin$data <- subset$data
   args_divmin$projpred_mo_signs <- NULL
@@ -465,15 +491,42 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   }
   # The sign groups of the population-level part of the full model:
   fml_fixed <- reformulas::nobars(fml_full)
-  fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
-                               env = environment(fml_full))
-  # Use the data that the multilevel fitter of divmin() gets, so that the
-  # column names match the fits:
+  trms_full <- extract_terms_response(fml_full)
+  has_add <- length(trms_full$additive_terms) > 0
+  if (has_add) {
+    # The parametric terms in the order of smooth_design() (model.frame()
+    # cannot evaluate s() and t2()):
+    trms_par <- c(trms_full$individual_terms, trms_full$interaction_terms)
+    rhs_par <- if (length(trms_par)) {
+      paste(trms_par, collapse = " + ")
+    } else {
+      "1"
+    }
+    fml_rhs <- stats::as.formula(paste("~", rhs_par),
+                                 env = environment(fml_full))
+  } else {
+    fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
+                                 env = environment(fml_full))
+  }
+  # Use the data that the fitter of divmin() gets, so that the column names
+  # match the fits: with the lost levels of the rows with weight 0 recoded for
+  # the fits on the fixed basis of divmin_smooth(), and without these rows for
+  # the other multilevel and additive fitters (see divmin()):
   data_groups <- subset$data
-  if (length(extract_terms_response(fml_full)$group_terms) > 0) {
-    rm_w0 <- data_without_weight0(data_groups, args_divmin$weights, fml_full)
+  w_div <- args_divmin$weights
+  if (!inherits(outdmin[[1]], "subfit_smooth") &&
+      (length(trms_full$group_terms) > 0 || has_add)) {
+    rm_w0 <- data_without_weight0(data_groups, w_div, fml_full)
     if (!is.null(rm_w0)) {
       data_groups <- rm_w0$data
+    }
+  } else if (has_add && length(w_div) == nrow(data_groups) && any(w_div == 0)) {
+    lost_lvls <- lost_levels(data_groups, keep = w_div != 0,
+                             formula = fml_full)
+    if (length(lost_lvls)) {
+      data_groups <- drop_lost_levels(
+        recode_lost_levels(data_groups, lost_lvls), lost_lvls
+      )
     }
   }
   fr <- model.frame(fml_rhs, data = data_groups, drop.unused.levels = TRUE)
@@ -514,6 +567,9 @@ mo_fit_coefs <- function(fit) {
   }
   if (inherits(fit, "lme")) {
     return(fit$coefficients$fixed)
+  }
+  if (inherits(fit, "gamm4")) {
+    return(stats::coef(fit$gam))
   }
   return(stats::coef(fit))
 }
@@ -650,6 +706,105 @@ n_mo_calls <- function(expr) {
   return(sum(vapply(as.list(expr)[-1L], n_mo_calls, integer(1))))
 }
 
+# The additive submodels (right-hand sides of their formulas) whose monotonic
+# projection fell back to the unconstrained one in the current call of
+# varsel(), cv_varsel() or project() (see mo_smooth_fallback() and
+# mo_fallback_message()).
+mo_fallback_env <- new.env(parent = emptyenv())
+
+# The fallback of divmin() for a monotonic projection onto the additive
+# submodel `formula` that has no constrained fit on the fixed basis (see
+# divmin_smooth() and divmin_gamm_fixed()): with global option
+# `projpred.mo_monotone = TRUE` an error, otherwise (default) the
+# unconstrained projection, and the submodel is recorded for one message at
+# the end of the call. The record of a parallel worker does not reach the main
+# R session, so on a worker (option `projpred.par_worker`, see par_lapply())
+# the function also signals a condition of class `projpred_mo_fallback`,
+# which future relays to par_lapply(). Returns `NULL` (the new
+# `projpred_mo_signs` of divmin()).
+mo_smooth_fallback <- function(formula) {
+  rhs <- deparse_combine(formula[[length(formula)]])
+  if (isTRUE(mo_monotone_opt())) {
+    stop_mo_unsupported(paste0(
+      "the additive submodel `", rhs, "`, which has no constrained fit on a ",
+      "fixed basis"
+    ))
+  }
+  mo_fallback_record(rhs)
+  # (Only in the tasks of par_lapply(), so that handlers of the user do not
+  # see the condition in a sequential run.)
+  if (isTRUE(getOption("projpred.par_worker"))) {
+    signalCondition(structure(
+      class = c("projpred_mo_fallback", "condition"),
+      list(message = paste0("Unconstrained projection of `", rhs, "`."),
+           call = NULL, rhs = rhs)
+    ))
+  }
+  return(NULL)
+}
+
+# Can the additive submodel `formula` get a fit on a fixed basis with the
+# arguments `args` of divmin() (`has_grp`: group-level terms; see
+# smooth_fit_ok() and gamm_fixed_ok())? `FALSE` means that the monotonic
+# projection falls back to the unconstrained one. `TRUE` does not exclude a
+# fallback in divmin() (for example if the optimization fails).
+mo_additive_fixed_ok <- function(formula, args, has_grp) {
+  dot_args <- args[setdiff(names(args), "formula")]
+  if (has_grp) {
+    return(gamm_fixed_ok(formula, dot_args))
+  }
+  return(smooth_fit_ok(dot_args))
+}
+
+# The error handler of the fits on a fixed basis with sign constraints: `NULL`
+# (the caller then takes another fitter, see mo_smooth_fallback()), except for
+# an internal error, which is thrown again.
+null_unless_internal <- function(e) {
+  if (grepl("^Internal error", conditionMessage(e))) {
+    stop(e)
+  }
+  return(NULL)
+}
+
+# Adds the submodels `rhs` (right-hand sides of their formulas) to the record
+# of mo_smooth_fallback().
+mo_fallback_record <- function(rhs) {
+  mo_fallback_env$rhs <- unique(c(mo_fallback_env$rhs, rhs))
+  return(invisible(NULL))
+}
+
+# Resets the record of mo_smooth_fallback() (`start = TRUE`, at the start of
+# varsel(), cv_varsel() or project()) or gives one message that names the
+# recorded submodels (`start = FALSE`, at the end).
+mo_fallback_message <- function(start = FALSE) {
+  rhs <- mo_fallback_env$rhs
+  mo_fallback_env$rhs <- NULL
+  if (start || length(rhs) == 0) {
+    return(invisible(NULL))
+  }
+  message("The projected effects of the mo() terms are not constrained to ",
+          "be monotonic in the following additive submodel(s), which have ",
+          "no constrained fit on a fixed basis: ",
+          paste0("`", rhs, "`", collapse = ", "), ".")
+  return(invisible(NULL))
+}
+
+# Does one of the submodels with the first `nterms` elements of the predictor
+# terms `terms_` (one submodel per element of `nterms`) have a mo() term and a
+# group-level term, but no smooth term? (For a non-Gaussian family, such a
+# submodel cannot get the monotonic projection, see check_mo_monotone().)
+mo_grp_without_smooth <- function(terms_, nterms) {
+  return(any(vapply(nterms, function(k) {
+    trms <- utils::head(terms_, k)
+    if (length(trms) == 0) {
+      return(FALSE)
+    }
+    tt <- extract_terms_response(make_formula(trms))
+    has_mo_term(trms) && length(tt$group_terms) > 0 &&
+      length(tt$additive_terms) == 0
+  }, logical(1))))
+}
+
 # Throws an error that monotonic projections of mo() terms do not support
 # `why`.
 stop_mo_unsupported <- function(why) {
@@ -684,14 +839,20 @@ has_nested_mo <- function(expr) {
 # submodels (elements can be sums, as in `search_terms`); `method` is the
 # search method (`NULL` for project()). For a search, the check is
 # conservative: a group term with a non-Gaussian family stops it also if no
-# submodel combines the group term with a mo() term.
-check_mo_monotone <- function(refmodel, terms_, method = NULL) {
-  if (!mo_monotone()) {
-    return(invisible(TRUE))
-  }
+# submodel combines the group term with a mo() term. Additive submodels are
+# not checked here: without a constrained fit on a fixed basis, they get the
+# unconstrained projection and a message (see mo_smooth_fallback()). For
+# project(), `nterms` gives the sizes of the projected submodels (the first
+# elements of `terms_`; `NULL`: all of `terms_`), and the stop for group
+# terms with a non-Gaussian family applies only to a submodel without smooth
+# terms.
+check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL) {
   exprs <- split_term_exprs(terms_)
   is_mo <- vapply(exprs, has_mo_call, logical(1))
   if (!any(is_mo)) {
+    return(invisible(TRUE))
+  }
+  if (!mo_monotone(refmodel)) {
     return(invisible(TRUE))
   }
   fml_ref <- refmodel$formula
@@ -703,8 +864,6 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
     "the augmented-data projection (the latent projection is supported)"
   } else if (!uses_divmin(refmodel)) {
     "custom divergence minimizers"
-  } else if (formula_contains_additive_terms(refmodel$formula)) {
-    "reference models with smooth terms"
   } else if ((!is.null(method) || !has_grp) &&
              !identical(getOption("projpred.glm_fitter",
                                   "fit_glm_ridge_callback"),
@@ -713,7 +872,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
           "`projpred.glm_fitter`)")
   } else if (identical(method, "L1")) {
     "L1 search (forward search is supported)"
-  } else if (has_grp && !mo_lmm_supported(refmodel$family)) {
+  } else if (has_grp && !mo_lmm_supported(refmodel$family) &&
+             (!is.null(method) ||
+              mo_grp_without_smooth(terms_, nterms %||% length(terms_)))) {
     mo_lmm_unsupported_why()
   } else if (any(vapply(exprs[is_mo], n_mo_calls, integer(1)) > 1L)) {
     "terms with more than one mo() call"
@@ -747,9 +908,10 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #' @details For the projected coefficients \eqn{\beta_1, \ldots, \beta_D}{beta_1,
 #'   ..., beta_D} of the levels of a `mo()` term, \eqn{b = \sum_k \beta_k / D}{b
 #'   = sum(beta) / D} and \eqn{\zeta_k = \beta_k / \sum_l \beta_l}{zeta_k =
-#'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In the
-#'   default monotonic projection (global option `projpred.mo_monotone`), all
-#'   coefficients of a term have the same sign, so `zeta` is on the simplex.
+#'   beta_k / sum(beta)}. If all coefficients are 0, `zeta` is `NA`. In a
+#'   monotonic projection (the default; global option `projpred.mo_monotone`),
+#'   all coefficients of a term have the same sign, so `zeta` is on the
+#'   simplex.
 #'   In an unconstrained projection, elements of `zeta` can be negative or
 #'   larger than 1.
 #'
@@ -763,8 +925,9 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL) {
 #'
 #' @return For a `projection` object, a [posterior::draws_matrix()] with one
 #'   row per projected draw (weighted by the weights of the projected draws)
-#'   and the columns `bsp_<term>` and `simo_<term>1[k]` (names as in
-#'   \pkg{brms}, for example `bsp_mox` and `simo_mox1[1]` for `mo(x)`). For a
+#'   and the columns `bsp_<term>` and `simo_<term>1[k]` (names as in a
+#'   \pkg{brms} model with the formula of the reference model, for example
+#'   `bsp_mox` and `simo_mox1[1]` for `mo(x)`). For a
 #'   `list` of `projection` objects, a `list` of such matrices.
 #'
 #' @export
@@ -783,8 +946,18 @@ mo_effects <- function(object, ...) {
     stop("mo_effects() does not support the augmented-data projection.")
   }
   fml <- make_formula(object$predictor_terms, formula = refm$formula)
+  # The population-level terms without the smooth terms (model.frame() cannot
+  # evaluate s() and t2()), in the written order, which sets the names of the
+  # interaction columns:
   fml_fixed <- reformulas::nobars(fml)
-  fml_rhs <- stats::as.formula(call("~", fml_fixed[[length(fml_fixed)]]),
+  trms_par <- setdiff(
+    attr(stats::terms(fml_fixed, keep.order = TRUE), "term.labels"),
+    extract_terms_response(fml_fixed)$additive_terms
+  )
+  if (length(trms_par) == 0) {
+    trms_par <- "1"
+  }
+  fml_rhs <- stats::as.formula(paste("~", paste(trms_par, collapse = " + ")),
                                env = environment(fml))
   # The contrasts of the reference model, as in the submodel fits:
   fr <- model.frame(fml_rhs,
@@ -800,6 +973,14 @@ mo_effects <- function(object, ...) {
     b <- mo_fit_coefs(fit)
     b[match(cnms, names(b))]
   }))
+  # The names of the interactions as in the reference model (see
+  # mo_vars_order(); reference model objects without `mo_order` use the
+  # formula as projpred stores it):
+  vars_rank <- refm$mo_order %||% mo_vars_order(refm$formula)
+  names(groups) <- vapply(seq_along(groups), function(i) {
+    mo_brms_order(names(groups)[i], attr(groups, "term_vars")[[i]],
+                  vars_rank)
+  }, character(1))
   out <- do.call(cbind, lapply(seq_along(groups), function(i) {
     g <- groups[[i]]
     beta <- coefs[, g, drop = FALSE]
@@ -821,8 +1002,40 @@ mo_effects <- function(object, ...) {
   return(mat2drmat(out))
 }
 
-# The renaming of brms for parameter names (brms:::rename() with its default
-# patterns).
+# The group name `nm` (parts separated by `:`, one per variable of `vars`)
+# with the parts in the order of the variables in `vars_rank`. If the parts
+# do not match the variables (a `:` inside a level or a call), `nm` stays as
+# it is.
+mo_brms_order <- function(nm, vars, vars_rank) {
+  parts <- strsplit(nm, ":", fixed = TRUE)[[1L]]
+  rank <- match(vars, vars_rank)
+  if (length(parts) < 2L || length(parts) != length(vars) || anyNA(rank)) {
+    return(nm)
+  }
+  return(paste(parts[order(rank)], collapse = ":"))
+}
+
+# The variables of the mo() terms of `formula` in the order in which brms names
+# the interactions: the order of the first appearance in the term labels of
+# the mo() terms, sorted by degree. `NULL` if `formula` has no mo() terms or
+# if terms() fails for it (for example for a `.` in `formula`).
+mo_vars_order <- function(formula) {
+  if (!has_mo_call(formula[[length(formula)]])) {
+    return(NULL)
+  }
+  trms <- tryCatch(stats::terms(reformulas::nobars(formula)),
+                   error = function(e) NULL)
+  if (is.null(trms)) {
+    return(NULL)
+  }
+  lbls <- attr(trms, "term.labels")
+  lbls_mo <- lbls[vapply(lbls, function(l) has_mo_call(str2lang(l)),
+                         logical(1))]
+  return(unique(unlist(strsplit(lbls_mo, ":", fixed = TRUE))))
+}
+
+# The renaming of brms for parameter names (brms:::rename() of brms 2.24.0 with
+# its default `pattern` and `replacement`).
 brms_rename <- function(x) {
   pattern <- c(" ", "(", ")", "[", "]", ",", "\"", "'", "?", "+", "-", "*",
                "/", "^", "=", "$")

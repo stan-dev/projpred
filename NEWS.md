@@ -26,12 +26,15 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `Student_t()` is deprecated. Its projection has stopped with an error since projpred 2.1.0. For a Student-t reference model, use the latent projection; the latent-projection vignette has a new example. (GitHub: #3)
 * Support for monotonic terms `mo()` (as in **brms**). By default, the projected effect of each `mo()` term is monotonic (global option `projpred.mo_monotone`). New function `mo_effects()` gives these effects in the **brms** parametrization. (GitHub: #557, #591)
 * Projections onto Gaussian submodels with `mo()` terms are faster, also in the latent projection. projpred fits all draws of a multilevel submodel with random intercepts at once and solves the constrained Gaussian projections exactly. (GitHub: #715)
+* projpred supports `mo()` terms in reference models with smooth terms, also with group-level terms, and projects them monotonically by default. `project()` drops a linear term `x` next to `mo(x)`, as it does next to `s(x)`. (GitHub: #716)
 * `cv_varsel()` with LOO CV, validated search and weight perturbation is faster for the Gaussian family and the latent projection. (GitHub: #699)
+* Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
 
 ## Bug fixes
 
+* `project()` now stops with an error for an `nterms` that is not a whole number, `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1, and `nterms = numeric(0)` gave an empty list. (GitHub: #719)
 * Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 * The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
 * The messages and warnings of the submodel fitter now come in one warning with parallel workers (`projpred.parallel_proj_trigger`) and under calling handlers. `projpred.check_convergence` counts them, and `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub: #698)

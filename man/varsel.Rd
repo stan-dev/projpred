@@ -161,8 +161,9 @@ leave these linear terms out of \code{search_terms}. If a linear term of custom
 \code{search_terms} can enter the search only after a smooth term that contains
 it, where it adds nothing, the forward search drops it from the elements
 that also have this smooth term, with a message. (A factor smooth contains
-only the linear term of its factor.) Element \code{args_search} of the output
-then holds the changed \code{search_terms}.}
+only the linear term of its factor.) The same holds for a \code{mo()} term of
+the variable of the linear term if the submodels have an intercept.
+Element \code{args_search} of the output then holds the changed \code{search_terms}.}
 
 \item{search_screen}{Only relevant for forward search. \code{NULL} (default) for
 the plain forward search, or a single positive integer m for a screened

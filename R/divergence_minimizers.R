@@ -75,31 +75,41 @@ divmin <- function(
     )
     projpred_random <- formula_random$random
   }
-  if (!is.null(projpred_mo_signs) &&
+  # (Additive submodels get the monotonic projection on the fixed basis, see
+  # below.)
+  if (!is.null(projpred_mo_signs) && !has_add &&
       !identical(sdivmin, fit_glm_ridge_callback) &&
       !(identical(sdivmin, fit_glmer_callback) &&
         mo_lmm_supported(list(...)$family))) {
     stop_mo_unsupported(paste0(
-      "additive submodels, other submodel fitters than the default one, ",
-      "and ", mo_lmm_unsupported_why()
+      "other submodel fitters than the default one, and ",
+      mo_lmm_unsupported_why()
     ))
   }
   formulas <- validate_response_formula(formula)
-  # Gaussian additive submodels without group-level terms: all draws on a
-  # fixed basis (see divmin_smooth()):
-  if (has_add && !has_grp && is.null(projpred_mo_signs)) {
-    outdmin <- divmin_smooth(formulas, dot_args = list(...),
-                             do_check_conv = do_check_conv,
-                             wdraws = projpred_wdraws)
-    if (!is.null(outdmin)) {
-      return(outdmin)
-    }
-  }
   if (!is.null(projpred_mo_signs) &&
       NROW(projpred_mo_signs) != length(formulas)) {
     stop("Internal error: the number of rows of `projpred_mo_signs` differs ",
          "from the number of projected draws. Please notify the package ",
          "maintainer.")
+  }
+  # Gaussian additive submodels without group-level terms: all draws on a
+  # fixed basis (see divmin_smooth()), also for the monotonic projection of
+  # mo() terms:
+  if (has_add && !has_grp) {
+    outdmin <- divmin_smooth(formulas, dot_args = list(...),
+                             do_check_conv = do_check_conv,
+                             wdraws = projpred_wdraws,
+                             mo_signs = projpred_mo_signs)
+    if (!is.null(outdmin)) {
+      return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No constrained fit on the fixed basis: the unconstrained projection
+      # (see mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      projpred_mo_force <- NULL
+    }
   }
   # `projpred_mo_force` (logical, one element per draw): fit these draws with
   # the sign constraint also if their unconstrained fit is monotonic (see
@@ -302,14 +312,22 @@ divmin <- function(
     }
   }
   # Gaussian additive submodels with random intercepts: all draws on a fixed
-  # basis (see divmin_gamm_fixed()):
-  if (has_grp && has_add && is.null(projpred_mo_signs)) {
+  # basis (see divmin_gamm_fixed(); also for the monotonic projection of mo()
+  # terms):
+  if (has_grp && has_add) {
     outdmin <- divmin_gamm_fixed(formulas, dot_args = dot_args,
                                  do_check_conv = do_check_conv,
-                                 wdraws = projpred_wdraws)
+                                 wdraws = projpred_wdraws,
+                                 mo_signs = projpred_mo_signs)
     if (!is.null(outdmin)) {
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # No constrained fit on the fixed basis: the unconstrained projection (see
+      # mo_smooth_fallback()):
+      projpred_mo_signs <- mo_smooth_fallback(formula)
+      mo_args <- vector("list", length(formulas))
     }
   }
   # Other Gaussian multilevel submodels (for example with group-level slopes),
@@ -1025,6 +1043,8 @@ filter_mssgs_warns <- function(mssgs_warns_capt) {
 # neighboring level, as recode_lost_levels() does. For a lost middle level,
 # two indicator columns are equal, and the prediction is near the midpoint of
 # the predictions for the two neighboring levels.
+# The fits on the fixed basis of divmin_smooth() also keep the rows with
+# weight 0, but recode their lost levels with these functions (see there).
 lost_levels <- function(data, keep, formula) {
   fml_fixed <- reformulas::nobars(formula)
   bars <- reformulas::findbars(formula)
@@ -1076,7 +1096,10 @@ lost_levels <- function(data, keep, formula) {
     if (x_nm %in% mo_vars) {
       if (is.numeric(x) && x_nm %in% vars_no_mo) {
         # Do not recode, because a recoded value would change the terms
-        # outside mo(). Then mo() throws an error at the prediction:
+        # outside mo(). Then mo() throws an error at the prediction of the
+        # fitters that remove the rows with weight 0. On the fixed basis of
+        # divmin_smooth(), the column of the lost level gets the coefficient
+        # 0:
         return(NULL)
       }
       return(lost_levels_mo(x, keep))
@@ -1761,7 +1784,7 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
                      family = family_gamm)
   # Call the submodel fitter:
   fit <- tryCatch({
-    gamm_check_conv(do.call(gamm4::gamm4, c(
+    gamm_check_conv(do.call(gamm4_fun(projpred_formula_no_random), c(
       list(formula = projpred_formula_no_random, random = projpred_random,
            data = data, family = family_gamm, control = control_gamm),
       dot_args
@@ -1827,6 +1850,21 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
   fit <- gamm4_small_envs(fit)
   class(fit) <- c("gamm4")
   return(fit)
+}
+
+# gamm4::gamm4() for the population-level formula `formula`. gamm4() (0.3-0)
+# builds the formula of its model frame (with the grouping variables) from
+# text with as.formula() in its own frame, so this formula finds `mo` on the
+# search path, where it can be brms::mo() (which returns a list). For a formula
+# with mo() calls, the function is a copy of gamm4() whose enclosing
+# environment binds projpred's mo().
+gamm4_fun <- function(formula) {
+  fun <- gamm4::gamm4
+  if (!has_mo_call(formula[[length(formula)]])) {
+    return(fun)
+  }
+  environment(fun) <- list2env(list(mo = mo), parent = environment(fun))
+  return(fun)
 }
 
 # `fit` (a gamm4::gamm4() fit) with the environment of `fit$gam$formula` (the

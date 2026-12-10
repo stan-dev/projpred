@@ -1286,3 +1286,41 @@ test_that(paste(
     })
   }
 })
+
+test_that(paste(
+  "the fallbacks of the monotonic projection on parallel workers reach the",
+  "record of the main R session"
+), {
+  opts_old <- options(projpred.mo_monotone = NULL)
+  on.exit(options(opts_old), add = TRUE)
+  # The task records a fallback (see mo_smooth_fallback()) for each element:
+  fun <- function(i) {
+    mo_smooth_fallback(stats::as.formula(paste0("y ~ a", i, " + s(z)")))
+    i
+  }
+  environment(fun) <- asNamespace("projpred")
+  rhs_exp <- paste0("a", 1:4, " + s(z)")
+  for (backend in c("none", par_backends_tst)) {
+    if (backend != "none") {
+      local_par_workers(backend)
+    }
+    mo_fallback_message(start = TRUE)
+    if (backend == "none") {
+      # Without workers, the tasks run in this R session and signal no
+      # condition (the record is written directly):
+      expect_no_condition(
+        out <- par_lapply(1:4, fun, .backend = NULL),
+        class = "projpred_mo_fallback"
+      )
+    } else {
+      out <- par_lapply(1:4, fun, .backend = par_backend())
+    }
+    # The internal option of the workers does not stay in this R session:
+    expect_null(getOption("projpred.par_worker"))
+    expect_identical(unlist(out), 1:4, info = backend)
+    expect_setequal(mo_fallback_env$rhs, rhs_exp)
+    expect_message(mo_fallback_message(), "`a3 + s(z)`", fixed = TRUE)
+    # The message resets the record:
+    expect_null(mo_fallback_env$rhs)
+  }
+})

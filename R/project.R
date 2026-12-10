@@ -10,7 +10,8 @@
 #' @param nterms Only relevant if `object` is of class `vsel` (returned by
 #'   [varsel()] or [cv_varsel()]). Ignored if `!is.null(predictor_terms)`.
 #'   Number of terms for the submodel (the corresponding combination of
-#'   predictor terms is taken from `object`). If a numeric vector, then the
+#'   predictor terms is taken from `object`): a non-negative whole number, at
+#'   most the length of the predictor ranking. If a numeric vector, then the
 #'   projection is performed for each element of this vector. If `NULL` (and
 #'   `is.null(predictor_terms)`), then the value suggested by [suggest_size()]
 #'   is taken (with default arguments for [suggest_size()], implying that this
@@ -22,9 +23,10 @@
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
 #'   which is not of class `vsel`, `predictor_terms` must not be `NULL`. If a
-#'   submodel has a linear term and a smooth term of the same variable (for
-#'   example, `x` and `s(x)`), the projection drops the linear term and gives a
-#'   message. The coefficient of this linear term is not identifiable.
+#'   submodel has a linear term and a smooth term or a `mo()` term of the same
+#'   variable (for example, `x` and `s(x)`, or `x` and `mo(x)`), the projection
+#'   drops the linear term and gives a message. The coefficient of this linear
+#'   term is not identifiable.
 #' @param refit_prj A single logical value indicating whether to fit the
 #'   submodels (again) (`TRUE`) or---if `object` is of class `vsel`---to re-use
 #'   the submodel fits from the full-data search that was run when creating
@@ -175,6 +177,9 @@ project <- function(
     verbose = getOption("projpred.verbose", as.integer(interactive())),
     ...
 ) {
+  # A new record of the fallbacks of the monotonic projection (see
+  # mo_smooth_fallback()):
+  mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
   if (!missing(solution_terms)) {
@@ -285,29 +290,8 @@ project <- function(
     # `object$predictor_ranking` and `nterms` becomes relevant.
 
     predictor_terms <- object$predictor_ranking
-
-    if (is.null(nterms)) {
-      # In this case, `nterms` is not given, so we infer it via suggest_size().
-      sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
-      if (!inherits(sgg_size, "try-error") && !is.null(sgg_size) &&
-          !is.na(sgg_size)) {
-        nterms <- min(sgg_size, length(predictor_terms))
-      } else {
-        stop("Could not suggest a submodel size automatically; please specify ",
-             "`nterms` or `predictor_terms`.")
-      }
-    } else {
-      if (!is.numeric(nterms) || any(nterms < 0)) {
-        stop("Argument `nterms` must contain non-negative values.")
-      }
-      if (max(nterms) > length(predictor_terms)) {
-        stop(paste(
-          "Cannot perform the projection with", max(nterms), "variables,",
-          "because variable selection was run only up to",
-          length(predictor_terms), "variables."
-        ))
-      }
-    }
+    nterms <- vsel_nterms(object, nterms,
+                          nterms_alt = "`nterms` or `predictor_terms`")
   }
 
   ## `nclusters` ------------------------------------------------------------
@@ -333,20 +317,27 @@ project <- function(
   if (length(nterms_prj) > 0) {
     nterms_max <- max(nterms_prj)
     # Message about the linear terms that proj_to_submodl() drops (a linear
-    # term next to a smooth term of the same variable).
+    # term next to a smooth term or a mo() term of the same variable).
     fml_max <- make_formula(predictor_terms[seq_len(nterms_max)])
     dups_smooth <- smooth_covered_terms(fml_max)
     if (length(dups_smooth) > 0 &&
         getOption("projpred.mssg_smooth_linear", TRUE)) {
-      smooths <- extract_terms_response(fml_max)$additive_terms
+      tt_max <- extract_terms_response(fml_max)
+      smooths <- tt_max$additive_terms
       smooths <- smooths[vapply(smooths, function(smooth) {
         any(smooth_args(smooth) %in% dups_smooth)
       }, logical(1))]
+      mos <- tt_max$individual_terms
+      mos <- mos[vapply(mos, function(trm) {
+        any(mo_term_vars(trm) %in% dups_smooth)
+      }, logical(1))]
+      kinds <- c(if (length(smooths) > 0) "smooth",
+                 if (length(mos) > 0) "mo()")
       message("The projection drops the linear term(s) `",
               paste(dups_smooth, collapse = "`, `"), "` from a submodel that ",
-              "also has the smooth term(s) `",
-              paste(smooths, collapse = "`, `"), "`. The coefficient of such ",
-              "a linear term is not identifiable.")
+              "also has the ", paste(kinds, collapse = " or "), " term(s) `",
+              paste(c(smooths, mos), collapse = "`, `"), "`. The coefficient ",
+              "of such a linear term is not identifiable.")
     }
     prd_trms_max <- predictor_terms[seq_len(nterms_max)]
     if (getOption("projpred.warn_instable_projections", TRUE) &&
@@ -367,7 +358,8 @@ project <- function(
     if (refit_prj) {
       # Unsupported cases of monotonic projections of mo() terms:
       check_mo_monotone(refmodel,
-                        terms_ = utils::head(predictor_terms, nterms_max))
+                        terms_ = utils::head(predictor_terms, nterms_max),
+                        nterms = nterms_prj)
     }
     submodls[!is_ref_size] <- perf_eval(
       search_path = list(predictor_ranking = predictor_terms,
@@ -377,6 +369,9 @@ project <- function(
       ndraws = ndraws, nclusters = nclusters, return_submodls = TRUE,
       verbose = verbose + (1L * as.logical(verbose)), ...
     )
+    # The additive submodels with unconstrained projections of mo() terms (see
+    # mo_smooth_fallback()):
+    mo_fallback_message()
   }
   if (any(is_ref_size)) {
     # Clusters of draws are not draws of the reference model, so `nclusters`
@@ -411,6 +406,42 @@ project <- function(
   # If there is only a single submodel size, just return the `projection` object
   # instead of returning it in a list of length 1:
   return(unlist_proj(projs))
+}
+
+# The submodel size(s) for the `vsel` object `object` (for project() and
+# formula.vsel()). If `nterms` is `NULL`, this is the size from suggest_size(),
+# at most the length of the predictor ranking; `nterms_alt` names the arguments
+# that the user can give instead. Otherwise, this is `nterms` after the checks.
+# With `single = TRUE`, `nterms` must be a single size.
+vsel_nterms <- function(object, nterms, single = FALSE,
+                        nterms_alt = "`nterms`") {
+  n_rk <- length(object[["predictor_ranking"]])
+  if (is.null(nterms)) {
+    sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
+    if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
+        is.na(sgg_size)) {
+      stop("Could not suggest a submodel size automatically; please specify ",
+           nterms_alt, ".")
+    }
+    return(min(sgg_size, n_rk))
+  }
+  if (!is.numeric(nterms) || length(nterms) == 0 ||
+      (single && length(nterms) != 1) || !all(is.finite(nterms)) ||
+      any(nterms < 0) || !all(is_wholenumber(nterms))) {
+    if (single) {
+      stop("Argument `nterms` must be a single non-negative whole number.")
+    }
+    stop("Argument `nterms` must contain non-negative whole numbers.")
+  }
+  # is_wholenumber() has a tolerance, so `nterms` can be near a whole number:
+  if (is.double(nterms)) {
+    nterms <- round(nterms)
+  }
+  if (max(nterms) > n_rk) {
+    stop("Argument `nterms` (", max(nterms), ") is larger than the number of ",
+         "terms in the predictor ranking (", n_rk, ").")
+  }
+  return(nterms)
 }
 
 # Whether the submodel with the predictor terms `prd_trms` has all of the search

@@ -324,14 +324,54 @@ test_that("invalid `nterms` fails", {
   for (tstsetup in tstsetups) {
     for (nterms_crr in nterms_unavail) {
       expect_error(project(get_vs(!!tstsetup), nterms = !!nterms_crr),
-                   paste("Cannot perform the projection with", max(nterms_crr),
-                         "variables"))
+                   paste0("Argument `nterms` \\(", max(nterms_crr), "\\) is ",
+                          "larger than the number of terms"))
     }
-    for (nterms_crr in list(neg = -1, char = "a", dafr = dat)) {
+    for (nterms_crr in list(neg = -1, char = "a", dafr = dat, frac = 1.5,
+                            na = NA, na_real = NA_real_, inf = Inf,
+                            empty = numeric(0), vec_frac = c(0, 1.5))) {
       expect_error(project(get_vs(!!tstsetup), nterms = !!nterms_crr),
-                   "must contain non-negative values")
+                   "must contain non-negative whole numbers")
     }
   }
+})
+
+test_that("vsel_nterms() checks `nterms` and uses suggest_size()", {
+  vs <- structure(list(predictor_ranking = c("x1", "x2", "x3")),
+                  class = "vsel")
+  expect_identical(vsel_nterms(vs, 0L), 0L)
+  expect_identical(vsel_nterms(vs, c(3, 1)), c(3, 1))
+  expect_identical(vsel_nterms(vs, 2, single = TRUE), 2)
+  expect_identical(vsel_nterms(vs, c(2 - 1e-10, 3 + 1e-10)), c(2, 3))
+  expect_error(vsel_nterms(vs, c(1, 4)),
+               "^Argument `nterms` \\(4\\) is larger than the number of terms")
+  expect_error(vsel_nterms(vs, 1:2, single = TRUE),
+               "^Argument `nterms` must be a single non-negative whole number")
+  for (nterms_wrong in list(-1, 1.5, NA, Inf, numeric(0), "2", c(1, NA))) {
+    expect_error(vsel_nterms(vs, nterms_wrong),
+                 "^Argument `nterms` must contain non-negative whole numbers",
+                 info = deparse(nterms_wrong))
+  }
+  with_mocked_bindings(
+    {
+      expect_identical(vsel_nterms(vs, NULL), 2)
+      expect_identical(vsel_nterms(vs, NULL, single = TRUE), 2)
+    },
+    suggest_size = function(...) 2
+  )
+  with_mocked_bindings(
+    expect_identical(vsel_nterms(vs, NULL), 3),
+    suggest_size = function(...) 9
+  )
+  with_mocked_bindings(
+    expect_error(vsel_nterms(vs, NULL, nterms_alt = "`nterms` or `x`"),
+                 "please specify `nterms` or `x`\\.$"),
+    suggest_size = function(...) NA
+  )
+  with_mocked_bindings(
+    expect_error(vsel_nterms(vs, NULL), "please specify `nterms`\\.$"),
+    suggest_size = function(...) stop("no size")
+  )
 })
 
 # seed --------------------------------------------------------------------
