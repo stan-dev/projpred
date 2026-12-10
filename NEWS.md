@@ -49,7 +49,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 * For `rstanarm::stan_gamm4()` reference models with `t2()` terms, `rstanarm::posterior_linpred()` gives wrong linear predictors. projpred now computes them itself, so the reference model predictions, the projections and the predictive performance results are correct. (GitHub: #677)
 
-* For latent-projection reference models of family `cox` (for example from **brms**), `summary()`, `plot()` and `suggest_size()` with `resp_oscale = TRUE` now stop for performance statistics other than `"elpd"`, `"mlpd"`, `"gmpd"` and custom statistics. Before, statistics such as `"mse"`, `"rmse"` and `"R2"` compared the observed times with relative hazards. (GitHub: #NNN)
+* For latent-projection reference models of family `cox`, `summary()`, `plot()` and `suggest_size()` with `resp_oscale = TRUE` now stop for statistics other than `"elpd"`, `"mlpd"`, `"gmpd"` and custom statistics. Before, `"mse"`, `"rmse"` and `"R2"` compared observed times with relative hazards. (GitHub: #NNN)
 
 
 
