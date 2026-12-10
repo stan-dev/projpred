@@ -106,7 +106,8 @@ particular, objects of class <code>refmodel</code>).</p></dd>
 <dd><p>Only relevant if <code>object</code> is of class <code>vsel</code> (returned by
 <code><a href="varsel.html">varsel()</a></code> or <code><a href="cv_varsel.html">cv_varsel()</a></code>). Ignored if <code>!is.null(predictor_terms)</code>.
 Number of terms for the submodel (the corresponding combination of
-predictor terms is taken from <code>object</code>). If a numeric vector, then the
+predictor terms is taken from <code>object</code>): a non-negative whole number, at
+most the length of the predictor ranking. If a numeric vector, then the
 projection is performed for each element of this vector. If <code>NULL</code> (and
 <code>is.null(predictor_terms)</code>), then the value suggested by <code><a href="suggest_size.html">suggest_size()</a></code>
 is taken (with default arguments for <code><a href="suggest_size.html">suggest_size()</a></code>, implying that this

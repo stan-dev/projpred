@@ -38,9 +38,10 @@ formula(x, nterms = NULL, ...)
 
 - nterms:
 
-  Only for a `vsel` object: a single number, the submodel size (number
-  of predictor terms, not counting the intercept). The submodel has the
-  first `nterms` terms of the full-data predictor ranking (see
+  Only for a `vsel` object: a single non-negative whole number, the
+  submodel size (number of predictor terms, not counting the intercept).
+  The submodel has the first `nterms` terms of the full-data predictor
+  ranking (see
   [`ranking()`](https://mc-stan.org/projpred/dev/reference/ranking.md)),
   as in
   [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
@@ -144,5 +145,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x55d026f3bef8>
+#> <environment: 0x5dbda0806d88>
 ```

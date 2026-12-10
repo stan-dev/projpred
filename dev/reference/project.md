@@ -37,8 +37,9 @@ project(
   [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)).
   Ignored if `!is.null(predictor_terms)`. Number of terms for the
   submodel (the corresponding combination of predictor terms is taken
-  from `object`). If a numeric vector, then the projection is performed
-  for each element of this vector. If `NULL` (and
+  from `object`): a non-negative whole number, at most the length of the
+  predictor ranking. If a numeric vector, then the projection is
+  performed for each element of this vector. If `NULL` (and
   `is.null(predictor_terms)`), then the value suggested by
   [`suggest_size()`](https://mc-stan.org/projpred/dev/reference/suggest_size.md)
   is taken (with default arguments for

@@ -155,6 +155,12 @@
 
 ### Bug fixes
 
+- [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
+  now stops with an error for an `nterms` that is not a whole number,
+  `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of
+  size 1, and `nterms = numeric(0)` gave an empty list. (GitHub:
+  [\#719](https://github.com/stan-dev/projpred/issues/719))
+
 - Fixed wrong draws for new group levels in `lme4` submodels when new
   data orders the terms of a grouping variable differently from the fit.
   (GitHub: [\#710](https://github.com/stan-dev/projpred/issues/710))
