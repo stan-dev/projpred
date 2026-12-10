@@ -134,8 +134,24 @@
 #'   PSIS-LOO CV. Global option `projpred.warn_psis` (default `TRUE`) controls
 #'   whether the Pareto-\eqn{\hat{k}} diagnostics may result in warnings. See
 #'   [loo::loo-glossary] for how to interpret the Pareto-\eqn{\hat{k}} values
-#'   and the warning thresholds. \pkg{projpred} does not support the usually
-#'   recommended moment-matching (see [loo::loo_moment_match()] and
+#'   and the warning thresholds. For PSIS-LOO CV, the `vsel` object keeps the
+#'   diagnostics, also when they give no warning:
+#'   * Element `loo_ref` holds the PSIS-LOO CV results of the reference model
+#'   (for the latent projection, on the original response scale), as
+#'   [loo::loo()] returns them (class `psis_loo`). The functions of \pkg{loo}
+#'   apply to it, for example `loo::pareto_k_table(<vsel>$loo_ref)`.
+#'   * Element `psis_eval_diagnostics` holds the diagnostics (element
+#'   `diagnostics` of a `psis` object) of the reference model's PSIS-LOO
+#'   weights for the projected draws (or clusters) of the performance
+#'   evaluation. It exists for `validate_search = FALSE` and for subsampled
+#'   PSIS-LOO CV, where these weights enter the estimates. The importance
+#'   ratios do not depend on the submodel, so all submodel sizes share these
+#'   diagnostics. Attribute `is_method` gives the importance sampling method;
+#'   for `"sis"` (see below), the Pareto-\eqn{\hat{k}} values are `NA`.
+#'
+#'   [print.vselsummary()] gives a line for each of these two sets of
+#'   Pareto-\eqn{\hat{k}} values that has values above the threshold.
+#'   \pkg{projpred} does not support the usually recommended moment-matching (see [loo::loo_moment_match()] and
 #'   [brms::loo_moment_match()]), mixture importance sampling
 #'   (`vignette("loo2-mixis", package="loo")`), or `reloo`-ing
 #'   ([brms::reloo()]). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
@@ -148,8 +164,8 @@
 #'   moment-matching, mixture importance sampling, or `reloo`-ing, we recommend
 #'   to use \eqn{K}-fold CV within `projpred`.
 #'
-#'   For PSIS-LOO CV, \pkg{projpred} calls [loo::psis()] (or, exceptionally,
-#'   [loo::sis()], see below) with `r_eff = NA`. This is only a problem if there
+#'   For PSIS-LOO CV, \pkg{projpred} calls [loo::loo()] and [loo::psis()] (or,
+#'   exceptionally, [loo::sis()], see below) with `r_eff = NA`. This is only a problem if there
 #'   was extreme autocorrelation between the MCMC iterations when the reference
 #'   model was built. In those cases however, the reference model should not
 #'   have been used anyway, so we don't expect \pkg{projpred}'s `r_eff = NA` to
@@ -513,6 +529,7 @@ cv_varsel.refmodel <- function(
   }
 
   summaries_fast <- NULL
+  psis_eval_diagnostics <- NULL
   if (cv_method == "LOO") {
     sel_cv <- loo_varsel(
       refmodel = refmodel, method = method, nterms_max = nterms_max,
@@ -541,10 +558,10 @@ cv_varsel.refmodel <- function(
       # folds): the approximation of the subsampled LOO-CV and the cheap
       # results along the full-data path for plot.vsel(). The first
       # loo_varsel() call already gave the warnings for the PSIS weights of the
-      # reference model. The diagnostics of the projected draws are given
-      # only for subsampled LOO-CV (as before), where the approximation enters
-      # the estimates.
-      summaries_fast <- loo_varsel(
+      # reference model. The warnings and the diagnostics for the projected
+      # draws are given only for subsampled LOO-CV, where the approximation
+      # enters the estimates.
+      sel_fast <- loo_varsel(
         refmodel = refmodel, method = method, nterms_max = nterms_max,
         ndraws = ndraws, nclusters = nclusters, ndraws_pred = ndraws_pred,
         nclusters_pred = nclusters_pred, refit_prj = refit_prj, penalty = penalty,
@@ -560,7 +577,17 @@ cv_varsel.refmodel <- function(
         search_out_rks = search_out_rks, parallel = parallel,
         search_screen = search_screen, full_ref = full_ref, warn_psis = FALSE,
         warn_psis_prj = nloo < refmodel$nobs, ...
-      )[["summaries"]]
+      )
+      summaries_fast <- sel_fast[["summaries"]]
+    }
+    # The diagnostics of the reference model's PSIS-LOO weights for the
+    # projected draws (or clusters) of the performance evaluation. They exist
+    # for the evaluation without fold-wise searches, and they enter the
+    # estimates with validated search only for subsampled LOO-CV:
+    if (!validate_search) {
+      psis_eval_diagnostics <- sel_cv[["psis_eval_diagnostics"]]
+    } else if (nloo < refmodel$nobs) {
+      psis_eval_diagnostics <- sel_fast[["psis_eval_diagnostics"]]
     }
   } else if (cv_method == "kfold") {
     sel_cv <- kfold_varsel(
@@ -617,6 +644,8 @@ cv_varsel.refmodel <- function(
               summaries = sel_cv$summaries,
               summaries_fast,
               summaries_fulldata_path = sel_cv$summaries_fulldata_path,
+              loo_ref = sel_cv[["loo_ref"]],
+              psis_eval_diagnostics,
               nterms_all,
               nterms_max,
               full_ref,
@@ -834,17 +863,23 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     stop("Currently, more than one posterior draw from the reference model is ",
          "needed (because projpred relies on loo::psis() for PSIS-LOO CV).")
   }
-  # Call loo::psis() and while doing so, catch messages and warnings via
-  # capt_mssgs_warns() to filter out some of them. Without the diagnostics,
-  # suppressWarnings() drops all warnings, so that they also do not reach a
-  # calling handler (such as the one of testthat):
+  # Call loo::loo() (which calls loo::psis() for the weights) and while doing
+  # so, catch messages and warnings via capt_mssgs_warns() to filter out some
+  # of them. Without the diagnostics, suppressWarnings() drops all warnings, so
+  # that they also do not reach a calling handler (such as the one of testthat):
   mssgs_warns_capt <- capt_mssgs_warns(
-    psisloo <- if (warn_psis) {
-      loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA)
+    loo_ref <- if (warn_psis) {
+      loo::loo(loglik_forPSIS, r_eff = NA, save_psis = TRUE, cores = 1)
     } else {
-      suppressWarnings(loo::psis(-loglik_forPSIS, cores = 1, r_eff = NA))
+      suppressWarnings(
+        loo::loo(loglik_forPSIS, r_eff = NA, save_psis = TRUE, cores = 1)
+      )
     }
   )
+  psisloo <- loo_ref$psis_object
+  # The `vsel` object keeps the PSIS-LOO results of the reference model in the
+  # form that loo::loo() gives with `save_psis = FALSE`:
+  loo_ref["psis_object"] <- list(NULL)
   # Filter out the Pareto k-value warning (we throw a customized one instead):
   mssgs_warns_capt <- grep(
     "Some Pareto k diagnostic values are (too|slightly) high", mssgs_warns_capt,
@@ -934,7 +969,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     refmodel$y <- y_lat_E$value
   }
 
-  loo_ref_oscale <- apply(loglik_forPSIS + lw, 2, log_sum_exp)
+  loo_ref_oscale <- unname(loo_ref$pointwise[, "elpd_loo"])
 
   if (validate_search && nloo < n) {
     # Select which LOO-folds get more accurate computation using simple
@@ -945,6 +980,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   }
 
   # Initialize objects where to store the results:
+  psis_eval_diagnostics <- NULL
   loo_sub <- replicate(nterms_max + 1L, rep(NA, n), simplify = FALSE)
   mu_sub <- replicate(
     nterms_max + 1L,
@@ -1131,6 +1167,15 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         )
       }
       lw_sub <- weights(sub_psisloo)
+      # The diagnostics of these weights, without the weights themselves.
+      # loo::sis() gives no Pareto k values (its `pareto_k` values are 0):
+      diag_eval <- sub_psisloo$diagnostics
+      if (importance_sampling_nm == "sis") {
+        diag_eval$pareto_k[] <- NA_real_
+      }
+      psis_eval_diagnostics <- structure(
+        diag_eval, dims = dim(sub_psisloo), is_method = importance_sampling_nm
+      )
     } else {
       lw_sub <- matrix(0, nrow = nrow(log_lik_ref), ncol = ncol(log_lik_ref))
     }
@@ -1672,8 +1717,35 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   out_list <- c(out_list,
                 nlist(summaries, summaries_fulldata_path,
                       y_wobs_test = as.data.frame(refmodel[nms_y_wobs_test()]),
-                      clust_used_eval, nprjdraws_eval, inds))
+                      clust_used_eval, nprjdraws_eval, inds, loo_ref,
+                      psis_eval_diagnostics))
   return(out_list)
+}
+
+# The number of Pareto k values above the threshold of warn_pareto() in the
+# `vsel` object `object`: for the PSIS-LOO weights of the reference model
+# (`ref`) and for these weights of the projected draws or clusters of the
+# performance evaluation (`eval`). Each element is a vector with elements
+# `n_high`, `n` and `threshold`, or `NULL` without the diagnostics (for example
+# for K-fold CV, for standard importance sampling or for a `vsel` object of an
+# older projpred version).
+pareto_k_high <- function(object) {
+  count_high <- function(pareto_k, S) {
+    threshold <- .ps_khat_threshold(S)
+    return(c(n_high = sum(pareto_k > threshold, na.rm = TRUE),
+             n = length(pareto_k), threshold = threshold))
+  }
+  out <- list(ref = NULL, eval = NULL)
+  loo_ref <- object[["loo_ref"]]
+  if (!is.null(loo_ref)) {
+    out$ref <- count_high(loo::pareto_k_values(loo_ref),
+                          S = attr(loo_ref, "dims")[1])
+  }
+  diag_eval <- object[["psis_eval_diagnostics"]]
+  if (!is.null(diag_eval) && identical(attr(diag_eval, "is_method"), "psis")) {
+    out$eval <- count_high(diag_eval$pareto_k, S = attr(diag_eval, "dims")[1])
+  }
+  return(out)
 }
 
 # Warns if some of the Pareto k values `pareto_k` (estimated from `S` draws)

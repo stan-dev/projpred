@@ -282,7 +282,9 @@ below as well as section "Parallelization" in \link{projpred-package}.}
 \value{
 An object of class \code{vsel}. The elements of this object are not meant
 to be accessed directly but instead via helper functions (see the main
-vignette and \link{projpred-package}).
+vignette and \link{projpred-package}). Exceptions are elements \code{loo_ref} and
+\code{psis_eval_diagnostics} of a \code{\link[=cv_varsel]{cv_varsel()}} result (see section "Details"
+of \code{\link[=cv_varsel]{cv_varsel()}}).
 }
 \description{
 Run the \emph{search} part and the \emph{evaluation} part for a projection predictive
@@ -417,8 +419,26 @@ PSIS uses the Pareto-\eqn{\hat{k}} diagnostic to assess the reliability of
 PSIS-LOO CV. Global option \code{projpred.warn_psis} (default \code{TRUE}) controls
 whether the Pareto-\eqn{\hat{k}} diagnostics may result in warnings. See
 \link[loo:loo-glossary]{loo::loo-glossary} for how to interpret the Pareto-\eqn{\hat{k}} values
-and the warning thresholds. \pkg{projpred} does not support the usually
-recommended moment-matching (see \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}} and
+and the warning thresholds. For PSIS-LOO CV, the \code{vsel} object keeps the
+diagnostics, also when they give no warning:
+\itemize{
+\item Element \code{loo_ref} holds the PSIS-LOO CV results of the reference model
+(for the latent projection, on the original response scale), as
+\code{\link[loo:loo]{loo::loo()}} returns them (class \code{psis_loo}). The functions of \pkg{loo}
+apply to it, for example \verb{loo::pareto_k_table(<vsel>$loo_ref)}.
+\item Element \code{psis_eval_diagnostics} holds the diagnostics (element
+\code{diagnostics} of a \code{psis} object) of the reference model's PSIS-LOO
+weights for the projected draws (or clusters) of the performance
+evaluation. It exists for \code{validate_search = FALSE} and for subsampled
+PSIS-LOO CV, where these weights enter the estimates. The importance
+ratios do not depend on the submodel, so all submodel sizes share these
+diagnostics. Attribute \code{is_method} gives the importance sampling method;
+for \code{"sis"} (see below), the Pareto-\eqn{\hat{k}} values are \code{NA}.
+}
+
+\code{\link[=print.vselsummary]{print.vselsummary()}} gives a line for each of these two sets of
+Pareto-\eqn{\hat{k}} values that has values above the threshold.
+\pkg{projpred} does not support the usually recommended moment-matching (see \code{\link[loo:loo_moment_match]{loo::loo_moment_match()}} and
 \code{\link[brms:loo_moment_match]{brms::loo_moment_match()}}), mixture importance sampling
 (\code{vignette("loo2-mixis", package="loo")}), or \code{reloo}-ing
 (\code{\link[brms:reloo]{brms::reloo()}}). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
@@ -431,8 +451,8 @@ and the reference model PSIS-LOO CV results change substantially when using
 moment-matching, mixture importance sampling, or \code{reloo}-ing, we recommend
 to use \eqn{K}-fold CV within \code{projpred}.
 
-For PSIS-LOO CV, \pkg{projpred} calls \code{\link[loo:psis]{loo::psis()}} (or, exceptionally,
-\code{\link[loo:sis]{loo::sis()}}, see below) with \code{r_eff = NA}. This is only a problem if there
+For PSIS-LOO CV, \pkg{projpred} calls \code{\link[loo:loo]{loo::loo()}} and \code{\link[loo:psis]{loo::psis()}} (or,
+exceptionally, \code{\link[loo:sis]{loo::sis()}}, see below) with \code{r_eff = NA}. This is only a problem if there
 was extreme autocorrelation between the MCMC iterations when the reference
 model was built. In those cases however, the reference model should not
 have been used anyway, so we don't expect \pkg{projpred}'s \code{r_eff = NA} to

@@ -171,7 +171,7 @@ test_that(paste(
 })
 
 test_that(paste(
-  "cv_varsel() with LOO filters the Pareto k warning of loo::psis(), also",
+  "cv_varsel() with LOO filters the Pareto k warning of loo::loo(), also",
   "under the calling handlers of the caller"
 ), {
   withr::local_seed(4412)
@@ -190,17 +190,6 @@ test_that(paste(
       cbind(1, nd$x1) %*% fit$beta
     }
   ))
-  # The k values of the loo::psis() call of the reference model:
-  psis_k <- new.env()
-  ns_loo <- asNamespace("loo")
-  skip_if_not(exists("psis.matrix", ns_loo, inherits = FALSE))
-  withr::defer(suppressMessages(untrace("psis.matrix", where = ns_loo)))
-  suppressMessages(trace(
-    "psis.matrix", where = ns_loo, print = FALSE,
-    exit = bquote(if (dim(returnValue())[1] == .(S)) {
-      assign("k", loo::pareto_k_values(returnValue()), envir = .(psis_k))
-    })
-  ))
   warns <- character()
   cvvs <- withCallingHandlers(
     cv_varsel(ref, cv_method = "LOO", validate_search = FALSE,
@@ -211,8 +200,9 @@ test_that(paste(
     }
   )
   expect_s3_class(cvvs, "vsel")
-  # loo::psis() warns about these k values (projpred gives its own warning):
-  expect_true(any(psis_k$k > .ps_khat_threshold(S)))
+  # loo::loo() warns about these k values of the reference model (projpred
+  # gives its own warning):
+  expect_true(any(loo::pareto_k_values(cvvs$loo_ref) > .ps_khat_threshold(S)))
   expect_false(any(grepl("Some Pareto k diagnostic values are", warns,
                          fixed = TRUE)))
 })
