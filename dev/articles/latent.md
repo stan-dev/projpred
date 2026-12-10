@@ -307,7 +307,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     37.469   0.080  13.315 
+     38.327   0.049  13.494 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -428,7 +428,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-         13.315      54.778 
+         13.494      56.524 
 
 ``` r
 
@@ -853,6 +853,10 @@ refm_fit_weib <- brms::brm(
 )
 ```
 
+    Warning: Tail Effective Samples Size (ESS) is too low, indicating posterior variances and tail quantiles may be unreliable.
+    Running the chains for more iterations may help. See
+    https://mc-stan.org/misc/warnings.html#tail-ess
+
 The following code prepares the
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
 run and the downstream **projpred** steps:
@@ -944,7 +948,7 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (1 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (2 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1148,7 +1152,7 @@ cvvs_lnorm <- cv_varsel(
     Warning: Some (3 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (7 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (6 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
