@@ -270,8 +270,7 @@ LOO-CV (see argument \code{nloo} of \code{\link[=cv_varsel]{cv_varsel()}}).
 For a reference model of family \code{cox} (for example from \pkg{brms}), the
 latent projection with \code{resp_oscale = TRUE} allows only the \code{stats}
 options \code{"elpd"}, \code{"mlpd"}, and \code{"gmpd"} and custom performance
-statistics. A custom performance statistic gets the relative hazards as
-the response-scale predictions.
+statistics.
 }
 \section{Horizontal lines}{
 As long as the reference model's performance is computable, it is always

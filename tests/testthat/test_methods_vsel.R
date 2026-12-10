@@ -64,8 +64,8 @@ test_that("invalid `stats` fails", {
 
 test_that("Cox models permit only log-score `stats` on the response scale", {
   # A minimal `vsel` object is enough, because summary(), plot(), and
-  # suggest_size() check the `stats` first. The censoring attribute makes
-  # a censoring warning before the error fail the test.
+  # suggest_size() check the `stats` first. The censoring attribute checks
+  # that no censoring warning comes before the error.
   ll_oscale <- structure(function() NULL, cens_var = ~ cens)
   vs_cox <- structure(
     list(refmodel = list(family = list(
@@ -79,9 +79,11 @@ test_that("Cox models permit only log-score `stats` on the response scale", {
   }
   for (stat in c("mse", "rmse", "R2", "acc", "auc")) {
     for (vsel_fun in vsel_funs) {
-      expect_error(get(vsel_fun, mode = "function")(vs_cox, stat = stat),
-                   "and a reference model of family `cox`",
-                   info = paste(stat, vsel_fun, sep = "__"))
+      expect_no_warning(expect_error(
+        get(vsel_fun, mode = "function")(vs_cox, stat = stat),
+        "and a reference model of family `cox`",
+        info = paste(stat, vsel_fun, sep = "__")
+      ))
     }
   }
   for (stat in c("mse", "rmse", "R2")) {
