@@ -1034,8 +1034,8 @@ mo_vars_order <- function(formula) {
   return(unique(unlist(strsplit(lbls_mo, ":", fixed = TRUE))))
 }
 
-# The renaming of brms for parameter names (brms:::rename() with its default
-# patterns).
+# The renaming of brms for parameter names (brms:::rename() of brms 2.24.0 with
+# its default `pattern` and `replacement`).
 brms_rename <- function(x) {
   pattern <- c(" ", "(", ")", "[", "]", ",", "\"", "'", "?", "+", "-", "*",
                "/", "^", "=", "$")
