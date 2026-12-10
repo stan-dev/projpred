@@ -117,7 +117,8 @@ a lazily evaluated expression that uses the PRNG), then \code{.seed} also
 affects the PRNG usage there.}
 
 \item{...}{Arguments passed to \code{\link[=project]{project()}} if \code{object} is not already an
-object returned by \code{\link[=project]{project()}}.}
+object returned by \code{\link[=project]{project()}}. Otherwise, these arguments give a
+warning.}
 
 \item{nresample_clusters}{For \code{\link[=proj_predict]{proj_predict()}} with clustered projection (and
 nonconstant weights for the projected draws) only. Number of draws to

@@ -1345,8 +1345,7 @@ test_that("invalid `newdata` fails", {
                  newdata = dat[, head(prd_trms_x, -1), drop = FALSE],
                  weightsnew = prj_crr$refmodel$wobs,
                  offsetnew = prj_crr$refmodel$offset,
-                 .seed = seed2_tst,
-                 predictor_terms = prd_trms_x),
+                 .seed = seed2_tst),
     "^object '.*' not found$"
   )
 })

@@ -23,11 +23,12 @@
 #' draws or `nclusters_pred` clusters (`TRUE`) or should their projections from
 #' the search part, which used `ndraws` draws or `nclusters` clusters, be re-used
 #' (`FALSE`)?
-#' @param ndraws Number of posterior draws used in the search part. Ignored if
-#'   `nclusters` is not `NULL` or in case of L1 search (because L1 search always
-#'   uses a single cluster). If both (`nclusters` and `ndraws`) are `NULL`, the
-#'   number of posterior draws from the reference model is used for `ndraws`.
-#'   See also section "Details" below.
+#' @param ndraws Number of posterior draws used in the search part. Ignored
+#'   with a warning if `nclusters` is not `NULL` (the default is 20) or in case
+#'   of L1 search (because L1 search always uses a single cluster). To use
+#'   `ndraws`, set `nclusters = NULL`. If both (`nclusters` and `ndraws`) are
+#'   `NULL`, the number of posterior draws from the reference model is used for
+#'   `ndraws`. See also section "Details" below.
 #' @param nclusters Number of clusters of posterior draws used in the search
 #'   part. Ignored in case of L1 search (because L1 search always uses a single
 #'   cluster). For the meaning of `NULL`, see argument `ndraws`. See also
@@ -155,7 +156,8 @@
 #'   divergence minimizer (see argument `div_minimizer` of [init_refmodel()] as
 #'   well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`).
+#'   is `TRUE`). A name close to an argument of [varsel()] (a misspelled
+#'   argument) gives a warning.
 #'
 #' @details
 #'
@@ -292,7 +294,8 @@ varsel <- function(object, ...) {
 #' @export
 varsel.default <- function(object, ...) {
   refmodel <- get_refmodel(object, ...)
-  return(varsel(refmodel, ...))
+  return(do.call(varsel, c(list(quote(refmodel)),
+                           dots_after_refmodel(list(...)))))
 }
 
 #' @rdname varsel
@@ -371,6 +374,8 @@ varsel.refmodel <- function(
     search_control$thresh <- thresh
   }
   verbose <- verbose_from_deprecated_options(verbose, with_cv = FALSE)
+  warn_unused_dots("varsel()", names(formals(varsel.refmodel)), ...,
+                   strict = FALSE)
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
@@ -393,7 +398,10 @@ varsel.refmodel <- function(
   args <- parse_args_varsel(
     refmodel = refmodel, method = method, refit_prj = refit_prj,
     nterms_max = nterms_max, nclusters = nclusters, search_terms = search_terms,
-    verbose = verbose, search_screen = search_screen
+    verbose = verbose, search_screen = search_screen,
+    # A re-used search gave the warning for an ignored `ndraws` when it was
+    # made:
+    ndraws = if (is.null(search_out)) ndraws
   )
   method <- args$method
   refit_prj <- args$refit_prj
@@ -701,7 +709,7 @@ varsel.refmodel <- function(
 # repeating the same code both in varsel() and cv_varsel().
 parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
                               nclusters, search_terms, verbose,
-                              search_screen = NULL) {
+                              search_screen = NULL, ndraws = NULL) {
   search_terms_was_null <- is.null(search_terms)
   if (search_terms_was_null) {
     search_terms <- split_formula(refmodel$formula,
@@ -778,6 +786,18 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
     warning("For an `object` of class `datafit`, `refit_prj` is automatically ",
             "set to `FALSE`.")
     refit_prj <- FALSE
+  }
+
+  # A `datafit` has a single draw, so `ndraws` does not matter there:
+  if (!is.null(ndraws) && !inherits(refmodel, "datafit")) {
+    if (method == "L1") {
+      warning("Argument `ndraws` is ignored because the L1 search always ",
+              "uses a single cluster.", call. = FALSE)
+    } else if (!is.null(nclusters)) {
+      warning("Argument `ndraws` is ignored because argument `nclusters` is ",
+              "not `NULL` (here: ", nclusters, "). To use `ndraws` draws in ",
+              "the search, set `nclusters = NULL`.", call. = FALSE)
+    }
   }
 
   if (method == "L1") {

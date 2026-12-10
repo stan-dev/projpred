@@ -24,7 +24,8 @@ run_cvfun(object, ...)
 \code{\link[=get_refmodel]{get_refmodel()}}.}
 
 \item{...}{For \code{\link[=run_cvfun.default]{run_cvfun.default()}}: Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}}.
-For \code{\link[=run_cvfun.refmodel]{run_cvfun.refmodel()}}: Currently ignored.}
+For \code{\link[=run_cvfun.refmodel]{run_cvfun.refmodel()}}: ignored. A name close to an argument of
+\code{\link[=run_cvfun]{run_cvfun()}} (a misspelled argument) gives a warning.}
 
 \item{K}{Number of folds. Must be at least 2 and not exceed the number of
 observations. Ignored if \code{folds} is not \code{NULL}.}

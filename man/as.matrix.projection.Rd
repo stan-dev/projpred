@@ -22,7 +22,7 @@ the weights of the projected draws are stored in an attribute \code{wdraws_prj}
 and handling this attribute requires special care (e.g., when subsetting
 the returned matrix).}
 
-\item{...}{Currently ignored.}
+\item{...}{Ignored, with a warning.}
 }
 \value{
 An \eqn{S_{\mathrm{prj}} \times Q}{S_prj x Q} matrix of projected

@@ -14,7 +14,7 @@ ranking(object, ...)
 Possible classes may be inferred from the names of the corresponding
 methods (see also the description).}
 
-\item{...}{Currently ignored.}
+\item{...}{Ignored, with a warning.}
 
 \item{nterms_max}{Maximum submodel size (number of predictor terms) for the
 predictor ranking(s), i.e., the submodel size at which to cut off the

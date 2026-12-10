@@ -216,7 +216,8 @@ the submodels along the full-data predictor ranking. Only for
 bootstrapping (if applicable; see argument \code{stats}). Currently, relevant
 arguments are \code{B} (the number of bootstrap samples, defaulting to \code{2000})
 and \code{seed} (see \code{\link[=set.seed]{set.seed()}}, but defaulting to \code{NA} so that \code{\link[=set.seed]{set.seed()}}
-is not called within that function at all).}
+is not called within that function at all). Other arguments give a
+warning.}
 }
 \value{
 A \pkg{ggplot2} plotting object (of class \code{gg} and \code{ggplot}). If

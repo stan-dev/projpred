@@ -31,9 +31,12 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
+* `varsel()` and `cv_varsel()` warn if they ignore argument `ndraws`. With the default `nclusters = 20`, set `nclusters = NULL` to use `ndraws`. The L1 search also ignores `ndraws`. (GitHub: #TODO)
+* `varsel()`, `cv_varsel()`, `project()`, `summary()`, `plot()`, `ranking()` and other methods warn about misspelled or ignored arguments in `...`, for example `ranking(vs, nterm_max = 2)`. (GitHub: #TODO)
 
 ## Bug fixes
 
+* `varsel()`, `cv_varsel()`, `project()` and the `proj_*()` functions work for a fit with the arguments `formula` or `data` of `init_refmodel()` in `...`, for example `varsel(fit, data = dat, formula = y ~ x, ...)`. Before, the submodel fitters stopped with an error. (GitHub: #TODO)
 * `project()` now stops with an error for an `nterms` that is not a whole number, `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1, and `nterms = numeric(0)` gave an empty list. (GitHub: #719)
 * Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 * The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)

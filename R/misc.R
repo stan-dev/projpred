@@ -2090,3 +2090,126 @@ re_contrasts <- function(data, random) {
   }, intersect(unique(vars), names(data)))
   return(contrasts_from_data(data, vars = vars))
 }
+
+# Warns about the arguments in `...` that function `fun` (a string such as
+# "ranking()") does not use. `fun_args` are the names of the arguments of `fun`.
+# With `strict = TRUE`, `fun` ignores all arguments in `...` except those in
+# `allowed`. With `strict = FALSE`, only a name close to one of `fun_args` (a
+# misspelled argument) gives the warning, because `fun` can pass `...` to other
+# functions (for example the submodel fitters). With `passes = FALSE`, the
+# warning says that `fun` ignores the argument, not that it passes it on.
+warn_unused_dots <- function(fun, fun_args, ..., allowed = character(),
+                             strict = TRUE, passes = !strict) {
+  n_dots <- ...length()
+  if (n_dots == 0) {
+    return(invisible(NULL))
+  }
+  nms <- ...names() %||% rep("", n_dots)
+  nms[is.na(nms)] <- ""
+  warn_unused_nms(fun, if (strict) c(fun_args, allowed) else fun_args,
+                  nms[!nms %in% allowed], strict = strict, passes = passes)
+}
+
+# The part of warn_unused_dots() after the names `nms` of the unused arguments
+# are known (`""` for an unnamed argument). `fun_args` are the names for the
+# hints.
+warn_unused_nms <- function(fun, fun_args, nms, strict = TRUE,
+                            passes = !strict) {
+  hints <- vapply(nms, close_arg, character(1),
+                  fun_args = setdiff(fun_args, "..."), USE.NAMES = FALSE)
+  if (!strict) {
+    nms <- nms[!is.na(hints)]
+    hints <- hints[!is.na(hints)]
+  }
+  if (length(nms) == 0) {
+    return(invisible(NULL))
+  }
+  txt <- ifelse(nzchar(nms), paste0("`", nms, "`"), "an unnamed argument")
+  txt <- paste0(txt, ifelse(is.na(hints), "",
+                            paste0(" (did you mean `", hints, "`?)")))
+  several <- length(nms) > 1
+  if (passes) {
+    it <- if (several) "them" else "it"
+    warning(paste(txt, collapse = ", "), " ",
+            if (several) "are not arguments" else "is not an argument",
+            " of ", fun, ". ", fun, " passes ", it, " to other functions, ",
+            "which can ignore ", it, ".", call. = FALSE)
+  } else {
+    warning(fun, " ignores ", if (several) "these arguments: ",
+            paste(txt, collapse = ", "), ".", call. = FALSE)
+  }
+  return(invisible(NULL))
+}
+
+# The arguments `dots` (a list) of varsel(), cv_varsel() or project() without
+# the arguments of init_refmodel(), after get_refmodel() has used them. Otherwise
+# they reach the submodel fitters, where `formula` and `data` collide with the
+# arguments of the fitters. Only exact names are removed, not prefixes.
+dots_after_refmodel <- function(dots) {
+  nms <- names(dots) %||% rep("", length(dots))
+  args_ref <- setdiff(names(formals(init_refmodel)), c("object", "..."))
+  return(dots[!nms %in% args_ref])
+}
+
+# warn_unused_dots() for proj_linpred() and proj_predict(): for an `object`
+# with projections, these ignore `...`; otherwise, they pass `...` to project().
+warn_unused_dots_pred <- function(fun, fun_args, object, ...) {
+  is_prj <- inherits(object, "projection") || is_proj_list(object)
+  warn_unused_dots(fun, fun_args, ...,
+                   allowed = if (!is_prj) names(formals(project)),
+                   strict = is_prj)
+}
+
+# Splits the arguments `dots` (a list) of function `fun` (a string) between the
+# functions that `fun` calls. `arg_sets` is a named list with the argument names
+# of each of these functions. The names in `dots` are matched to these argument
+# names as R does it (exact or unique prefix). Unnamed arguments go to the first
+# function, which matches them by position. Warns about the named arguments
+# that match no argument name. Returns a list with an element of `dots`
+# arguments (with the full names) for each element of `arg_sets`.
+split_dots <- function(fun, dots, arg_sets) {
+  args_all <- unlist(arg_sets, use.names = FALSE)
+  stopifnot(!anyDuplicated(args_all))
+  nms <- names(dots) %||% rep("", length(dots))
+  is_unnamed <- !nzchar(nms)
+  nms_full <- args_all[pmatch(nms, args_all, duplicates.ok = TRUE)]
+  is_unused <- is.na(nms_full) & !is_unnamed
+  warn_unused_nms(fun, args_all, nms[is_unused])
+  dots <- setNames(dots, ifelse(is.na(nms_full), nms, nms_full))
+  return(setNames(lapply(seq_along(arg_sets), function(i) {
+    dots[(!is.na(nms_full) & nms_full %in% arg_sets[[i]]) |
+           (i == 1 & is_unnamed)]
+  }), names(arg_sets)))
+}
+
+# The argument of `fun_args` that is closest to the (misspelled) argument name
+# `nm`, or `NA` if no argument is close. R matches the prefix of an argument
+# name already, so this uses the edit distance (without case; a swap of two
+# adjacent letters counts as 1). An argument name with fewer than 3 characters
+# (such as `K`) is close only if it differs in the case.
+close_arg <- function(nm, fun_args) {
+  if (!nzchar(nm) || length(fun_args) == 0) {
+    return(NA_character_)
+  }
+  nm <- tolower(nm)
+  args_low <- tolower(fun_args)
+  dists <- drop(utils::adist(nm, args_low))
+  is_swap <- vapply(args_low, function(arg) {
+    if (nchar(arg) != nchar(nm)) {
+      return(FALSE)
+    }
+    a <- strsplit(nm, "")[[1]]
+    b <- strsplit(arg, "")[[1]]
+    d <- which(a != b)
+    length(d) == 2 && d[2] == d[1] + 1 && a[d[1]] == b[d[2]] &&
+      a[d[2]] == b[d[1]]
+  }, logical(1), USE.NAMES = FALSE)
+  dists[is_swap] <- 1
+  dist_max <- ifelse(nchar(fun_args) < 3L, 0L,
+                     pmin(2L, pmax(1L, nchar(fun_args) %/% 5L)))
+  is_close <- dists <= dist_max
+  if (!any(is_close)) {
+    return(NA_character_)
+  }
+  return(fun_args[is_close][which.min(dists[is_close])])
+}

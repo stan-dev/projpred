@@ -60,7 +60,8 @@
 #'   value or a single numeric value work as well.
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
-#'   minimizer (if `refit_prj` is `TRUE`).
+#'   minimizer (if `refit_prj` is `TRUE`). A name close to an argument of
+#'   [project()] (a misspelled argument) gives a warning.
 #'
 #' @details Arguments `ndraws` and `nclusters` are automatically truncated at
 #'   the number of posterior draws in the reference model (which is `1` for
@@ -208,6 +209,20 @@ project <- function(
   }
 
   refmodel <- get_refmodel(object, ...)
+  if (!inherits(object, c("vsel", "refmodel"))) {
+    dots_prj <- dots_after_refmodel(list(...))
+    if (length(dots_prj) < ...length()) {
+      # Project from `refmodel`, without the arguments of init_refmodel():
+      return(do.call(project, c(
+        list(quote(refmodel), nterms = nterms,
+             predictor_terms = predictor_terms, refit_prj = refit_prj,
+             ndraws = ndraws, nclusters = nclusters, seed = seed,
+             verbose = verbose),
+        dots_prj
+      )))
+    }
+  }
+  warn_unused_dots("project()", names(formals(project)), ..., strict = FALSE)
 
   ## `seed` -----------------------------------------------------------------
 

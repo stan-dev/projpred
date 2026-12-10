@@ -629,7 +629,7 @@ test_that(paste(
     rec <- list()
     cvvs <- suppressWarnings(suppressMessages(cv_varsel(
       ref, cv_method = "LOO", validate_search = TRUE, method = "forward",
-      nloo = 4, ndraws = 4, ndraws_pred = 8, nterms_max = 2, seed = 5,
+      nloo = 4, nclusters = 4, ndraws_pred = 8, nterms_max = 2, seed = 5,
       verbose = FALSE
     )))
     expect_identical(cvvs$loo_perturb_alpha, 10, info = fam_nm)

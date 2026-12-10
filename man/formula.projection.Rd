@@ -13,7 +13,7 @@
 \item{x}{An object of class \code{projection} (returned by \code{\link[=project]{project()}}) or \code{vsel}
 (returned by \code{\link[=varsel]{varsel()}} or \code{\link[=cv_varsel]{cv_varsel()}}).}
 
-\item{...}{Currently ignored.}
+\item{...}{Ignored, with a warning.}
 
 \item{nterms}{Only for a \code{vsel} object: a single non-negative whole number,
 the submodel size (number of predictor terms, not counting the

@@ -18,7 +18,7 @@ results. Possible classes may be inferred from the names of the
 corresponding methods (see also the description).}
 
 \item{...}{For \code{\link[=performances.vsel]{performances.vsel()}}: arguments passed to \code{\link[=summary.vsel]{summary.vsel()}}.
-For \code{\link[=performances.vselsummary]{performances.vselsummary()}}: currently ignored.}
+For \code{\link[=performances.vselsummary]{performances.vselsummary()}}: ignored, with a warning.}
 }
 \value{
 An object of class \code{performances} which is a \code{list} with the

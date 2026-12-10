@@ -63,7 +63,8 @@ to \code{\link[=cv_varsel.refmodel]{cv_varsel.refmodel()}}. For \code{\link[=cv_
 the divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}}
 as well as section "Draw-wise divergence minimizers" of \link{projpred-package})
 when refitting the submodels for the performance evaluation (if \code{refit_prj}
-is \code{TRUE}).}
+is \code{TRUE}). A name close to an argument of \code{\link[=cv_varsel]{cv_varsel()}} (a misspelled
+argument) gives a warning.}
 
 \item{cv_method}{The CV method, either \code{"LOO"} or \code{"kfold"}. In the \code{"LOO"}
 case, a Pareto-smoothed importance sampling leave-one-out CV (PSIS-LOO CV)
@@ -115,11 +116,12 @@ fold-wise predictor rankings, and 10 otherwise.}
 \code{"forward"} for forward search and \code{"L1"} for L1 search. See also section
 "Details" below.}
 
-\item{ndraws}{Number of posterior draws used in the search part. Ignored if
-\code{nclusters} is not \code{NULL} or in case of L1 search (because L1 search always
-uses a single cluster). If both (\code{nclusters} and \code{ndraws}) are \code{NULL}, the
-number of posterior draws from the reference model is used for \code{ndraws}.
-See also section "Details" below.}
+\item{ndraws}{Number of posterior draws used in the search part. Ignored
+with a warning if \code{nclusters} is not \code{NULL} (the default is 20) or in case
+of L1 search (because L1 search always uses a single cluster). To use
+\code{ndraws}, set \code{nclusters = NULL}. If both (\code{nclusters} and \code{ndraws}) are
+\code{NULL}, the number of posterior draws from the reference model is used for
+\code{ndraws}. See also section "Details" below.}
 
 \item{nclusters}{Number of clusters of posterior draws used in the search
 part. Ignored in case of L1 search (because L1 search always uses a single
@@ -424,9 +426,10 @@ recommended moment-matching (see \code{\link[loo:loo_moment_match]{loo::loo_mome
 (\code{\link[brms:reloo]{brms::reloo()}}). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
 values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 projected models, you can try increasing the number of draws used for the
-PSIS-LOO CV (\code{ndraws} in case of \code{refit_prj = FALSE}; \code{ndraws_pred} in case
-of \code{refit_prj = TRUE}). If increasing the number of draws does not help and
-if the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
+PSIS-LOO CV (\code{nclusters}, or \code{ndraws} with \code{nclusters = NULL}, in case of
+\code{refit_prj = FALSE}; \code{ndraws_pred} in case of \code{refit_prj = TRUE}). If
+increasing the number of draws does not help and if the reference model
+PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 and the reference model PSIS-LOO CV results change substantially when using
 moment-matching, mixture importance sampling, or \code{reloo}-ing, we recommend
 to use \eqn{K}-fold CV within \code{projpred}.

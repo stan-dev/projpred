@@ -533,7 +533,8 @@ test_that(paste(
     })
   ))
   args_draws <- list(clusters = list(nclusters = 5, nclusters_pred = 5),
-                     thinned = list(ndraws = S, ndraws_pred = S))
+                     thinned = list(ndraws = S, nclusters = NULL,
+                                    ndraws_pred = S))
   for (fam in names(refs)) {
     for (case_name in names(args_draws)) {
       info <- paste(fam, case_name)

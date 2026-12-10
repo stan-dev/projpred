@@ -3574,7 +3574,7 @@ test_that(paste(
   expect_equal(prj_coefs(prj_par), prj_coefs(prj), tolerance = 1e-12)
   expect_equal(prj_par$dis, prj$dis, tolerance = 1e-12)
   # Forward search with monotonic projections:
-  vs <- varsel(refm, method = "forward", ndraws = 4, nclusters_pred = 4,
+  vs <- varsel(refm, method = "forward", nclusters = 4, nclusters_pred = 4,
                verbose = FALSE)
   expect_setequal(ranking(vs)$fulldata, c("mo(x)", "z", "w"))
   expect_true(all(is.finite(summary(vs)$perf_sub$elpd)))
@@ -3591,7 +3591,7 @@ test_that(paste(
   check_mo_offs(ref, fam_s = function(prj, s) ref$refm$family,
                 tol_unc = 1e-8, tol_glm = 1e-5)
   # Forward search with monotonic projections:
-  vs <- varsel(ref$refm, method = "forward", ndraws = 4, nclusters_pred = 4,
+  vs <- varsel(ref$refm, method = "forward", nclusters = 4, nclusters_pred = 4,
                verbose = FALSE)
   expect_setequal(ranking(vs)$fulldata, c("mo(x)", "z", "w"))
   expect_true(all(is.finite(summary(vs)$perf_sub$elpd)))

@@ -98,7 +98,8 @@
 #'   distributions on the original response scale (`TRUE`) or on latent scale
 #'   (`FALSE`).
 #' @param ... Arguments passed to [project()] if `object` is not already an
-#'   object returned by [project()].
+#'   object returned by [project()]. Otherwise, these arguments give a
+#'   warning.
 #'
 #' @details Currently, [proj_predict()] ignores observation weights that are not
 #'   equal to `1`. A corresponding warning is thrown if this is the case.
@@ -301,6 +302,8 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
                          transform = FALSE, integrated = FALSE,
                          allow_nonconst_wdraws_prj = return_draws_matrix,
                          return_draws_matrix = FALSE, .seed = NA, ...) {
+  warn_unused_dots_pred("proj_linpred()", names(formals(proj_linpred)), object,
+                        ...)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
@@ -537,6 +540,8 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
                          weightsnew = NULL, filter_nterms = NULL,
                          nresample_clusters = 1000, return_draws_matrix = FALSE,
                          .seed = NA, resp_oscale = TRUE, ...) {
+  warn_unused_dots_pred("proj_predict()", names(formals(proj_predict)), object,
+                        ...)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
@@ -881,6 +886,8 @@ plot.vsel <- function(
     stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
   stop_fulldata_path_dots("plot.vsel()", ...)
+  warn_unused_dots("plot()", names(formals(plot.vsel)), ...,
+                   allowed = c("B", "seed", "warn_negvar"))
   fd_source <- fulldata_path_source(object)
   if (show_fulldata_path && is.null(fd_source)) {
     if (missing(show_fulldata_path)) {
@@ -1554,7 +1561,8 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   bootstrapping (if applicable; see argument `stats`). Currently, relevant
 #'   arguments are `B` (the number of bootstrap samples, defaulting to `2000`)
 #'   and `seed` (see [set.seed()], but defaulting to `NA` so that [set.seed()]
-#'   is not called within that function at all).
+#'   is not called within that function at all). Other arguments give a
+#'   warning.
 #'
 #' @details The `stats` options `"mse"`, `"rmse"`, and `"R2"` are only available
 #'   for:
@@ -1627,6 +1635,9 @@ summary.vsel <- function(
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
   stop_fulldata_path_dots("summary.vsel()", ...)
+  warn_unused_dots("summary()", names(formals(summary.vsel)), ...,
+                   allowed = c("B", "seed", "warn_negvar",
+                               "nfeat_baseline_diff"))
 
   # Initialize output:
   out <- c(
@@ -2124,7 +2135,7 @@ suggest_size.vsel <- function(
 #'   results. Possible classes may be inferred from the names of the
 #'   corresponding methods (see also the description).
 #' @param ... For [performances.vsel()]: arguments passed to [summary.vsel()].
-#'   For [performances.vselsummary()]: currently ignored.
+#'   For [performances.vselsummary()]: ignored, with a warning.
 #'
 #' @return An object of class `performances` which is a `list` with the
 #'   following elements:
@@ -2160,6 +2171,8 @@ performances <- function(object, ...) {
 #' @rdname performances
 #' @export
 performances.vselsummary <- function(object, ...) {
+  warn_unused_dots("performances()", names(formals(performances.vselsummary)),
+                   ...)
   perf_sub <- object[["perf_sub"]]
   perf_cols <- setdiff(names(perf_sub),
                        c("ranking_fulldata", "cv_proportions_diag"))
@@ -2726,7 +2739,7 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   the weights of the projected draws are stored in an attribute `wdraws_prj`
 #'   and handling this attribute requires special care (e.g., when subsetting
 #'   the returned matrix).
-#' @param ... Currently ignored.
+#' @param ... Ignored, with a warning.
 #'
 #' @details For a multilevel submodel, the group-level variance components
 #'   follow the naming scheme and the parametrization of the corresponding
@@ -2822,6 +2835,7 @@ get_subparams.mmblogit <- function(x, ...) {
 #' @export
 as.matrix.projection <- function(x, nm_scheme = NULL,
                                  allow_nonconst_wdraws_prj = FALSE, ...) {
+  warn_unused_dots("as.matrix()", names(formals(as.matrix.projection)), ...)
   if (inherits(x$refmodel, "datafit")) {
     stop("as.matrix.projection() does not work for objects based on ",
          "`datafit`s.")
@@ -3144,7 +3158,7 @@ solution_terms.projection <- function(object, ...) {
 #' @param object An object of class `projection` (returned by [project()],
 #'   possibly as elements of a `list`) from which to retrieve the predictor
 #'   terms.
-#' @param ... Currently ignored.
+#' @param ... Ignored, with a warning.
 #'
 #' @return A character vector of predictor terms.
 #'
@@ -3175,6 +3189,8 @@ predictor_terms <- function(object, ...) {
 #' @rdname predictor_terms
 #' @export
 predictor_terms.projection <- function(object, ...) {
+  warn_unused_dots("predictor_terms()",
+                   names(formals(predictor_terms.projection)), ...)
   return(object[["predictor_terms"]])
 }
 
@@ -3197,7 +3213,7 @@ predictor_terms.projection <- function(object, ...) {
 #'   size that [suggest_size()] suggests with its default arguments, at most
 #'   the length of the ranking (as in [project()]). For several sizes, use
 #'   `lapply(sizes, function(k) formula(x, nterms = k))`.
-#' @param ... Currently ignored.
+#' @param ... Ignored, with a warning.
 #'
 #' @details The right-hand side has an intercept and the predictor terms of
 #'   the submodel (for a `projection` object, see [predictor_terms()]), with
@@ -3275,12 +3291,14 @@ predictor_terms.projection <- function(object, ...) {
 #'
 #' @export
 formula.projection <- function(x, ...) {
+  warn_unused_dots("formula()", names(formals(formula.projection)), ...)
   return(submodl_formula(predictor_terms(x), x[["refmodel"]][["formula"]]))
 }
 
 #' @rdname formula.projection
 #' @export
 formula.vsel <- function(x, nterms = NULL, ...) {
+  warn_unused_dots("formula()", names(formals(formula.vsel)), ...)
   nterms <- vsel_nterms(x, nterms, single = TRUE)
   return(submodl_formula(x[["predictor_ranking"]][seq_len(nterms)],
                          x[["refmodel"]][["formula"]]))
@@ -3317,7 +3335,7 @@ submodl_formula <- function(prd_trms, fml_ref) {
 #'   predictor ranking(s) at all. Note that `nterms_max` does not count the
 #'   intercept, so `nterms_max = 1` corresponds to the submodel consisting of
 #'   the first (non-intercept) predictor term.
-#' @param ... Currently ignored.
+#' @param ... Ignored, with a warning.
 #'
 #' @return An object of class `ranking` which is a `list` with the following
 #'   elements:
@@ -3342,6 +3360,7 @@ ranking <- function(object, ...) {
 #' @rdname ranking
 #' @export
 ranking.vsel <- function(object, nterms_max = NULL, ...) {
+  warn_unused_dots("ranking()", names(formals(ranking.vsel)), ...)
   if (is.null(object$projpred_version) && !is.null(object$cv_method)) {
     warning(
       "It seems like a projpred version <= 2.5.0 was used for creating the ",
@@ -3386,8 +3405,8 @@ ranking.vsel <- function(object, nterms_max = NULL, ...) {
 #'   proportions should be cumulated across increasing submodel sizes (`TRUE`)
 #'   or not (`FALSE`).
 #' @param ... For [cv_proportions.vsel()]: arguments passed to [ranking.vsel()]
-#'   and [cv_proportions.ranking()]. For [cv_proportions.ranking()]: currently
-#'   ignored.
+#'   and [cv_proportions.ranking()]. For [cv_proportions.ranking()]: ignored,
+#'   with a warning.
 #'
 #' @return A numeric matrix containing the ranking proportions. This matrix has
 #'   `nterms_max` rows and `nterms_max` columns, with `nterms_max` as specified
@@ -3426,6 +3445,8 @@ cv_proportions <- function(object, ...) {
 #' @rdname cv_proportions
 #' @export
 cv_proportions.ranking <- function(object, cumulate = FALSE, ...) {
+  warn_unused_dots("cv_proportions()", names(formals(cv_proportions.ranking)),
+                   ...)
   cv_paths <- object[["foldwise"]]
   if (is.null(cv_paths)) {
     stop("Could not find fold-wise predictor rankings from which to calculate ",
@@ -3462,7 +3483,12 @@ cv_proportions.ranking <- function(object, cumulate = FALSE, ...) {
 #' @rdname cv_proportions
 #' @export
 cv_proportions.vsel <- function(object, ...) {
-  cv_proportions(ranking(object, ...), ...)
+  dots <- split_dots("cv_proportions()", list(...), list(
+    rk = setdiff(names(formals(ranking.vsel)), c("object", "...")),
+    cvp = setdiff(names(formals(cv_proportions.ranking)), c("object", "..."))
+  ))
+  rk <- do.call(ranking, c(list(quote(object)), dots$rk))
+  return(do.call(cv_proportions, c(list(quote(rk)), dots$cvp)))
 }
 
 #' Plot ranking proportions from fold-wise predictor rankings
@@ -3483,7 +3509,7 @@ cv_proportions.vsel <- function(object, ...) {
 #'   might be helpful (for example).
 #' @param ... For [plot.ranking()]: arguments passed to
 #'   [cv_proportions.ranking()] and [plot.cv_proportions()]. For
-#'   [plot.cv_proportions()]: currently ignored.
+#'   [plot.cv_proportions()]: ignored, with a warning.
 #'
 #' @return A \pkg{ggplot2} plotting object (of class `gg` and `ggplot`).
 #'
@@ -3530,6 +3556,7 @@ plot.cv_proportions <- function(
     text_angle = getOption("projpred.plot_cv_proportions_text_angle", NULL),
     ...
 ) {
+  warn_unused_dots("plot()", names(formals(plot.cv_proportions)), ...)
   cv_props_long <- data.frame(
     msize = factor(rep(rownames(x), times = ncol(x)), levels = rownames(x)),
     pterm = factor(rep(colnames(x), each = nrow(x)), levels = colnames(x)),
@@ -3568,5 +3595,10 @@ plot.cv_proportions <- function(
 #' @rdname plot.cv_proportions
 #' @export
 plot.ranking <- function(x, ...) {
-  plot(cv_proportions(x, ...), ...)
+  dots <- split_dots("plot()", list(...), list(
+    cvp = setdiff(names(formals(cv_proportions.ranking)), c("object", "...")),
+    plt = setdiff(names(formals(plot.cv_proportions)), c("x", "..."))
+  ))
+  cv_props <- do.call(cv_proportions, c(list(quote(x)), dots$cvp))
+  return(do.call(plot, c(list(quote(cv_props)), dots$plt)))
 }
