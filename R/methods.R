@@ -1585,7 +1585,7 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'
 #'   For a reference model of family `cox` (for example from \pkg{brms}), the
 #'   latent projection with `resp_oscale = TRUE` allows only the `stats`
-#'   options `"elpd"`, `"mlpd"`, and `"gmpd"` and custom performance
+#'   options `"elpd"`, `"mlpd"`, and `"gmpd"`, as well as custom performance
 #'   statistics.
 #'
 #' @return An object of class `vselsummary`. The elements of this object are not

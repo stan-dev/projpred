@@ -269,7 +269,7 @@ LOO-CV (see argument \code{nloo} of \code{\link[=cv_varsel]{cv_varsel()}}).
 
 For a reference model of family \code{cox} (for example from \pkg{brms}), the
 latent projection with \code{resp_oscale = TRUE} allows only the \code{stats}
-options \code{"elpd"}, \code{"mlpd"}, and \code{"gmpd"} and custom performance
+options \code{"elpd"}, \code{"mlpd"}, and \code{"gmpd"}, as well as custom performance
 statistics.
 }
 \section{Horizontal lines}{
