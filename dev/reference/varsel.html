@@ -109,9 +109,6 @@ performance of the submodels along the predictor ranking. A special method is
 <span>  nterms_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.verbose"</span>, <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">as.integer</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/interactive.html" class="external-link">interactive</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  search_control <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  lambda_min_ratio <span class="op">=</span> <span class="fl">1e-05</span>,</span>
-<span>  nlambda <span class="op">=</span> <span class="fl">150</span>,</span>
-<span>  thresh <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  penalty <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  search_terms <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  search_screen <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -138,7 +135,8 @@ well as to <code>varsel.refmodel()</code>. For <code>varsel.vsel()</code>: Argum
 divergence minimizer (see argument <code>div_minimizer</code> of <code><a href="refmodel-init-get.html">init_refmodel()</a></code> as
 well as section "Draw-wise divergence minimizers" of <a href="projpred-package.html">projpred-package</a>)
 when refitting the submodels for the performance evaluation (if <code>refit_prj</code>
-is <code>TRUE</code>).</p></dd>
+is <code>TRUE</code>). A name close to an argument of <code>varsel()</code> (a misspelled
+argument) gives a warning.</p></dd>
 
 
 <dt id="arg-d-test">d_test<a class="anchor" aria-label="anchor" href="#arg-d-test"></a></dt>
@@ -155,11 +153,12 @@ the training data is used.</p></dd>
 
 
 <dt id="arg-ndraws">ndraws<a class="anchor" aria-label="anchor" href="#arg-ndraws"></a></dt>
-<dd><p>Number of posterior draws used in the search part. Ignored if
-<code>nclusters</code> is not <code>NULL</code> or in case of L1 search (because L1 search always
-uses a single cluster). If both (<code>nclusters</code> and <code>ndraws</code>) are <code>NULL</code>, the
-number of posterior draws from the reference model is used for <code>ndraws</code>.
-See also section "Details" below.</p></dd>
+<dd><p>Number of posterior draws used in the search part. Ignored
+with a warning if <code>nclusters</code> is not <code>NULL</code> (the default is 20) or in case
+of L1 search (because L1 search always uses a single cluster). To use
+<code>ndraws</code>, set <code>nclusters = NULL</code>. If both (<code>nclusters</code> and <code>ndraws</code>) are
+<code>NULL</code>, the number of posterior draws from the reference model is used for
+<code>ndraws</code>. See also section "Details" below.</p></dd>
 
 
 <dt id="arg-nclusters">nclusters<a class="anchor" aria-label="anchor" href="#arg-nclusters"></a></dt>
@@ -232,27 +231,6 @@ about this.</p></li>
 <li><p><code>thresh</code>: Convergence threshold when computing the L1 path (default:
 <code>1e-6</code>). Usually, there is no need to change this.</p></li>
 </ul></dd>
-
-
-<dt id="arg-lambda-min-ratio">lambda_min_ratio<a class="anchor" aria-label="anchor" href="#arg-lambda-min-ratio"></a></dt>
-<dd><p>Deprecated (please use <code>search_control</code> instead).
-Only relevant for L1 search. Ratio between the smallest and largest lambda
-in the L1-penalized search. This parameter essentially determines how long
-the search is carried out, i.e., how large submodels are explored. No need
-to change this unless the program gives a warning about this.</p></dd>
-
-
-<dt id="arg-nlambda">nlambda<a class="anchor" aria-label="anchor" href="#arg-nlambda"></a></dt>
-<dd><p>Deprecated (please use <code>search_control</code> instead). Only
-relevant for L1 search. Number of values in the lambda grid for
-L1-penalized search. No need to change this unless the program gives a
-warning about this.</p></dd>
-
-
-<dt id="arg-thresh">thresh<a class="anchor" aria-label="anchor" href="#arg-thresh"></a></dt>
-<dd><p>Deprecated (please use <code>search_control</code> instead). Only relevant
-for L1 search. Convergence threshold when computing the L1 path. Usually,
-there is no need to change this.</p></dd>
 
 
 <dt id="arg-penalty">penalty<a class="anchor" aria-label="anchor" href="#arg-penalty"></a></dt>

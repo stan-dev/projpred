@@ -11,7 +11,6 @@ or multiple submodels of specific sizes.
 project(
   object,
   nterms = NULL,
-  solution_terms = predictor_terms,
   predictor_terms = NULL,
   refit_prj = TRUE,
   ndraws = 400,
@@ -47,10 +46,6 @@ project(
   implying that this suggested size is based on the ELPD). Note that
   `nterms` does not count the intercept, so use `nterms = 0` for the
   intercept-only model.
-
-- solution_terms:
-
-  Deprecated. Please use argument `predictor_terms` instead.
 
 - predictor_terms:
 
@@ -119,7 +114,8 @@ project(
   (if
   [`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
   is actually used; see argument `object`) as well as to the divergence
-  minimizer (if `refit_prj` is `TRUE`).
+  minimizer (if `refit_prj` is `TRUE`). A name close to an argument of
+  `project()` (a misspelled argument) gives a warning.
 
 ## Value
 

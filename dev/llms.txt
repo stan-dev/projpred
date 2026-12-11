@@ -220,12 +220,14 @@ for more details.
   Create `cvfits` from `cvfun`
 
 - [`solution_terms()`](https://mc-stan.org/projpred/dev/reference/solution_terms.md)
+  [`solution_terms.vsel()`](https://mc-stan.org/projpred/dev/reference/solution_terms.md)
+  [`solution_terms.projection()`](https://mc-stan.org/projpred/dev/reference/solution_terms.md)
   :
 
-  Retrieve the full-data solution path from a
-  [`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md) or
+  Defunct: predictor terms of a
+  [`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md),
   [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
-  run or the predictor combination from a
+  or
   [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
   run
 

@@ -42,7 +42,7 @@ as.matrix(x, nm_scheme = NULL, allow_nonconst_wdraws_prj = FALSE, ...)
 
 - ...:
 
-  Currently ignored.
+  Ignored, with a warning.
 
 ## Value
 

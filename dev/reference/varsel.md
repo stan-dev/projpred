@@ -34,9 +34,6 @@ varsel(
   nterms_max = NULL,
   verbose = getOption("projpred.verbose", as.integer(interactive())),
   search_control = NULL,
-  lambda_min_ratio = 1e-05,
-  nlambda = 150,
-  thresh = 1e-06,
   penalty = NULL,
   search_terms = NULL,
   search_screen = NULL,
@@ -68,7 +65,8 @@ varsel(
   as well as section "Draw-wise divergence minimizers" of
   [projpred-package](https://mc-stan.org/projpred/dev/reference/projpred-package.md))
   when refitting the submodels for the performance evaluation (if
-  `refit_prj` is `TRUE`).
+  `refit_prj` is `TRUE`). A name close to an argument of `varsel()` (a
+  misspelled argument) gives a warning.
 
 - d_test:
 
@@ -85,11 +83,12 @@ varsel(
 
 - ndraws:
 
-  Number of posterior draws used in the search part. Ignored if
-  `nclusters` is not `NULL` or in case of L1 search (because L1 search
-  always uses a single cluster). If both (`nclusters` and `ndraws`) are
-  `NULL`, the number of posterior draws from the reference model is used
-  for `ndraws`. See also section "Details" below.
+  Number of posterior draws used in the search part. Ignored with a
+  warning if `nclusters` is not `NULL` (the default is 20) or in case of
+  L1 search (because L1 search always uses a single cluster). To use
+  `ndraws`, set `nclusters = NULL`. If both (`nclusters` and `ndraws`)
+  are `NULL`, the number of posterior draws from the reference model is
+  used for `ndraws`. See also section "Details" below.
 
 - nclusters:
 
@@ -169,26 +168,6 @@ varsel(
 
   - `thresh`: Convergence threshold when computing the L1 path (default:
     `1e-6`). Usually, there is no need to change this.
-
-- lambda_min_ratio:
-
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Ratio between the smallest and largest lambda in the
-  L1-penalized search. This parameter essentially determines how long
-  the search is carried out, i.e., how large submodels are explored. No
-  need to change this unless the program gives a warning about this.
-
-- nlambda:
-
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Number of values in the lambda grid for L1-penalized search.
-  No need to change this unless the program gives a warning about this.
-
-- thresh:
-
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Convergence threshold when computing the L1 path. Usually,
-  there is no need to change this.
 
 - penalty:
 

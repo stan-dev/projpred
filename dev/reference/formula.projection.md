@@ -34,7 +34,7 @@ formula(x, nterms = NULL, ...)
 
 - ...:
 
-  Currently ignored.
+  Ignored, with a warning.
 
 - nterms:
 
@@ -145,5 +145,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x581ccbf09968>
+#> <environment: 0x623a94d7e100>
 ```

@@ -7,9 +7,9 @@ input for arguments `cvfits` and `cvfun` of
 [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
 (or argument `cvfits` of
 [`cv_varsel.refmodel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)).
-Function `cvfolds()` is deprecated; please use `cv_folds()` instead
-(apart from the name, they are the same). The return value of
-`cv_folds()` and `cv_ids()` is different, see below for details.
+Function `cvfolds()` is defunct and gives an error; use `cv_folds()`
+instead. The return value of `cv_folds()` and `cv_ids()` is different,
+see below for details.
 
 ## Usage
 

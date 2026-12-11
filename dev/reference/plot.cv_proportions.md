@@ -50,8 +50,8 @@ plot(x, ...)
 
   For `plot.ranking()`: arguments passed to
   [`cv_proportions.ranking()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md)
-  and `plot.cv_proportions()`. For `plot.cv_proportions()`: currently
-  ignored.
+  and `plot.cv_proportions()`. For `plot.cv_proportions()`: ignored,
+  with a warning.
 
 ## Value
 

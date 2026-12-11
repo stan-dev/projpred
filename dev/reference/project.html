@@ -82,7 +82,6 @@ submodels of specific sizes.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">project</span><span class="op">(</span></span>
 <span>  <span class="va">object</span>,</span>
 <span>  nterms <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  solution_terms <span class="op">=</span> <span class="va">predictor_terms</span>,</span>
 <span>  predictor_terms <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  refit_prj <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  ndraws <span class="op">=</span> <span class="fl">400</span>,</span>
@@ -113,11 +112,6 @@ projection is performed for each element of this vector. If <code>NULL</code> (a
 is taken (with default arguments for <code><a href="suggest_size.html">suggest_size()</a></code>, implying that this
 suggested size is based on the ELPD). Note that <code>nterms</code> does not count the
 intercept, so use <code>nterms = 0</code> for the intercept-only model.</p></dd>
-
-
-<dt id="arg-solution-terms">solution_terms<a class="anchor" aria-label="anchor" href="#arg-solution-terms"></a></dt>
-<dd><p>Deprecated. Please use argument <code>predictor_terms</code>
-instead.</p></dd>
 
 
 <dt id="arg-predictor-terms">predictor_terms<a class="anchor" aria-label="anchor" href="#arg-predictor-terms"></a></dt>
@@ -179,7 +173,8 @@ value or a single numeric value work as well.</p></dd>
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>Arguments passed to <code><a href="refmodel-init-get.html">get_refmodel()</a></code> (if <code><a href="refmodel-init-get.html">get_refmodel()</a></code> is
 actually used; see argument <code>object</code>) as well as to the divergence
-minimizer (if <code>refit_prj</code> is <code>TRUE</code>).</p></dd>
+minimizer (if <code>refit_prj</code> is <code>TRUE</code>). A name close to an argument of
+<code>project()</code> (a misspelled argument) gives a warning.</p></dd>
 
 </dl></div>
     <div class="section level2">

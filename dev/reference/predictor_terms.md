@@ -25,7 +25,7 @@ predictor_terms(object, ...)
 
 - ...:
 
-  Currently ignored.
+  Ignored, with a warning.
 
 ## Value
 

@@ -203,7 +203,7 @@ summary(
   defaulting to `2000`) and `seed` (see
   [`set.seed()`](https://rdrr.io/r/base/Random.html), but defaulting to
   `NA` so that [`set.seed()`](https://rdrr.io/r/base/Random.html) is not
-  called within that function at all).
+  called within that function at all). Other arguments give a warning.
 
 ## Value
 

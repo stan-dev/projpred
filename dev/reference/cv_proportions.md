@@ -41,7 +41,7 @@ cv_proportions(object, ...)
   For `cv_proportions.vsel()`: arguments passed to
   [`ranking.vsel()`](https://mc-stan.org/projpred/dev/reference/ranking.md)
   and `cv_proportions.ranking()`. For `cv_proportions.ranking()`:
-  currently ignored.
+  ignored, with a warning.
 
 - cumulate:
 
