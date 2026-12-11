@@ -57,7 +57,7 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
     lppd = apply(loglik, 1, log_weighted_mean_exp, wdraws)
   )
   if (family$for_latent) {
-    data_oscale <- latent_oscale_data(family, data_aux_test)
+    data_oscale <- latent_oscale_data(family, data_aux_test, call = NULL)
     mu_oscale <- call_oscale(family$latent_ilink, t(mu), cl_ref = cl_ref,
                              wdraws_ref = wdraws_ref, data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
@@ -118,7 +118,8 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
 .tabulate_stats <- function(varsel, stats, alpha = 0.05,
                             nfeat_baseline = NULL, nfeat_baseline_diff = NULL,
                             resp_oscale = TRUE, custom_stats = list(),
-                            warn_negvar = TRUE, fulldata_path = FALSE, ...) {
+                            warn_negvar = TRUE, fulldata_path = FALSE,
+                            ..., call = rlang::caller_env()) {
   stat_tab <- data.frame()
   summaries_ref <- varsel$summaries$ref
   summaries_sub <- varsel$summaries$sub
@@ -131,8 +132,10 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   if (fulldata_path) {
     fd_source <- fulldata_path_source(varsel)
     if (is.null(fd_source)) {
-      stop("The `vsel` object has no results for the submodels along the ",
-           "full-data predictor ranking.")
+      rlang::abort(paste0(
+        "The `vsel` object has no results for the submodels along the ",
+        "full-data predictor ranking."
+      ), call = call)
     }
     summaries_fd_sub <- if (fd_source == "folds") {
       varsel$summaries_fulldata_path$sub
@@ -145,22 +148,28 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   is_agg <- vapply(custom_stats, function(cs) cs$type == "aggregate",
                    logical(1))
   if (subsampled_tab && any(stats %in% names(custom_stats)[is_agg])) {
-    stop("Subsampled LOO-CV with an aggregate custom statistic is not ",
-         "implemented. Use a pointwise custom statistic, full (i.e., ",
-         "non-subsampled) LOO-CV or K-fold CV.")
+    rlang::abort(paste0(
+      "Subsampled LOO-CV with an aggregate custom statistic is not ",
+      "implemented. Use a pointwise custom statistic, full (i.e., ",
+      "non-subsampled) LOO-CV or K-fold CV."
+    ), call = call)
   }
   if (subsampled_tab && any(stats %in% c("auc"))) {
-    stop("Subsampled LOO-CV with AUC not implemented. Alternatives using ",
-         "`validate_search = TRUE` are full (i.e., non-subsampled) LOO-CV and ",
-         "K-fold CV. Otherwise, results from `validate_search = FALSE` (which ",
-         "often already exist at this point of the workflow) can be used, ",
-         "with the downside that the search part is not cross-validated in ",
-         "that case.")
+    rlang::abort(paste0(
+      "Subsampled LOO-CV with AUC not implemented. Alternatives using ",
+      "`validate_search = TRUE` are full (i.e., non-subsampled) LOO-CV and ",
+      "K-fold CV. Otherwise, results from `validate_search = FALSE` (which ",
+      "often already exist at this point of the workflow) can be used, ",
+      "with the downside that the search part is not cross-validated in ",
+      "that case."
+    ), call = call)
   }
 
   if (!varsel$refmodel$family$for_latent && !resp_oscale) {
-    stop("`resp_oscale = FALSE` can only be used in case of the latent ",
-         "projection.")
+    rlang::abort(paste0(
+      "`resp_oscale = FALSE` can only be used in case of the latent ",
+      "projection."
+    ), call = call)
   }
   if (varsel$refmodel$family$for_latent) {
     if (resp_oscale) {
@@ -320,7 +329,7 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                     summaries_fast = NULL,
                     loo_inds = NULL,
                     varsel$y_wobs_test, stat, alpha = alpha,
-                    custom_stats = custom_stats, ...)
+                    custom_stats = custom_stats, call = call, ...)
     row <- data.frame(
       data = varsel$type_test, size = Inf, delta = delta, statistic = stat,
       value = res$value, lq = res$lq, uq = res$uq, se = res$se,
@@ -340,7 +349,7 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                       summaries_fast = summaries_fast_tab[[k]],
                       loo_inds = loo_inds_tab,
                       varsel$y_wobs_test, stat, alpha = alpha,
-                      custom_stats = custom_stats, ...)
+                      custom_stats = custom_stats, call = call, ...)
       # TODO: If `!is.null(nfeat_baseline) && nfeat_baseline == Inf` and
       # `is.null(nfeat_baseline_diff)`, we should be able to set `diff <- res`
       # and hence avoid a second call to get_stat().
@@ -351,7 +360,7 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                        summaries_fast = summaries_fast_tab[[k]],
                        loo_inds = loo_inds_tab,
                        varsel$y_wobs_test, stat, alpha = alpha,
-                       custom_stats = custom_stats, ...)
+                       custom_stats = custom_stats, call = call, ...)
       row <- data.frame(
         data = varsel$type_test, size = k - 1, delta = delta, statistic = stat,
         value = res$value, lq = res$lq, uq = res$uq, se = res$se,
@@ -392,11 +401,13 @@ fulldata_path_source <- function(varsel) {
 # Stops if the `...` of plot.vsel() or summary.vsel() (`fun`) contain
 # `fulldata_path`: otherwise, these `...` would reach the argument of
 # .tabulate_stats(), and the results with validated search would be replaced.
-stop_fulldata_path_dots <- function(fun, ...) {
+stop_fulldata_path_dots <- function(fun, ..., call = rlang::caller_env()) {
   if ("fulldata_path" %in% names(list(...))) {
-    stop(fun, " has no argument `fulldata_path`, which is an argument of ",
-         "cv_varsel(). To show the results along the full-data predictor ",
-         "ranking in plot.vsel(), use `show_fulldata_path = TRUE`.")
+    rlang::abort(paste0(
+      fun, " has no argument `fulldata_path`, which is an argument of ",
+      "cv_varsel(). To show the results along the full-data predictor ",
+      "ranking in plot.vsel(), use `show_fulldata_path = TRUE`."
+    ), call = call)
   }
   return(invisible(NULL))
 }
@@ -426,12 +437,13 @@ check_sub_NA <- function(summaries_sub_k, el_nm) {
 get_stat <- function(summaries, summaries_baseline = NULL,
                      summaries_fast = NULL, loo_inds = NULL,
                      y_wobs_test, stat, alpha = 0.1, custom_stats = list(),
-                     ...) {
+                     ..., call = rlang::caller_env()) {
   if (stat %in% names(custom_stats)) {
     return(get_stat_custom(custom_stats[[stat]], mu = summaries$mu,
                            mu_baseline = summaries_baseline$mu,
                            mu_fast = summaries_fast$mu, loo_inds = loo_inds,
-                           y_wobs_test = y_wobs_test, alpha = alpha, ...))
+                           y_wobs_test = y_wobs_test, alpha = alpha,
+                           call = call, ...))
   }
   mu <- summaries$mu
   lppd <- summaries$lppd
@@ -678,7 +690,7 @@ get_stat <- function(summaries, summaries_baseline = NULL,
       if (n_loo < n_full) {
         # Note: Previously, subsampled LOO with AUC caused the fast LOO results
         # to be used automatically (via `mu <- mu_fast`), see PR #496.
-        stop("Subsampled LOO-CV with AUC not implemented.")
+        rlang::abort("Subsampled LOO-CV with AUC not implemented.", call = call)
       }
       if (!is.null(mu_baseline)) {
         auc_data <- cbind(y, mu, wobs)
@@ -770,7 +782,7 @@ is_util <- function(stat, custom_stats = list()) {
 }
 
 get_nfeat_baseline <- function(object, baseline, stat, custom_stats = list(),
-                               ...) {
+                               ..., call = rlang::caller_env()) {
   ## get model size that is used as a baseline in comparisons. baseline is one
   ## of 'best' or 'ref', stat is the statistic according to which the selection
   ## is done
@@ -778,7 +790,7 @@ get_nfeat_baseline <- function(object, baseline, stat, custom_stats = list(),
     ## find number of features that maximizes the utility (or minimizes the
     ## loss)
     tab <- .tabulate_stats(object, stat, B = 2, custom_stats = custom_stats,
-                           warn_negvar = FALSE, ...)
+                           warn_negvar = FALSE, call = call, ...)
     stats_table <- subset(tab, tab$size != Inf)
     ## tab <- .tabulate_stats(object, B = 2, ...)
     ## stats_table <- subset(tab, tab$delta == FALSE &

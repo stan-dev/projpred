@@ -35,7 +35,8 @@ test_that("invalid `method` fails", {
   skip_if_no_setups(args_ref)
   for (tstsetup in kept_tst("ref", names(args_ref))) {
     expect_error(varsel(get_ref(tstsetup), method = "k-fold"),
-                 "^Unexpected value for argument `method`\\.$",
+                 paste0("^`method` must be one of \"forward\" or \"L1\", ",
+                        "not \"k-fold\"\\.$"),
                  info = tstsetup)
     if (args_ref[[tstsetup]]$mod_nm != "glm") {
       expect_error(varsel(get_ref(tstsetup), method = "L1"),
@@ -1325,7 +1326,8 @@ test_that("invalid `method` fails", {
   skip_if_no_setups(args_ref)
   for (tstsetup in kept_tst("ref", names(args_ref))) {
     expect_error(cv_varsel(get_ref(tstsetup), method = "k-fold"),
-                 "^Unexpected value for argument `method`\\.$",
+                 paste0("^`method` must be one of \"forward\" or \"L1\", ",
+                        "not \"k-fold\"\\.$"),
                  info = tstsetup)
     if (args_ref[[tstsetup]]$mod_nm != "glm") {
       expect_error(cv_varsel(get_ref(tstsetup), method = "L1"),

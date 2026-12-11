@@ -188,10 +188,13 @@ nb_fixed_family <- function(phi, link) {
   fam
 }
 
-extend_family_negbinomial <- function(family) {
+extend_family_negbinomial <- function(family,
+                                      call = rlang::caller_env()) {
   if (!isTRUE(family$link %in% c("log", "sqrt", "identity"))) {
-    stop("For the negative binomial family, projpred supports only the links ",
-         "\"log\", \"sqrt\" and \"identity\".", call. = FALSE)
+    rlang::abort(paste0(
+      "For the negative binomial family, projpred supports only the links ",
+      "\"log\", \"sqrt\" and \"identity\"."
+    ), call = call)
   }
   link <- family$link
   # MASS::negative.binomial() gives the link functions for all three links

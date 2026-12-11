@@ -284,27 +284,32 @@ is_wholenumber <- function(x) {
   abs(x - round(x)) < .Machine$double.eps^0.5
 }
 
-validate_num_folds <- function(k, n) {
+validate_num_folds <- function(k, n, call = rlang::caller_env()) {
   if (!is.numeric(k) || length(k) != 1 || !is_wholenumber(k)) {
-    stop("Number of folds must be a single integer value.")
+    rlang::abort("Number of folds must be a single integer value.", call = call)
   }
   if (k < 2) {
-    stop("Number of folds must be at least 2.")
+    rlang::abort("Number of folds must be at least 2.", call = call)
   }
   if (k > n) {
-    stop("Number of folds cannot exceed n.")
+    rlang::abort("Number of folds cannot exceed n.", call = call)
   }
 }
 
 validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
-                                       custom_stats = list()) {
+                                       custom_stats = list(),
+                                       call = rlang::caller_env()) {
   if (!inherits(object, c("vsel"))) {
-    stop("The object is not a variable selection object. Run variable ",
-         "selection first")
+    rlang::abort(paste0(
+      "The object is not a variable selection object. Run variable ",
+      "selection first"
+    ), call = call)
   }
   if (!object$refmodel$family$for_latent && !resp_oscale) {
-    stop("`resp_oscale = FALSE` can only be used in case of the latent ",
-         "projection.")
+    rlang::abort(paste0(
+      "`resp_oscale = FALSE` can only be used in case of the latent ",
+      "projection."
+    ), call = call)
   }
   resp_oscale <- object$refmodel$family$for_latent && resp_oscale
 
@@ -315,7 +320,7 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   resp_oscale_stats_fac <- augdat_stats
 
   if (is.null(stats)) {
-    stop("Statistic specified as NULL.")
+    rlang::abort("Statistic specified as NULL.", call = call)
   }
   if (resp_oscale) {
     fam_ch <- object$refmodel$family$family_oscale
@@ -325,44 +330,59 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   for (stat in stats) {
     if (stat %in% names(custom_stats)) {
       if (object$refmodel$family$for_augdat) {
-        stop("Currently, the augmented-data projection may not be combined ",
-             "with a custom performance statistic.")
+        rlang::abort(paste0(
+          "Currently, the augmented-data projection may not be combined ",
+          "with a custom performance statistic."
+        ), call = call)
       }
       if (resp_oscale && !is.null(object$refmodel$family$cats)) {
-        stop("Currently, the latent projection with `resp_oscale = TRUE` and ",
-             "a non-`NULL` element `family$cats` may not be combined with a ",
-             "custom performance statistic.")
+        rlang::abort(paste0(
+          "Currently, the latent projection with `resp_oscale = TRUE` and ",
+          "a non-`NULL` element `family$cats` may not be combined with a ",
+          "custom performance statistic."
+        ), call = call)
       }
     } else if (object$refmodel$family$for_augdat) {
       if (!stat %in% augdat_stats) {
-        stop("Currently, the augmented-data projection may not be combined ",
-             "with performance statistic `\"", stat, "\"`.")
+        rlang::abort(paste0(
+          "Currently, the augmented-data projection may not be combined ",
+          "with performance statistic `\"", stat, "\"`."
+        ), call = call)
       }
     } else if (resp_oscale && !is.null(object$refmodel$family$cats)) {
       if (!stat %in% resp_oscale_stats_fac) {
-        stop("Currently, the latent projection with `resp_oscale = TRUE` and ",
-             "a non-`NULL` element `family$cats` may not be combined with ",
-             "performance statistic `\"", stat, "\"`.")
+        rlang::abort(paste0(
+          "Currently, the latent projection with `resp_oscale = TRUE` and ",
+          "a non-`NULL` element `family$cats` may not be combined with ",
+          "performance statistic `\"", stat, "\"`."
+        ), call = call)
       }
     } else {
       if (!stat %in% trad_stats) {
-        stop(sprintf("Statistic '%s' not recognized.", stat))
+        rlang::abort(
+          sprintf("Statistic '%s' not recognized.", stat),
+          call = call
+        )
       }
       if (resp_oscale && identical(fam_ch, "cox") &&
           !stat %in% logscore_stats) {
-        stop("The performance statistic `\"", stat, "\"` is not available ",
-             "for the latent projection with `resp_oscale = TRUE` and a ",
-             "reference model of family `cox`. Use `\"elpd\"`, `\"mlpd\"`, ",
-             "`\"gmpd\"`, or a custom performance statistic.")
+        rlang::abort(paste0(
+          "The performance statistic `\"", stat, "\"` is not available ",
+          "for the latent projection with `resp_oscale = TRUE` and a ",
+          "reference model of family `cox`. Use `\"elpd\"`, `\"mlpd\"`, ",
+          "`\"gmpd\"`, or a custom performance statistic."
+        ), call = call)
       }
       if (stat %in% trad_stats_binom_only && fam_ch != "binomial") {
-        stop("In case of (i) the traditional projection or (ii) the latent ",
-             "projection with `resp_oscale = TRUE` and a `NULL` element ",
-             "`family$cats`, the performance statistic `\"", stat, "\"` is ",
-             "available only for the binomial family. This also explains why ",
-             "performance statistic `\"", stat, "\"` is not available in case ",
-             "of the latent projection with `resp_oscale = FALSE` (because a ",
-             "latent Gaussian distribution is used there).")
+        rlang::abort(paste0(
+          "In case of (i) the traditional projection or (ii) the latent ",
+          "projection with `resp_oscale = TRUE` and a `NULL` element ",
+          "`family$cats`, the performance statistic `\"", stat, "\"` is ",
+          "available only for the binomial family. This also explains why ",
+          "performance statistic `\"", stat, "\"` is not available in case ",
+          "of the latent projection with `resp_oscale = FALSE` (because a ",
+          "latent Gaussian distribution is used there)."
+        ), call = call)
       }
     }
     if (object$refmodel$family$for_latent &&
@@ -376,21 +396,30 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   return(invisible(TRUE))
 }
 
-validate_baseline <- function(vsel_obj, baseline, deltas) {
+validate_baseline <- function(vsel_obj, baseline, deltas,
+                              call = rlang::caller_env()) {
   stopifnot(!is.null(baseline))
   if (!(baseline %in% c("ref", "best"))) {
-    stop("Argument 'baseline' must be either 'ref' or 'best'.")
+    rlang::abort(
+      "Argument 'baseline' must be either 'ref' or 'best'.",
+      call = call
+    )
   }
   if (baseline == "ref" && (identical(deltas, "mixed") || isTRUE(deltas)) &&
       inherits(vsel_obj$refmodel, "datafit")) {
     # no reference model (or the results missing for some other reason),
     # so cannot compute differences (or ratios) vs. the reference model
-    stop("Cannot use `deltas = TRUE` (or `deltas = \"mixed\"`) and ",
-         "`baseline = \"ref\"` when there is no reference model.")
+    rlang::abort(paste0(
+      "Cannot use `deltas = TRUE` (or `deltas = \"mixed\"`) and ",
+      "`baseline = \"ref\"` when there is no reference model."
+    ), call = call)
   }
   if (baseline == "best" && vsel_obj$cv_method == "LOO" &&
       isTRUE(vsel_obj$nloo < vsel_obj$refmodel$nobs)) {
-    stop("Cannot use `baseline = \"best\"` in case of subsampled LOO-CV.")
+    rlang::abort(
+      "Cannot use `baseline = \"best\"` in case of subsampled LOO-CV.",
+      call = call
+    )
   }
   return(baseline)
 }
@@ -402,7 +431,7 @@ validate_baseline <- function(vsel_obj, baseline, deltas) {
 #     in which case it is replaced by a vector of ones). For a binomial family,
 #     if `is.factor(y)`, `y` is transformed into a zero-one vector (i.e., with
 #     values in the set {0, 1}).
-get_standard_y <- function(y, weights, fam) {
+get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
   if (NCOL(y) == 1) {
     if (length(weights) > 0) {
       weights <- unname(weights)
@@ -412,23 +441,35 @@ get_standard_y <- function(y, weights, fam) {
     if (fam$family == "binomial") {
       if (is.factor(y) && !fam$for_augdat) {
         if (nlevels(y) > 2) {
-          stop("y cannot contain more than two classes if specified as factor.")
+          rlang::abort(
+            "y cannot contain more than two classes if specified as factor.",
+            call = call
+          )
         }
         y <- as.vector(y, mode = "integer") - 1L # zero-one vector
       }
     } else {
       if (is.factor(y) && !fam$for_augdat && !fam$for_latent) {
-        stop("y cannot be a factor for models other than the binomial model.")
+        rlang::abort(
+          "y cannot be a factor for models other than the binomial model.",
+          call = call
+        )
       }
     }
   } else if (NCOL(y) == 2) {
     if (fam$family != "binomial") {
-      stop("For non-binomial families, a two-column response is not allowed.")
+      rlang::abort(
+        "For non-binomial families, a two-column response is not allowed.",
+        call = call
+      )
     }
     weights <- unname(y[, 1] + y[, 2])
     y <- unname(y[, 1])
   } else {
-    stop("The response is not allowed to have more than two columns.")
+    rlang::abort(
+      "The response is not allowed to have more than two columns.",
+      call = call
+    )
   }
   return(nlist(y, weights))
 }
@@ -978,7 +1019,7 @@ do_call <- function(what, args, pkg = NULL) {
   call <- ""
   if (length(args)) {
     if (!is.list(args)) {
-      stop2("'args' must be a list.")
+      rlang::abort("'args' must be a list.")
     }
     fun_args <- names(args)
     if (is.null(fun_args)) {
@@ -1014,18 +1055,81 @@ eval2 <- function(expr, envir = parent.frame(), ...) {
 }
 
 # coerce `x` to a single character string
-as_one_character <- function(x, allow_na = FALSE) {
+as_one_character <- function(x, allow_na = FALSE,
+                             call = rlang::caller_env()) {
   s <- substitute(x)
   x <- as.character(x)
   if (length(x) != 1L || anyNA(x) && !allow_na) {
     s <- deparse_combine(s, max_char = 100L)
-    stop2("Cannot coerce '", s, "' to a single character value.")
+    rlang::abort(paste0("Cannot coerce '", s,
+                        "' to a single character value."), call = call)
   }
   x
 }
 
-stop2 <- function(...) {
-  stop(..., call. = FALSE)
+# Evaluates `expr`, in which projpred calls the exported function(s) `from`
+# (names without a namespace, also of S3 methods). An error of rlang::abort()
+# whose call is a call of `from` (for example `projpred::get_refmodel()`), or
+# an error of abort_no_call(), is given again with the call of the frame
+# `call`, so that errors about user input name the function that the user
+# called. The new error keeps the classes and the message parts of the old
+# one.
+with_error_call <- function(expr, from = character(),
+                            call = rlang::caller_env()) {
+  force(call)
+  withCallingHandlers(expr, rlang_error = function(e) {
+    relabel <- if (is.call(e$call)) {
+      isTRUE(rlang::call_name(e$call) %in% from)
+    } else {
+      is.null(e$call) && inherits(e, "projpred_no_call")
+    }
+    if (relabel) {
+      rlang::abort(
+        e$message,
+        class = setdiff(class(e), c("rlang_error", "error", "condition")),
+        call = call, body = e$body, footer = e$footer, parent = e$parent
+      )
+    }
+  })
+}
+
+# An error about user input in a function that cannot know the function that
+# the user called (for example a function of the reference model object or a
+# submodel fitter). The error has no call; with_error_call() in the exported
+# function gives it the call of that function. with_error_call() relabels only
+# errors with the class `projpred_no_call`, so that foreign errors without a
+# call (for example from a user-supplied function) keep their form.
+abort_no_call <- function(message) {
+  rlang::abort(message, class = "projpred_no_call", call = NULL)
+}
+
+# The frame of the innermost call of get_refmodel() (also with a namespace, as
+# `projpred::get_refmodel()`) on the call stack, or `NULL`.
+get_refmodel_frame <- function() {
+  calls <- sys.calls()
+  for (i in rev(seq_along(calls))) {
+    nm <- tryCatch(rlang::call_name(calls[[i]]), error = function(e) NULL)
+    if (identical(nm, "get_refmodel")) {
+      return(sys.frame(i))
+    }
+  }
+  return(NULL)
+}
+
+# The message of an error for the argument `arg` whose value `x` is not one
+# of the strings `values`.
+msg_not_one_of <- function(arg, values, x) {
+  vals <- paste0("\"", values, "\"")
+  if (length(vals) > 1) {
+    vals <- paste(paste(vals[-length(vals)], collapse = ", "), "or",
+                  vals[length(vals)])
+  }
+  x_txt <- if (is.character(x) && length(x) == 1 && !is.na(x)) {
+    paste0("\"", x, "\"")
+  } else {
+    deparse_combine(x, max_char = 100L)
+  }
+  return(paste0("`", arg, "` must be one of ", vals, ", not ", x_txt, "."))
 }
 
 # combine deparse lines into one string
@@ -1119,7 +1223,7 @@ throw_err <- function(e) {
 # console width (stop(), warning() and message() do not wrap). Each code span
 # (text in backticks) stays on one line, so the backticks must be balanced.
 # `first_offset` is the number of characters that R prints before the first
-# line, for example `nchar("Error: ")` for `stop(call. = FALSE)`.
+# line, for example `nchar("! ")` for rlang::abort().
 wrap_msg <- function(..., first_offset = 0L) {
   msg <- paste0(...)
   nbsp <- "\u00a0"
@@ -1239,13 +1343,15 @@ proj_cache$stores <- list()
 proj_cache$bytes <- 0
 proj_cache$limit <- 512 * 2^20
 
-proj_cache_enter <- function() {
+proj_cache_enter <- function(call = rlang::caller_env()) {
   if (proj_cache$depth == 0L && getOption("projpred.proj_cache", TRUE)) {
     limit_mb <- getOption("projpred.proj_cache_mb", 512)
     if (!is.numeric(limit_mb) || length(limit_mb) != 1 || is.na(limit_mb) ||
         limit_mb < 0) {
-      stop("Global option `projpred.proj_cache_mb` has to be a single ",
-           "non-negative number.")
+      rlang::abort(paste0(
+        "Global option `projpred.proj_cache_mb` has to be a single ",
+        "non-negative number."
+      ), call = call)
     }
     proj_cache$limit <- limit_mb * 2^20
   }
@@ -1988,14 +2094,15 @@ warn_old_options <- function() {
 # Stops if the `...` of function `fun` (a string) contain an argument that was
 # removed. `args_new` gives the replacement of each removed argument. As R did it
 # for the removed argument, a unique prefix matches, too.
-stop_defunct_args <- function(fun, args_new, ...) {
+stop_defunct_args <- function(fun, args_new, ...,
+                              call = rlang::caller_env()) {
   nms <- ...names()
   nms <- nms[!is.na(nms) & nzchar(nms)]
   used <- names(args_new)[pmatch(nms, names(args_new), duplicates.ok = TRUE)]
   used <- used[!is.na(used)]
   if (length(used) > 0) {
-    stop("Argument `", used[1], "` of ", fun, " was removed. Use ",
-         args_new[[used[1]]], " instead.", call. = FALSE)
+    rlang::abort(paste0("Argument `", used[1], "` of ", fun, " was removed. ",
+                        "Use ", args_new[[used[1]]], " instead."), call = call)
   }
   return(invisible(NULL))
 }

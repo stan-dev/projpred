@@ -29,10 +29,10 @@ Student_t <- function(link = "identity", nu = 3) {
           "release. For a Student-t reference model, use the latent ",
           "projection (see the latent-projection vignette).")
   if (!(link %in% c("identity", "log", "inverse"))) {
-    stop("Non-supported link: ", link)
+    rlang::abort(paste0("Non-supported link: ", link))
   }
   if (!is.character(link)) {
-    stop("Link must be a string.")
+    rlang::abort("Link must be a string.")
   }
 
   ## fetch the link statistics

@@ -36,6 +36,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `varsel()` and `cv_varsel()` warn if they ignore argument `ndraws`. With the default `nclusters = 20`, set `nclusters = NULL` to use `ndraws`. The L1 search also ignores `ndraws`. (GitHub: #725)
 * `varsel()`, `cv_varsel()`, `project()`, `summary()`, `plot()`, `ranking()` and other methods warn about misspelled or ignored arguments in `...`, for example `ranking(vs, nterm_max = 2)`. (GitHub: #725)
 * For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics: element `loo_ref` is the `loo::loo()` result of the reference model. `print()` and `summary()` give the number of Pareto k values above the threshold. (GitHub: #726)
+* Errors about user input name the function that the user called, for example ``Error in `varsel()` ``, not an internal helper. `proj_linpred()`, `proj_epred()` and `proj_predict()` stop early if `newdata` lacks a variable of the submodel. (GitHub: #727)
 
 ## Bug fixes
 

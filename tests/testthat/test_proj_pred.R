@@ -300,7 +300,7 @@ test_that("invalid `newdata` fails", {
                  weightsnew = prj_crr$refmodel$wobs,
                  offsetnew = prj_crr$refmodel$offset,
                  .seed = seed2_tst),
-    "^object '.*' not found$"
+    "^`newdata` lacks the variable\\(s\\) `.*`, which the submodel needs\\.$"
   )
 })
 
@@ -1346,7 +1346,7 @@ test_that("invalid `newdata` fails", {
                  weightsnew = prj_crr$refmodel$wobs,
                  offsetnew = prj_crr$refmodel$offset,
                  .seed = seed2_tst),
-    "^object '.*' not found$"
+    "^`newdata` lacks the variable\\(s\\) `.*`, which the submodel needs\\.$"
   )
 })
 

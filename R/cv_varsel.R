@@ -258,9 +258,10 @@ cv_varsel <- function(object, ...) {
 #' @rdname cv_varsel
 #' @export
 cv_varsel.default <- function(object, ...) {
-  refmodel <- get_refmodel(object, ...)
-  return(do.call(cv_varsel, c(list(quote(refmodel)),
-                              dots_after_refmodel(list(...)))))
+  refmodel <- with_error_call(get_refmodel(object, ...),
+                              from = c("get_refmodel", "init_refmodel"))
+  return(do.call("cv_varsel", c(list(quote(refmodel)),
+                                dots_after_refmodel(list(...)))))
 }
 
 #' @rdname cv_varsel
@@ -336,7 +337,7 @@ cv_varsel.vsel <- function(
     }
   }
 
-  return(do_call(cv_varsel, c(
+  return(do_call("cv_varsel", c(
     list(
       object = refmodel,
       method = object[["args_search"]][["method"]],
@@ -388,7 +389,7 @@ cv_varsel.refmodel <- function(
     ...
 ) {
   if (!isTRUE(fulldata_path) && !isFALSE(fulldata_path)) {
-    stop("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
+    rlang::abort("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
   }
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
@@ -445,8 +446,10 @@ cv_varsel.refmodel <- function(
   K <- args$K
   cvfits <- args$cvfits
   if (fulldata_path && !(cv_method == "LOO" && validate_search)) {
-    stop("`fulldata_path = TRUE` needs `cv_method = \"LOO\"` and ",
-         "`validate_search = TRUE`.")
+    rlang::abort(paste0(
+      "`fulldata_path = TRUE` needs `cv_method = \"LOO\"` and ",
+      "`validate_search = TRUE`."
+    ))
   }
   if (fulldata_path && !refit_prj && method == "L1") {
     warning("With `method = \"L1\"` and `refit_prj = FALSE`, the submodels ",
@@ -455,8 +458,10 @@ cv_varsel.refmodel <- function(
   }
   if (!is.numeric(loo_perturb_alpha) || length(loo_perturb_alpha) != 1 ||
       is.na(loo_perturb_alpha) || !(loo_perturb_alpha > 0)) {
-    stop("Argument `loo_perturb_alpha` must be a single positive number ",
-         "(or `Inf`).")
+    rlang::abort(paste0(
+      "Argument `loo_perturb_alpha` must be a single positive number ",
+      "(or `Inf`)."
+    ))
   }
   # Only the fold-wise searches of LOO CV with `refit_prj = TRUE` use the weight
   # perturbation. The `vsel` object stores the value that the searches used.
@@ -470,7 +475,7 @@ cv_varsel.refmodel <- function(
   if (!is.null(search_out)) {
     search_path_fulldata <- search_out[["search_path"]]
   } else {
-    search_path_fulldata <- .select(
+    search_path_fulldata <- with_error_call(.select(
       refmodel = refmodel, ndraws = ndraws, nclusters = nclusters,
       method = method, nterms_max = nterms_max, penalty = penalty,
       verbose = if ((validate_search || cv_method == "kfold") && verbose >= 2L) {
@@ -485,7 +490,7 @@ cv_varsel.refmodel <- function(
       search_control = search_control, search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
       search_screen = search_screen, skip_full = full_ref, ...
-    )
+    ))
   }
   full_ref <- full_ref &&
     ranking_is_full(search_path_fulldata$predictor_ranking, nterms_all)
@@ -508,7 +513,7 @@ cv_varsel.refmodel <- function(
   summaries_fast <- NULL
   psis_eval_diagnostics <- NULL
   if (cv_method == "LOO") {
-    sel_cv <- loo_varsel(
+    sel_cv <- with_error_call(loo_varsel(
       refmodel = refmodel, method = method, nterms_max = nterms_max,
       ndraws = ndraws, nclusters = nclusters, ndraws_pred = ndraws_pred,
       nclusters_pred = nclusters_pred, refit_prj = refit_prj, penalty = penalty,
@@ -529,7 +534,7 @@ cv_varsel.refmodel <- function(
         search_path_fulldata$predictor_ranking
       },
       ...
-    )
+    ))
     if (validate_search) {
       # Fast PSIS-LOO CV along the full-data search path (no refits in the
       # folds): the approximation of the subsampled LOO-CV and the cheap
@@ -538,7 +543,7 @@ cv_varsel.refmodel <- function(
       # reference model. The warnings and the diagnostics for the projected
       # draws are given only for subsampled LOO-CV, where the approximation
       # enters the estimates.
-      sel_fast <- loo_varsel(
+      sel_fast <- with_error_call(loo_varsel(
         refmodel = refmodel, method = method, nterms_max = nterms_max,
         ndraws = ndraws, nclusters = nclusters, ndraws_pred = ndraws_pred,
         nclusters_pred = nclusters_pred, refit_prj = refit_prj, penalty = penalty,
@@ -554,7 +559,7 @@ cv_varsel.refmodel <- function(
         search_out_rks = search_out_rks, parallel = parallel,
         search_screen = search_screen, full_ref = full_ref, warn_psis = FALSE,
         warn_psis_prj = nloo < refmodel$nobs, ...
-      )
+      ))
       summaries_fast <- sel_fast[["summaries"]]
     }
     # The diagnostics of the reference model's PSIS-LOO weights for the
@@ -567,7 +572,7 @@ cv_varsel.refmodel <- function(
       psis_eval_diagnostics <- sel_fast[["psis_eval_diagnostics"]]
     }
   } else if (cv_method == "kfold") {
-    sel_cv <- kfold_varsel(
+    sel_cv <- with_error_call(kfold_varsel(
       refmodel = refmodel, method = method, nterms_max = nterms_max,
       ndraws = ndraws, nclusters = nclusters, ndraws_pred = ndraws_pred,
       nclusters_pred = nclusters_pred, refit_prj = refit_prj, penalty = penalty,
@@ -585,7 +590,7 @@ cv_varsel.refmodel <- function(
       search_terms = search_terms, search_out_rks = search_out_rks,
       parallel = parallel, search_screen = search_screen, full_ref = full_ref,
       ...
-    )
+    ))
   }
 
   if (!validate_search && cv_method == "LOO") {
@@ -673,13 +678,14 @@ cv_varsel.refmodel <- function(
 # @return A list with the processed elements `cv_method`, `nloo`, `K`, and
 #   `cvfits`.
 parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
-                                 validate_search, refit_prj, search_out) {
+                                 validate_search, refit_prj, search_out,
+                                 call = rlang::caller_env()) {
   stopifnot(!is.null(cv_method))
   if (cv_method == "loo") {
     cv_method <- toupper(cv_method)
   }
   if (!cv_method %in% c("kfold", "LOO")) {
-    stop("Unknown `cv_method`.")
+    rlang::abort("Unknown `cv_method`.", call = call)
   }
   if (cv_method == "LOO" && inherits(refmodel, "datafit")) {
     warning("For an `object` of class `datafit`, `cv_method` is automatically ",
@@ -690,37 +696,43 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
   if (cv_method == "kfold") {
     if (!is.null(cvfits)) {
       if (identical(names(cvfits), "fits")) {
-        stop("`cvfits` with a sub-list called `fits` is no longer supported. ",
-             "Move the content of `cvfits$fits` one level up.")
+        rlang::abort(paste0(
+          "`cvfits` with a sub-list called `fits` is no longer supported. ",
+          "Move the content of `cvfits$fits` one level up."
+        ), call = call)
       }
       K <- length(cvfits)
     }
     stopifnot(!is.null(K))
     if (length(K) > 1 || !is.numeric(K) || !is_wholenumber(K)) {
-      stop("`K` must be a single integer value.")
+      rlang::abort("`K` must be a single integer value.", call = call)
     }
     if (K < 2) {
-      stop("`K` must be at least 2.")
+      rlang::abort("`K` must be at least 2.", call = call)
     }
     if (K > NROW(refmodel$y)) {
-      stop("`K` cannot exceed the number of observations.")
+      rlang::abort("`K` cannot exceed the number of observations.", call = call)
     }
     if (!validate_search && !refit_prj) {
       # Not allowed because this would induce a dependency between training and
       # test data:
-      stop("For K-fold CV, `validate_search = FALSE` may not be combined with ",
-           "`refit_prj = FALSE`.")
+      rlang::abort(paste0(
+        "For K-fold CV, `validate_search = FALSE` may not be combined with ",
+        "`refit_prj = FALSE`."
+      ), call = call)
     }
     nloo <- NULL
   } else {
     stopifnot(!is.null(refmodel[["nobs"]]))
     nloo <- min(nloo, refmodel[["nobs"]])
     if (nloo < 1) {
-      stop("nloo must be at least 1")
+      rlang::abort("nloo must be at least 1", call = call)
     }
     if (!validate_search && nloo < refmodel[["nobs"]]) {
-      stop("Subsampled PSIS-LOO CV is not supported for ",
-           "`validate_search = FALSE`.")
+      rlang::abort(paste0(
+        "Subsampled PSIS-LOO CV is not supported for ",
+        "`validate_search = FALSE`."
+      ), call = call)
     }
   }
 
@@ -730,8 +742,10 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
         !refit_prj) {
       # In this case, we would need the fold-wise submodel fits (along the
       # fold-wise predictor rankings), which are currently not available:
-      stop("If `validate_search = TRUE`, then in general, `refit_prj = FALSE` ",
-           "cannot be combined with the re-use of previous search results.")
+      rlang::abort(paste0(
+        "If `validate_search = TRUE`, then in general, `refit_prj = FALSE` ",
+        "cannot be combined with the re-use of previous search results."
+      ), call = call)
     }
   }
 
@@ -756,21 +770,24 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                        search_terms_was_null, search_out_rks, parallel,
                        loo_perturb_alpha, search_screen = NULL,
                        full_ref = FALSE, rk_fulldata = NULL,
-                       warn_psis = TRUE, warn_psis_prj = warn_psis, ...) {
+                       warn_psis = TRUE, warn_psis_prj = warn_psis,
+                       ..., call = rlang::caller_env()) {
   ## Pre-processing ---------------------------------------------------------
 
   has_grp <- formula_contains_group_terms(refmodel$formula)
 
   if (inherits(refmodel, "datafit")) {
-    stop("LOO can be performed only if the reference model is a genuine ",
-         "probabilistic model for which the log-likelihood can be evaluated.")
+    rlang::abort(paste0(
+      "LOO can be performed only if the reference model is a genuine ",
+      "probabilistic model for which the log-likelihood can be evaluated."
+    ), call = call)
   }
 
   # Log-likelihood values for the reference model (necessary for the PSIS-LOO CV
   # weights, but also for performance statistics like ELPD, MLPD, and GMPD):
   if (refmodel$family$for_latent) {
     data_oscale_all <- latent_oscale_data(refmodel$family,
-                                          refmodel$fetch_data())
+                                          refmodel$fetch_data(), call = call)
     mu_offs_oscale <- call_oscale(
       refmodel$family$latent_ilink,
       t(refmodel$mu_offs), cl_ref = seq_along(refmodel$wdraws_ref),
@@ -793,8 +810,10 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       stop("Unexpected structure for the output of `latent_ll_oscale`.")
     }
     if (all(is.na(loglik_forPSIS))) {
-      stop("In case of the latent projection, `cv_method = \"LOO\"` requires ",
-           "a function `latent_ll_oscale` that does not return only `NA`s.")
+      rlang::abort(paste0(
+        "In case of the latent projection, `cv_method = \"LOO\"` requires ",
+        "a function `latent_ll_oscale` that does not return only `NA`s."
+      ), call = call)
     }
     # From here on, `mu_offs_oscale` is only used for the expected values:
     mu_offs_oscale <- latent_epred_apply(
@@ -829,12 +848,16 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
 
   # PSIS-LOO CV weights:
   if (length(unique(refmodel$wdraws_ref)) != 1) {
-    stop("Currently, projpred requires the reference model's posterior draws ",
-         "to have constant weights.")
+    rlang::abort(paste0(
+      "Currently, projpred requires the reference model's posterior draws ",
+      "to have constant weights."
+    ), call = call)
   }
   if (nrow(loglik_forPSIS) <= 1) {
-    stop("Currently, more than one posterior draw from the reference model is ",
-         "needed (because projpred relies on loo::psis() for PSIS-LOO CV).")
+    rlang::abort(paste0(
+      "Currently, more than one posterior draw from the reference model is ",
+      "needed (because projpred relies on loo::psis() for PSIS-LOO CV)."
+    ), call = call)
   }
   # Call loo::loo() (which calls loo::psis() for the weights) and while doing
   # so, catch messages and warnings via capt_mssgs_warns() to filter out some
@@ -1046,9 +1069,11 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         data_oscale = data_oscale_inds
       )
       if (all(is.na(log_lik_ref))) {
-        stop("In case of the latent projection, `validate_search = FALSE` ",
-             "requires a function `latent_ll_oscale` that does not return ",
-             "only `NA`s.")
+        rlang::abort(paste0(
+          "In case of the latent projection, `validate_search = FALSE` ",
+          "requires a function `latent_ll_oscale` that does not return ",
+          "only `NA`s."
+        ), call = call)
       }
     } else {
       inds_aug <- inds
@@ -1329,7 +1354,9 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           search_terms = search_terms, est_runtime = FALSE,
           # The evaluation uses the search fits only with `refit_prj = FALSE`:
           return_outdmins = !refit_prj, search_screen = search_screen,
-          skip_full = full_ref, ...
+          skip_full = full_ref, ...,
+          # (no error call: the folds can run on parallel workers)
+          call = NULL
         )
       }
 
@@ -1755,11 +1782,12 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
                          verbose, search_control, K, cvfits, validate_search,
                          search_path_fulldata, search_terms, search_out_rks,
                          parallel, search_screen = NULL, full_ref = FALSE,
-                         ...) {
+                         ..., call = rlang::caller_env()) {
   # Fetch the K reference model fits (or fit them now if not already done) and
   # create objects of class `refmodel` from them (and also store the `omitted`
   # indices):
-  list_cv <- get_kfold(refmodel, K = K, cvfits = cvfits, verbose = verbose)
+  list_cv <- get_kfold(refmodel, K = K, cvfits = cvfits, verbose = verbose,
+                       call = call)
   K <- length(list_cv)
 
   search_out_rks_was_null <- is.null(search_out_rks)
@@ -1842,7 +1870,9 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
         search_terms = search_terms, est_runtime = FALSE,
         # The evaluation uses the search fits only with `refit_prj = FALSE`:
         return_outdmins = !refit_prj, search_screen = search_screen,
-        skip_full = full_ref, ...
+        skip_full = full_ref, ...,
+        # (no error call: the folds can run on parallel workers)
+        call = NULL
       )
     }
 
@@ -2006,7 +2036,8 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
 # will return a list of length K, where each element is a list with elements
 # `refmodel` (output of init_refmodel()) and `omitted` (vector of indices of
 # those observations which were left out for the corresponding fold).
-get_kfold <- function(refmodel, K, cvfits, verbose) {
+get_kfold <- function(refmodel, K, cvfits, verbose,
+                      call = rlang::caller_env()) {
   if (is.null(cvfits)) {
     if (!is.null(refmodel$cvfun)) {
       # In this case, cvfun() provided (and `cvfits` not), so run cvfun() now.
@@ -2023,9 +2054,11 @@ get_kfold <- function(refmodel, K, cvfits, verbose) {
       }
       verb_out("-----", verbose = verbose)
     } else {
-      stop("For a reference model which is not of class `datafit`, either ",
-           "`cvfits` or `cvfun` needs to be provided for K-fold CV (see ",
-           "`?init_refmodel`).")
+      rlang::abort(paste0(
+        "For a reference model which is not of class `datafit`, either ",
+        "`cvfits` or `cvfun` needs to be provided for K-fold CV (see ",
+        "`?init_refmodel`)."
+      ), call = call)
     }
   } else {
     folds <- attr(cvfits, "folds")
@@ -2141,7 +2174,8 @@ run_cvfun <- function(object, ...) {
 #' @rdname run_cvfun
 #' @export
 run_cvfun.default <- function(object, ...) {
-  refmodel <- get_refmodel(object, ...)
+  refmodel <- with_error_call(get_refmodel(object, ...),
+                              from = c("get_refmodel", "init_refmodel"))
   return(run_cvfun(refmodel, ...))
 }
 

@@ -4,16 +4,17 @@
 ## @return a list containing the plain linear terms, interaction terms, group
 ##   terms, response and a boolean global intercept indicating whether the
 ##   intercept is included or not.
-extract_terms_response <- function(formula) {
+extract_terms_response <- function(formula, call = rlang::caller_env()) {
   # The result depends only on the expression of `formula` (not on its
   # environment):
   key <- c(class(formula), deparse(formula, width.cutoff = 500L))
   cached_by_strings("extract_terms_response", key, function() {
-    extract_terms_response_uncached(formula)
+    extract_terms_response_uncached(formula, call = call)
   })
 }
 
-extract_terms_response_uncached <- function(formula) {
+extract_terms_response_uncached <- function(formula,
+                                            call = rlang::caller_env()) {
   tt <- terms(formula)
   terms_ <- attr(tt, "term.labels")
   ## when converting the terms_ to a list the first element is
@@ -40,17 +41,19 @@ extract_terms_response_uncached <- function(formula) {
     if (length(called_funs(str2lang(trm),
                            c(smooth_funs, smooth_funs_excluded),
                            ns = TRUE)) > 0) {
-      stop("Smooth terms with a namespace are not supported (term `", trm,
-           "`). Write s() or t2() without the namespace.")
+      rlang::abort(paste0(
+        "Smooth terms with a namespace are not supported (term `", trm,
+        "`). Write s() or t2() without the namespace."
+      ), call = call)
     }
   }
   hier <- grepl("\\|", terms_)
   int <- grepl(":", terms_)
   group_terms <- terms_[hier]
-  group_terms <- parse_group_terms(group_terms)
+  group_terms <- parse_group_terms(group_terms, call = call)
   interaction_terms <- terms_[int & !hier]
   individual_terms <- terms_[!hier & !int]
-  additive_terms <- parse_additive_terms(individual_terms)
+  additive_terms <- parse_additive_terms(individual_terms, call = call)
   individual_terms <- setdiff(individual_terms, additive_terms)
 
   response <- extract_response(response)
@@ -204,7 +207,7 @@ smooth_arg_literal <- function(e, is_type, allow_c) {
 
 # Checks the smooth term `cl` (a call to s() or t2()): stops for arguments
 # that projpred does not allow (see `?init_refmodel`).
-check_smooth_call <- function(cl) {
+check_smooth_call <- function(cl, call = rlang::caller_env()) {
   info <- smooth_term_info(cl)
   trm <- paste0("`", deparse_combine(cl), "`")
   allowed <- paste(
@@ -214,34 +217,46 @@ check_smooth_call <- function(cl) {
   n_preds <- length(info$preds)
   nms_bad <- setdiff(names(info$args), smooth_arg_nms)
   if (length(nms_bad) > 0) {
-    stop(allowed, " The term ", trm, " has the argument(s) ",
-         paste0("`", nms_bad, "`", collapse = ", "), ".")
+    rlang::abort(paste0(
+      allowed, " The term ", trm, " has the argument(s) ",
+      paste0("`", nms_bad, "`", collapse = ", "), "."
+    ), call = call)
   }
   if (anyDuplicated(names(info$args))) {
-    stop("The term ", trm, " has an argument more than once.")
+    rlang::abort(paste0(
+      "The term ", trm, " has an argument more than once."
+    ), call = call)
   }
   if (n_preds == 0) {
-    stop("The term ", trm, " has no predictor.")
+    rlang::abort(paste0("The term ", trm, " has no predictor."), call = call)
   }
   if (!all(vapply(info$preds, is.language, logical(1)))) {
-    stop(allowed, " The term ", trm, " has an unnamed argument that is not a ",
-         "predictor. Arguments `k` and `bs` need their names.")
+    rlang::abort(paste0(
+      allowed, " The term ", trm, " has an unnamed argument that is not a ",
+      "predictor. Arguments `k` and `bs` need their names."
+    ), call = call)
   }
   if (any(vapply(info$preds, has_named_smooth_arg, logical(1),
                  in_smooth = TRUE))) {
-    stop(allowed, " The term ", trm, " has a call with a named argument as a ",
-         "predictor.")
+    rlang::abort(paste0(
+      allowed, " The term ", trm, " has a call with a named argument as a ",
+      "predictor."
+    ), call = call)
   }
   by <- info$args[["by"]]
   if (!is.null(by)) {
     if (!is.name(by)) {
-      stop("In the term ", trm, ", argument `by` must be the name of a ",
-           "factor variable, not another expression.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", argument `by` must be the name of a ",
+        "factor variable, not another expression."
+      ), call = call)
     }
     if (as.character(by) %in%
         unquote_names(vapply(info$preds, deparse_combine, character(1)))) {
-      stop("In the term ", trm, ", the `by` variable must not be a ",
-           "predictor of the term.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", the `by` variable must not be a ",
+        "predictor of the term."
+      ), call = call)
     }
   }
   is_t2 <- info$fun == "t2"
@@ -259,12 +274,16 @@ check_smooth_call <- function(cl) {
     # check_smooth_by_data()); the smooth of each level has the default basis
     # "tp" of the other predictors.
     if (n_preds < 2) {
-      stop("In the term ", trm, ", the basis \"fs\" needs a numeric ",
-           "predictor and a factor as the last predictor.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", the basis \"fs\" needs a numeric ",
+        "predictor and a factor as the last predictor."
+      ), call = call)
     }
     if (!is.null(by)) {
-      stop("In the term ", trm, ", the basis \"fs\" does not allow argument ",
-           "`by`.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", the basis \"fs\" does not allow argument ",
+        "`by`."
+      ), call = call)
     }
     n_preds <- n_preds - 1L
     bs <- "tp"
@@ -272,14 +291,18 @@ check_smooth_call <- function(cl) {
     bs <- smooth_arg_literal(info$args[["bs"]], is.character, allow_c = is_t2)
     if (is.null(bs) || !length(bs) %in% n_ok ||
         !all(bs %in% smooth_bs_allowed)) {
-      stop("In the term ", trm, ", argument `bs` must be one of the strings ",
-           paste0("\"", smooth_bs_allowed, "\"", collapse = ", "),
-           if (!is_t2) " (or \"fs\" for a factor smooth)", n_hint,
-           ", not a variable or another expression.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", argument `bs` must be one of the strings ",
+        paste0("\"", smooth_bs_allowed, "\"", collapse = ", "),
+        if (!is_t2) " (or \"fs\" for a factor smooth)", n_hint,
+        ", not a variable or another expression."
+      ), call = call)
     }
     if (!is_t2 && bs != "tp" && n_preds > 1) {
-      stop("In the term ", trm, ", the basis \"", bs, "\" needs a single ",
-           "predictor.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", the basis \"", bs, "\" needs a single ",
+        "predictor."
+      ), call = call)
     }
   }
   if (!is.null(info$args[["k"]])) {
@@ -289,10 +312,12 @@ check_smooth_call <- function(cl) {
     # `k` and `k_min` have length 1 or `n_preds`:
     if (is.null(k) || !length(k) %in% n_ok ||
         !all(is.finite(k) & k == round(k)) || any(k < k_min)) {
-      stop("In the term ", trm, ", argument `k` must be a whole number of at ",
-           "least ", paste(unique(k_min), collapse = " or "), " for the ",
-           "basis ", paste0("\"", unique(bs), "\"", collapse = " or "),
-           n_hint, ", not a variable or another expression.")
+      rlang::abort(paste0(
+        "In the term ", trm, ", argument `k` must be a whole number of at ",
+        "least ", paste(unique(k_min), collapse = " or "), " for the ",
+        "basis ", paste0("\"", unique(bs), "\"", collapse = " or "),
+        n_hint, ", not a variable or another expression."
+      ), call = call)
     }
   }
   return(invisible(TRUE))
@@ -372,24 +397,30 @@ extract_response <- function(response) {
 #
 # @return Character vector of parsed group terms, but as extracted by
 #   labels(terms()), i.e., lacking the surrounding parentheses.
-parse_group_terms <- function(group_terms) {
+parse_group_terms <- function(group_terms, call = rlang::caller_env()) {
   if (any(grepl("\\|\\|", group_terms))) {
-    stop("projpred does not support group terms with `||` (uncorrelated ",
-         "group-level effects) yet. You can write `(x || g)` as ",
-         "`(1 | g) + (0 + x | g)`, but then the submodels merge these terms ",
-         "into one term with correlations.")
+    rlang::abort(paste0(
+      "projpred does not support group terms with `||` (uncorrelated ",
+      "group-level effects) yet. You can write `(x || g)` as ",
+      "`(1 | g) + (0 + x | g)`, but then the submodels merge these terms ",
+      "into one term with correlations."
+    ), call = call)
   }
   has_call <- sapply(strsplit(group_terms, "\\|"), function(grp_trm_split) {
     if (length(grp_trm_split) != 2) {
-      stop("projpred does not support group terms with more than one `|` ",
-           "character (except for `(<terms> |<ID>| <group>)` in the ",
-           "reference model formula) or a `|` inside a function call.")
+      rlang::abort(paste0(
+        "projpred does not support group terms with more than one `|` ",
+        "character (except for `(<terms> |<ID>| <group>)` in the ",
+        "reference model formula) or a `|` inside a function call."
+      ), call = call)
     }
     grepl("\\(", grp_trm_split[2])
   })
   if (any(has_call)) {
-    stop("Function calls on the right-hand side of a group-term `|` ",
-         "character are not allowed.")
+    rlang::abort(paste0(
+      "Function calls on the right-hand side of a group-term `|` ",
+      "character are not allowed."
+    ), call = call)
   }
   return(group_terms)
 }
@@ -461,7 +492,7 @@ grp_fctrs_multi <- function(group_terms) {
 ## `?init_refmodel` for allowed smooth terms.
 ## @param terms list of terms to parse
 ## @return a vector of smooth terms
-parse_additive_terms <- function(terms) {
+parse_additive_terms <- function(terms, call = rlang::caller_env()) {
   funs_all <- c(smooth_funs, smooth_funs_excluded)
   # The regular expression selects the terms to parse. The calls of the parsed
   # term decide (the name of a function can also occur inside a string):
@@ -472,7 +503,10 @@ parse_additive_terms <- function(terms) {
   exprs <- lapply(terms[is_cand], str2lang)
   funs <- lapply(exprs, called_funs, funs = funs_all)
   if (any(smooth_funs_excluded %in% unlist(funs))) {
-    stop("te() and ti() terms are not supported, please use t2() instead.")
+    rlang::abort(
+      "te() and ti() terms are not supported, please use t2() instead.",
+      call = call
+    )
   }
   # The s() terms come first, then the t2() terms:
   idxs <- unlist(lapply(smooth_funs, function(fun) {
@@ -482,11 +516,13 @@ parse_additive_terms <- function(terms) {
   exprs <- exprs[idxs]
   is_top <- vapply(exprs, is_smooth_call, logical(1))
   for (e in exprs[is_top]) {
-    check_smooth_call(e)
+    check_smooth_call(e, call = call)
   }
   if (!all(is_top)) {
-    stop("A call to s() or t2() inside another call is not supported (term ",
-         paste0("`", smooth[!is_top], "`", collapse = ", "), ").")
+    rlang::abort(paste0(
+      "A call to s() or t2() inside another call is not supported (term ",
+      paste0("`", smooth[!is_top], "`", collapse = ", "), ")."
+    ), call = call)
   }
   # mgcv labels a smooth term by its function, its predictors and its `by`
   # variable, so two smooth terms that differ only in `k` or `bs` have the same
@@ -499,11 +535,13 @@ parse_additive_terms <- function(terms) {
   bys <- vapply(trms_top, function(trm) smooth_by(trm) %||% "", character(1))
   keys <- paste0(keys_noby, ":", bys)
   if (anyDuplicated(keys)) {
-    stop("The smooth terms ",
-         paste0("`", trms_top[keys %in% keys[duplicated(keys)]], "`",
-                collapse = ", "),
-         " have the same predictors. Smooth terms that differ only in the ",
-         "arguments `k` or `bs` are not allowed in one formula.")
+    rlang::abort(paste0(
+      "The smooth terms ",
+      paste0("`", trms_top[keys %in% keys[duplicated(keys)]], "`",
+             collapse = ", "),
+      " have the same predictors. Smooth terms that differ only in the ",
+      "arguments `k` or `bs` are not allowed in one formula."
+    ), call = call)
   }
   # Together with the main effect of the factor, a smooth term with a factor
   # `by` variable spans the smooth term of the same predictors without `by`,
@@ -512,12 +550,14 @@ parse_additive_terms <- function(terms) {
   # predictors; only the penalties separate them. They are allowed.)
   overlap <- nzchar(bys) & keys_noby %in% keys_noby[!nzchar(bys)]
   if (any(overlap)) {
-    stop("The smooth terms ",
-         paste0("`", trms_top[keys_noby %in% keys_noby[overlap]], "`",
-                collapse = ", "),
-         " have the same predictors, with and without argument `by`. A ",
-         "smooth term with a factor `by` variable contains the smooth term ",
-         "without `by`, so only one of them is allowed in one formula.")
+    rlang::abort(paste0(
+      "The smooth terms ",
+      paste0("`", trms_top[keys_noby %in% keys_noby[overlap]], "`",
+             collapse = ", "),
+      " have the same predictors, with and without argument `by`. A ",
+      "smooth term with a factor `by` variable contains the smooth term ",
+      "without `by`, so only one of them is allowed in one formula."
+    ), call = call)
   }
   return(smooth)
 }
@@ -846,7 +886,8 @@ grp_term_factors <- function(term) {
 # `data`.
 check_smooth_by_data <- function(smooth_terms, data,
                                  pop_terms = character(),
-                                 grp_terms = character()) {
+                                 grp_terms = character(),
+                                 call = rlang::caller_env()) {
   grp_vars <- unique(unlist(lapply(grp_terms, grp_term_factors)))
   for (trm in smooth_terms) {
     is_fs <- smooth_is_fs(trm)
@@ -857,12 +898,14 @@ check_smooth_by_data <- function(smooth_terms, data,
     by_raw <- by
     by <- unquote_names(by)
     if (!is_fs && by %in% grp_vars) {
-      stop("The `by` variable `", by, "` of the smooth term `", trm, "` ",
-           "must not be a grouping factor of a group-level term (a level ",
-           "that the fit does not know would have no prediction). Use a ",
-           "factor smooth instead, for example `s(",
-           paste(c(smooth_args(trm), by_raw), collapse = ", "),
-           ", bs = \"fs\")`.")
+      rlang::abort(paste0(
+        "The `by` variable `", by, "` of the smooth term `", trm, "` ",
+        "must not be a grouping factor of a group-level term (a level ",
+        "that the fit does not know would have no prediction). Use a ",
+        "factor smooth instead, for example `s(",
+        paste(c(smooth_args(trm), by_raw), collapse = ", "),
+        ", bs = \"fs\")`."
+      ), call = call)
     }
     if (!is.data.frame(data)) {
       next
@@ -873,26 +916,32 @@ check_smooth_by_data <- function(smooth_terms, data,
       "The `by` variable"
     }
     if (!by %in% names(data)) {
-      stop(role, " `", by, "` of the smooth term `", trm, "` is not a ",
-           "column of the data.")
+      rlang::abort(paste0(
+        role, " `", by, "` of the smooth term `", trm, "` is not a ",
+        "column of the data."
+      ), call = call)
     }
     if (is.character(data[[by]])) {
       data[[by]] <- factor(data[[by]])
     }
     x <- data[[by]]
     if (!is.factor(x) || is.ordered(x)) {
-      stop(role, " `", by, "` of the smooth term `", trm, "` must be an ",
-           "unordered factor (", if (is.ordered(x)) {
-             "ordered factors are not supported"
-           } else if (is.numeric(x)) {
-             "a numeric variable is not supported"
-           } else {
-             "convert it with factor() in the data"
-           }, ").")
+      rlang::abort(paste0(
+        role, " `", by, "` of the smooth term `", trm, "` must be an ",
+        "unordered factor (", if (is.ordered(x)) {
+          "ordered factors are not supported"
+        } else if (is.numeric(x)) {
+          "a numeric variable is not supported"
+        } else {
+          "convert it with factor() in the data"
+        }, ")."
+      ), call = call)
     }
     if (nlevels(droplevels(x)) < 2) {
-      stop(role, " `", by, "` of the smooth term `", trm, "` must have at ",
-           "least two levels in the data.")
+      rlang::abort(paste0(
+        role, " `", by, "` of the smooth term `", trm, "` must have at ",
+        "least two levels in the data."
+      ), call = call)
     }
     if (is_fs) {
       # The other predictors give the smooth of each level:
@@ -900,8 +949,10 @@ check_smooth_by_data <- function(smooth_terms, data,
       if (any(vapply(data[others], function(v) {
         is.factor(v) || is.character(v)
       }, logical(1)))) {
-        stop("In the factor smooth `", trm, "`, only the last predictor can ",
-             "be a factor.")
+        rlang::abort(paste0(
+          "In the factor smooth `", trm, "`, only the last predictor can ",
+          "be a factor."
+        ), call = call)
       }
       # The predictions for a level that the fit does not know set this level
       # to a known one and drop the factor smooth (see gam_fs_newdata()), so
@@ -912,9 +963,11 @@ check_smooth_by_data <- function(smooth_terms, data,
         all.vars(str2lang(pt))
       }))
       if (by %in% c(bys, pop_vars)) {
-        stop("The factor `", by, "` of the factor smooth `", trm, "` must ",
-             "not be a `by` variable or a variable of a population-level ",
-             "term other than its main effect.")
+        rlang::abort(paste0(
+          "The factor `", by, "` of the factor smooth `", trm, "` must ",
+          "not be a `by` variable or a variable of a population-level ",
+          "term other than its main effect."
+        ), call = call)
       }
     }
   }

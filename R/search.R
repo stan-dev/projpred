@@ -603,7 +603,7 @@ force_search_terms <- function(forced_terms, optional_terms = NULL) {
 
 #' @export
 c.forced_search_terms <- function(...) {
-  stop("Give all forced terms in one call of force_search_terms().")
+  rlang::abort("Give all forced terms in one call of force_search_terms().")
 }
 
 #' @export
@@ -617,18 +617,21 @@ print.forced_search_terms <- function(x, ...) {
 # The search terms of force_search_terms() with the forced terms `forced` (a
 # `forced_search_terms` object) and the default search terms `terms_dflt` (see
 # split_formula()). See section "Details" of force_search_terms().
-expand_forced_search_terms <- function(forced, terms_dflt) {
+expand_forced_search_terms <- function(forced, terms_dflt,
+                                       call = rlang::caller_env()) {
   # the pieces of the forced terms (single terms); "1" and "0" are dropped
   # (the reference model decides about the intercept, see below)
   pieces_forced <- setdiff(unique(split_plus(unclass(forced))), c("1", "0"))
   lbls_pieces <- lapply(pieces_forced, flat_term_labels)
   no_lbl <- !lengths(lbls_pieces)
   if (any(no_lbl)) {
-    stop("The forced term(s) ", paste(pieces_forced[no_lbl], collapse = ", "),
-         " are not predictor terms.")
+    rlang::abort(paste0(
+      "The forced term(s) ", paste(pieces_forced[no_lbl], collapse = ", "),
+      " are not predictor terms."
+    ), call = call)
   }
   if (!any(lengths(lbls_pieces) > 0)) {
-    stop("Give at least one forced predictor term.")
+    rlang::abort("Give at least one forced predictor term.", call = call)
   }
   # A forced smooth term contains the linear terms of some of its predictors
   # (see smooth_covered_preds(); a factor smooth contains only the main effect
@@ -636,7 +639,7 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
   # optional terms. As optional terms, they could not enter the search after
   # the smooth term (see select_possible_terms_size()).
   smooths_forced <- unlist(lapply(pieces_forced, function(piece) {
-    extract_terms_response(make_formula(piece))$additive_terms
+    extract_terms_response(make_formula(piece), call = call)$additive_terms
   }))
   # (smooth_args() gives names without backticks, term labels have them)
   smooth_vars <- unique(unquote_names(unlist(lapply(smooths_forced,
@@ -655,9 +658,11 @@ expand_forced_search_terms <- function(forced, terms_dflt) {
     !all(lbls_pieces[[i]] %in% lbls_dflt) && !is_lin_smooth(pieces_forced[i])
   }, logical(1))
   if (any(miss)) {
-    stop("The forced term(s) ", paste(pieces_forced[miss], collapse = ", "),
-         " are not terms of the reference model. Use force_search_terms() ",
-         "with argument `optional_terms` for such terms.")
+    rlang::abort(paste0(
+      "The forced term(s) ", paste(pieces_forced[miss], collapse = ", "),
+      " are not terms of the reference model. Use force_search_terms() ",
+      "with argument `optional_terms` for such terms."
+    ), call = call)
   }
   # The smooth terms of a `by` factor are centered for each level, so the
   # `by` factor is forced with them (as in the default search terms, see
@@ -794,10 +799,13 @@ search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
   return(out)
 }
 
-search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control) {
+search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
+                      call = rlang::caller_env()) {
   if (nterms_max == 0) {
-    stop("L1 search cannot be used for an empty (i.e. intercept-only) ",
-         "full-model formula or `nterms_max = 0`.")
+    rlang::abort(paste0(
+      "L1 search cannot be used for an empty (i.e. intercept-only) ",
+      "full-model formula or `nterms_max = 0`."
+    ), call = call)
   }
   # Preparations:
   # The model frame keeps the contrasts of the reference model, so the
