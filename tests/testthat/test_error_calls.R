@@ -410,3 +410,34 @@ test_that("the checks of mo() terms in varsel() name varsel()", {
                   "^Global option `projpred.mo_monotone` must be",
                   as.name("varsel"))
 })
+
+test_that("the errors for removed arguments and values name the user's call", {
+  local_err_opts()
+  ref <- err_refm()
+  vs <- varsel(ref, nclusters = 2, nterms_max = 2)
+  prj <- project(vs, nterms = 1)
+  expect_err_call(varsel(ref, nlambda = 10),
+                  "Argument `nlambda` of varsel\\(\\) was removed",
+                  as.name("varsel"))
+  expect_err_call(cv_varsel(ref, thr = 1e-4),
+                  "Argument `thresh` of cv_varsel\\(\\) was removed",
+                  as.name("cv_varsel"))
+  expect_err_call(project(vs, nterms = 1, solution_terms = "x1"),
+                  "Argument `solution_terms` of project\\(\\) was removed",
+                  as.name("project"))
+  expect_err_call(as.matrix(prj, nm_scheme = "auto"),
+                  "`nm_scheme = \"auto\"` is no longer supported",
+                  as.name("as.matrix"))
+  expect_err_call(
+    cv_varsel(ref, cv_method = "kfold",
+              cvfits = structure(list(fits = list(1, 2)), folds = c(1, 2))),
+    "Move the content of `cvfits\\$fits` one level up",
+    as.name("cv_varsel")
+  )
+  # cv_proportions() for a `vsel` object calls ranking() and
+  # cv_proportions.ranking() with do.call():
+  cvvs <- suppressWarnings(cv_varsel(ref, nclusters = 2, nterms_max = 2,
+                                     nloo = 5, seed = 3))
+  expect_err_call(cv_proportions(cvvs, nterms_max = 0),
+                  "Needing `nterms_max >= 1`", as.name("cv_proportions"))
+})
