@@ -249,7 +249,9 @@
 #'
 #' @return An object of class `vsel`. The elements of this object are not meant
 #'   to be accessed directly but instead via helper functions (see the main
-#'   vignette and [projpred-package]).
+#'   vignette and [projpred-package]). Exceptions are elements `loo_ref` and
+#'   `psis_eval_diagnostics` of a [cv_varsel()] result (see section "Details"
+#'   of [cv_varsel()]).
 #'
 #' @seealso [cv_varsel()]
 #'
@@ -552,6 +554,8 @@ varsel.refmodel <- function(
               summaries = nlist(sub, ref),
               summaries_fast = NULL,
               summaries_fulldata_path = NULL,
+              loo_ref = NULL,
+              psis_eval_diagnostics = NULL,
               nterms_all,
               nterms_max,
               full_ref,

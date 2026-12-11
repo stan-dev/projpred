@@ -1553,7 +1553,7 @@ test_that("setting `nloo` smaller than the number of observations works", {
   skip_if_not(run_cvvs)
   # Output elements of `vsel` objects that may be influenced by `nloo`:
   vsel_nms_nloo <- c("summaries", "summaries_fast", "predictor_ranking_cv",
-                     "nloo", "loo_inds", "ce")
+                     "nloo", "loo_inds", "ce", "psis_eval_diagnostics")
   # In general, elements `ce` and `summaries_fast` are affected as well
   # (because the PRNG state when doing the clustering for the performance
   # evaluation is different when `nloo` is smaller than the number of
@@ -1659,9 +1659,12 @@ test_that("`validate_search` works", {
                                         c("ce", "summaries_fast"))
     }
     # Element `loo_perturb_alpha` differs only for LOO CV with
-    # `refit_prj = TRUE`, so the test checks it separately:
+    # `refit_prj = TRUE`, so the test checks it separately. Element
+    # `psis_eval_diagnostics` exists only without validated search (for LOO CV
+    # with more than one projected draw), so it can differ:
     vsel_nms_eq <- setdiff(vsel_nms,
-                           c(vsel_nms_valsearch_crr, "loo_perturb_alpha"))
+                           c(vsel_nms_valsearch_crr, "loo_perturb_alpha",
+                             "psis_eval_diagnostics"))
     expect_equal(cvvs_valsearch[vsel_nms_eq], get_cvvs(tstsetup)[vsel_nms_eq],
                  info = tstsetup)
     # Without fold-wise searches, no search uses the weight perturbation:

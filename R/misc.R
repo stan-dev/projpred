@@ -310,7 +310,8 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
 
   trad_stats <- builtin_stats()
   trad_stats_binom_only <- c("acc", "pctcorr", "auc")
-  augdat_stats <- c("elpd", "mlpd", "gmpd", "acc", "pctcorr")
+  logscore_stats <- c("elpd", "mlpd", "gmpd")
+  augdat_stats <- c(logscore_stats, "acc", "pctcorr")
   resp_oscale_stats_fac <- augdat_stats
 
   if (is.null(stats)) {
@@ -347,6 +348,13 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
       if (!stat %in% trad_stats) {
         stop(sprintf("Statistic '%s' not recognized.", stat))
       }
+      if (resp_oscale && identical(fam_ch, "cox") &&
+          !stat %in% logscore_stats) {
+        stop("The performance statistic `\"", stat, "\"` is not available ",
+             "for the latent projection with `resp_oscale = TRUE` and a ",
+             "reference model of family `cox`. Use `\"elpd\"`, `\"mlpd\"`, ",
+             "`\"gmpd\"`, or a custom performance statistic.")
+      }
       if (stat %in% trad_stats_binom_only && fam_ch != "binomial") {
         stop("In case of (i) the traditional projection or (ii) the latent ",
              "projection with `resp_oscale = TRUE` and a `NULL` element ",
@@ -360,7 +368,7 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
     if (object$refmodel$family$for_latent &&
         !is.null(attr(object$refmodel$family$latent_ll_oscale, "cens_var")) &&
         resp_oscale &&
-        !stat %in% c("elpd", "mlpd", "gmpd")) {
+        !stat %in% logscore_stats) {
       warning("Performance statistic `\"", stat, "\"` does not take ",
               "censoring into account.")
     }

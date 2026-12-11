@@ -196,7 +196,9 @@ predicting from a multilevel submodel.}
 \value{
 An object of class \code{vsel}. The elements of this object are not meant
 to be accessed directly but instead via helper functions (see the main
-vignette and \link{projpred-package}).
+vignette and \link{projpred-package}). Exceptions are elements \code{loo_ref} and
+\code{psis_eval_diagnostics} of a \code{\link[=cv_varsel]{cv_varsel()}} result (see section "Details"
+of \code{\link[=cv_varsel]{cv_varsel()}}).
 }
 \description{
 Run the \emph{search} part and the \emph{evaluation} part for a projection predictive

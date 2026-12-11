@@ -35,6 +35,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
 * `varsel()` and `cv_varsel()` warn if they ignore argument `ndraws`. With the default `nclusters = 20`, set `nclusters = NULL` to use `ndraws`. The L1 search also ignores `ndraws`. (GitHub: #725)
 * `varsel()`, `cv_varsel()`, `project()`, `summary()`, `plot()`, `ranking()` and other methods warn about misspelled or ignored arguments in `...`, for example `ranking(vs, nterm_max = 2)`. (GitHub: #725)
+* For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics: element `loo_ref` is the `loo::loo()` result of the reference model. `print()` and `summary()` give the number of Pareto k values above the threshold. (GitHub: #726)
 
 ## Bug fixes
 
@@ -53,6 +54,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * With subsampled LOO (`nloo` below the number of observations) and unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and pointwise custom statistics were too small. All SEs with subsampled LOO are now also numerically stable for values with a large common offset. (GitHub: #679)
 
 * For `rstanarm::stan_gamm4()` reference models with `t2()` terms, `rstanarm::posterior_linpred()` gives wrong linear predictors. projpred now computes them itself, so the reference model predictions, the projections and the predictive performance results are correct. (GitHub: #677)
+
+* For latent-projection reference models of family `cox`, `summary()`, `plot()` and `suggest_size()` with `resp_oscale = TRUE` now stop for statistics other than `"elpd"`, `"mlpd"`, `"gmpd"` and custom statistics. Before, `"mse"`, `"rmse"` and `"R2"` compared observed times with relative hazards. (GitHub: #723)
 
 
 

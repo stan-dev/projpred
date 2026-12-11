@@ -62,6 +62,44 @@ test_that("invalid `stats` fails", {
   }
 })
 
+test_that("Cox models permit only log-score `stats` on the response scale", {
+  # A minimal `vsel` object is enough, because summary(), plot(), and
+  # suggest_size() check the `stats` first. The censoring attribute checks
+  # that no censoring warning comes before the error.
+  ll_oscale <- structure(function() NULL, cens_var = ~ cens)
+  vs_cox <- structure(
+    list(refmodel = list(family = list(
+      family = "gaussian", family_oscale = "cox", for_latent = TRUE,
+      for_augdat = FALSE, cats = NULL, latent_ll_oscale = ll_oscale
+    ))),
+    class = "vsel"
+  )
+  for (stat in c("elpd", "mlpd", "gmpd")) {
+    expect_true(validate_vsel_object_stats(vs_cox, stat), info = stat)
+  }
+  for (stat in c("mse", "rmse", "R2", "acc", "auc")) {
+    for (vsel_fun in vsel_funs) {
+      expect_no_warning(expect_error(
+        get(vsel_fun, mode = "function")(vs_cox, stat = stat),
+        "and a reference model of family `cox`",
+        info = paste(stat, vsel_fun, sep = "__")
+      ))
+    }
+  }
+  for (stat in c("mse", "rmse", "R2")) {
+    # on the latent scale, the statistics stay available
+    expect_true(validate_vsel_object_stats(vs_cox, stat, resp_oscale = FALSE),
+                info = stat)
+  }
+  # custom performance statistics stay available
+  expect_warning(
+    expect_true(validate_vsel_object_stats(
+      vs_cox, "my_stat", custom_stats = list(my_stat = function(...) NULL)
+    )),
+    "does not take censoring into account"
+  )
+})
+
 # summary() ---------------------------------------------------------------
 
 test_that("invalid `baseline` fails", {
