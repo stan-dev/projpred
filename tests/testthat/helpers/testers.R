@@ -3061,17 +3061,20 @@ smmry_sub_tester <- function(
           stat_ref <- NULL
         }
         if (!is.null(stat_ref)) {
+          # With subsampled LOO-CV, the mean and the difference come from two
+          # difference estimators. Their rounding errors scale with the elpd,
+          # not with the (smaller) difference, so the tolerance is not near eps.
           if (stats_expected[stat_idx] != "gmpd") {
             expect_equal(
               smmry_sub[, stats_mean_name[stat_idx]] - stat_ref,
               smmry_sub[, diff_nm[stat_idx]],
-              tolerance = 1e-12, info = info_str
+              tolerance = 1e-10, info = info_str
             )
           } else {
             expect_equal(
               exp(log(smmry_sub[, stats_mean_name[stat_idx]]) - stat_ref),
               smmry_sub[, diff_nm[stat_idx]],
-              tolerance = 1e-12, info = info_str
+              tolerance = 1e-10, info = info_str
             )
           }
         }
