@@ -305,7 +305,9 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
 # Stops if `newdata` lacks a variable of the formula of the submodel of a
 # `projection` object in `projs`. The response is not needed. A variable that
 # the environment of the formula (or its parents) has as an object that is not
-# a function is not needed either: the model frame takes it from there. (The
+# a function is not needed either: the model frame takes it from there. This
+# does not hold for a column of the training data, which `newdata` must have
+# also if the environment (for example the global environment) has it. (The
 # offsets and the observation weights come from extract_model_data().) Only
 # the default divergence minimizer and the default `proj_predfun` (see
 # init_refmodel()) are known to need the variables of the submodel formula, so
@@ -328,7 +330,12 @@ check_newdata_vars <- function(projs, newdata, call = rlang::caller_env()) {
     fml <- formula.projection(proj)
     vars <- setdiff(all.vars(fml[[length(fml)]]), colnames(newdata))
     env <- environment(fml) %||% emptyenv()
-    return(vars[!vapply(vars, has_var, logical(1), env = env)])
+    # A column of the training data must be in `newdata`, also if the formula
+    # environment (for example the global environment) has an object of that
+    # name:
+    is_data_col <- vars %in% colnames(refm$fetch_data())
+    return(vars[is_data_col |
+                  !vapply(vars, has_var, logical(1), env = env)])
   })))
   if (length(miss) > 0) {
     rlang::abort(paste0(

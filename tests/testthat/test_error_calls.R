@@ -141,6 +141,15 @@ test_that("check of `newdata`: formula environment, functions, offsets", {
   expect_err_call(proj_linpred(prj, newdata = data.frame(x1 = 1, x2 = 1)),
                   "^`newdata` lacks the variable\\(s\\) `t`, which",
                   as.name("proj_linpred"))
+  # `x3` is a column of the data and also an object of the formula
+  # environment (as a workspace object for a model of the global environment):
+  # `newdata` must have it:
+  x3 <- rep(100, 40)
+  ref_x3 <- err_refm(fml = y ~ x1 + x3)
+  prj_x3 <- project(ref_x3, predictor_terms = c("x1", "x3"))
+  expect_err_call(proj_linpred(prj_x3, newdata = data.frame(x1 = 1)),
+                  "^`newdata` lacks the variable\\(s\\) `x3`, which",
+                  as.name("proj_linpred"))
   # An offset term: `offsetnew` gives the offsets, so `newdata` needs no
   # column `o`:
   ref_o <- err_refm(fml = y ~ x1 + x3 + offset(o))
