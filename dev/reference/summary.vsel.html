@@ -259,7 +259,8 @@ meant to be accessed directly but instead via helper functions
 for:</p><ul><li><p>the traditional projection,</p></li>
 <li><p>the latent projection with <code>resp_oscale = FALSE</code>,</p></li>
 <li><p>the latent projection with <code>resp_oscale = TRUE</code> in combination with
-<code>&lt;refmodel&gt;$family$cats</code> being <code>NULL</code>.</p></li>
+<code>&lt;refmodel&gt;$family$cats</code> being <code>NULL</code>, except for a reference model of
+family <code>cox</code> (see below).</p></li>
 </ul><p>The <code>stats</code> option <code>"acc"</code> (= <code>"pctcorr"</code>) is only available for:</p><ul><li><p>the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> family in case of the traditional projection,</p></li>
 <li><p>all families in case of the augmented-data projection,</p></li>
 <li><p>the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> family (on the original response scale) in case of the
@@ -274,6 +275,10 @@ latent projection with <code>resp_oscale = TRUE</code> in combination with
 <code>&lt;refmodel&gt;$family$cats</code> being <code>NULL</code>.</p></li>
 </ul><p>Note that the <code>stats</code> option <code>"auc"</code> is not supported in case of subsampled
 LOO-CV (see argument <code>nloo</code> of <code><a href="cv_varsel.html">cv_varsel()</a></code>).</p>
+<p>For a reference model of family <code>cox</code> (for example from <span class="pkg">brms</span>), the
+latent projection with <code>resp_oscale = TRUE</code> allows only the <code>stats</code>
+options <code>"elpd"</code>, <code>"mlpd"</code>, and <code>"gmpd"</code>, as well as custom performance
+statistics.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

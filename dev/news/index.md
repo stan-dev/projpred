@@ -211,6 +211,15 @@
   performance results are correct. (GitHub:
   [\#677](https://github.com/stan-dev/projpred/issues/677))
 
+- For latent-projection reference models of family `cox`,
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) and
+  [`suggest_size()`](https://mc-stan.org/projpred/dev/reference/suggest_size.md)
+  with `resp_oscale = TRUE` now stop for statistics other than `"elpd"`,
+  `"mlpd"`, `"gmpd"` and custom statistics. Before, `"mse"`, `"rmse"`
+  and `"R2"` compared observed times with relative hazards. (GitHub:
+  [\#723](https://github.com/stan-dev/projpred/issues/723))
+
 ## projpred 3.0.0
 
 CRAN release: 2026-11-20
