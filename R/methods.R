@@ -1561,7 +1561,8 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   * the traditional projection,
 #'   * the latent projection with `resp_oscale = FALSE`,
 #'   * the latent projection with `resp_oscale = TRUE` in combination with
-#'   `<refmodel>$family$cats` being `NULL`.
+#'   `<refmodel>$family$cats` being `NULL`, except for a reference model of
+#'   family `cox` (see below).
 #'
 #'   The `stats` option `"acc"` (= `"pctcorr"`) is only available for:
 #'   * the [binomial()] family in case of the traditional projection,
@@ -1581,6 +1582,11 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'
 #'   Note that the `stats` option `"auc"` is not supported in case of subsampled
 #'   LOO-CV (see argument `nloo` of [cv_varsel()]).
+#'
+#'   For a reference model of family `cox` (for example from \pkg{brms}), the
+#'   latent projection with `resp_oscale = TRUE` allows only the `stats`
+#'   options `"elpd"`, `"mlpd"`, and `"gmpd"`, as well as custom performance
+#'   statistics.
 #'
 #' @return An object of class `vselsummary`. The elements of this object are not
 #'   meant to be accessed directly but instead via helper functions

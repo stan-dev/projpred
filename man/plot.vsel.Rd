@@ -240,7 +240,8 @@ for:
 \item the traditional projection,
 \item the latent projection with \code{resp_oscale = FALSE},
 \item the latent projection with \code{resp_oscale = TRUE} in combination with
-\verb{<refmodel>$family$cats} being \code{NULL}.
+\verb{<refmodel>$family$cats} being \code{NULL}, except for a reference model of
+family \code{cox} (see below).
 }
 
 The \code{stats} option \code{"acc"} (= \code{"pctcorr"}) is only available for:
@@ -265,6 +266,11 @@ latent projection with \code{resp_oscale = TRUE} in combination with
 
 Note that the \code{stats} option \code{"auc"} is not supported in case of subsampled
 LOO-CV (see argument \code{nloo} of \code{\link[=cv_varsel]{cv_varsel()}}).
+
+For a reference model of family \code{cox} (for example from \pkg{brms}), the
+latent projection with \code{resp_oscale = TRUE} allows only the \code{stats}
+options \code{"elpd"}, \code{"mlpd"}, and \code{"gmpd"}, as well as custom performance
+statistics.
 }
 \section{Horizontal lines}{
 As long as the reference model's performance is computable, it is always
