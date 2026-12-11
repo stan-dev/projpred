@@ -7,7 +7,6 @@
 project(
   object,
   nterms = NULL,
-  solution_terms = predictor_terms,
   predictor_terms = NULL,
   refit_prj = TRUE,
   ndraws = 400,
@@ -31,9 +30,6 @@ projection is performed for each element of this vector. If \code{NULL} (and
 is taken (with default arguments for \code{\link[=suggest_size]{suggest_size()}}, implying that this
 suggested size is based on the ELPD). Note that \code{nterms} does not count the
 intercept, so use \code{nterms = 0} for the intercept-only model.}
-
-\item{solution_terms}{Deprecated. Please use argument \code{predictor_terms}
-instead.}
 
 \item{predictor_terms}{If not \code{NULL}, then this needs to be a character
 vector of predictor terms for the submodel onto which the projection will
@@ -82,7 +78,8 @@ value or a single numeric value work as well.}
 
 \item{...}{Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}} (if \code{\link[=get_refmodel]{get_refmodel()}} is
 actually used; see argument \code{object}) as well as to the divergence
-minimizer (if \code{refit_prj} is \code{TRUE}).}
+minimizer (if \code{refit_prj} is \code{TRUE}). A name close to an argument of
+\code{\link[=project]{project()}} (a misspelled argument) gives a warning.}
 }
 \value{
 If the projection is performed onto a single submodel (i.e.,

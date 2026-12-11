@@ -26,7 +26,7 @@ might be helpful (for example).}
 
 \item{...}{For \code{\link[=plot.ranking]{plot.ranking()}}: arguments passed to
 \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}} and \code{\link[=plot.cv_proportions]{plot.cv_proportions()}}. For
-\code{\link[=plot.cv_proportions]{plot.cv_proportions()}}: currently ignored.}
+\code{\link[=plot.cv_proportions]{plot.cv_proportions()}}: ignored, with a warning.}
 }
 \value{
 A \pkg{ggplot2} plotting object (of class \code{gg} and \code{ggplot}).

@@ -19,8 +19,8 @@ cv_proportions(object, ...)
 applied to internally before then calling \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}}.}
 
 \item{...}{For \code{\link[=cv_proportions.vsel]{cv_proportions.vsel()}}: arguments passed to \code{\link[=ranking.vsel]{ranking.vsel()}}
-and \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}}. For \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}}: currently
-ignored.}
+and \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}}. For \code{\link[=cv_proportions.ranking]{cv_proportions.ranking()}}: ignored,
+with a warning.}
 
 \item{cumulate}{A single logical value indicating whether the ranking
 proportions should be cumulated across increasing submodel sizes (\code{TRUE})

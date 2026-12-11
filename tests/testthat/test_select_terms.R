@@ -219,7 +219,7 @@ test_that(paste(
     ref_predfun = function(fit, newdata = NULL) fit$mu,
     dis = rep(0.3, ndraws)
   ))
-  args_vs <- list(refm, ndraws = 2, nclusters_pred = 2, verbose = FALSE,
+  args_vs <- list(refm, nclusters = 2, nclusters_pred = 2, verbose = FALSE,
                   seed = 1)
   cases <- list(
     block = list(st = c("x1 + s(x1)", "x1 + s(x1) + x2"),

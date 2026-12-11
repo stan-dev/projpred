@@ -306,7 +306,7 @@ test_that(paste(
     dis = rep(0.3, ndraws)
   ))
   vs <- suppressWarnings(varsel(
-    refm, search_terms = force_search_terms("x1"), ndraws = 2,
+    refm, search_terms = force_search_terms("x1"), nclusters = 2,
     nclusters_pred = 2, verbose = FALSE, seed = 1
   ))
   rk <- ranking(vs)$fulldata
@@ -315,7 +315,7 @@ test_that(paste(
   expect_true(ranking_is_full(rk, vs$nterms_all))
   # a forced smooth term: the search reaches the submodel with all terms
   vs_s <- suppressWarnings(varsel(
-    refm, search_terms = force_search_terms("s(x1)"), ndraws = 2,
+    refm, search_terms = force_search_terms("s(x1)"), nclusters = 2,
     nclusters_pred = 2, verbose = FALSE, seed = 1
   ))
   rk_s <- ranking(vs_s)$fulldata
@@ -334,7 +334,7 @@ test_that(paste(
     dis = rep(0.3, ndraws)
   ))
   vs_by <- suppressWarnings(varsel(
-    refm_by, search_terms = force_search_terms("s(x1, by = g)"), ndraws = 2,
+    refm_by, search_terms = force_search_terms("s(x1, by = g)"), nclusters = 2,
     nclusters_pred = 2, verbose = FALSE, seed = 1
   ))
   rk_by <- ranking(vs_by)$fulldata

@@ -25,9 +25,6 @@ varsel(object, ...)
   nterms_max = NULL,
   verbose = getOption("projpred.verbose", as.integer(interactive())),
   search_control = NULL,
-  lambda_min_ratio = 1e-05,
-  nlambda = 150,
-  thresh = 1e-06,
   penalty = NULL,
   search_terms = NULL,
   search_screen = NULL,
@@ -47,7 +44,8 @@ well as to \code{\link[=varsel.refmodel]{varsel.refmodel()}}. For \code{\link[=v
 divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}} as
 well as section "Draw-wise divergence minimizers" of \link{projpred-package})
 when refitting the submodels for the performance evaluation (if \code{refit_prj}
-is \code{TRUE}).}
+is \code{TRUE}). A name close to an argument of \code{\link[=varsel]{varsel()}} (a misspelled
+argument) gives a warning.}
 
 \item{d_test}{A \code{list} of the structure outlined in section "Argument
 \code{d_test}" below, providing test data for evaluating the predictive
@@ -58,11 +56,12 @@ the training data is used.}
 \code{"forward"} for forward search and \code{"L1"} for L1 search. See also section
 "Details" below.}
 
-\item{ndraws}{Number of posterior draws used in the search part. Ignored if
-\code{nclusters} is not \code{NULL} or in case of L1 search (because L1 search always
-uses a single cluster). If both (\code{nclusters} and \code{ndraws}) are \code{NULL}, the
-number of posterior draws from the reference model is used for \code{ndraws}.
-See also section "Details" below.}
+\item{ndraws}{Number of posterior draws used in the search part. Ignored
+with a warning if \code{nclusters} is not \code{NULL} (the default is 20) or in case
+of L1 search (because L1 search always uses a single cluster). To use
+\code{ndraws}, set \code{nclusters = NULL}. If both (\code{nclusters} and \code{ndraws}) are
+\code{NULL}, the number of posterior draws from the reference model is used for
+\code{ndraws}. See also section "Details" below.}
 
 \item{nclusters}{Number of clusters of posterior draws used in the search
 part. Ignored in case of L1 search (because L1 search always uses a single
@@ -123,21 +122,6 @@ about this.
 \item \code{thresh}: Convergence threshold when computing the L1 path (default:
 \code{1e-6}). Usually, there is no need to change this.
 }}
-
-\item{lambda_min_ratio}{Deprecated (please use \code{search_control} instead).
-Only relevant for L1 search. Ratio between the smallest and largest lambda
-in the L1-penalized search. This parameter essentially determines how long
-the search is carried out, i.e., how large submodels are explored. No need
-to change this unless the program gives a warning about this.}
-
-\item{nlambda}{Deprecated (please use \code{search_control} instead). Only
-relevant for L1 search. Number of values in the lambda grid for
-L1-penalized search. No need to change this unless the program gives a
-warning about this.}
-
-\item{thresh}{Deprecated (please use \code{search_control} instead). Only relevant
-for L1 search. Convergence threshold when computing the L1 path. Usually,
-there is no need to change this.}
 
 \item{penalty}{Only relevant for L1 search. A numeric vector determining the
 relative penalties or costs for the predictors. A value of \code{0} means that

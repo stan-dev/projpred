@@ -254,9 +254,9 @@ ref_eta_offs <- function(refmodel) {
   return(sum(delta_fpr * tpr) + sum(delta_fpr * delta_tpr) / 2)
 }
 
-# Bootstrap an arbitrary quantity `fun` that takes the sample `x` as the first
-# input. Other arguments of `fun` can be passed by `...`. Example:
-# `boostrap(x, mean)`.
+# Bootstrap an arbitrary quantity `fun` that takes the sample `x` as its only
+# input. `...` takes the other arguments of the callers (for example of
+# summary.vsel()), which `fun` does not use. Example: `bootstrap(x, mean)`.
 bootstrap <- function(x, fun = mean, B = 2000, seed = NA, ...) {
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
@@ -274,7 +274,7 @@ bootstrap <- function(x, fun = mean, B = 2000, seed = NA, ...) {
   bsstat <- rep(NA, B)
   for (i in 1:B) {
     bsind <- sample(seq_x, replace = TRUE)
-    bsstat[i] <- fun(if (is_vector) x[bsind] else x[bsind, , drop = FALSE], ...)
+    bsstat[i] <- fun(if (is_vector) x[bsind] else x[bsind, , drop = FALSE])
   }
   return(bsstat)
 }
@@ -1675,8 +1675,7 @@ par_lapply <- function(.X, .FUN, ..., .backend, .rng = FALSE,
   opts <- options()
   opts <- opts[grepl("^projpred\\.", names(opts)) |
                  names(opts) %in% c("contrasts", "na.action")]
-  opts_prll <- c("projpred.parallel_proj_trigger", "projpred.prll_prj_trigger",
-                 "projpred.parallel_cv", "projpred.prll_cv")
+  opts_prll <- c("projpred.parallel_proj_trigger", "projpred.parallel_cv")
   opts[opts_prll] <- list(NULL)
   # If projpred.mo_monotone is not set, send its default `NA` (see
   # mo_monotone_opt()), so that a worker does not use the value of its own R
@@ -1965,65 +1964,48 @@ sqrt_cut0 <- function(x, neg_to_zero = FALSE, stat = NULL) {
   return(sqrt(x))
 }
 
-verbose_from_deprecated_options <- function(verbose, with_cv = FALSE,
-                                            proj_only = FALSE) {
-  if (!is.logical(verbose) || !is.null(getOption("projpred.verbose"))) {
-    return(verbose)
+# Warns about each global option that was renamed or replaced in projpred 2.9.0
+# and is set. These options have no effect any more.
+warn_old_options <- function() {
+  opts_new <- c(
+    projpred.prll_cv = "global option `projpred.parallel_cv`",
+    projpred.warn_prj_drawwise = "global option `projpred.warn_proj_drawwise`",
+    projpred.check_conv = "global option `projpred.check_convergence`",
+    projpred.prll_prj_trigger =
+      "global option `projpred.parallel_proj_trigger`",
+    projpred.extra_verbose = "argument `verbose`",
+    projpred.verbose_project = "argument `verbose`"
+  )
+  for (opt in names(opts_new)) {
+    if (!is.null(getOption(opt))) {
+      warning("Global option `", opt, "` has no effect. Use ", opts_new[[opt]],
+              " instead.", call. = FALSE)
+    }
   }
-  if (!is.null(getOption("projpred.extra_verbose")) &&
-      !is.null(getOption("projpred.verbose_project"))) {
-    warning(
-      "Global options `projpred.extra_verbose` and `projpred.verbose_project` ",
-      "are deprecated. Please use argument ",
-      "`verbose` instead. This argument can also be controlled via a ",
-      "corresponding global option. Now trying to find an appropriate value ",
-      "for argument `verbose`."
-    )
-    verbose <- as.logical(verbose) * (
-      proj_only * 2L +
-        (!proj_only) * (
-          (getOption("projpred.extra_verbose") ||
-             getOption("projpred.verbose_project")) *
-            (1L + with_cv + getOption("projpred.verbose_project")) +
-            1L
-        )
-    )
-  } else {
-    verbose <- verbose_from_deprecated_option(
-      verbose,
-      with_cv = with_cv,
-      proj_only = proj_only,
-      nm_option = "projpred.extra_verbose"
-    )
-    verbose <- verbose_from_deprecated_option(
-      verbose,
-      with_cv = with_cv,
-      proj_only = proj_only,
-      nm_option = "projpred.verbose_project"
-    )
-  }
-  return(verbose)
+  return(invisible(NULL))
 }
 
-verbose_from_deprecated_option <- function(verbose, with_cv = FALSE,
-                                           proj_only = FALSE, nm_option) {
-  if (!is.null(getOption(nm_option))) {
-    warning(
-      "Global option `", nm_option, "` is deprecated. Please use argument ",
-      "`verbose` instead. This argument can also be controlled via a ",
-      "corresponding global option. Now trying to find an appropriate value ",
-      "for argument `verbose`."
-    )
-    verbose <- as.logical(verbose) * (
-      proj_only * 2L +
-        (!proj_only) * (
-          getOption(nm_option) *
-            (1L + with_cv + identical(nm_option, "projpred.verbose_project")) +
-            1L
-        )
-    )
+# Stops if the `...` of function `fun` (a string) contain an argument that was
+# removed. `args_new` gives the replacement of each removed argument. As R did it
+# for the removed argument, a unique prefix matches, too.
+stop_defunct_args <- function(fun, args_new, ...) {
+  nms <- ...names()
+  nms <- nms[!is.na(nms) & nzchar(nms)]
+  used <- names(args_new)[pmatch(nms, names(args_new), duplicates.ok = TRUE)]
+  used <- used[!is.na(used)]
+  if (length(used) > 0) {
+    stop("Argument `", used[1], "` of ", fun, " was removed. Use ",
+         args_new[[used[1]]], " instead.", call. = FALSE)
   }
-  return(verbose)
+  return(invisible(NULL))
+}
+
+# The removed arguments of varsel() and cv_varsel() for the L1 search, with
+# their replacements (for stop_defunct_args()).
+args_search_control <- function() {
+  nms <- c("lambda_min_ratio", "nlambda", "thresh")
+  return(setNames(paste0("element `", nms, "` of argument `search_control`"),
+                  nms))
 }
 
 # The contrast matrices of the factor columns `vars` of `data` that have a
@@ -2097,4 +2079,127 @@ re_contrasts <- function(data, random) {
     !is.factor(x) || all(tabulate(x, nbins = nlevels(x)) > 0)
   }, intersect(unique(vars), names(data)))
   return(contrasts_from_data(data, vars = vars))
+}
+
+# Warns about the arguments in `...` that function `fun` (a string such as
+# "ranking()") does not use. `fun_args` are the names of the arguments of `fun`.
+# With `strict = TRUE`, `fun` ignores all arguments in `...` except those in
+# `allowed`. With `strict = FALSE`, only a name close to one of `fun_args` (a
+# misspelled argument) gives the warning, because `fun` can pass `...` to other
+# functions (for example the submodel fitters). With `passes = FALSE`, the
+# warning says that `fun` ignores the argument, not that it passes it on.
+warn_unused_dots <- function(fun, fun_args, ..., allowed = character(),
+                             strict = TRUE, passes = !strict) {
+  n_dots <- ...length()
+  if (n_dots == 0) {
+    return(invisible(NULL))
+  }
+  nms <- ...names() %||% rep("", n_dots)
+  nms[is.na(nms)] <- ""
+  warn_unused_nms(fun, if (strict) c(fun_args, allowed) else fun_args,
+                  nms[!nms %in% allowed], strict = strict, passes = passes)
+}
+
+# The part of warn_unused_dots() after the names `nms` of the unused arguments
+# are known (`""` for an unnamed argument). `fun_args` are the names for the
+# hints.
+warn_unused_nms <- function(fun, fun_args, nms, strict = TRUE,
+                            passes = !strict) {
+  hints <- vapply(nms, close_arg, character(1),
+                  fun_args = setdiff(fun_args, "..."), USE.NAMES = FALSE)
+  if (!strict) {
+    nms <- nms[!is.na(hints)]
+    hints <- hints[!is.na(hints)]
+  }
+  if (length(nms) == 0) {
+    return(invisible(NULL))
+  }
+  txt <- ifelse(nzchar(nms), paste0("`", nms, "`"), "an unnamed argument")
+  txt <- paste0(txt, ifelse(is.na(hints), "",
+                            paste0(" (did you mean `", hints, "`?)")))
+  several <- length(nms) > 1
+  if (passes) {
+    it <- if (several) "them" else "it"
+    warning(paste(txt, collapse = ", "), " ",
+            if (several) "are not arguments" else "is not an argument",
+            " of ", fun, ". ", fun, " passes ", it, " to other functions, ",
+            "which can ignore ", it, ".", call. = FALSE)
+  } else {
+    warning(fun, " ignores ", if (several) "these arguments: ",
+            paste(txt, collapse = ", "), ".", call. = FALSE)
+  }
+  return(invisible(NULL))
+}
+
+# The arguments `dots` (a list) of varsel(), cv_varsel() or project() without
+# the arguments of init_refmodel(), after get_refmodel() has used them. Otherwise
+# they reach the submodel fitters, where `formula` and `data` collide with the
+# arguments of the fitters. Only exact names are removed, not prefixes.
+dots_after_refmodel <- function(dots) {
+  nms <- names(dots) %||% rep("", length(dots))
+  args_ref <- setdiff(names(formals(init_refmodel)), c("object", "..."))
+  return(dots[!nms %in% args_ref])
+}
+
+# warn_unused_dots() for proj_linpred() and proj_predict(): for an `object`
+# with projections, these ignore `...`; otherwise, they pass `...` to project().
+warn_unused_dots_pred <- function(fun, fun_args, object, ...) {
+  is_prj <- inherits(object, "projection") || is_proj_list(object)
+  warn_unused_dots(fun, fun_args, ...,
+                   allowed = if (!is_prj) names(formals(project)),
+                   strict = is_prj)
+}
+
+# Splits the arguments `dots` (a list) of function `fun` (a string) between the
+# functions that `fun` calls. `arg_sets` is a named list with the argument names
+# of each of these functions. The names in `dots` are matched to these argument
+# names as R does it (exact or unique prefix). Unnamed arguments go to the first
+# function, which matches them by position. Warns about the named arguments
+# that match no argument name. Returns a list with an element of `dots`
+# arguments (with the full names) for each element of `arg_sets`.
+split_dots <- function(fun, dots, arg_sets) {
+  args_all <- unlist(arg_sets, use.names = FALSE)
+  stopifnot(!anyDuplicated(args_all))
+  nms <- names(dots) %||% rep("", length(dots))
+  is_unnamed <- !nzchar(nms)
+  nms_full <- args_all[pmatch(nms, args_all, duplicates.ok = TRUE)]
+  is_unused <- is.na(nms_full) & !is_unnamed
+  warn_unused_nms(fun, args_all, nms[is_unused])
+  dots <- setNames(dots, ifelse(is.na(nms_full), nms, nms_full))
+  return(setNames(lapply(seq_along(arg_sets), function(i) {
+    dots[(!is.na(nms_full) & nms_full %in% arg_sets[[i]]) |
+           (i == 1 & is_unnamed)]
+  }), names(arg_sets)))
+}
+
+# The argument of `fun_args` that is closest to the (misspelled) argument name
+# `nm`, or `NA` if no argument is close. R matches the prefix of an argument
+# name already, so this uses the edit distance (without case; a swap of two
+# adjacent letters counts as 1). An argument name with fewer than 3 characters
+# (such as `K`) is close only if it differs in the case.
+close_arg <- function(nm, fun_args) {
+  if (!nzchar(nm) || length(fun_args) == 0) {
+    return(NA_character_)
+  }
+  nm <- tolower(nm)
+  args_low <- tolower(fun_args)
+  dists <- drop(utils::adist(nm, args_low))
+  is_swap <- vapply(args_low, function(arg) {
+    if (nchar(arg) != nchar(nm)) {
+      return(FALSE)
+    }
+    a <- strsplit(nm, "")[[1]]
+    b <- strsplit(arg, "")[[1]]
+    d <- which(a != b)
+    length(d) == 2 && d[2] == d[1] + 1 && a[d[1]] == b[d[2]] &&
+      a[d[2]] == b[d[1]]
+  }, logical(1), USE.NAMES = FALSE)
+  dists[is_swap] <- 1
+  dist_max <- ifelse(nchar(fun_args) < 3L, 0L,
+                     pmin(2L, pmax(1L, nchar(fun_args) %/% 5L)))
+  is_close <- dists <= dist_max
+  if (!any(is_close)) {
+    return(NA_character_)
+  }
+  return(fun_args[is_close][which.min(dists[is_close])])
 }

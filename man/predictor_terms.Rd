@@ -14,7 +14,7 @@ predictor_terms(object, ...)
 possibly as elements of a \code{list}) from which to retrieve the predictor
 terms.}
 
-\item{...}{Currently ignored.}
+\item{...}{Ignored, with a warning.}
 }
 \value{
 A character vector of predictor terms.
