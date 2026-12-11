@@ -31,7 +31,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
-* For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics: element `loo_ref` is the `loo::loo()` result of the reference model. `print()` and `summary()` give the number of Pareto k values above the threshold. (GitHub: #TODO)
+* For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics: element `loo_ref` is the `loo::loo()` result of the reference model. `print()` and `summary()` give the number of Pareto k values above the threshold. (GitHub: #726)
 
 ## Bug fixes
 
