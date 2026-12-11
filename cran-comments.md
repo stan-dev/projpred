@@ -1,18 +1,7 @@
 ## Test environments
 
 * Local:
-    + R version 4.5.1 (2025-06-13) on Ubuntu 24.04.3 LTS system (platform:
-      x86_64-pc-linux-gnu (64-bit))
-
-* win-builder:
-    + R-devel: R Under development (unstable) (2026-11-17 r90926 ucrt)
-    + R-release: R version 4.6.2 (2026-10-29 ucrt)
-    + R-oldrelease: R version 4.5.3 (2026-03-11 ucrt)
-
-## Test environments
-
-* Local:
-    + R version 4.5.1 (2025-06-13) on Ubuntu 24.04.3 LTS system (platform:
+    + R version 4.6.2 (2026-10-29) on Ubuntu 24.04.3 LTS system (platform:
       x86_64-pc-linux-gnu (64-bit))
 
 * win-builder:
@@ -21,8 +10,6 @@
     + R-oldrelease: R version 4.5.3 (2026-03-11 ucrt)
 
 ## R CMD check results
-
-This is a new major release (3.0.0).
 
 There were no ERRORs or WARNINGs in any of the checks below.
 
