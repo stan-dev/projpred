@@ -82,7 +82,8 @@
 #'   the divergence minimizer (see argument `div_minimizer` of [init_refmodel()]
 #'   as well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`).
+#'   is `TRUE`). A name close to an argument of [cv_varsel()] (a misspelled
+#'   argument) gives a warning.
 #'
 #' @inherit varsel details return
 #'
@@ -157,9 +158,10 @@
 #'   ([brms::reloo()]). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
 #'   values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 #'   projected models, you can try increasing the number of draws used for the
-#'   PSIS-LOO CV (`ndraws` in case of `refit_prj = FALSE`; `ndraws_pred` in case
-#'   of `refit_prj = TRUE`). If increasing the number of draws does not help and
-#'   if the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
+#'   PSIS-LOO CV (`nclusters`, or `ndraws` with `nclusters = NULL`, in case of
+#'   `refit_prj = FALSE`; `ndraws_pred` in case of `refit_prj = TRUE`). If
+#'   increasing the number of draws does not help and if the reference model
+#'   PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 #'   and the reference model PSIS-LOO CV results change substantially when using
 #'   moment-matching, mixture importance sampling, or `reloo`-ing, we recommend
 #'   to use \eqn{K}-fold CV within `projpred`.
@@ -258,7 +260,8 @@ cv_varsel <- function(object, ...) {
 cv_varsel.default <- function(object, ...) {
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
-  return(cv_varsel(refmodel, ...))
+  return(do.call("cv_varsel", c(list(quote(refmodel)),
+                                dots_after_refmodel(list(...)))))
 }
 
 #' @rdname cv_varsel
@@ -375,9 +378,6 @@ cv_varsel.refmodel <- function(
     K = if (!inherits(object, "datafit")) 5 else 10,
     cvfits = object$cvfits,
     search_control = NULL,
-    lambda_min_ratio = 1e-5,
-    nlambda = 150,
-    thresh = 1e-6,
     validate_search = TRUE,
     loo_perturb_alpha = 10,
     fulldata_path = FALSE,
@@ -394,36 +394,10 @@ cv_varsel.refmodel <- function(
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
-  if (!missing(lambda_min_ratio)) {
-    warning("Argument `lambda_min_ratio` is deprecated. Please specify ",
-            "control arguments for the search via argument `search_control`. ",
-            "Now using `lambda_min_ratio` as element `lambda_min_ratio` of ",
-            "`search_control`.")
-    search_control$lambda_min_ratio <- lambda_min_ratio
-  }
-  if (!missing(nlambda)) {
-    warning("Argument `nlambda` is deprecated. Please specify control ",
-            "arguments for the search via argument `search_control`. ",
-            "Now using `nlambda` as element `nlambda` of `search_control`.")
-    search_control$nlambda <- nlambda
-  }
-  if (!missing(thresh)) {
-    warning("Argument `thresh` is deprecated. Please specify control ",
-            "arguments for the search via argument `search_control`. ",
-            "Now using `thresh` as element `thresh` of `search_control`.")
-    search_control$thresh <- thresh
-  }
-  if (missing(parallel) && is.null(getOption("projpred.parallel_cv")) &&
-      !is.null(getOption("projpred.prll_cv"))) {
-    warning(
-      "Global option `projpred.prll_cv` is deprecated. Please use global ",
-      "option `projpred.parallel_cv` instead (or use argument `parallel` ",
-      "directly). Now using the value from global option `projpred.prll_cv` ",
-      "for argument `parallel`."
-    )
-    parallel <- getOption("projpred.prll_cv")
-  }
-  verbose <- verbose_from_deprecated_options(verbose, with_cv = TRUE)
+  stop_defunct_args("cv_varsel()", args_search_control(), ...)
+  warn_old_options()
+  warn_unused_dots("cv_varsel()", names(formals(cv_varsel.refmodel)), ...,
+                   strict = FALSE)
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
@@ -446,7 +420,10 @@ cv_varsel.refmodel <- function(
   args <- parse_args_varsel(
     refmodel = refmodel, method = method, refit_prj = refit_prj,
     nterms_max = nterms_max, nclusters = nclusters, search_terms = search_terms,
-    verbose = verbose, search_screen = search_screen
+    verbose = verbose, search_screen = search_screen,
+    # A re-used search gave the warning for an ignored `ndraws` when it was
+    # made:
+    ndraws = if (is.null(search_out)) ndraws
   )
   method <- args$method
   refit_prj <- args$refit_prj
@@ -719,12 +696,10 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
   if (cv_method == "kfold") {
     if (!is.null(cvfits)) {
       if (identical(names(cvfits), "fits")) {
-        warning(
-          "The content of `cvfits`'s sub-list called `fits` should be moved ",
-          "one level up (and element `fits` removed). The old structure will ",
-          "continue to work for a while, but is deprecated."
-        )
-        cvfits <- structure(cvfits$fits, folds = attr(cvfits, "folds"))
+        rlang::abort(paste0(
+          "`cvfits` with a sub-list called `fits` is no longer supported. ",
+          "Move the content of `cvfits$fits` one level up."
+        ), call = call)
       }
       K <- length(cvfits)
     }
@@ -2129,7 +2104,8 @@ get_kfold <- function(refmodel, K, cvfits, verbose,
 #'   `NA`, then the PRNG state is reset (to the state before calling
 #'   [run_cvfun()]) upon exiting [run_cvfun()].
 #' @param ... For [run_cvfun.default()]: Arguments passed to [get_refmodel()].
-#'   For [run_cvfun.refmodel()]: Currently ignored.
+#'   For [run_cvfun.refmodel()]: ignored. A name close to an argument of
+#'   [run_cvfun()] (a misspelled argument) gives a warning.
 #'
 #' @return An object that can be used as input for [cv_varsel.refmodel()]'s
 #'   argument `cvfits`.
@@ -2208,6 +2184,8 @@ run_cvfun.default <- function(object, ...) {
 run_cvfun.refmodel <- function(object,
                                K = if (!inherits(object, "datafit")) 5 else 10,
                                folds = NULL, seed = NA, ...) {
+  warn_unused_dots("run_cvfun()", names(formals(run_cvfun.refmodel)), ...,
+                   strict = FALSE, passes = FALSE)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }

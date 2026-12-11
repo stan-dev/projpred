@@ -443,7 +443,7 @@ test_that(paste(
     }
     ref <- suppressWarnings(init_shared(c(draws, list(data = d))))
     vs <- suppressWarnings(suppressMessages(varsel(
-      ref, method = "forward", ndraws = 2, ndraws_pred = 4, nterms_max = 3,
+      ref, method = "forward", nclusters = 2, ndraws_pred = 4, nterms_max = 3,
       seed = 5, verbose = FALSE
     )))
     # The folds by `g`: the test data of each fold have only new levels of `g`:
@@ -451,7 +451,7 @@ test_that(paste(
     cvvs <- suppressWarnings(suppressMessages(cv_varsel(
       ref, cv_method = "kfold",
       cvfits = structure(ref$cvfun(folds), folds = folds), method = "forward",
-      ndraws = 2, ndraws_pred = 4, nterms_max = 3, seed = 5, verbose = FALSE
+      nclusters = 2, ndraws_pred = 4, nterms_max = 3, seed = 5, verbose = FALSE
     )))
     list(vs = vs, cvvs = cvvs)
   })

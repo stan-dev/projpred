@@ -11,6 +11,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * The traditional projection supports the negative binomial family (`rstanarm::neg_binomial_2()`, `brms::negbinomial()`, `MASS::negative.binomial()`) for submodels without group-level and additive terms. The shape parameter is projected, too. (GitHub: #361, #675)
 * With offsets, the submodels are fitted with the offsets to the reference model's means with offsets (the KL projection). This changes the results except for the Gaussian family with the identity link and the latent projection. Non-finite offsets, and offsets with `gamm4` submodels or the `brms::categorical()` family, now give an error. See `?projpred-package`. (GitHub: #680)
 * In the latent projection, the response-scale results of a submodel now include the latent signal that the submodel does not predict, as noise on the latent scale (argument `latent_lost` of `extend_family()`). The `proj_predict()` draws for a given `.seed` change. (GitHub: #705)
+* These now give an error that names the replacement: `cvfolds()`, `solution_terms()`, arguments `lambda_min_ratio`, `nlambda` and `thresh` of `varsel()` and `cv_varsel()`, argument `solution_terms` of `project()`, `nm_scheme = "auto"` of `as.matrix()`, and a sub-list `fits` in `cvfits`. (GitHub: #725)
+* The global options that projpred 2.9.0 renamed or replaced (for example `projpred.prll_cv`) have no effect and give a warning that names the replacement. (GitHub: #725)
 
 ## Minor changes
 
@@ -31,11 +33,14 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
+* `varsel()` and `cv_varsel()` warn if they ignore argument `ndraws`. With the default `nclusters = 20`, set `nclusters = NULL` to use `ndraws`. The L1 search also ignores `ndraws`. (GitHub: #725)
+* `varsel()`, `cv_varsel()`, `project()`, `summary()`, `plot()`, `ranking()` and other methods warn about misspelled or ignored arguments in `...`, for example `ranking(vs, nterm_max = 2)`. (GitHub: #725)
 * For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics: element `loo_ref` is the `loo::loo()` result of the reference model. `print()` and `summary()` give the number of Pareto k values above the threshold. (GitHub: #726)
 * Errors about user input name the function that the user called, for example ``Error in `varsel()` ``, not an internal helper. `proj_linpred()`, `proj_epred()` and `proj_predict()` stop early if `newdata` lacks a variable of the submodel. (GitHub: #727)
 
 ## Bug fixes
 
+* `varsel()`, `cv_varsel()`, `project()` and the `proj_*()` functions work for a fit with the arguments `formula` or `data` of `init_refmodel()` in `...`, for example `varsel(fit, data = dat, formula = y ~ x, ...)`. Before, the submodel fitters stopped with an error. (GitHub: #725)
 * `project()` now stops with an error for an `nterms` that is not a whole number, `NA`, infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1, and `nterms = numeric(0)` gave an empty list. (GitHub: #719)
 * Fixed wrong draws for new group levels in `lme4` submodels when new data orders the terms of a grouping variable differently from the fit. (GitHub: #710)
 * The forward search with custom `search_terms` no longer stops early when an element has a smooth term and the linear term of its variable. The search drops a linear term that can enter only after its smooth term and gives a message. (GitHub: #703)
