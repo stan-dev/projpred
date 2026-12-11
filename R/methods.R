@@ -1648,6 +1648,8 @@ summary.vsel <- function(
     out$search_included <- "search not included (i.e., a full-data search only)"
   }
   class(out) <- "vselsummary"
+  # The Pareto k values above the threshold, for print.vselsummary():
+  out$pareto_k_high <- pareto_k_high(object)
 
   # Predictor ranking(s) and associated ranking proportions from fold-wise
   # predictor rankings (if existing):
@@ -1860,6 +1862,20 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
   # Refitted projections along the predictor ranking(s) (it is probably clearer
   # to just refer to the argument name):
   cat("Argument `refit_prj`: ", x$refit_prj, "\n", sep = "")
+  pk_txt <- c(
+    ref = paste("Pareto k (reference model): %d of %d values > %s. See",
+                "loo::pareto_k_table(<vsel>$loo_ref).\n"),
+    eval = paste0("Pareto k (projected ",
+                  if (isTRUE(x$clust_used_eval)) "clusters" else "draws",
+                  ", performance evaluation): %d of %d values > %s.\n")
+  )
+  for (nm in names(pk_txt)) {
+    pk <- x$pareto_k_high[[nm]]
+    if (!is.null(pk) && pk[["n_high"]] > 0) {
+      cat(sprintf(pk_txt[[nm]], pk[["n_high"]], pk[["n"]],
+                  as.character(round(pk[["threshold"]], 2))))
+    }
+  }
   cat("\n")
   if (x$family$for_latent) {
     if (x$resp_oscale) {
