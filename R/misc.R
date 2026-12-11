@@ -254,9 +254,9 @@ ref_eta_offs <- function(refmodel) {
   return(sum(delta_fpr * tpr) + sum(delta_fpr * delta_tpr) / 2)
 }
 
-# Bootstrap an arbitrary quantity `fun` that takes the sample `x` as the first
-# input. Other arguments of `fun` can be passed by `...`. Example:
-# `boostrap(x, mean)`.
+# Bootstrap an arbitrary quantity `fun` that takes the sample `x` as its only
+# input. `...` takes the other arguments of the callers (for example of
+# summary.vsel()), which `fun` does not use. Example: `bootstrap(x, mean)`.
 bootstrap <- function(x, fun = mean, B = 2000, seed = NA, ...) {
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
@@ -274,7 +274,7 @@ bootstrap <- function(x, fun = mean, B = 2000, seed = NA, ...) {
   bsstat <- rep(NA, B)
   for (i in 1:B) {
     bsind <- sample(seq_x, replace = TRUE)
-    bsstat[i] <- fun(if (is_vector) x[bsind] else x[bsind, , drop = FALSE], ...)
+    bsstat[i] <- fun(if (is_vector) x[bsind] else x[bsind, , drop = FALSE])
   }
   return(bsstat)
 }

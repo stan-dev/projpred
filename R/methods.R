@@ -1635,9 +1635,13 @@ summary.vsel <- function(
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
   stop_fulldata_path_dots("summary.vsel()", ...)
-  warn_unused_dots("summary()", names(formals(summary.vsel)), ...,
+  # Methods that pass their `...` to summary.vsel() give their name in the
+  # internal argument `fun_dots`, so that the warning names the function that
+  # the user called:
+  warn_unused_dots(list(...)[["fun_dots"]] %||% "summary()",
+                   names(formals(summary.vsel)), ...,
                    allowed = c("B", "seed", "warn_negvar",
-                               "nfeat_baseline_diff"))
+                               "nfeat_baseline_diff", "fun_dots"))
 
   # Initialize output:
   out <- c(
@@ -1905,7 +1909,7 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
 #'
 #' @export
 print.vsel <- function(x, digits = getOption("projpred.digits", 2), ...) {
-  smmry <- summary(x, ...)
+  smmry <- summary(x, ..., fun_dots = "print()")
   print(smmry, digits = digits)
   return(invisible(smmry))
 }
@@ -2065,7 +2069,8 @@ suggest_size.vsel <- function(
                         stats = stat,
                         type = c("mean", "upper", "lower"),
                         deltas = TRUE,
-                        ...)
+                        ...,
+                        fun_dots = "suggest_size()")
   stats <- stats$perf_sub
   stat <- stat_parsed$nms
 
@@ -2185,7 +2190,7 @@ performances.vselsummary <- function(object, ...) {
 #' @rdname performances
 #' @export
 performances.vsel <- function(object, ...) {
-  return(performances(summary(object, ...)))
+  return(performances(summary(object, ..., fun_dots = "performances()")))
 }
 
 # Make the parameter name(s) for the intercept(s) adhere to the naming scheme

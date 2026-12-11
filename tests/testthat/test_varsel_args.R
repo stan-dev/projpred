@@ -165,10 +165,13 @@ test_that("the methods warn about unused or misspelled arguments", {
   expect_no_warning(smmry <- summary(vs, stat = "mlpd"))
   expect_true("mlpd" %in% names(smmry$perf_sub))
   expect_warning(plot(vs, foo = 1), "plot() ignores `foo`", fixed = TRUE)
+  # Methods that pass their `...` to summary.vsel() name themselves:
   expect_warning(suggest_size(vs, foo = 1, warnings = FALSE),
-                 "summary() ignores `foo`", fixed = TRUE)
+                 "suggest_size() ignores `foo`", fixed = TRUE)
   expect_warning(capture.output(print(vs, foo = 1)),
-                 "summary() ignores `foo`", fixed = TRUE)
+                 "print() ignores `foo`", fixed = TRUE)
+  expect_warning(performances(vs, foo = 1),
+                 "performances() ignores `foo`", fixed = TRUE)
   expect_warning(performances(summary(vs), foo = 1),
                  "performances() ignores `foo`", fixed = TRUE)
   # Functions that pass `...` to other functions:
@@ -350,4 +353,36 @@ test_that("defunct functions, arguments and options give an error or warning", {
     list(p$fit, predictor_terms = "x1", verbose = 0), p$args_ref
   )))
   expect_length(grep("has no effect", warns), 2)
+})
+
+test_that(paste(
+  "ignored arguments and the name of the calling method do not reach the",
+  "bootstrap of the AUC (through `...` of summary.vsel())"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  withr::local_seed(5193)
+  S <- 30
+  n <- 40
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$y <- rbinom(n, 1, plogis(dat$x1))
+  fit <- list(beta = rbind(rnorm(S, sd = 0.1), 1 + rnorm(S, sd = 0.1),
+                           rnorm(S, sd = 0.1)))
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) dat else newdata
+    cbind(1, nd$x1, nd$x2) %*% fit$beta
+  }
+  ref <- suppressWarnings(init_refmodel(
+    fit, data = dat, formula = y ~ x1 + x2, family = binomial(),
+    ref_predfun = ref_predfun
+  ))
+  vs <- varsel(ref, nclusters = 2, nterms_max = 2, verbose = 0)
+  expect_warning(
+    sgg <- suggest_size(vs, stat = "auc", B = 20, foo = 1, warnings = FALSE),
+    "suggest_size() ignores `foo`", fixed = TRUE
+  )
+  expect_true(is.numeric(sgg))
+  expect_warning(
+    capture.output(print(vs, stats = "auc", B = 20, foo = 1)),
+    "print() ignores `foo`", fixed = TRUE
+  )
 })
