@@ -137,7 +137,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
         stop_mo_unsupported(paste(
           "the augmented-data projection (the latent projection is supported)",
           "and custom divergence minimizers"
-        ))
+        ), call = NULL)
       }
       trms_sub <- extract_terms_response(fml_divmin)
       has_grp <- length(trms_sub$group_terms) > 0
@@ -151,7 +151,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
         stop_mo_unsupported(paste0(
           "other submodel fitters than the default one, and ",
           mo_lmm_unsupported_why()
-        ))
+        ), call = NULL)
       }
       if (length(trms_sub$additive_terms) > 0 &&
           !mo_additive_fixed_ok(fml_divmin, args_divmin, has_grp)) {

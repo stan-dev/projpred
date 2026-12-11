@@ -447,37 +447,47 @@ subprd_mlvl <- function(fits, newdata) {
 #' @export
 as_glmerMod <- function(object, data, weights = NULL, offset = NULL) {
   if (!inherits(object, "projpred_mlvl")) {
-    stop("`object` must be of class `projpred_mlvl`.")
+    rlang::abort("`object` must be of class `projpred_mlvl`.")
   }
   if (inherits(object, "projpred_mlvl_cumul")) {
-    stop("as_glmerMod() does not support fits of the cumulative family.")
+    rlang::abort(
+      "as_glmerMod() does not support fits of the cumulative family."
+    )
   }
   if (identical(object$family, "gaussian")) {
-    stop("as_glmerMod() does not support the Gaussian fits on a fixed basis. ",
-         "Global option `projpred.mlvl_fixed_basis = FALSE` gives fits of ",
-         "lme4::lmer() instead.")
+    rlang::abort(paste0(
+      "as_glmerMod() does not support the Gaussian fits on a fixed basis. ",
+      "Global option `projpred.mlvl_fixed_basis = FALSE` gives fits of ",
+      "lme4::lmer() instead."
+    ))
   }
   if (is.null(object$coefficients) || is.null(object$sd)) {
-    stop("`object` has no parameter estimates.")
+    rlang::abort("`object` has no parameter estimates.")
   }
   if (!is.data.frame(data)) {
-    stop("`data` must be a `data.frame`.")
+    rlang::abort("`data` must be a `data.frame`.")
   }
   if (is.null(weights)) weights <- rep(1, nrow(data))
   if (!is.numeric(weights) || length(weights) != nrow(data) ||
       anyNA(weights) || any(weights < 0)) {
-    stop("`weights` must be a numeric vector of non-negative values with one ",
-         "element per row of `data`.")
+    rlang::abort(paste0(
+      "`weights` must be a numeric vector of non-negative values with one ",
+      "element per row of `data`."
+    ))
   }
   if (!is.null(offset) &&
       (!is.numeric(offset) || length(offset) != nrow(data) ||
          !all(is.finite(offset)))) {
-    stop("`offset` must be a numeric vector of finite values with one ",
-         "element per row of `data`.")
+    rlang::abort(paste0(
+      "`offset` must be a numeric vector of finite values with one ",
+      "element per row of `data`."
+    ))
   }
   if (any(c(".projpred_wobs", ".projpred_offs") %in% names(data))) {
-    stop("`data` must not have a column named `.projpred_wobs` or ",
-         "`.projpred_offs`.")
+    rlang::abort(paste0(
+      "`data` must not have a column named `.projpred_wobs` or ",
+      "`.projpred_offs`."
+    ))
   }
   fam <- switch(object$family,
                 binomial = binomial(link = object$link),
@@ -528,8 +538,10 @@ as_glmerMod <- function(object, data, weights = NULL, offset = NULL) {
     nms_g <- names(glmod$reTrms$cnms)
     if (!setequal(nms_x, names(object$coefficients)) ||
         !setequal(nms_g, names(object$sd))) {
-      stop("The fixed effects or the grouping variables that lme4 builds ",
-           "from `data` are not those of `object`.")
+      rlang::abort(paste0(
+        "The fixed effects or the grouping variables that lme4 builds ",
+        "from `data` are not those of `object`."
+      ))
     }
     devfun <- do.call(lme4::mkGlmerDevfun, c(glmod, list(nAGQ = 0L)))
     devfun <- lme4::updateGlmerDevfun(devfun, glmod$reTrms, nAGQ = 1L)

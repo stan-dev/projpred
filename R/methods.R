@@ -221,7 +221,7 @@ NULL
 ## calculates the linear predictor if called from proj_linpred and samples from
 ## the predictive distribution if called from proj_predict.
 proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
-                        ...) {
+                        ..., call = rlang::caller_env()) {
   if (inherits(object, "projection") || is_proj_list(object)) {
     if (!is.null(filter_nterms)) {
       if (!is_proj_list(object)) {
@@ -234,14 +234,15 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
         object
       )
       if (!length(projs)) {
-        stop("Invalid `filter_nterms`.")
+        rlang::abort("Invalid `filter_nterms`.", call = call)
       }
     } else {
       projs <- object
     }
   } else {
     ## reference model or varsel object obtained, so run the projection
-    projs <- project(object = object, ...)
+    projs <- with_error_call(project(object = object, ...), from = "project",
+                             call = call)
   }
 
   if (!is_proj_list(projs)) {
@@ -252,7 +253,7 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
     extract_y_ind <- TRUE
   } else {
     if (!inherits(newdata, c("matrix", "data.frame"))) {
-      stop("newdata must be a data.frame or a matrix")
+      rlang::abort("newdata must be a data.frame or a matrix", call = call)
     }
     newdata <- na.fail(newdata)
     y_nm <- extract_terms_response(projs[[1]]$refmodel$formula)$response
@@ -282,16 +283,60 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
     # }
     ###
     extract_y_ind <- y_nm %in% colnames(newdata)
+    check_newdata_vars(projs, newdata, call = call)
   }
 
   names(projs) <- sapply(projs, function(proj) {
     count_terms_chosen(proj$predictor_terms)
   })
 
-  preds <- lapply(projs, onesub_fun, newdata = newdata,
-                  extract_y_ind = extract_y_ind, ...)
+  # (with_error_call(): the errors of the functions of the reference model
+  # about user input, see abort_no_call())
+  preds <- with_error_call(
+    lapply(projs, onesub_fun, newdata = newdata,
+           extract_y_ind = extract_y_ind, ..., call = call),
+    call = call
+  )
 
   return(unlist_proj(preds))
+}
+
+# Stops if `newdata` lacks a variable of the formula of the submodel of a
+# `projection` object in `projs`. The response is not needed. A variable that
+# the environment of the formula (or its parents) has as an object that is not
+# a function is not needed either: the model frame takes it from there. (The
+# offsets and the observation weights come from extract_model_data().) Only
+# the default divergence minimizer and the default `proj_predfun` (see
+# init_refmodel()) are known to need the variables of the submodel formula, so
+# a projection with a custom one of these functions is not checked. A
+# projection with the draws of the reference model (see proj_full_ref()) is
+# not checked either: its predictions come from `ref_predfun`.
+check_newdata_vars <- function(projs, newdata, call = rlang::caller_env()) {
+  not_found <- new.env()
+  has_var <- function(v, env) {
+    val <- get0(v, envir = env, inherits = TRUE, ifnotfound = not_found)
+    return(!identical(val, not_found) && !is.function(val))
+  }
+  miss <- unique(unlist(lapply(projs, function(proj) {
+    refm <- proj$refmodel
+    if (is_ref_draws(proj) ||
+        !uses_divmin(refm, which = c("divmin", "divmin_augdat")) ||
+        !isTRUE(attr(refm$mu_fun, "projpred_default_predfun"))) {
+      return(character())
+    }
+    fml <- formula.projection(proj)
+    vars <- setdiff(all.vars(fml[[length(fml)]]), colnames(newdata))
+    env <- environment(fml) %||% emptyenv()
+    return(vars[!vapply(vars, has_var, logical(1), env = env)])
+  })))
+  if (length(miss) > 0) {
+    rlang::abort(paste0(
+      "`newdata` lacks the variable(s) ",
+      paste0("`", miss, "`", collapse = ", "), ", which the ",
+      if (length(projs) > 1) "submodels need" else "submodel needs", "."
+    ), call = call)
+  }
+  return(invisible(NULL))
 }
 
 #' @rdname pred-projection
@@ -332,14 +377,17 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                              transform = FALSE, integrated = FALSE,
                              extract_y_ind = TRUE,
                              allow_nonconst_wdraws_prj = return_draws_matrix,
-                             return_draws_matrix = FALSE, ...) {
+                             return_draws_matrix = FALSE,
+                             ..., call = rlang::caller_env()) {
   if (!proj[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj &&
       !integrated) {
-    stop("The projected draws have different (i.e., nonconstant) weights, so ",
-         "please use either `allow_nonconst_wdraws_prj = TRUE` (and then ",
-         "don't forget that all downstream analyses need to take the weights ",
-         "into account) or `return_draws_matrix = TRUE`, the latter being ",
-         "recommended.")
+    rlang::abort(paste0(
+      "The projected draws have different (i.e., nonconstant) weights, so ",
+      "please use either `allow_nonconst_wdraws_prj = TRUE` (and then ",
+      "don't forget that all downstream analyses need to take the weights ",
+      "into account) or `return_draws_matrix = TRUE`, the latter being ",
+      "recommended."
+    ), call = call)
   }
   mdat <- proj$refmodel$extract_model_data(proj$refmodel$fit, newdata = newdata,
                                            wrhs = weightsnew, orhs = offsetnew,
@@ -355,7 +403,8 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
     # (latent predictions for the lost signal, see latent_ll_lost())
     lpreds_sub <- t(pred_sub)
     data_oscale <- latent_oscale_data(proj$refmodel$family,
-                                      newdata %||% proj$refmodel$fetch_data())
+                                      newdata %||% proj$refmodel$fetch_data(),
+                                      call = call)
     pred_sub <- call_oscale(
       proj$refmodel$family$latent_ilink,
       t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
@@ -387,7 +436,7 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   lpd_out <- compute_lpd(ynew = ynew, newdata = newdata, pred_sub = pred_sub,
                          proj = proj, weights = weights,
                          transformed = transform, lpreds_sub = lpreds_sub,
-                         data_oscale = data_oscale)
+                         data_oscale = data_oscale, call = call)
   if (proj$refmodel$family$for_latent && transform) {
     pred_sub <- latent_epred_lost(proj$refmodel$family, lpreds = lpreds_sub,
                                   ilpreds = pred_sub, lost_sd = proj$lost_sd,
@@ -460,10 +509,11 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
 # predictions that give `pred_sub` (for the lost signal, see latent_ll_lost()).
 # `data_oscale`: as in call_oscale().
 compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
-                        lpreds_sub = NULL, data_oscale = NULL) {
+                        lpreds_sub = NULL, data_oscale = NULL,
+                        call = rlang::caller_env()) {
   if (!is.null(ynew)) {
     ## compute also the log-density
-    target <- get_standard_y(ynew, weights, proj$refmodel$family)
+    target <- get_standard_y(ynew, weights, proj$refmodel$family, call = call)
     ynew <- target$y
     weights <- target$weights
     if ((!proj$refmodel$family$for_latent ||
@@ -476,20 +526,24 @@ compute_lpd <- function(ynew, newdata, pred_sub, proj, weights, transformed,
         } else {
           y_unqs_str <- "latent_y_unqs"
         }
-        stop("The levels of the response variable (after coercing it to a ",
-             "`factor`) have to be a subset of `family$cats`. Either modify ",
-             "`newdata` or the function supplied to `extract_model_data` in ",
-             "init_refmodel() accordingly or see the documentation for ",
-             "extend_family()'s argument `", y_unqs_str, "` to solve this.")
+        rlang::abort(paste0(
+          "The levels of the response variable (after coercing it to a ",
+          "`factor`) have to be a subset of `family$cats`. Either modify ",
+          "`newdata` or the function supplied to `extract_model_data` in ",
+          "init_refmodel() accordingly or see the documentation for ",
+          "extend_family()'s argument `", y_unqs_str, "` to solve this."
+        ), call = call)
       }
       # Re-assign the original levels because some levels might be missing:
       ynew <- factor(ynew, levels = proj$refmodel$family$cats)
     } else if (proj$refmodel$family$for_latent && transformed &&
                is.null(proj$refmodel$family$cats) &&
                (is.factor(ynew) || is.character(ynew) || is.logical(ynew))) {
-      stop("If the original (i.e., non-latent) response is `factor`-like, ",
-           "`family$cats` must not be `NULL`. See the documentation for ",
-           "extend_family()'s argument `latent_y_unqs` to solve this.")
+      rlang::abort(paste0(
+        "If the original (i.e., non-latent) response is `factor`-like, ",
+        "`family$cats` must not be `NULL`. See the documentation for ",
+        "extend_family()'s argument `latent_y_unqs` to solve this."
+      ), call = call)
     }
     if (!transformed) {
       pred_sub <- proj$refmodel$family$linkinv(pred_sub)
@@ -565,7 +619,7 @@ proj_epred <- function(object, newdata = NULL, offsetnew = NULL,
                        integrated = FALSE,
                        allow_nonconst_wdraws_prj = return_draws_matrix,
                        return_draws_matrix = FALSE, .seed = NA, ...) {
-  out <- proj_linpred(
+  out <- with_error_call(proj_linpred(
     object = object, newdata = newdata,
     offsetnew = offsetnew, weightsnew = weightsnew,
     filter_nterms = filter_nterms, transform = TRUE,
@@ -573,7 +627,7 @@ proj_epred <- function(object, newdata = NULL, offsetnew = NULL,
     allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj,
     return_draws_matrix = return_draws_matrix,
     .seed = .seed, ...
-  )
+  ), from = "proj_linpred")
   if (is.list(out) && "pred" %in% names(out)) {
     return(out$pred)
   }
@@ -584,10 +638,13 @@ proj_epred <- function(object, newdata = NULL, offsetnew = NULL,
 ## function applied to each projected submodel in case of proj_predict()
 proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
                              nresample_clusters = 1000, resp_oscale = TRUE,
-                             return_draws_matrix = FALSE, ...) {
+                             return_draws_matrix = FALSE,
+                             ..., call = rlang::caller_env()) {
   if (!proj$refmodel$family$for_latent && !resp_oscale) {
-    stop("`resp_oscale = FALSE` can only be used in case of the latent ",
-         "projection.")
+    rlang::abort(paste0(
+      "`resp_oscale = FALSE` can only be used in case of the latent ",
+      "projection."
+    ), call = call)
   }
   mdat <- proj$refmodel$extract_model_data(proj$refmodel$fit, newdata = newdata,
                                            wrhs = weightsnew, orhs = offsetnew,
@@ -606,7 +663,8 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
   cats_aug <- proj$refmodel$family$cats
   if (proj$refmodel$family$for_latent && resp_oscale) {
     data_oscale <- latent_oscale_data(proj$refmodel$family,
-                                      newdata %||% proj$refmodel$fetch_data())
+                                      newdata %||% proj$refmodel$fetch_data(),
+                                      call = call)
     mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
                              cl_ref = proj$cl_ref,
                              wdraws_ref = proj$wdraws_ref,
@@ -878,7 +936,7 @@ plot.vsel <- function(
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
   if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
-    stop("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
+    rlang::abort("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
   }
   stop_fulldata_path_dots("plot.vsel()", ...)
   fd_source <- fulldata_path_source(object)
@@ -887,10 +945,12 @@ plot.vsel <- function(
       # from the global option: plot without these results
       show_fulldata_path <- FALSE
     } else {
-      stop("`show_fulldata_path = TRUE` needs the results of the ",
-           "submodels along the full-data predictor ranking. cv_varsel() ",
-           "computes them for `cv_method = \"LOO\"` with `validate_search = ",
-           "TRUE`.")
+      rlang::abort(paste0(
+        "`show_fulldata_path = TRUE` needs the results of the ",
+        "submodels along the full-data predictor ranking. cv_varsel() ",
+        "computes them for `cv_method = \"LOO\"` with `validate_search = ",
+        "TRUE`."
+      ))
     }
   }
   if (!is.null(ranking_repel) && !requireNamespace("ggrepel", quietly = TRUE)) {
@@ -948,15 +1008,19 @@ plot.vsel <- function(
 
   # Catch unexpected output from .tabulate_stats():
   if (NROW(stats_sub) == 0) {
-    stop(ifelse(length(stats) > 1, "Statistics ", "Statistic "),
-         paste0(unique(stats), collapse = ", "), " not available.")
+    rlang::abort(paste0(
+      ifelse(length(stats) > 1, "Statistics ", "Statistic "),
+      paste0(unique(stats), collapse = ", "), " not available."
+    ))
   }
 
   # Define `nterms_max`:
   max_size <- max(stats_sub$size)
   if (max_size == 0) {
-    stop("plot.vsel() cannot be used if there is just the intercept-only ",
-         "submodel.")
+    rlang::abort(paste0(
+      "plot.vsel() cannot be used if there is just the intercept-only ",
+      "submodel."
+    ))
   }
   if (is.null(nterms_max)) {
     nterms_max <- max_size
@@ -965,10 +1029,10 @@ plot.vsel <- function(
     nterms_max <- min(nterms_max, max_size)
   }
   if (nterms_max < 1) {
-    stop("nterms_max must be at least 1")
+    rlang::abort("nterms_max must be at least 1")
   }
   if (!is_wholenumber(nterms_max)) {
-    stop("`nterms_max` must be a whole number.")
+    rlang::abort("`nterms_max` must be a whole number.")
   }
   nterms_max <- as.integer(nterms_max)
 
@@ -1018,7 +1082,7 @@ plot.vsel <- function(
   } else if (!is.na(ranking_nterms_max)) {
     ranking_nterms_max <- min(ranking_nterms_max, nterms_max)
     if (!is_wholenumber(ranking_nterms_max)) {
-      stop("`ranking_nterms_max` must be a whole number.")
+      rlang::abort("`ranking_nterms_max` must be a whole number.")
     }
     ranking_nterms_max <- as.integer(ranking_nterms_max)
   }
@@ -1096,7 +1160,7 @@ plot.vsel <- function(
       xlab_sec <- xlab
       xlab <- NULL
     } else {
-      stop("Unexpected value for argument `size_position`.")
+      rlang::abort("Unexpected value for argument `size_position`.")
     }
 
     # Continue x-axis label (title):
@@ -1129,12 +1193,14 @@ plot.vsel <- function(
   } else {
     if (identical(size_position, "primary_x_top") ||
         identical(size_position, "secondary_x")) {
-      stop("Currently, `size_position = \"primary_x_top\"` and `size_position ",
-           "= \"secondary_x\"` are not compatible with `ranking_nterms_max = ",
-           "NA`. Please switch to `size_position = \"primary_x_bottom\"` if ",
-           "`ranking_nterms_max = NA` is desired.")
+      rlang::abort(paste0(
+        "Currently, `size_position = \"primary_x_top\"` and `size_position ",
+        "= \"secondary_x\"` are not compatible with `ranking_nterms_max = ",
+        "NA`. Please switch to `size_position = \"primary_x_bottom\"` if ",
+        "`ranking_nterms_max = NA` is desired."
+      ))
     } else if (!identical(size_position, "primary_x_bottom")) {
-      stop("Unexpected value for argument `size_position`.")
+      rlang::abort("Unexpected value for argument `size_position`.")
     }
   }
 
@@ -1900,7 +1966,7 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
 #'
 #' @export
 print.vsel <- function(x, digits = getOption("projpred.digits", 2), ...) {
-  smmry <- summary(x, ...)
+  smmry <- with_error_call(summary(x, ...), from = "summary")
   print(smmry, digits = digits)
   return(invisible(smmry))
 }
@@ -2052,15 +2118,19 @@ suggest_size.vsel <- function(
     warnings = TRUE,
     ...
 ) {
+  if (!is.character(type) || length(type) != 1 ||
+      !type %in% c("upper", "lower")) {
+    rlang::abort(msg_not_one_of("type", c("upper", "lower"), type))
+  }
   stat_parsed <- parse_stats(stat)
   if (length(stat_parsed$nms) > 1) {
-    stop("Only one statistic can be specified to suggest_size")
+    rlang::abort("Only one statistic can be specified to suggest_size")
   }
-  stats <- summary.vsel(object,
-                        stats = stat,
-                        type = c("mean", "upper", "lower"),
-                        deltas = TRUE,
-                        ...)
+  stats <- with_error_call(
+    summary.vsel(object, stats = stat, type = c("mean", "upper", "lower"),
+                 deltas = TRUE, ...),
+    from = "summary.vsel"
+  )
   stats <- stats$perf_sub
   stat <- stat_parsed$nms
 
@@ -2178,7 +2248,8 @@ performances.vselsummary <- function(object, ...) {
 #' @rdname performances
 #' @export
 performances.vsel <- function(object, ...) {
-  return(performances(summary(object, ...)))
+  return(performances(with_error_call(summary(object, ...),
+                                      from = "summary")))
 }
 
 # Make the parameter name(s) for the intercept(s) adhere to the naming scheme
@@ -2829,16 +2900,20 @@ get_subparams.mmblogit <- function(x, ...) {
 as.matrix.projection <- function(x, nm_scheme = NULL,
                                  allow_nonconst_wdraws_prj = FALSE, ...) {
   if (inherits(x$refmodel, "datafit")) {
-    stop("as.matrix.projection() does not work for objects based on ",
-         "`datafit`s.")
+    rlang::abort(paste0(
+      "as.matrix.projection() does not work for objects based on ",
+      "`datafit`s."
+    ))
   }
   stop_ref_draws(x, "as.matrix() and as_draws_matrix()")
   if (!x[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj) {
-    stop("The projected draws have different (i.e., nonconstant) weights, so ",
-         "please use either `allow_nonconst_wdraws_prj = TRUE` (and then ",
-         "don't forget that all downstream analyses need to take the weights ",
-         "into account) or posterior::as_draws_matrix(), the latter being ",
-         "recommended.")
+    rlang::abort(paste0(
+      "The projected draws have different (i.e., nonconstant) weights, so ",
+      "please use either `allow_nonconst_wdraws_prj = TRUE` (and then ",
+      "don't forget that all downstream analyses need to take the weights ",
+      "into account) or posterior::as_draws_matrix(), the latter being ",
+      "recommended."
+    ))
   }
   if (identical(nm_scheme, "auto")) {
     warning("The possibility of `nm_scheme = \"auto\"` is deprecated and will ",
@@ -2958,14 +3033,18 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
 #'
 #' @exportS3Method posterior::as_draws_matrix projection
 as_draws_matrix.projection <- function(x, ...) {
-  xmat <- as.matrix(x, allow_nonconst_wdraws_prj = TRUE, ...)
+  xmat <- with_error_call(
+    as.matrix(x, allow_nonconst_wdraws_prj = TRUE, ...),
+    from = "as.matrix"
+  )
   return(mat2drmat(xmat))
 }
 
 #' @rdname as_draws_matrix.projection
 #' @exportS3Method posterior::as_draws projection
 as_draws.projection <- function(x, ...) {
-  return(as_draws_matrix.projection(x, ...))
+  return(with_error_call(as_draws_matrix.projection(x, ...),
+                         from = "as_draws_matrix.projection"))
 }
 
 # Helper function for converting a matrix `xmat` (possibly possessing an
@@ -3434,13 +3513,17 @@ cv_proportions <- function(object, ...) {
 cv_proportions.ranking <- function(object, cumulate = FALSE, ...) {
   cv_paths <- object[["foldwise"]]
   if (is.null(cv_paths)) {
-    stop("Could not find fold-wise predictor rankings from which to calculate ",
-         "ranking proportions. The reason is probably that `object` is not ",
-         "based on a cross-validation or that the search has been excluded ",
-         "from the cross-validation.")
+    rlang::abort(paste0(
+      "Could not find fold-wise predictor rankings from which to calculate ",
+      "ranking proportions. The reason is probably that `object` is not ",
+      "based on a cross-validation or that the search has been excluded ",
+      "from the cross-validation."
+    ))
   }
   if (ncol(cv_paths) == 0) {
-    stop("Needing `nterms_max >= 1` in the (possibly implicit) ranking() call.")
+    rlang::abort(
+      "Needing `nterms_max >= 1` in the (possibly implicit) ranking() call."
+    )
   }
   # Calculate the ranking proportions. Note that the following code assumes that
   # all CV folds have equal weight.
@@ -3574,5 +3657,5 @@ plot.cv_proportions <- function(
 #' @rdname plot.cv_proportions
 #' @export
 plot.ranking <- function(x, ...) {
-  plot(cv_proportions(x, ...), ...)
+  plot(with_error_call(cv_proportions(x, ...), from = "cv_proportions"), ...)
 }

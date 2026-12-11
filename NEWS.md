@@ -31,6 +31,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * Gaussian multilevel and additive multilevel submodel fits on a fixed basis choose their penalties faster. (GitHub: #718)
 * The latent projection accepts the **brms** families `beta_binomial()`, `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again, with observation weights of 1. Without user-supplied response-scale functions, the response-scale results are `NA`. (GitHub: #697)
 * New argument `latent_oscale_vars` of `extend_family()`: the response-scale functions of the latent projection get variables of each observation, for example numbers of trials that differ between observations. (GitHub: #697)
+* Errors about user input name the function that the user called, for example ``Error in `varsel()` ``, not an internal helper. `proj_linpred()`, `proj_epred()` and `proj_predict()` stop early if `newdata` lacks a variable of the submodel. (GitHub: #TODO)
 
 ## Bug fixes
 

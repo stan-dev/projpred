@@ -101,29 +101,33 @@
 custom_stat <- function(fun, name, type = c("pointwise", "aggregate"),
                         higher_better = TRUE, label = name) {
   if (!is.function(fun)) {
-    stop("Argument `fun` must be a function.")
+    rlang::abort("Argument `fun` must be a function.")
   }
   if (!all(c("y", "mu", "wobs") %in% names(formals(fun))) &&
       !"..." %in% names(formals(fun))) {
-    stop("Function `fun` must have arguments `y`, `mu` and `wobs`.")
+    rlang::abort("Function `fun` must have arguments `y`, `mu` and `wobs`.")
   }
   if (!is.character(name) || length(name) != 1 || is.na(name) ||
       !grepl("^[A-Za-z][A-Za-z0-9_]*$", name)) {
-    stop("Argument `name` must be a single character string that starts ",
-         "with a letter and contains only letters, digits and underscores.")
+    rlang::abort(paste0(
+      "Argument `name` must be a single character string that starts ",
+      "with a letter and contains only letters, digits and underscores."
+    ))
   }
   reserved <- c(builtin_stats(), "size", "ranking_fulldata",
                 "cv_proportions_diag")
   if (name %in% reserved) {
-    stop("Argument `name` must not be one of ",
-         paste0("`\"", reserved, "\"`", collapse = ", "), ".")
+    rlang::abort(paste0(
+      "Argument `name` must not be one of ",
+      paste0("`\"", reserved, "\"`", collapse = ", "), "."
+    ))
   }
   type <- match.arg(type)
   if (!isTRUE(higher_better) && !isFALSE(higher_better)) {
-    stop("Argument `higher_better` must be `TRUE` or `FALSE`.")
+    rlang::abort("Argument `higher_better` must be `TRUE` or `FALSE`.")
   }
   if (!is.character(label) || length(label) != 1 || is.na(label)) {
-    stop("Argument `label` must be a single character string.")
+    rlang::abort("Argument `label` must be a single character string.")
   }
   return(structure(nlist(fun, name, type, higher_better, label),
                    class = "custom_stat"))
@@ -145,9 +149,9 @@ builtin_stats <- function() {
 # the `custom_stat` objects. `stats` is an atomic vector (normally character),
 # one `custom_stat` object, or a list of single strings and `custom_stat`
 # objects.
-parse_stats <- function(stats) {
+parse_stats <- function(stats, call = rlang::caller_env()) {
   if (is.null(stats)) {
-    stop("Statistic specified as NULL.")
+    rlang::abort("Statistic specified as NULL.", call = call)
   }
   if (inherits(stats, "custom_stat")) {
     stats <- list(stats)
@@ -158,16 +162,20 @@ parse_stats <- function(stats) {
     return(list(nms = as.character(stats), custom = list()))
   }
   if (!is.list(stats) || length(stats) == 0) {
-    stop("Argument `stats` must be a character vector, an object created by ",
-         "custom_stat() or a list of these.")
+    rlang::abort(paste0(
+      "Argument `stats` must be a character vector, an object created by ",
+      "custom_stat() or a list of these."
+    ), call = call)
   }
   is_custom <- vapply(stats, inherits, logical(1), what = "custom_stat")
   is_chr <- vapply(stats, function(s) {
     is.character(s) && length(s) == 1
   }, logical(1))
   if (!all(is_custom | is_chr)) {
-    stop("Each element of a list `stats` must be a single character string ",
-         "or an object created by custom_stat().")
+    rlang::abort(paste0(
+      "Each element of a list `stats` must be a single character string ",
+      "or an object created by custom_stat()."
+    ), call = call)
   }
   nms <- vapply(stats, function(s) {
     if (inherits(s, "custom_stat")) s$name else s
@@ -175,7 +183,10 @@ parse_stats <- function(stats) {
   custom <- stats[is_custom]
   names(custom) <- nms[is_custom]
   if (anyDuplicated(names(custom))) {
-    stop("The custom statistics in `stats` must have different names.")
+    rlang::abort(
+      "The custom statistics in `stats` must have different names.",
+      call = call
+    )
   }
   return(list(nms = unname(nms), custom = custom))
 }
@@ -184,7 +195,8 @@ parse_stats <- function(stats) {
 # follows the `acc` code of get_stat() but does not split binomial rows into
 # single trials. The aggregate type follows the `auc` code.
 get_stat_custom <- function(cstat, mu, mu_baseline, mu_fast, loo_inds,
-                            y_wobs_test, alpha, ...) {
+                            y_wobs_test, alpha, ...,
+                            call = rlang::caller_env()) {
   y <- y_wobs_test$y_prop %||% y_wobs_test$y
   wobs_orig <- y_wobs_test$wobs
   n_full <- length(mu)
@@ -200,9 +212,11 @@ get_stat_custom <- function(cstat, mu, mu_baseline, mu_fast, loo_inds,
     wobs <- n_full * wobs_orig / sum(wobs_orig)
     check_pw <- function(u) {
       if (!is.numeric(u) || length(u) != n_full) {
-        stop("The function of custom statistic `\"", cstat$name, "\"` must ",
-             "return a numeric vector of length ", n_full, " (the number of ",
-             "observations).")
+        rlang::abort(paste0(
+          "The function of custom statistic `\"", cstat$name, "\"` must ",
+          "return a numeric vector of length ", n_full, " (the number of ",
+          "observations)."
+        ), call = call)
       }
       return(u)
     }
@@ -230,13 +244,17 @@ get_stat_custom <- function(cstat, mu, mu_baseline, mu_fast, loo_inds,
     uq <- qnorm(1 - alpha / 2, mean = value, sd = value_se)
   } else {
     if (n_loo < n_full) {
-      stop("Subsampled LOO-CV with an aggregate custom statistic is not ",
-           "implemented.")
+      rlang::abort(paste0(
+        "Subsampled LOO-CV with an aggregate custom statistic is not ",
+        "implemented."
+      ), call = call)
     }
     check_agg <- function(v) {
       if (!is.numeric(v) || length(v) != 1) {
-        stop("The function of custom statistic `\"", cstat$name, "\"` must ",
-             "return a single number.")
+        rlang::abort(paste0(
+          "The function of custom statistic `\"", cstat$name, "\"` must ",
+          "return a single number."
+        ), call = call)
       }
       return(v)
     }

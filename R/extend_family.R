@@ -392,34 +392,42 @@ extend_family <- function(family,
                   "dirichlet_multinomial", "logistic_normal")
   if (isTRUE(family$family %in% fams_multi) ||
       (!latent && isTRUE(family$family %in% fams_trials))) {
-    stop("Currently, projpred does not support the brms family `",
-         family$family, "()`",
-         if (family$family %in% fams_trials) {
-           paste0(" in the traditional projection. Use `latent = TRUE` ",
-                  "(with observation weights of 1) instead")
-         },
-         ".", call. = FALSE)
+    rlang::abort(paste0(
+      "Currently, projpred does not support the brms family `",
+      family$family, "()`",
+      if (family$family %in% fams_trials) {
+        paste0(" in the traditional projection. Use `latent = TRUE` ",
+               "(with observation weights of 1) instead")
+      },
+      "."
+    ))
   }
   # The latent projection needs one linear predictor per observation, but
   # brms::categorical() has one per non-reference response category:
   if (latent && isTRUE(family$family == "categorical")) {
-    stop("Currently, projpred does not support the latent projection for the ",
-         "brms family `categorical()`, which has one linear predictor per ",
-         "non-reference response category. Use `latent = FALSE` (the ",
-         "augmented-data projection) instead.", call. = FALSE)
+    rlang::abort(paste0(
+      "Currently, projpred does not support the latent projection for the ",
+      "brms family `categorical()`, which has one linear predictor per ",
+      "non-reference response category. Use `latent = FALSE` (the ",
+      "augmented-data projection) instead."
+    ))
   }
   if (!is.null(latent_oscale_vars)) {
     if (!latent) {
-      stop("Argument `latent_oscale_vars` can only be used for the latent ",
-           "projection.")
+      rlang::abort(paste0(
+        "Argument `latent_oscale_vars` can only be used for the latent ",
+        "projection."
+      ))
     }
     if (!inherits(latent_oscale_vars, "formula") ||
         length(latent_oscale_vars) != 2 ||
         "." %in% all.vars(latent_oscale_vars) ||
         length(attr(stats::terms(latent_oscale_vars), "variables")) < 2) {
-      stop("Argument `latent_oscale_vars` needs to be `NULL` or a right-hand ",
-           "side formula with at least one variable and without `.` (for ",
-           "example `~ ntrials`).")
+      rlang::abort(paste0(
+        "Argument `latent_oscale_vars` needs to be `NULL` or a right-hand ",
+        "side formula with at least one variable and without `.` (for ",
+        "example `~ ntrials`)."
+      ))
     }
   }
   if (latent) {
@@ -462,7 +470,7 @@ extend_family <- function(family,
                       "(`latent = TRUE`) can work; see the vignette \"Latent ",
                       "projection predictive feature selection\".")
       }
-      stop(wrap_msg(msg, first_offset = nchar("Error: ")), call. = FALSE)
+      rlang::abort(wrap_msg(msg, first_offset = nchar("! ")))
     }
     extend_family_specific <- get(extend_family_specific, mode = "function")
     family <- extend_family_specific(family)
@@ -544,12 +552,16 @@ extend_family <- function(family,
       # Check for argument `dis` because it was added in v2.9.0 and hence after
       # the introduction of the latent projection from v2.4.0:
       if (!any(c("dis", "...") %in% methods::formalArgs(latent_ll_oscale))) {
-        stop("Please add argument `dis` to the `latent_ll_oscale` function.")
+        rlang::abort(
+          "Please add argument `dis` to the `latent_ll_oscale` function."
+        )
       }
       # Check for argument `cens` because it was added after v2.9.1 and hence
       # after the introduction of the latent projection from v2.4.0:
       if (!any(c("cens", "...") %in% methods::formalArgs(latent_ll_oscale))) {
-        stop("Please add argument `cens` to the `latent_ll_oscale` function.")
+        rlang::abort(
+          "Please add argument `cens` to the `latent_ll_oscale` function."
+        )
       }
       if (is.null(latent_ppd_oscale)) {
         if (!is.null(family$cats)) {
@@ -572,25 +584,33 @@ extend_family <- function(family,
       # after the introduction of the latent projection from v2.4.0:
       if (!any(c("dis_resamp", "...") %in%
                methods::formalArgs(latent_ppd_oscale))) {
-        stop("Please add argument `dis_resamp` to the `latent_ppd_oscale` ",
-             "function.")
+        rlang::abort(paste0(
+          "Please add argument `dis_resamp` to the `latent_ppd_oscale` ",
+          "function."
+        ))
       }
       if (!is.null(latent_epred)) {
         if (!is.null(family$cats)) {
-          stop("Argument `latent_epred` cannot be used if `family$cats` is ",
-               "not `NULL`.")
+          rlang::abort(paste0(
+            "Argument `latent_epred` cannot be used if `family$cats` is ",
+            "not `NULL`."
+          ))
         }
         if (!is.function(latent_epred)) {
-          stop("Argument `latent_epred` needs to be a function or `NULL`.")
+          rlang::abort(
+            "Argument `latent_epred` needs to be a function or `NULL`."
+          )
         }
         args_epred <- c("dis", "cl_ref", "wdraws_ref")
         args_missing <- setdiff(args_epred,
                                 methods::formalArgs(latent_epred))
         if (!"..." %in% methods::formalArgs(latent_epred) &&
             length(args_missing) > 0) {
-          stop("Please add argument(s) ",
-               paste0("`", args_missing, "`", collapse = ", "),
-               " to the `latent_epred` function.")
+          rlang::abort(paste0(
+            "Please add argument(s) ",
+            paste0("`", args_missing, "`", collapse = ", "),
+            " to the `latent_epred` function."
+          ))
         }
       }
       if (!is.null(latent_oscale_vars)) {
@@ -601,9 +621,11 @@ extend_family <- function(family,
         if (!any(vapply(funs_oscale, function(fun) {
           any(c("data_oscale", "...") %in% methods::formalArgs(fun))
         }, logical(1)))) {
-          stop("Argument `latent_oscale_vars` needs a response-scale function ",
-               "with an argument `data_oscale` or `...` (see section \"Latent ",
-               "projection\" of ?extend_family).")
+          rlang::abort(paste0(
+            "Argument `latent_oscale_vars` needs a response-scale function ",
+            "with an argument `data_oscale` or `...` (see section \"Latent ",
+            "projection\" of ?extend_family)."
+          ))
         }
       }
       if (is.null(latent_lost)) {
@@ -621,8 +643,10 @@ extend_family <- function(family,
       }
       if (!(is.character(latent_lost) && length(latent_lost) == 1 &&
             latent_lost %in% c("draws", "mean", "none"))) {
-        stop("Argument `latent_lost` (or option `projpred.latent_lost`) must ",
-             "be `\"draws\"`, `\"mean\"` or `\"none\"`.")
+        rlang::abort(paste0(
+          "Argument `latent_lost` (or option `projpred.latent_lost`) must ",
+          "be `\"draws\"`, `\"mean\"` or `\"none\"`."
+        ))
       }
       family$latent_ilink <- latent_ilink
       family$latent_ll_oscale <- latent_ll_oscale
@@ -637,15 +661,19 @@ extend_family <- function(family,
     if (!is.null(augdat_y_unqs)) {
       family$cats <- augdat_y_unqs
     } else if (is.null(family$cats)) {
-      stop("Please supply argument `augdat_y_unqs` or ensure that ",
-           "`family$cats` is not `NULL`.")
+      rlang::abort(paste0(
+        "Please supply argument `augdat_y_unqs` or ensure that ",
+        "`family$cats` is not `NULL`."
+      ))
     }
 
     # Checks for special 'brms' features (currently only necessary for argument
     # `refcat` of the brms::categorical() family):
     if (!(is.null(family$refcat) ||
           identical(family$refcat, utils::head(family$cats, 1)))) {
-      stop("Currently, the first category must be the reference category.")
+      rlang::abort(
+        "Currently, the first category must be the reference category."
+      )
     }
 
     family$linkfun <- function(mu) {
@@ -669,7 +697,9 @@ extend_family <- function(family,
       } else if (length(w_obs) == 1) {
         w_obs <- rep(w_obs, n_obs)
       } else if (length(w_obs) != n_obs) {
-        stop("Argument `w_obs` needs to be of length 0, 1, or `n_obs`.")
+        abort_no_call(
+          "Argument `w_obs` needs to be of length 0, 1, or `n_obs`."
+        )
       }
       # Assign some nonzero value to have a finite log() value (the specific
       # value doesn't matter for `mu_ref_arr` because of the multiplication with

@@ -25,11 +25,6 @@ options(warn = 1)
 source(testthat::test_path("helpers", "switches.R"), local = TRUE)
 # Turn off the tests that need a package or more than one core if these are
 # not available:
-if (run_snaps && !requireNamespace("rlang", quietly = TRUE)) {
-  warning("Package 'rlang' is needed for snapshot testing, but could not be ",
-          "found. Deactivating snapshot testing now.")
-  run_snaps <- FALSE
-}
 if (run_snaps && !requireNamespace("vdiffr", quietly = TRUE)) {
   warning("Package 'vdiffr' is needed for snapshot testing, but could not be ",
           "found. Deactivating snapshot testing now.")

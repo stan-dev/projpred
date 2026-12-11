@@ -156,7 +156,7 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
     stop_mo_unsupported(paste0(
       "mo() calls inside other calls (variable ",
       paste0("`", var_nms[has_mo & !is_mo], "`", collapse = ", "), ")"
-    ))
+    ), call = NULL)
   }
   predvars <- attr(trms, "predvars")
   asgn <- attr(mm, "assign")
@@ -181,7 +181,7 @@ mo_sign_groups <- function(fr, mm, skip_multi = FALSE) {
       stop_mo_unsupported(paste0(
         "terms with more than one mo() call (term `", colnames(fcts)[t_idx],
         "`)"
-      ))
+      ), call = NULL)
     }
     var_nm <- var_nms[mo_vars]
     # The elements of the "predvars" call are the response and the variables,
@@ -362,12 +362,15 @@ lost_levels_mo <- function(x, keep) {
 # the predictions for new data builds its model frame from the group-level
 # formula, not from stored terms, so it would not use the levels of the
 # training data. `fml_extractions` is the output of extract_terms_response().
-check_mo_terms <- function(fml_extractions) {
+check_mo_terms <- function(fml_extractions, call = rlang::caller_env()) {
   is_mo <- vapply(fml_extractions$group_terms, function(trm) {
     has_mo_call(str2lang(trm))
   }, logical(1))
   if (any(is_mo)) {
-    stop("mo() terms are not supported in group-level terms.")
+    rlang::abort(
+      "mo() terms are not supported in group-level terms.",
+      call = call
+    )
   }
   return(invisible(TRUE))
 }
@@ -376,11 +379,13 @@ check_mo_terms <- function(fml_extractions) {
 
 # The value of global option `projpred.mo_monotone`: `TRUE`, `FALSE`, or `NA`
 # (the default; also if the option is not set).
-mo_monotone_opt <- function() {
+mo_monotone_opt <- function(call = rlang::caller_env()) {
   opt <- getOption("projpred.mo_monotone", NA)
   if (!is.logical(opt) || length(opt) != 1L) {
-    stop("Global option `projpred.mo_monotone` must be `TRUE`, `FALSE`, or ",
-         "`NA`.", call. = FALSE)
+    rlang::abort(paste0(
+      "Global option `projpred.mo_monotone` must be `TRUE`, `FALSE`, or ",
+      "`NA`."
+    ), call = call)
   }
   return(opt)
 }
@@ -390,7 +395,7 @@ mo_monotone_opt <- function() {
 # monotonic; an additive submodel without a constrained fit on a fixed basis
 # then gets the unconstrained projection and a message (see
 # mo_smooth_fallback()).
-mo_monotone <- function(refmodel, opt = mo_monotone_opt()) {
+mo_monotone <- function(refmodel, opt = mo_monotone_opt(call = NULL)) {
   # (`refmodel` is evaluated so that a call without it fails in all tests.)
   force(refmodel)
   if (!is.na(opt)) {
@@ -724,11 +729,11 @@ mo_fallback_env <- new.env(parent = emptyenv())
 # `projpred_mo_signs` of divmin()).
 mo_smooth_fallback <- function(formula) {
   rhs <- deparse_combine(formula[[length(formula)]])
-  if (isTRUE(mo_monotone_opt())) {
+  if (isTRUE(mo_monotone_opt(call = NULL))) {
     stop_mo_unsupported(paste0(
       "the additive submodel `", rhs, "`, which has no constrained fit on a ",
       "fixed basis"
-    ))
+    ), call = NULL)
   }
   mo_fallback_record(rhs)
   # (Only in the tasks of par_lapply(), so that handlers of the user do not
@@ -807,10 +812,11 @@ mo_grp_without_smooth <- function(terms_, nterms) {
 
 # Throws an error that monotonic projections of mo() terms do not support
 # `why`.
-stop_mo_unsupported <- function(why) {
-  stop("Monotonic projections of mo() terms do not support ", why, ". Use ",
-       "`options(projpred.mo_monotone = FALSE)` for unconstrained projections.",
-       call. = FALSE)
+stop_mo_unsupported <- function(why, call = rlang::caller_env()) {
+  rlang::abort(paste0(
+    "Monotonic projections of mo() terms do not support ", why, ". Use ",
+    "`options(projpred.mo_monotone = FALSE)` for unconstrained projections."
+  ), call = call)
 }
 
 # The terms (language objects) of the predictor terms `terms_` (character;
@@ -846,13 +852,14 @@ has_nested_mo <- function(expr) {
 # elements of `terms_`; `NULL`: all of `terms_`), and the stop for group
 # terms with a non-Gaussian family applies only to a submodel without smooth
 # terms.
-check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL) {
+check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL,
+                              call = rlang::caller_env()) {
   exprs <- split_term_exprs(terms_)
   is_mo <- vapply(exprs, has_mo_call, logical(1))
   if (!any(is_mo)) {
     return(invisible(TRUE))
   }
-  if (!mo_monotone(refmodel)) {
+  if (!mo_monotone(refmodel, opt = mo_monotone_opt(call = call))) {
     return(invisible(TRUE))
   }
   fml_ref <- refmodel$formula
@@ -887,7 +894,7 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL) {
     NULL
   }
   if (!is.null(why)) {
-    stop_mo_unsupported(why)
+    stop_mo_unsupported(why, call = call)
   }
   return(invisible(TRUE))
 }
@@ -932,18 +939,29 @@ check_mo_monotone <- function(refmodel, terms_, method = NULL, nterms = NULL) {
 #'
 #' @export
 mo_effects <- function(object, ...) {
+  call <- rlang::current_env()
   if (is.list(object) && !inherits(object, "projection") &&
       length(object) > 0 &&
       all(vapply(object, inherits, logical(1), what = "projection"))) {
-    return(lapply(object, mo_effects, ...))
+    return(lapply(object, mo_effects_one, call = call))
   }
+  return(mo_effects_one(object, call = call))
+}
+
+# mo_effects() for a single `projection` object `object`. The errors about user
+# input have the call of the frame `call`.
+mo_effects_one <- function(object, call = rlang::caller_env()) {
   if (!inherits(object, "projection")) {
-    stop("`object` must be of class `projection` (or a list of such objects).")
+    rlang::abort(
+      "`object` must be of class `projection` (or a list of such objects).",
+      call = call
+    )
   }
-  stop_ref_draws(object, "mo_effects()")
+  stop_ref_draws(object, "mo_effects()", call = call)
   refm <- object$refmodel
   if (refm$family$for_augdat) {
-    stop("mo_effects() does not support the augmented-data projection.")
+    rlang::abort("mo_effects() does not support the augmented-data projection.",
+                 call = call)
   }
   fml <- make_formula(object$predictor_terms, formula = refm$formula)
   # The population-level terms without the smooth terms (model.frame() cannot
@@ -966,7 +984,8 @@ mo_effects <- function(object, ...) {
   mm <- model.matrix(fml_rhs, data = fr)
   groups <- mo_sign_groups(fr, mm, skip_multi = TRUE)
   if (length(groups) == 0) {
-    stop("The submodel has no mo() terms with more than two levels.")
+    rlang::abort("The submodel has no mo() terms with more than two levels.",
+                 call = call)
   }
   cnms <- colnames(mm)
   coefs <- do.call(rbind, lapply(object$outdmin, function(fit) {

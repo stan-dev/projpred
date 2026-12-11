@@ -73,11 +73,11 @@ categ_pql_fit <- function(formula, random, data, epsilon = 1e-8, maxit = 25,
                           maxit.inner = 100, max_cells = 1e7) {
   if (!is.numeric(epsilon) || length(epsilon) != 1 || !is.finite(epsilon) ||
       epsilon <= 0) {
-    stop("`epsilon` must be a single number > 0.")
+    abort_no_call("`epsilon` must be a single number > 0.")
   }
   if (!is.numeric(maxit) || length(maxit) != 1 || !is.finite(maxit) ||
       maxit < 1) {
-    stop("`maxit` must be a single number >= 1.")
+    abort_no_call("`maxit` must be a single number >= 1.")
   }
   # predict.mmblogit() is registered when the namespace is loaded:
   loadNamespace("mclogit")

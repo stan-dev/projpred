@@ -291,7 +291,8 @@ varsel <- function(object, ...) {
 #' @rdname varsel
 #' @export
 varsel.default <- function(object, ...) {
-  refmodel <- get_refmodel(object, ...)
+  refmodel <- with_error_call(get_refmodel(object, ...),
+                              from = c("get_refmodel", "init_refmodel"))
   return(varsel(refmodel, ...))
 }
 
@@ -304,10 +305,12 @@ varsel.vsel <- function(object, ...) {
   arg_nms_internal_used <- intersect(arg_nms_internal, ...names())
   n_arg_nms_internal_used <- length(arg_nms_internal_used)
   if (n_arg_nms_internal_used > 0) {
-    stop("Argument", if (n_arg_nms_internal_used > 1) "s" else "", " ",
-         paste(paste0("`", arg_nms_internal_used, "`"), collapse = ", "), " ",
-         "cannot be specified in this case because varsel.vsel() specifies ",
-         if (n_arg_nms_internal_used > 1) "them" else "it", " ", "internally.")
+    rlang::abort(paste0(
+      "Argument", if (n_arg_nms_internal_used > 1) "s" else "", " ",
+      paste(paste0("`", arg_nms_internal_used, "`"), collapse = ", "), " ",
+      "cannot be specified in this case because varsel.vsel() specifies ",
+      if (n_arg_nms_internal_used > 1) "them" else "it", " ", "internally."
+    ))
   }
   return(varsel(
     object = get_refmodel(object),
@@ -428,20 +431,26 @@ varsel.refmodel <- function(
       stopifnot(all(hasNA_y_oscale_test))
     }
     if (length(d_test[["weights"]]) != nrow(d_test[["data"]])) {
-      stop("Element `d_test$weights` needs to have length equal to the number ",
-           "of test observations.")
+      rlang::abort(paste0(
+        "Element `d_test$weights` needs to have length equal to the number ",
+        "of test observations."
+      ))
     }
     if (length(d_test[["offset"]]) != nrow(d_test[["data"]])) {
-      stop("Element `d_test$offset` needs to have length equal to the number ",
-           "of test observations.")
+      rlang::abort(paste0(
+        "Element `d_test$offset` needs to have length equal to the number ",
+        "of test observations."
+      ))
     }
     if (refmodel$family$for_augdat) {
       d_test$y <- as.factor(d_test$y)
       if (!all(levels(d_test$y) %in% refmodel$family$cats)) {
-        stop("The levels of the response variable (after coercing it to a ",
-             "`factor`) have to be a subset of `family$cats`. Either modify ",
-             "`d_test$y` accordingly or see the documentation for ",
-             "extend_family()'s argument `augdat_y_unqs` to solve this.")
+        rlang::abort(paste0(
+          "The levels of the response variable (after coercing it to a ",
+          "`factor`) have to be a subset of `family$cats`. Either modify ",
+          "`d_test$y` accordingly or see the documentation for ",
+          "extend_family()'s argument `augdat_y_unqs` to solve this."
+        ))
       }
       # Re-assign the original levels because some levels might be missing:
       d_test$y <- factor(d_test$y, levels = refmodel$family$cats)
@@ -449,17 +458,21 @@ varsel.refmodel <- function(
       if (is.null(refmodel$family$cats) &&
           (is.factor(d_test$y_oscale) || is.character(d_test$y_oscale) ||
            is.logical(d_test$y_oscale))) {
-        stop("If the original (i.e., non-latent) response is `factor`-like, ",
-             "`family$cats` must not be `NULL`. See the documentation for ",
-             "extend_family()'s argument `latent_y_unqs` to solve this.")
+        rlang::abort(paste0(
+          "If the original (i.e., non-latent) response is `factor`-like, ",
+          "`family$cats` must not be `NULL`. See the documentation for ",
+          "extend_family()'s argument `latent_y_unqs` to solve this."
+        ))
       }
       if (!is.null(refmodel$family$cats)) {
         d_test$y_oscale <- as.factor(d_test$y_oscale)
         if (!all(levels(d_test$y_oscale) %in% refmodel$family$cats)) {
-          stop("The levels of the response variable (after coercing it to a ",
-               "`factor`) have to be a subset of `family$cats`. Either modify ",
-               "`d_test$y_oscale` accordingly or see the documentation for ",
-               "extend_family()'s argument `latent_y_unqs` to solve this.")
+          rlang::abort(paste0(
+            "The levels of the response variable (after coercing it to a ",
+            "`factor`) have to be a subset of `family$cats`. Either modify ",
+            "`d_test$y_oscale` accordingly or see the documentation for ",
+            "extend_family()'s argument `latent_y_unqs` to solve this."
+          ))
         }
         # Re-assign the original levels because some levels might be missing:
         d_test$y_oscale <- factor(d_test$y_oscale,
@@ -477,14 +490,14 @@ varsel.refmodel <- function(
   if (!is.null(search_out)) {
     search_path <- search_out[["search_path"]]
   } else {
-    search_path <- .select(
+    search_path <- with_error_call(.select(
       refmodel = refmodel, ndraws = ndraws, nclusters = nclusters,
       method = method, nterms_max = nterms_max, penalty = penalty,
       verbose = verbose, search_control = search_control,
       search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
       search_screen = search_screen, skip_full = full_ref, ...
-    )
+    ))
   }
   full_ref <- full_ref &&
     ranking_is_full(search_path$predictor_ranking, nterms_all)
@@ -492,14 +505,14 @@ varsel.refmodel <- function(
   # "Run" the performance evaluation for the submodels along the predictor
   # ranking (in fact, we only prepare the performance evaluation by computing
   # precursor quantities, but for users, this difference is not perceivable):
-  perf_eval_out <- perf_eval(
+  perf_eval_out <- with_error_call(perf_eval(
     search_path = search_path, refmodel = refmodel, refit_prj = refit_prj,
     ndraws = ndraws_pred, nclusters = nclusters_pred, indices_test = NULL,
     newdata_test = d_test$data, offset_test = d_test$offset,
     wobs_test = d_test$weights, y_test = d_test$y,
     y_oscale_test = d_test$y_oscale, verbose = verbose, full_ref = full_ref,
     ...
-  )
+  ))
 
   # Predictive performance of the reference model:
   if (inherits(refmodel, "datafit")) {
@@ -537,9 +550,11 @@ varsel.refmodel <- function(
       if (inherits(refmodel$fit, "stanreg") &&
           length(refmodel$fit$offset) > 0) {
         if ("projpred_internal_offs_stanreg" %in% names(newdata_for_ref)) {
-          stop("Need to write to column `projpred_internal_offs_stanreg` of ",
-               "`d_test$data`, but that column already exists. Please rename ",
-               "this column in `d_test$data` and try again.")
+          rlang::abort(paste0(
+            "Need to write to column `projpred_internal_offs_stanreg` of ",
+            "`d_test$data`, but that column already exists. Please rename ",
+            "this column in `d_test$data` and try again."
+          ))
         }
         newdata_for_ref$projpred_internal_offs_stanreg <- d_test$offset
       }
@@ -642,7 +657,8 @@ varsel.refmodel <- function(
                     method, nterms_max, penalty, verbose,
                     verbose_line_length = 5, verbose_txt_add = "",
                     search_control, return_outdmins = TRUE,
-                    search_screen = NULL, skip_full = FALSE, ...) {
+                    search_screen = NULL, skip_full = FALSE,
+                    ..., call = rlang::caller_env()) {
   if (is.null(reweighting_args)) {
     if (!is.null(refmodel$draws_shift)) {
       # The shifted draws of perturb_refmodel(), which checked that they are
@@ -677,7 +693,7 @@ varsel.refmodel <- function(
   if (method == "L1") {
     search_path <- search_L1(
       p_ref = p_sel, refmodel = refmodel, nterms_max = nterms_max,
-      penalty = penalty, search_control = search_control
+      penalty = penalty, search_control = search_control, call = call
     )
   } else if (method == "forward") {
     search_path <- search_forward(
@@ -701,7 +717,8 @@ varsel.refmodel <- function(
 # repeating the same code both in varsel() and cv_varsel().
 parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
                               nclusters, search_terms, verbose,
-                              search_screen = NULL) {
+                              search_screen = NULL,
+                              call = rlang::caller_env()) {
   search_terms_was_null <- is.null(search_terms)
   if (search_terms_was_null) {
     search_terms <- split_formula(refmodel$formula,
@@ -710,7 +727,8 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
     # force_search_terms() without `optional_terms`
     search_terms <- expand_forced_search_terms(
       search_terms,
-      split_formula(refmodel$formula, data = refmodel$fetch_data())
+      split_formula(refmodel$formula, data = refmodel$fetch_data()),
+      call = call
     )
   }
   search_terms <- union("1", search_terms)
@@ -718,53 +736,64 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   has_additive_features <- formula_contains_additive_terms(refmodel$formula)
 
   stopifnot(!is.null(method))
-  if (method == "l1") {
+  if (identical(method, "l1")) {
     method <- toupper(method)
+  }
+  if (!is.character(method) || length(method) != 1 ||
+      !method %in% c("L1", "forward")) {
+    rlang::abort(msg_not_one_of("method", c("forward", "L1"), method),
+                 call = call)
   }
   if (method == "L1") {
     if (has_group_features || has_additive_features) {
-      stop("L1 search is only supported for reference models without ",
-           "multilevel and without additive (\"smoothing\") terms.")
+      rlang::abort(paste0(
+        "L1 search is only supported for reference models without ",
+        "multilevel and without additive (\"smoothing\") terms."
+      ), call = call)
     }
     if (!search_terms_was_null) {
       warning("Argument `search_terms` only takes effect if ",
               "`method = \"forward\"`.")
     }
     if (refmodel$family$for_augdat) {
-      stop("Currently, the augmented-data projection may not be combined ",
-           "with an L1 search.")
+      rlang::abort(paste0(
+        "Currently, the augmented-data projection may not be combined ",
+        "with an L1 search."
+      ), call = call)
     }
   }
-  if (!method %in% c("L1", "forward")) {
-    stop("Unexpected value for argument `method`.")
+  # User search terms can combine a smooth term with a `by` variable and a
+  # group-level term that the reference model formula does not have together
+  # (see check_smooth_by_data()). The submodels consist of search terms only.
+  # (Before drop_unreachable_linear(), which also parses the terms.)
+  if (method == "forward" && !search_terms_was_null) {
+    trms_s <- setdiff(search_terms, "1")
+    if (length(trms_s)) {
+      trms_s <- extract_terms_response(
+        as.formula(paste("~", paste(trms_s, collapse = " + "))),
+        call = call
+      )
+      check_smooth_by_data(trms_s$additive_terms, data = NULL,
+                           grp_terms = trms_s$group_terms, call = call)
+    }
   }
   if (method == "forward" && !search_terms_was_null) {
     search_terms <- drop_unreachable_linear(search_terms)
   }
   # Unsupported cases of monotonic projections of mo() terms, before the
   # search starts:
-  check_mo_monotone(refmodel, terms_ = search_terms, method = method)
-  # User search terms can combine a smooth term with a `by` variable and a
-  # group-level term that the reference model formula does not have together
-  # (see check_smooth_by_data()). The submodels consist of search terms only:
-  if (method == "forward" && !search_terms_was_null) {
-    trms_s <- setdiff(search_terms, "1")
-    if (length(trms_s)) {
-      trms_s <- extract_terms_response(
-        as.formula(paste("~", paste(trms_s, collapse = " + ")))
-      )
-      check_smooth_by_data(trms_s$additive_terms, data = NULL,
-                           grp_terms = trms_s$group_terms)
-    }
-  }
+  check_mo_monotone(refmodel, terms_ = search_terms, method = method,
+                    call = call)
 
   if (!is.null(search_screen)) {
     if (!is.numeric(search_screen) || length(search_screen) != 1 ||
         !is.finite(search_screen) || search_screen < 1 ||
         search_screen > .Machine$integer.max ||
         search_screen != round(search_screen)) {
-      stop("Argument `search_screen` must be `NULL` or a single positive ",
-           "integer.")
+      rlang::abort(paste0(
+        "Argument `search_screen` must be `NULL` or a single positive ",
+        "integer."
+      ), call = call)
     }
     search_screen <- as.integer(search_screen)
     if (method != "forward") {

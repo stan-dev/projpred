@@ -41,9 +41,10 @@ divmin <- function(
   # (see proj_to_submodl()). Each draw gets the family with its shape fixed.
   nb_phi <- list(...)$projpred_nb_phi
   if (!is.null(nb_phi) && (has_grp || has_add)) {
-    stop("Currently, projpred supports the negative binomial family only for ",
-         "submodels without group-level and without additive terms.",
-         call. = FALSE)
+    abort_no_call(paste0(
+      "Currently, projpred supports the negative binomial family only for ",
+      "submodels without group-level and without additive terms."
+    ))
   }
   check_offs_fitter(list(...)[["offset"]], has_grp = has_grp,
                     has_add = has_add)
@@ -84,7 +85,7 @@ divmin <- function(
     stop_mo_unsupported(paste0(
       "other submodel fitters than the default one, and ",
       mo_lmm_unsupported_why()
-    ))
+    ), call = NULL)
   }
   formulas <- validate_response_formula(formula)
   if (!is.null(projpred_mo_signs) &&
@@ -3024,8 +3025,10 @@ fit_categ <- function(formula, data, family, weights, ...) {
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm != "logit") {
-    stop("For the brms::categorical() family, projpred only supports the ",
-         "logit link.")
+    abort_no_call(paste0(
+      "For the brms::categorical() family, projpred only supports the ",
+      "logit link."
+    ))
   }
   # Handle offsets (but note that currently, offsets in the submodel fitter are
   # unexpected; this case could only occur in `test_div_minimizer.R`):
@@ -3175,16 +3178,20 @@ fit_categ_mlvl <- function(formula, projpred_formula_no_random,
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm != "logit") {
-    stop("For the brms::categorical() family, projpred only supports the ",
-         "logit link.")
+    abort_no_call(paste0(
+      "For the brms::categorical() family, projpred only supports the ",
+      "logit link."
+    ))
   }
   # repair_re() and get_subparams() for `mmblogit` objects need one covariance
   # matrix per group-level term over all latent categories:
   if (!is.null(dot_args$catCov)) {
     cat_cov <- match.arg(dot_args$catCov, c("free", "diagonal", "single"))
     if (cat_cov != "free") {
-      stop("For multilevel submodels of the brms::categorical() family, ",
-           "projpred only supports `catCov = \"free\"`.")
+      abort_no_call(paste0(
+        "For multilevel submodels of the brms::categorical() family, ",
+        "projpred only supports `catCov = \"free\"`."
+      ))
     }
     # categ_pql_fit() fits this model:
     dot_args$catCov <- NULL

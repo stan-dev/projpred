@@ -196,18 +196,23 @@ project <- function(
   ## `object` ---------------------------------------------------------------
 
   if (inherits(object, "datafit")) {
-    stop("project() does not support an `object` of class `datafit`.")
+    rlang::abort("project() does not support an `object` of class `datafit`.")
   }
   if (!inherits(object, "vsel") && is.null(predictor_terms)) {
-    stop("Please provide an `object` of class `vsel` or use argument ",
-         "`predictor_terms`.")
+    rlang::abort(paste0(
+      "Please provide an `object` of class `vsel` or use argument ",
+      "`predictor_terms`."
+    ))
   }
   if (!inherits(object, "vsel") && !refit_prj) {
-    stop("Please provide an `object` of class `vsel` or use ",
-         "`refit_prj = TRUE`.")
+    rlang::abort(paste0(
+      "Please provide an `object` of class `vsel` or use ",
+      "`refit_prj = TRUE`."
+    ))
   }
 
-  refmodel <- get_refmodel(object, ...)
+  refmodel <- with_error_call(get_refmodel(object, ...),
+                              from = c("get_refmodel", "init_refmodel"))
 
   ## `seed` -----------------------------------------------------------------
 
@@ -361,14 +366,14 @@ project <- function(
                         terms_ = utils::head(predictor_terms, nterms_max),
                         nterms = nterms_prj)
     }
-    submodls[!is_ref_size] <- perf_eval(
+    submodls[!is_ref_size] <- with_error_call(perf_eval(
       search_path = list(predictor_ranking = predictor_terms,
                          p_sel = object$search_path$p_sel,
                          outdmins = object$search_path$outdmins),
       nterms = nterms_prj, refmodel = refmodel, refit_prj = refit_prj,
       ndraws = ndraws, nclusters = nclusters, return_submodls = TRUE,
       verbose = verbose + (1L * as.logical(verbose)), ...
-    )
+    ))
     # The additive submodels with unconstrained projections of mo() terms (see
     # mo_smooth_fallback()):
     mo_fallback_message()
@@ -414,14 +419,16 @@ project <- function(
 # that the user can give instead. Otherwise, this is `nterms` after the checks.
 # With `single = TRUE`, `nterms` must be a single size.
 vsel_nterms <- function(object, nterms, single = FALSE,
-                        nterms_alt = "`nterms`") {
+                        nterms_alt = "`nterms`", call = rlang::caller_env()) {
   n_rk <- length(object[["predictor_ranking"]])
   if (is.null(nterms)) {
     sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
     if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
         is.na(sgg_size)) {
-      stop("Could not suggest a submodel size automatically; please specify ",
-           nterms_alt, ".")
+      rlang::abort(paste0(
+        "Could not suggest a submodel size automatically; please specify ",
+        nterms_alt, "."
+      ), call = call)
     }
     return(min(sgg_size, n_rk))
   }
@@ -429,17 +436,25 @@ vsel_nterms <- function(object, nterms, single = FALSE,
       (single && length(nterms) != 1) || !all(is.finite(nterms)) ||
       any(nterms < 0) || !all(is_wholenumber(nterms))) {
     if (single) {
-      stop("Argument `nterms` must be a single non-negative whole number.")
+      rlang::abort(
+        "Argument `nterms` must be a single non-negative whole number.",
+        call = call
+      )
     }
-    stop("Argument `nterms` must contain non-negative whole numbers.")
+    rlang::abort(
+      "Argument `nterms` must contain non-negative whole numbers.",
+      call = call
+    )
   }
   # is_wholenumber() has a tolerance, so `nterms` can be near a whole number:
   if (is.double(nterms)) {
     nterms <- round(nterms)
   }
   if (max(nterms) > n_rk) {
-    stop("Argument `nterms` (", max(nterms), ") is larger than the number of ",
-         "terms in the predictor ranking (", n_rk, ").")
+    rlang::abort(paste0(
+      "Argument `nterms` (", max(nterms), ") is larger than the number of ",
+      "terms in the predictor ranking (", n_rk, ")."
+    ), call = call)
   }
   return(nterms)
 }
@@ -508,12 +523,14 @@ is_ref_draws <- function(proj) {
 # Stops in the function(s) `fun_txt` for a `projection` object `proj` with
 # reference model draws (see proj_full_ref()), which have no projected
 # parameters.
-stop_ref_draws <- function(proj, fun_txt) {
+stop_ref_draws <- function(proj, fun_txt, call = rlang::caller_env()) {
   if (is_ref_draws(proj)) {
-    stop(fun_txt, " cannot be used for this `projection` object: it holds ",
-         "draws of the reference model, not projected draws, because the ",
-         "submodel has all terms of the reference model. Use the parameter ",
-         "draws of the reference model fit instead.")
+    rlang::abort(paste0(
+      fun_txt, " cannot be used for this `projection` object: it holds ",
+      "draws of the reference model, not projected draws, because the ",
+      "submodel has all terms of the reference model. Use the parameter ",
+      "draws of the reference model fit instead."
+    ), call = call)
   }
   return(invisible(NULL))
 }
