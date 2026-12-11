@@ -393,6 +393,8 @@ An object of class `vsel`. The elements of this object are not meant to
 be accessed directly but instead via helper functions (see the main
 vignette and
 [projpred-package](https://mc-stan.org/projpred/dev/reference/projpred-package.md)).
+Exceptions are elements `loo_ref` and `psis_eval_diagnostics` of a
+`cv_varsel()` result (see section "Details" of `cv_varsel()`).
 
 ## Details
 
@@ -533,8 +535,29 @@ controls whether the Pareto-\\\hat{k}\\ diagnostics may result in
 warnings. See
 [loo::loo-glossary](https://mc-stan.org/loo/reference/loo-glossary.html)
 for how to interpret the Pareto-\\\hat{k}\\ values and the warning
-thresholds. projpred does not support the usually recommended
-moment-matching (see
+thresholds. For PSIS-LOO CV, the `vsel` object keeps the diagnostics,
+also when they give no warning:
+
+- Element `loo_ref` holds the PSIS-LOO CV results of the reference model
+  (for the latent projection, on the original response scale), as
+  [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) returns
+  them (class `psis_loo`). The functions of loo apply to it, for example
+  `loo::pareto_k_table(<vsel>$loo_ref)`.
+
+- Element `psis_eval_diagnostics` holds the diagnostics (element
+  `diagnostics` of a `psis` object) of the reference model's PSIS-LOO
+  weights for the projected draws (or clusters) of the performance
+  evaluation. It exists for `validate_search = FALSE` and for subsampled
+  PSIS-LOO CV, where these weights enter the estimates. The importance
+  ratios do not depend on the submodel, so all submodel sizes share
+  these diagnostics. Attribute `is_method` gives the importance sampling
+  method; for `"sis"` (see below), the Pareto-\\\hat{k}\\ values are
+  `NA`.
+
+[`print.vselsummary()`](https://mc-stan.org/projpred/dev/reference/print.vselsummary.md)
+gives a line for each of these two sets of Pareto-\\\hat{k}\\ values
+that has values above the threshold. projpred does not support the
+usually recommended moment-matching (see
 [`loo::loo_moment_match()`](https://mc-stan.org/loo/reference/loo_moment_match.html)
 and
 [`brms::loo_moment_match()`](https://mc-stan.org/loo/reference/loo_moment_match.html)),
@@ -553,6 +576,7 @@ using moment-matching, mixture importance sampling, or `reloo`-ing, we
 recommend to use \\K\\-fold CV within `projpred`.
 
 For PSIS-LOO CV, projpred calls
+[`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) and
 [`loo::psis()`](https://mc-stan.org/loo/reference/psis.html) (or,
 exceptionally,
 [`loo::sis()`](https://mc-stan.org/loo/reference/sis.html), see below)

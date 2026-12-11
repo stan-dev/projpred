@@ -286,6 +286,10 @@ An object of class `vsel`. The elements of this object are not meant to
 be accessed directly but instead via helper functions (see the main
 vignette and
 [projpred-package](https://mc-stan.org/projpred/dev/reference/projpred-package.md)).
+Exceptions are elements `loo_ref` and `psis_eval_diagnostics` of a
+[`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
+result (see section "Details" of
+[`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)).
 
 ## Details
 

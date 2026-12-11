@@ -431,7 +431,9 @@ below as well as section "Parallelization" in <a href="projpred-package.html">pr
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>An object of class <code>vsel</code>. The elements of this object are not meant
 to be accessed directly but instead via helper functions (see the main
-vignette and <a href="projpred-package.html">projpred-package</a>).</p>
+vignette and <a href="projpred-package.html">projpred-package</a>). Exceptions are elements <code>loo_ref</code> and
+<code>psis_eval_diagnostics</code> of a <code>cv_varsel()</code> result (see section "Details"
+of <code>cv_varsel()</code>).</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -546,8 +548,22 @@ the plot shows the fast PSIS-LOO results.</p>
 PSIS-LOO CV. Global option <code>projpred.warn_psis</code> (default <code>TRUE</code>) controls
 whether the Pareto-\(\hat{k}\) diagnostics may result in warnings. See
 <a href="https://mc-stan.org/loo/reference/loo-glossary.html" class="external-link">loo::loo-glossary</a> for how to interpret the Pareto-\(\hat{k}\) values
-and the warning thresholds. <span class="pkg">projpred</span> does not support the usually
-recommended moment-matching (see <code><a href="https://mc-stan.org/loo/reference/loo_moment_match.html" class="external-link">loo::loo_moment_match()</a></code> and
+and the warning thresholds. For PSIS-LOO CV, the <code>vsel</code> object keeps the
+diagnostics, also when they give no warning:</p><ul><li><p>Element <code>loo_ref</code> holds the PSIS-LOO CV results of the reference model
+(for the latent projection, on the original response scale), as
+<code><a href="https://mc-stan.org/loo/reference/loo.html" class="external-link">loo::loo()</a></code> returns them (class <code>psis_loo</code>). The functions of <span class="pkg">loo</span>
+apply to it, for example <code>loo::pareto_k_table(&lt;vsel&gt;$loo_ref)</code>.</p></li>
+<li><p>Element <code>psis_eval_diagnostics</code> holds the diagnostics (element
+<code>diagnostics</code> of a <code>psis</code> object) of the reference model's PSIS-LOO
+weights for the projected draws (or clusters) of the performance
+evaluation. It exists for <code>validate_search = FALSE</code> and for subsampled
+PSIS-LOO CV, where these weights enter the estimates. The importance
+ratios do not depend on the submodel, so all submodel sizes share these
+diagnostics. Attribute <code>is_method</code> gives the importance sampling method;
+for <code>"sis"</code> (see below), the Pareto-\(\hat{k}\) values are <code>NA</code>.</p></li>
+</ul><p><code><a href="print.vselsummary.html">print.vselsummary()</a></code> gives a line for each of these two sets of
+Pareto-\(\hat{k}\) values that has values above the threshold.
+<span class="pkg">projpred</span> does not support the usually recommended moment-matching (see <code><a href="https://mc-stan.org/loo/reference/loo_moment_match.html" class="external-link">loo::loo_moment_match()</a></code> and
 <code><a href="https://mc-stan.org/loo/reference/loo_moment_match.html" class="external-link">brms::loo_moment_match()</a></code>), mixture importance sampling
 (<code><a href="https://mc-stan.org/loo/articles/loo2-mixis.html" class="external-link">vignette("loo2-mixis", package="loo")</a></code>), or <code>reloo</code>-ing
 (<code><a href="https://paulbuerkner.com/brms/reference/reloo.brmsfit.html" class="external-link">brms::reloo()</a></code>). If the reference model PSIS-LOO CV Pareto-\(\hat{k}\)
@@ -559,8 +575,8 @@ if the reference model PSIS-LOO CV Pareto-\(\hat{k}\) values are high,
 and the reference model PSIS-LOO CV results change substantially when using
 moment-matching, mixture importance sampling, or <code>reloo</code>-ing, we recommend
 to use \(K\)-fold CV within <code>projpred</code>.</p>
-<p>For PSIS-LOO CV, <span class="pkg">projpred</span> calls <code><a href="https://mc-stan.org/loo/reference/psis.html" class="external-link">loo::psis()</a></code> (or, exceptionally,
-<code><a href="https://mc-stan.org/loo/reference/sis.html" class="external-link">loo::sis()</a></code>, see below) with <code>r_eff = NA</code>. This is only a problem if there
+<p>For PSIS-LOO CV, <span class="pkg">projpred</span> calls <code><a href="https://mc-stan.org/loo/reference/loo.html" class="external-link">loo::loo()</a></code> and <code><a href="https://mc-stan.org/loo/reference/psis.html" class="external-link">loo::psis()</a></code> (or,
+exceptionally, <code><a href="https://mc-stan.org/loo/reference/sis.html" class="external-link">loo::sis()</a></code>, see below) with <code>r_eff = NA</code>. This is only a problem if there
 was extreme autocorrelation between the MCMC iterations when the reference
 model was built. In those cases however, the reference model should not
 have been used anyway, so we don't expect <span class="pkg">projpred</span>'s <code>r_eff = NA</code> to

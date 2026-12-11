@@ -152,6 +152,13 @@
   each observation, for example numbers of trials that differ between
   observations. (GitHub:
   [\#697](https://github.com/stan-dev/projpred/issues/697))
+- For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics:
+  element `loo_ref` is the
+  [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) result of
+  the reference model. [`print()`](https://rdrr.io/r/base/print.html)
+  and [`summary()`](https://rdrr.io/r/base/summary.html) give the number
+  of Pareto k values above the threshold. (GitHub:
+  [\#726](https://github.com/stan-dev/projpred/issues/726))
 
 ### Bug fixes
 
