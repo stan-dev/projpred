@@ -2563,6 +2563,33 @@ vsel_tester <- function(
   # the test setups do not use; test_methods_vsel.R tests these results)
   expect_null(vs$summaries_fulldata_path, info = info_str)
 
+  # loo_ref (the PSIS-LOO CV results of the reference model)
+  if (with_cv && identical(cv_method_expected, "LOO")) {
+    expect_s3_class(vs$loo_ref, "psis_loo")
+    expect_equal(dim(vs$loo_ref$pointwise), c(vs$nobs_train, 5),
+                 info = info_str)
+  } else {
+    expect_null(vs$loo_ref, info = info_str)
+  }
+  # psis_eval_diagnostics (the diagnostics of the weights of the projected
+  # draws in the performance evaluation)
+  diag_eval <- vs$psis_eval_diagnostics
+  if (!is.null(diag_eval)) {
+    expect_true(with_cv && identical(cv_method_expected, "LOO"),
+                info = info_str)
+    expect_true(!valsearch_expected || vs$nloo < vs$nobs_train,
+                info = info_str)
+    expect_equal(attr(diag_eval, "dims"),
+                 c(vs$nprjdraws_eval, vs$nobs_train), info = info_str)
+    expect_true(attr(diag_eval, "is_method") %in% c("psis", "sis"),
+                info = info_str)
+    expect_length(diag_eval$pareto_k, vs$nobs_train)
+  } else if (with_cv && identical(cv_method_expected, "LOO") &&
+             (!valsearch_expected || vs$nloo < vs$nobs_train)) {
+    # Without a PSIS-LOO weight for more than one projected draw:
+    expect_equal(vs$nprjdraws_eval, 1, info = info_str)
+  }
+
   # nterms_all (the size of the submodel with all search terms)
   if (is.null(search_terms_expected)) {
     search_terms_all <- split_formula(vs$refmodel$formula,
@@ -2840,7 +2867,8 @@ smmry_tester <- function(smmry, vsel_expected, nterms_max_expected = NULL,
     c("formula", "family", "nobs_train", "type_test", "nobs_test", "method",
       "cv_method", "nloo", "K", "validate_search", "clust_used_search",
       "clust_used_eval", "nprjdraws_search", "nprjdraws_eval", "refit_prj",
-      "search_included", "nterms", "perf_sub", "perf_ref", "resp_oscale",
+      "search_included", "pareto_k_high", "nterms", "perf_sub", "perf_ref",
+      "resp_oscale",
       "deltas", "cumulate"),
     info = info_str
   )
@@ -2858,6 +2886,8 @@ smmry_tester <- function(smmry, vsel_expected, nterms_max_expected = NULL,
     expect_identical(smmry[[nm]], vsel_expected[[nm]],
                      info = paste(info_str, nm, sep = "__"))
   }
+  expect_identical(smmry$pareto_k_high, pareto_k_high(vsel_expected),
+                   info = info_str)
   expect_true(
     smmry$search_included %in% c(
       "search included (i.e., fold-wise searches)",
@@ -3031,17 +3061,20 @@ smmry_sub_tester <- function(
           stat_ref <- NULL
         }
         if (!is.null(stat_ref)) {
+          # With subsampled LOO-CV, the mean and the difference come from two
+          # difference estimators. Their rounding errors scale with the elpd,
+          # not with the (smaller) difference, so the tolerance is not near eps.
           if (stats_expected[stat_idx] != "gmpd") {
             expect_equal(
               smmry_sub[, stats_mean_name[stat_idx]] - stat_ref,
               smmry_sub[, diff_nm[stat_idx]],
-              tolerance = 1e-12, info = info_str
+              tolerance = 1e-10, info = info_str
             )
           } else {
             expect_equal(
               exp(log(smmry_sub[, stats_mean_name[stat_idx]]) - stat_ref),
               smmry_sub[, diff_nm[stat_idx]],
-              tolerance = 1e-12, info = info_str
+              tolerance = 1e-10, info = info_str
             )
           }
         }
