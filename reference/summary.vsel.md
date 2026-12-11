@@ -202,7 +202,7 @@ summary(
   defaulting to `2000`) and `seed` (see
   [`set.seed()`](https://rdrr.io/r/base/Random.html), but defaulting to
   `NA` so that [`set.seed()`](https://rdrr.io/r/base/Random.html) is not
-  called within that function at all).
+  called within that function at all). Other arguments give a warning.
 
 ## Value
 
@@ -222,7 +222,8 @@ for:
 - the latent projection with `resp_oscale = FALSE`,
 
 - the latent projection with `resp_oscale = TRUE` in combination with
-  `<refmodel>$family$cats` being `NULL`.
+  `<refmodel>$family$cats` being `NULL`, except for a reference model of
+  family `cox` (see below).
 
 The `stats` option `"acc"` (= `"pctcorr"`) is only available for:
 
@@ -253,6 +254,11 @@ The `stats` option `"auc"` is only available for:
 Note that the `stats` option `"auc"` is not supported in case of
 subsampled LOO-CV (see argument `nloo` of
 [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)).
+
+For a reference model of family `cox` (for example from brms), the
+latent projection with `resp_oscale = TRUE` allows only the `stats`
+options `"elpd"`, `"mlpd"`, and `"gmpd"`, as well as custom performance
+statistics.
 
 ## See also
 

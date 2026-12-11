@@ -13,8 +13,8 @@
 <!-- mathjax math --><script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4.0.0/tex-mml-chtml.js" integrity="sha256-qoRlVrS5NAnXSSSiMfFXwK8C9obG11Iybe4h2+bQYR4=" crossorigin="anonymous">
   </script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
-<script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/Source_Sans_3-0.4.10/font.css" rel="stylesheet">
-<link href="../deps/Source_Code_Pro-0.4.10/font.css" rel="stylesheet">
+<script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet">
+<link href="../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet">
 <link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- Font Awesome 7.0.1 for Bluesky icon --><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css" referrerpolicy="no-referrer">
@@ -35,7 +35,7 @@
       projpred
     </a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">3.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">3.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -94,7 +94,7 @@
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.svg" class="logo" alt=""><h1>projpred: Projection predictive feature selection</h1>
             
-            <h4 data-toc-skip class="date">2026-11-20</h4>
+            <h4 data-toc-skip class="date">2026-12-11</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/stan-dev/projpred/blob/master/vignettes/projpred.Rmd" class="external-link"><code>vignettes/projpred.Rmd</code></a></small>
       <div class="d-none name"><code>projpred.Rmd</code></div>
@@ -827,8 +827,15 @@ a description of these).</p>
 <p>Apart from the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">gaussian()</a></code> response family used in this
 vignette, <strong>projpred</strong>’s traditional projection also
 supports the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code><a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;Via &lt;code&gt;&lt;a href=&quot;https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html&quot; class=&quot;external-link&quot;&gt;brms::get_refmodel.brmsfit()&lt;/a&gt;&lt;/code&gt;, the
-&lt;code&gt;&lt;a href=&quot;https://paulbuerkner.com/brms/reference/brmsfamily.html&quot; class=&quot;external-link&quot;&gt;brms::bernoulli()&lt;/a&gt;&lt;/code&gt; family is supported as well.&lt;/p&gt;"><sup>13</sup></a> and the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code>
-family.</p>
+&lt;code&gt;&lt;a href=&quot;https://paulbuerkner.com/brms/reference/brmsfamily.html&quot; class=&quot;external-link&quot;&gt;brms::bernoulli()&lt;/a&gt;&lt;/code&gt; family is supported as well.&lt;/p&gt;"><sup>13</sup></a> and the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson()</a></code> family. It
+also supports the negative binomial family
+(<code><a href="https://mc-stan.org/rstanarm/reference/neg_binomial_2.html" class="external-link">rstanarm::neg_binomial_2()</a></code>,
+<code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::negbinomial()</a></code> and
+<code><a href="https://rdrr.io/pkg/MASS/man/negative.binomial.html" class="external-link">MASS::negative.binomial()</a></code>) for submodels without
+group-level or additive terms. The projection includes the shape
+parameter. For a <strong>brms</strong> reference model, pass the draws
+of the shape parameter as argument <code>dis</code> of
+<code><a href="https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html" class="external-link">brms::get_refmodel.brmsfit()</a></code>.</p>
 <p>The families currently supported by <strong>projpred</strong>’s
 augmented-data projection <span class="citation">(<a href="#ref-weber_projection_2025">Weber et al. 2025</a>)</span> are
 <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code><a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;Currently, the augmented-data support for the
@@ -883,7 +890,8 @@ features are not available and how to make them available. More details
 concerning the latent projection are given in the corresponding <a href="https://mc-stan.org/projpred/articles/latent.html">latent-projection
 vignette</a>. For example, section <a href="https://mc-stan.org/projpred/articles/latent.html#negbinex">“Example:
 Negative binomial distribution”</a> of that vignette illustrates the use
-of the latent projection for a negative binomial model, section <a href="https://mc-stan.org/projpred/articles/latent.html#weibullcensex">“Example:
+of the latent projection for a negative binomial model, section <a href="https://mc-stan.org/projpred/articles/latent.html#studentex">“Example:
+Student-t distribution”</a> for a Student-<span class="math inline">\(t\)</span> model, section <a href="https://mc-stan.org/projpred/articles/latent.html#weibullcensex">“Example:
 Weibull distribution with right-censored observations”</a> for a Weibull
 model with right-censored observations, and section <a href="https://mc-stan.org/projpred/articles/latent.html#lognormalcensex">“Example:
 Log-normal distribution with right-censored observations”</a> for a
@@ -897,8 +905,7 @@ projection.</p>
 supports linear main effects as shown in this vignette, but also
 interactions, multilevel<a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;Multilevel models are also known as
 &lt;em&gt;hierarchical&lt;/em&gt; models or models with &lt;em&gt;partially pooled&lt;/em&gt;,
-&lt;em&gt;group-level&lt;/em&gt;, or—in frequentist terms—&lt;em&gt;random&lt;/em&gt; effects.&lt;/p&gt;"><sup>20</sup></a>, and—as an experimental
-feature—additive<a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;Additive terms are also known as &lt;em&gt;smooth&lt;/em&gt;
+&lt;em&gt;group-level&lt;/em&gt;, or—in frequentist terms—&lt;em&gt;random&lt;/em&gt; effects.&lt;/p&gt;"><sup>20</sup></a>, and additive<a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;Additive terms are also known as &lt;em&gt;smooth&lt;/em&gt;
 terms.&lt;/p&gt;"><sup>21</sup></a> terms.</p>
 <p>Transferring this vignette to such more complex problems is
 straightforward (also because this vignette employs a “typical”

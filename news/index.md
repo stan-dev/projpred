@@ -1,6 +1,272 @@
 # Changelog
 
+## projpred 3.1.0
+
+### Major changes
+
+- In [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md),
+  the submodel with all terms of the reference model gets the results of
+  the reference model, not of a projection. This avoids the unstable
+  full multilevel projection. Global option `projpred.full_size_ref`
+  turns this off. (GitHub:
+  [\#323](https://github.com/stan-dev/projpred/issues/323),
+  [\#441](https://github.com/stan-dev/projpred/issues/441),
+  [\#685](https://github.com/stan-dev/projpred/issues/685))
+- For the submodel with all terms of the reference model,
+  [`project()`](https://mc-stan.org/projpred/reference/project.md) on a
+  `vsel` object returns thinned draws of the reference model, with a
+  warning. [`as.matrix()`](https://rdrr.io/r/base/matrix.html),
+  [`as_draws_matrix()`](https://mc-stan.org/posterior/reference/draws_matrix.html)
+  and
+  [`mo_effects()`](https://mc-stan.org/projpred/reference/mo_effects.md)
+  stop for these draws. (GitHub:
+  [\#323](https://github.com/stan-dev/projpred/issues/323),
+  [\#441](https://github.com/stan-dev/projpred/issues/441),
+  [\#685](https://github.com/stan-dev/projpred/issues/685))
+- The traditional projection supports the negative binomial family
+  ([`rstanarm::neg_binomial_2()`](https://mc-stan.org/rstanarm/reference/neg_binomial_2.html),
+  [`brms::negbinomial()`](https://paulbuerkner.com/brms/reference/brmsfamily.html),
+  [`MASS::negative.binomial()`](https://rdrr.io/pkg/MASS/man/negative.binomial.html))
+  for submodels without group-level and additive terms. The shape
+  parameter is projected, too. (GitHub:
+  [\#361](https://github.com/stan-dev/projpred/issues/361),
+  [\#675](https://github.com/stan-dev/projpred/issues/675))
+- With offsets, the submodels are fitted with the offsets to the
+  reference model’s means with offsets (the KL projection). This changes
+  the results except for the Gaussian family with the identity link and
+  the latent projection. Non-finite offsets, and offsets with `gamm4`
+  submodels or the
+  [`brms::categorical()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
+  family, now give an error. See `?projpred-package`. (GitHub:
+  [\#680](https://github.com/stan-dev/projpred/issues/680))
+- In the latent projection, the response-scale results of a submodel now
+  include the latent signal that the submodel does not predict, as noise
+  on the latent scale (argument `latent_lost` of
+  [`extend_family()`](https://mc-stan.org/projpred/reference/extend_family.md)).
+  The
+  [`proj_predict()`](https://mc-stan.org/projpred/reference/pred-projection.md)
+  draws for a given `.seed` change. (GitHub:
+  [\#705](https://github.com/stan-dev/projpred/issues/705))
+- These now give an error that names the replacement:
+  [`cvfolds()`](https://mc-stan.org/projpred/reference/cv-indices.md),
+  [`solution_terms()`](https://mc-stan.org/projpred/reference/solution_terms.md),
+  arguments `lambda_min_ratio`, `nlambda` and `thresh` of
+  [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md),
+  argument `solution_terms` of
+  [`project()`](https://mc-stan.org/projpred/reference/project.md),
+  `nm_scheme = "auto"` of
+  [`as.matrix()`](https://rdrr.io/r/base/matrix.html), and a sub-list
+  `fits` in `cvfits`. (GitHub:
+  [\#725](https://github.com/stan-dev/projpred/issues/725))
+- The global options that projpred 2.9.0 renamed or replaced (for
+  example `projpred.prll_cv`) have no effect and give a warning that
+  names the replacement. (GitHub:
+  [\#725](https://github.com/stan-dev/projpred/issues/725))
+- Smooth terms `s()` and `t2()` can have the arguments `k`, `bs`
+  (`"tp"`, `"cr"`, `"ps"`, and `"fs"` for a factor smooth in `s()`) and
+  a factor `by` variable, for example `s(x, k = 5)`, `s(x, by = f)` or
+  `s(x, f, bs = "fs")`. Other arguments still give an error. (GitHub:
+  [\#238](https://github.com/stan-dev/projpred/issues/238),
+  [\#693](https://github.com/stan-dev/projpred/issues/693))
+- New argument `show_fulldata_path` of
+  [`plot.vsel()`](https://mc-stan.org/projpred/reference/plot.vsel.md):
+  for a LOO validated search, it also shows the results of the submodels
+  along the full-data predictor ranking, so the plot shows the search
+  overfit. By default, these are the fast PSIS-LOO results;
+  `cv_varsel(fulldata_path = TRUE)` computes LOO-CV results with the
+  projections in the folds. (GitHub:
+  [\#701](https://github.com/stan-dev/projpred/issues/701))
+- [`force_search_terms()`](https://mc-stan.org/projpred/reference/force_search_terms.md)
+  without `optional_terms` uses all other terms of the reference model
+  as optional terms, for example
+  `cv_varsel(fit, search_terms = force_search_terms("trt"))`. (GitHub:
+  [\#346](https://github.com/stan-dev/projpred/issues/346),
+  [\#702](https://github.com/stan-dev/projpred/issues/702))
+- Support for monotonic terms `mo()` (as in **brms**). By default, the
+  projected effect of each `mo()` term is monotonic (global option
+  `projpred.mo_monotone`). New function
+  [`mo_effects()`](https://mc-stan.org/projpred/reference/mo_effects.md)
+  gives these effects in the **brms** parametrization. (GitHub:
+  [\#557](https://github.com/stan-dev/projpred/issues/557),
+  [\#591](https://github.com/stan-dev/projpred/issues/591))
+
+### Minor changes
+
+- For submodels with smooth terms,
+  [`as.matrix()`](https://rdrr.io/r/base/matrix.html) and
+  [`as_draws_matrix()`](https://mc-stan.org/posterior/reference/draws_matrix.html)
+  give the smooth terms in the basis and with the parameter names of a
+  **brms** or
+  [`rstanarm::stan_gamm4()`](https://mc-stan.org/rstanarm/reference/stan_gamm4.html)
+  reference model fit, with the SDs of the penalized parts of the smooth
+  terms. They now also support GAMM submodels. (GitHub:
+  [\#131](https://github.com/stan-dev/projpred/issues/131),
+  [\#151](https://github.com/stan-dev/projpred/issues/151),
+  [\#152](https://github.com/stan-dev/projpred/issues/152),
+  [\#676](https://github.com/stan-dev/projpred/issues/676))
+- New [`formula()`](https://rdrr.io/r/stats/formula.html) methods for
+  `projection` and `vsel` objects. They give the formula of the submodel
+  in the form that projpred fits, for example to set up the submodel in
+  another package. `formula(vs, nterms = k)` needs no projection.
+  (GitHub: [\#678](https://github.com/stan-dev/projpred/issues/678),
+  [\#712](https://github.com/stan-dev/projpred/issues/712))
+- Tests: The tests build the shared test objects (reference model fits,
+  `refmodel`, `vsel` and projection objects) when a test first needs
+  them. A run of one test file no longer fits all reference models.
+  (GitHub: [\#565](https://github.com/stan-dev/projpred/issues/565),
+  [\#688](https://github.com/stan-dev/projpred/issues/688))
+- Tests: The test setup stops on an unexpected error, also when the
+  error is known for another model type. A skipped test lists each
+  dropped test setup. (GitHub:
+  [\#565](https://github.com/stan-dev/projpred/issues/565),
+  [\#683](https://github.com/stan-dev/projpred/issues/683))
+- Tests: Use edition 3 of testthat. Checks that all elements are `TRUE`
+  now show the failing positions. (GitHub:
+  [\#565](https://github.com/stan-dev/projpred/issues/565),
+  [\#682](https://github.com/stan-dev/projpred/issues/682))
+- For a family without the traditional projection, for example
+  [`brms::weibull()`](https://paulbuerkner.com/brms/reference/brmsfamily.html),
+  the error names the projections that support the family, for example
+  the latent projection (`latent = TRUE`). The long messages of
+  [`extend_family()`](https://mc-stan.org/projpred/reference/extend_family.md)
+  are wrapped to the console width. (GitHub:
+  [\#707](https://github.com/stan-dev/projpred/issues/707))
+- [`Student_t()`](https://mc-stan.org/projpred/reference/extra-families.md)
+  is deprecated. Its projection has stopped with an error since projpred
+  2.1.0. For a Student-t reference model, use the latent projection; the
+  latent-projection vignette has a new example. (GitHub:
+  [\#3](https://github.com/stan-dev/projpred/issues/3))
+- Projections onto Gaussian submodels with `mo()` terms are faster, also
+  in the latent projection. projpred fits all draws of a multilevel
+  submodel with random intercepts at once and solves the constrained
+  Gaussian projections exactly. (GitHub:
+  [\#715](https://github.com/stan-dev/projpred/issues/715))
+- projpred supports `mo()` terms in reference models with smooth terms,
+  also with group-level terms, and projects them monotonically by
+  default.
+  [`project()`](https://mc-stan.org/projpred/reference/project.md) drops
+  a linear term `x` next to `mo(x)`, as it does next to `s(x)`. (GitHub:
+  [\#716](https://github.com/stan-dev/projpred/issues/716))
+- [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+  with LOO CV, validated search and weight perturbation is faster for
+  the Gaussian family and the latent projection. (GitHub:
+  [\#699](https://github.com/stan-dev/projpred/issues/699))
+- Gaussian multilevel and additive multilevel submodel fits on a fixed
+  basis choose their penalties faster. (GitHub:
+  [\#718](https://github.com/stan-dev/projpred/issues/718))
+- The latent projection accepts the **brms** families `beta_binomial()`,
+  `zero_inflated_binomial()` and `zero_inflated_beta_binomial()` again,
+  with observation weights of 1. Without user-supplied response-scale
+  functions, the response-scale results are `NA`. (GitHub:
+  [\#697](https://github.com/stan-dev/projpred/issues/697))
+- New argument `latent_oscale_vars` of
+  [`extend_family()`](https://mc-stan.org/projpred/reference/extend_family.md):
+  the response-scale functions of the latent projection get variables of
+  each observation, for example numbers of trials that differ between
+  observations. (GitHub:
+  [\#697](https://github.com/stan-dev/projpred/issues/697))
+- [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+  warn if they ignore argument `ndraws`. With the default
+  `nclusters = 20`, set `nclusters = NULL` to use `ndraws`. The L1
+  search also ignores `ndraws`. (GitHub:
+  [\#725](https://github.com/stan-dev/projpred/issues/725))
+- [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md),
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md),
+  [`project()`](https://mc-stan.org/projpred/reference/project.md),
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html),
+  [`ranking()`](https://mc-stan.org/projpred/reference/ranking.md) and
+  other methods warn about misspelled or ignored arguments in `...`, for
+  example `ranking(vs, nterm_max = 2)`. (GitHub:
+  [\#725](https://github.com/stan-dev/projpred/issues/725))
+- For PSIS-LOO CV, the `vsel` object keeps the Pareto k diagnostics:
+  element `loo_ref` is the
+  [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) result of
+  the reference model. [`print()`](https://rdrr.io/r/base/print.html)
+  and [`summary()`](https://rdrr.io/r/base/summary.html) give the number
+  of Pareto k values above the threshold. (GitHub:
+  [\#726](https://github.com/stan-dev/projpred/issues/726))
+- Errors about user input name the function that the user called, for
+  example `` Error in `varsel()` ``, not an internal helper.
+  [`proj_linpred()`](https://mc-stan.org/projpred/reference/pred-projection.md),
+  [`proj_epred()`](https://mc-stan.org/projpred/reference/pred-projection.md)
+  and
+  [`proj_predict()`](https://mc-stan.org/projpred/reference/pred-projection.md)
+  stop early if `newdata` lacks a variable of the submodel. (GitHub:
+  [\#727](https://github.com/stan-dev/projpred/issues/727))
+
+### Bug fixes
+
+- [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md),
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md),
+  [`project()`](https://mc-stan.org/projpred/reference/project.md) and
+  the `proj_*()` functions work for a fit with the arguments `formula`
+  or `data` of
+  [`init_refmodel()`](https://mc-stan.org/projpred/reference/refmodel-init-get.md)
+  in `...`, for example `varsel(fit, data = dat, formula = y ~ x, ...)`.
+  Before, the submodel fitters stopped with an error. (GitHub:
+  [\#725](https://github.com/stan-dev/projpred/issues/725))
+- [`project()`](https://mc-stan.org/projpred/reference/project.md) now
+  stops with an error for an `nterms` that is not a whole number, `NA`,
+  infinite or empty. Before, `nterms = 1.5` gave the submodel of size 1,
+  and `nterms = numeric(0)` gave an empty list. (GitHub:
+  [\#719](https://github.com/stan-dev/projpred/issues/719))
+- Fixed wrong draws for new group levels in `lme4` submodels when new
+  data orders the terms of a grouping variable differently from the fit.
+  (GitHub: [\#710](https://github.com/stan-dev/projpred/issues/710))
+- The forward search with custom `search_terms` no longer stops early
+  when an element has a smooth term and the linear term of its variable.
+  The search drops a linear term that can enter only after its smooth
+  term and gives a message. (GitHub:
+  [\#703](https://github.com/stan-dev/projpred/issues/703))
+- The messages and warnings of the submodel fitter now come in one
+  warning with parallel workers (`projpred.parallel_proj_trigger`) and
+  under calling handlers. `projpred.check_convergence` counts them, and
+  `projpred.warn_proj_drawwise = FALSE` turns the warning off. (GitHub:
+  [\#698](https://github.com/stan-dev/projpred/issues/698))
+- A submodel-fit warning with `:` in its call (for example `pkg::fun()`)
+  and its message on a second line no longer leaves its header line in
+  the collected warnings. If a filter removed the message line, the
+  convergence check counted the header line as a warning. (GitHub:
+  [\#714](https://github.com/stan-dev/projpred/issues/714))
+- [`project()`](https://mc-stan.org/projpred/reference/project.md)
+  ignored (with a warning) an element of `predictor_terms` in a notation
+  other than that of the term label, for example `"poly(x,2)"` for
+  `poly(x, 2)` or `"x2:x1"` for `x1:x2`. It now uses such a term.
+  (GitHub: [\#696](https://github.com/stan-dev/projpred/issues/696))
+- Grouping variables of group-level terms can now share level names (for
+  example the codes 1, 2, … in two grouping variables). Before, the
+  predictions of multilevel submodels stopped with an error. (GitHub:
+  [\#711](https://github.com/stan-dev/projpred/issues/711))
+- With subsampled LOO (`nloo` below the number of observations) and
+  unequal observation weights, the SEs of `"mse"`, `"rmse"`, `"R2"` and
+  pointwise custom statistics were too small. All SEs with subsampled
+  LOO are now also numerically stable for values with a large common
+  offset. (GitHub:
+  [\#679](https://github.com/stan-dev/projpred/issues/679))
+- For
+  [`rstanarm::stan_gamm4()`](https://mc-stan.org/rstanarm/reference/stan_gamm4.html)
+  reference models with `t2()` terms,
+  [`rstanarm::posterior_linpred()`](https://mc-stan.org/rstantools/reference/posterior_linpred.html)
+  gives wrong linear predictors. projpred now computes them itself, so
+  the reference model predictions, the projections and the predictive
+  performance results are correct. (GitHub:
+  [\#677](https://github.com/stan-dev/projpred/issues/677))
+- For latent-projection reference models of family `cox`,
+  [`summary()`](https://rdrr.io/r/base/summary.html),
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) and
+  [`suggest_size()`](https://mc-stan.org/projpred/reference/suggest_size.md)
+  with `resp_oscale = TRUE` now stop for statistics other than `"elpd"`,
+  `"mlpd"`, `"gmpd"` and custom statistics. Before, `"mse"`, `"rmse"`
+  and `"R2"` compared observed times with relative hazards. (GitHub:
+  [\#723](https://github.com/stan-dev/projpred/issues/723))
+
 ## projpred 3.0.0
+
+CRAN release: 2026-11-20
 
 ### Major changes
 

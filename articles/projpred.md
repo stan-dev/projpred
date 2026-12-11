@@ -881,7 +881,16 @@ Apart from the [`gaussian()`](https://rdrr.io/r/stats/family.html)
 response family used in this vignette, **projpred**’s traditional
 projection also supports the
 [`binomial()`](https://rdrr.io/r/stats/family.html)[^13] and the
-[`poisson()`](https://rdrr.io/r/stats/family.html) family.
+[`poisson()`](https://rdrr.io/r/stats/family.html) family. It also
+supports the negative binomial family
+([`rstanarm::neg_binomial_2()`](https://mc-stan.org/rstanarm/reference/neg_binomial_2.html),
+[`brms::negbinomial()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
+and
+[`MASS::negative.binomial()`](https://rdrr.io/pkg/MASS/man/negative.binomial.html))
+for submodels without group-level or additive terms. The projection
+includes the shape parameter. For a **brms** reference model, pass the
+draws of the shape parameter as argument `dis` of
+[`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html).
 
 The families currently supported by **projpred**’s augmented-data
 projection ([Weber et al. 2025](#ref-weber_projection_2025)) are
@@ -943,7 +952,9 @@ vignette](https://mc-stan.org/projpred/articles/latent.html). For
 example, section [“Example: Negative binomial
 distribution”](https://mc-stan.org/projpred/articles/latent.html#negbinex)
 of that vignette illustrates the use of the latent projection for a
-negative binomial model, section [“Example: Weibull distribution with
+negative binomial model, section [“Example: Student-t
+distribution”](https://mc-stan.org/projpred/articles/latent.html#studentex)
+for a Student-\\t\\ model, section [“Example: Weibull distribution with
 right-censored
 observations”](https://mc-stan.org/projpred/articles/latent.html#weibullcensex)
 for a Weibull model with right-censored observations, and section
@@ -957,7 +968,7 @@ feature is currently not supported for the latent projection.
 
 On the side of the predictors, **projpred** not only supports linear
 main effects as shown in this vignette, but also interactions,
-multilevel[^20], and—as an experimental feature—additive[^21] terms.
+multilevel[^20], and additive[^21] terms.
 
 Transferring this vignette to such more complex problems is
 straightforward (also because this vignette employs a “typical”

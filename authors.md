@@ -40,13 +40,13 @@ Source:
 
 Piironen J, Paasiniemi M, Catalina A, Weber F, Martin O, Vehtari A
 (2026). “projpred: Projection Predictive Feature Selection.” R package
-version 3.0.0, <https://mc-stan.org/projpred/>.
+version 3.1.0, <https://mc-stan.org/projpred/>.
 
     @Misc{,
       title = {{{projpred}}: {{Projection}} Predictive Feature Selection},
       author = {Juho Piironen and Markus Paasiniemi and Alejandro Catalina and Frank Weber and Osvaldo Martin and Aki Vehtari},
       year = {2026},
-      note = {R package version 3.0.0},
+      note = {R package version 3.1.0},
       url = {https://mc-stan.org/projpred/},
       encoding = {UTF-8},
     }

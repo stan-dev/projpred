@@ -11,7 +11,6 @@ or multiple submodels of specific sizes.
 project(
   object,
   nterms = NULL,
-  solution_terms = predictor_terms,
   predictor_terms = NULL,
   refit_prj = TRUE,
   ndraws = 400,
@@ -37,8 +36,9 @@ project(
   [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)).
   Ignored if `!is.null(predictor_terms)`. Number of terms for the
   submodel (the corresponding combination of predictor terms is taken
-  from `object`). If a numeric vector, then the projection is performed
-  for each element of this vector. If `NULL` (and
+  from `object`): a non-negative whole number, at most the length of the
+  predictor ranking. If a numeric vector, then the projection is
+  performed for each element of this vector. If `NULL` (and
   `is.null(predictor_terms)`), then the value suggested by
   [`suggest_size()`](https://mc-stan.org/projpred/reference/suggest_size.md)
   is taken (with default arguments for
@@ -47,20 +47,16 @@ project(
   `nterms` does not count the intercept, so use `nterms = 0` for the
   intercept-only model.
 
-- solution_terms:
-
-  Deprecated. Please use argument `predictor_terms` instead.
-
 - predictor_terms:
 
   If not `NULL`, then this needs to be a character vector of predictor
   terms for the submodel onto which the projection will be performed.
   Argument `nterms` is ignored in that case. For an `object` which is
   not of class `vsel`, `predictor_terms` must not be `NULL`. If a
-  submodel has a linear term and a smooth term of the same variable (for
-  example, `x` and `s(x)`), the projection drops the linear term and
-  gives a message. The coefficient of this linear term is not
-  identifiable.
+  submodel has a linear term and a smooth term or a `mo()` term of the
+  same variable (for example, `x` and `s(x)`, or `x` and `mo(x)`), the
+  projection drops the linear term and gives a message. The coefficient
+  of this linear term is not identifiable.
 
 - refit_prj:
 
@@ -118,7 +114,8 @@ project(
   (if
   [`get_refmodel()`](https://mc-stan.org/projpred/reference/refmodel-init-get.md)
   is actually used; see argument `object`) as well as to the divergence
-  minimizer (if `refit_prj` is `TRUE`).
+  minimizer (if `refit_prj` is `TRUE`). A name close to an argument of
+  `project()` (a misspelled argument) gives a warning.
 
 ## Value
 
@@ -128,7 +125,17 @@ If the projection is performed onto a single submodel (i.e.,
 
 - `dis`:
 
-  Projected draws for the dispersion parameter.
+  Projected draws for the dispersion parameter (for the reference model
+  draws of section "Details": the dispersion draws of the reference
+  model).
+
+- `lost_sd`:
+
+  For the latent projection, the SD of the lost signal for each
+  projected draw (see argument `latent_lost` of
+  [`extend_family()`](https://mc-stan.org/projpred/reference/extend_family.md)).
+  Zeros for the reference model draws of section "Details", for
+  `latent_lost = "none"`, and for other projections.
 
 - `ce`:
 
@@ -156,7 +163,9 @@ If the projection is performed onto a single submodel (i.e.,
   except if `project()` was used with an `object` of class `vsel` based
   on an L1 search as well as with `refit_prj = FALSE`, in which case
   this is the output from an internal *L1-penalized* divergence
-  minimizer.
+  minimizer. For the reference model draws of section "Details", this is
+  an object of class `projpred_ref_draws` with the indices of these
+  draws.
 
 - `cl_ref`:
 
@@ -213,6 +222,16 @@ posterior draws (by default,
 [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md) use
 `nclusters = 20`). Consequently, `project()` with `refit_prj = FALSE`
 then inherits this coarse clustering or thinning.
+
+If `object` is of class `vsel` and its results for the submodel with all
+search terms are those of the reference model (see section "Submodel
+with all terms of the reference model" in
+[projpred-package](https://mc-stan.org/projpred/reference/projpred-package.md)),
+`project()` returns `ndraws` thinned draws of the reference model for
+this submodel size, not a projection, and gives a warning. With
+`nclusters`, the number of these thinned draws is `nclusters`.
+`refit_prj` has no effect for this size. To project onto this submodel,
+use argument `predictor_terms`.
 
 ## Examples
 

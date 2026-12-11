@@ -158,6 +158,7 @@ proj_epred(
   [`project()`](https://mc-stan.org/projpred/reference/project.md) if
   `object` is not already an object returned by
   [`project()`](https://mc-stan.org/projpred/reference/project.md).
+  Otherwise, these arguments give a warning.
 
 - nresample_clusters:
 

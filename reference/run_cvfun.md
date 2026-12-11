@@ -42,7 +42,8 @@ run_cvfun(
 
   For `run_cvfun.default()`: Arguments passed to
   [`get_refmodel()`](https://mc-stan.org/projpred/reference/refmodel-init-get.md).
-  For `run_cvfun.refmodel()`: Currently ignored.
+  For `run_cvfun.refmodel()`: ignored. A name close to an argument of
+  `run_cvfun()` (a misspelled argument) gives a warning.
 
 - K:
 

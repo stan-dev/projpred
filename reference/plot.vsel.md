@@ -41,6 +41,7 @@ plot(
   cumulate = FALSE,
   text_angle = getOption("projpred.plot_vsel_text_angle", 45),
   size_position = getOption("projpred.plot_vsel_size_position", "primary_x_top"),
+  show_fulldata_path = getOption("projpred.plot_vsel_show_fulldata_path", FALSE),
   ...
 )
 ```
@@ -303,6 +304,15 @@ plot(
   combined with `ranking_nterms_max = NA` (i.e., only
   `"primary_x_bottom"` works with `ranking_nterms_max = NA`).
 
+- show_fulldata_path:
+
+  A single logical value. If `TRUE`, the plot also shows (in gray, moved
+  slightly to the right) the LOO CV results of the submodels along the
+  full-data predictor ranking. Only for
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+  output with `cv_method = "LOO"` and `validate_search = TRUE`. See
+  section "Search overfit" below.
+
 - ...:
 
   Arguments passed to the internal function which is used for
@@ -311,7 +321,7 @@ plot(
   defaulting to `2000`) and `seed` (see
   [`set.seed()`](https://rdrr.io/r/base/Random.html), but defaulting to
   `NA` so that [`set.seed()`](https://rdrr.io/r/base/Random.html) is not
-  called within that function at all).
+  called within that function at all). Other arguments give a warning.
 
 ## Value
 
@@ -331,7 +341,8 @@ for:
 - the latent projection with `resp_oscale = FALSE`,
 
 - the latent projection with `resp_oscale = TRUE` in combination with
-  `<refmodel>$family$cats` being `NULL`.
+  `<refmodel>$family$cats` being `NULL`, except for a reference model of
+  family `cox` (see below).
 
 The `stats` option `"acc"` (= `"pctcorr"`) is only available for:
 
@@ -363,6 +374,11 @@ Note that the `stats` option `"auc"` is not supported in case of
 subsampled LOO-CV (see argument `nloo` of
 [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)).
 
+For a reference model of family `cox` (for example from brms), the
+latent projection with `resp_oscale = TRUE` allows only the `stats`
+options `"elpd"`, `"mlpd"`, and `"gmpd"`, as well as custom performance
+statistics.
+
 ## Horizontal lines
 
 As long as the reference model's performance is computable, it is always
@@ -375,6 +391,39 @@ MLPD or the GMPD or `deltas = FALSE` or `deltas = "mixed"`) is shown as
 a dot-dashed gray horizontal line for the reference model and, if
 `baseline = "best"`, as a long-dashed green horizontal line for the
 baseline model.
+
+## Search overfit
+
+With `validate_search = TRUE`, the search is repeated in each LOO CV
+fold, so the results include the selection of the predictor terms. With
+`show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
+results of the submodels along the full-data predictor ranking. For a
+submodel size, the gray value minus the black value estimates the search
+overfit: how much better the full-data predictor ranking seems because
+its search used all observations. The subtitle names the source of the
+gray results:
+
+- By default,
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+  stores the fast PSIS-LOO CV along the full-data search path, as with
+  `validate_search = FALSE`. It projects only once with all observations
+  and uses PSIS-LOO weights on the projected draws. So the gray minus
+  black difference also contains a difference of the two methods, which
+  the submodel of size 0 (no search) shows. Its size depends on the
+  projected draws (`ndraws_pred`, `nclusters_pred`) and on `refit_prj`.
+
+- With `cv_varsel(fulldata_path = TRUE)`, each fold also evaluates the
+  submodels along the full-data predictor ranking, in the same way as
+  the submodels along the predictor ranking of the fold. For a submodel
+  size where the first terms of both rankings are the same set, both
+  submodels are the same, so the difference is zero there.
+
+The searches of the folds can use weight perturbation (see
+[`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)),
+so they are not exactly the full-data search without one observation.
+For `deltas = TRUE` and `deltas = "mixed"`, both series use the same
+baseline model (from the results with validated search if
+`baseline = "best"`).
 
 ## Examples
 

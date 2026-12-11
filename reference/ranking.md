@@ -32,7 +32,7 @@ ranking(object, nterms_max = NULL, ...)
 
 - ...:
 
-  Currently ignored.
+  Ignored, with a warning.
 
 - nterms_max:
 

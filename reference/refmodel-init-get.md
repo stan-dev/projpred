@@ -129,7 +129,8 @@ init_refmodel(
   dispersion parameter, but `object` is `NULL` (in which case `0` is
   used for `dis`). Note that for the
   [`gaussian()`](https://rdrr.io/r/stats/family.html) `family`, `dis` is
-  the standard deviation, not the variance.
+  the standard deviation, not the variance. For the negative binomial
+  family, `dis` holds the draws of the shape parameter.
 
 - cvfun:
 
@@ -298,19 +299,174 @@ into one term with correlations (here `(x | g)`), and `init_refmodel()`
 gives a warning (no warning if all these terms have the same brms
 correlation ID).
 
-For additive models (still an experimental feature), only
+For additive models, only
 [`mgcv::s()`](https://rdrr.io/pkg/mgcv/man/s.html) and
 [`mgcv::t2()`](https://rdrr.io/pkg/mgcv/man/t2.html) are currently
-supported as smooth terms. Furthermore, these need to be called without
-any arguments apart from the predictor names (symbols). For example, for
-smoothing the effect of a predictor `x`, only `s(x)` or `t2(x)` are
-allowed. As another example, for smoothing the joint effect of two
-predictors `x` and `z`, only `s(x, z)` or `t2(x, z)` are allowed (and
-analogously for higher-order joint effects, e.g., of three predictors).
-Note that all smooth terms need to be included in `formula` (there is no
-`random` argument as in
+supported as smooth terms, written without a namespace (`s(x)`, not
+`mgcv::s(x)`). Apart from the predictors, these can have only the
+arguments `k` (the basis dimension) and `bs` (the basis type; one of
+`"tp"`, `"cr"`, and `"ps"`). The value of `k` needs to be a whole number
+and the value of `bs` a string (not a variable or another expression).
+In [`mgcv::t2()`](https://rdrr.io/pkg/mgcv/man/t2.html), they can also
+be given with [`c()`](https://rdrr.io/r/base/c.html), with one value per
+predictor. In [`mgcv::s()`](https://rdrr.io/pkg/mgcv/man/s.html), the
+bases `"cr"` and `"ps"` need a single predictor. For example, for
+smoothing the effect of a predictor `x`, `s(x)`, `s(x, k = 5)`,
+`s(x, bs = "cr")`, and `t2(x)` are allowed. For smoothing the joint
+effect of two predictors `x` and `z`, `s(x, z)`, `t2(x, z)`, and
+`t2(x, z, k = c(4, 6))` are allowed (and analogously for higher-order
+joint effects, e.g., of three predictors). A value of `k` below the
+smallest basis dimension that mgcv uses for the basis gives an error,
+and so do two smooth terms of the same predictors that differ only in
+`k` or `bs`. A smooth term can also have the argument `by` with the name
+of an unordered factor with at least two levels, for example
+`s(x, by = id)` (one smooth for each level of `id`). The search adds
+such a term together with the main effect of the factor (here
+`id + s(x, by = id)`), and the main effect is also a search term of its
+own. A smooth term with `by` and a smooth term of the same predictors
+without `by` (for example `s(x)` and `s(x, by = id)`) are not allowed in
+one formula. A character `by` variable becomes a factor. Numeric and
+ordered-factor `by` variables are not supported. A `by` variable must
+not be a grouping factor of a group-level term (for example
+`s(x, by = g) + (1 | g)`), also not in argument `search_terms` of
+[`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+[`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md),
+because a level that the fit does not know has no prediction; use a
+factor smooth `s(x, g, bs = "fs")` instead. In
+[`mgcv::s()`](https://rdrr.io/pkg/mgcv/man/s.html), `bs = "fs"` gives a
+factor smooth (a smooth with penalized effects for each level of a
+factor, as a group-level term), for example `s(x, id, bs = "fs")`. The
+factor must be the last predictor and an unordered factor (a character
+variable becomes a factor), and argument `by` is not allowed with it.
+The search adds a factor smooth after the linear terms of its other
+predictors, without the main effect of the factor. For a level of the
+factor that the submodel fit does not know (for example in new data or
+in a LOO CV fold), the factor smooth contributes 0 (the prediction for
+an average level). The factor must not be a `by` variable or a variable
+of a population-level term other than its main effect. A group-level
+term of the same factor (for example `(1 | id)`) overlaps the penalized
+level effects of the factor smooth. With `s(x, g, bs = "fs") + (1 | g)`,
+the factor smooth takes the intercepts of the levels, so the projected
+SD of `(1 | g)` can be 0, and new levels of `g` then get no variation
+between the groups. Note that all smooth terms need to be included in
+`formula` (there is no `random` argument as in
 [`rstanarm::stan_gamm4()`](https://mc-stan.org/rstanarm/reference/stan_gamm4.html),
 for example).
+
+## Monotonic terms
+
+Monotonic terms `mo(x)` (see
+[`brms::mo()`](https://paulbuerkner.com/brms/reference/mo.html)) are
+supported for an ordered factor `x` or an integer `x`. In the submodels,
+projpred codes `mo(x)` by the indicators of \\x \geq l_k\\ for the
+levels \\l_1, \ldots, l_D\\ of `x` above the lowest level \\l_0\\. As in
+brms, the levels of an integer `x` are all integers from \\\min(x)\\ to
+\\\max(x)\\ in the training data, also those that do not occur in the
+data (the indicators of such values are equal to those of the next
+value). Argument `id` of
+[`brms::mo()`](https://paulbuerkner.com/brms/reference/mo.html) has no
+effect in projpred. New data must not have values of `x` outside the
+levels of the training data (in \\K\\-fold CV, the training data of a
+fold). An ordered factor `x` must be a factor or a character vector in
+new data, and an integer `x` must be an integer. Monotonic terms are not
+supported in group-level terms. A group-level slope of `x` (for example
+`(x | g)`) is supported: in the default search terms, its
+population-level part is `mo(x)`. The intercept and the indicators of
+`mo(x)` span the linear term `x`, so `mo(x)` enters the forward search
+only after `x` if `x` is a search term (as a smooth term `s(x)` does),
+and [`project()`](https://mc-stan.org/projpred/reference/project.md)
+drops `x` from a submodel with an intercept and `mo(x)` (with a
+message).
+
+If no observation has a value inside the range of an integer `x`, the
+indicator of this value equals the indicator of the next value. In LOO
+CV with validated search, this also occurs if only the left-out
+observation has the value. The GLM submodel fitter and the fits of
+additive submodels on a fixed basis handle equal indicators.
+[`lme4::lmer()`](https://rdrr.io/pkg/lme4/man/lmer.html) and
+[`lme4::glmer()`](https://rdrr.io/pkg/lme4/man/glmer.html) drop one of
+them with a warning, the fits of
+[`gamm4::gamm4()`](https://rdrr.io/pkg/gamm4/man/gamm4.html) (submodels
+with group-level and smooth terms) stop with an error, and the
+predictions of [`MASS::polr()`](https://rdrr.io/pkg/MASS/man/polr.html)
+fail. To avoid this, use an ordered factor without unused levels.
+
+In a monotonic projection (see global option `projpred.mo_monotone`
+below), the projected effect of each `mo()` term is monotonic: the
+coefficients of its indicators have the same sign. If the unconstrained
+projection of a projected draw (or cluster) is monotonic, projpred keeps
+it. Otherwise, projpred takes the sign from the unconstrained projection
+of the same draw onto the full model (all predictor terms of `formula`):
+the sign of the sum of the coefficients of the same term (same name and
+same coding of its factors). In `mo(x) * z`, for example, the full-model
+term `mo(x)` is the effect of `x` at `z = 0`. If the full model does not
+have the term (possible with custom `search_terms`) or if the projection
+onto the full model fails, projpred takes the sign of the sum of the
+unconstrained coefficients in the submodel. In an interaction of a
+`mo()` term with a factor (for example `mo(x):f`), each column of the
+factor has its own monotonic effect, as in brms. So in `mo(x) * f`, the
+effect of `x` within a level of `f` other than the first is the sum of
+two monotonic effects, and this sum is not necessarily monotonic.
+[`mo_effects()`](https://mc-stan.org/projpred/reference/mo_effects.md)
+gives the projected effects in the parametrization of brms.
+
+Monotonic projections are supported for forward search. They are
+supported for submodels without group-level and smooth terms (with the
+default submodel fitter), for multilevel submodels with the
+[`gaussian()`](https://rdrr.io/r/stats/family.html) family (also in the
+latent projection), and for additive submodels with a fit on a fixed
+basis (the [`gaussian()`](https://rdrr.io/r/stats/family.html) family
+with the identity link, also in the latent projection, without
+group-level terms or with random intercepts only; see section "Draw-wise
+divergence minimizers" in
+[`?projpred`](https://mc-stan.org/projpred/reference/projpred-package.md)).
+The constrained fit of an additive submodel keeps the smoothing
+parameters of the unconstrained fit. They are not supported for L1
+search, the augmented-data projection, custom divergence minimizers,
+multilevel submodels without smooth terms with another family, terms
+with more than one `mo()` call, and `mo()` calls inside other calls. An
+additive submodel without a constrained fit on a fixed basis (for
+example with a [`mgcv::t2()`](https://rdrr.io/pkg/mgcv/man/t2.html) term
+and group-level terms, with group-level slopes, or with another family)
+gets the unconstrained projection. With group-level terms and another
+family than [`gaussian()`](https://rdrr.io/r/stats/family.html) (not in
+the latent projection),
+[`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+[`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+stop, because the search can reach a multilevel submodel without smooth
+terms; [`project()`](https://mc-stan.org/projpred/reference/project.md)
+stops only if it projects such a submodel.
+
+Global option `projpred.mo_monotone` has three values:
+
+- `NA` (the default, also if the option is not set): monotonic
+  projections. For an additive submodel without a constrained fit on a
+  fixed basis, the coefficients of the indicators are not constrained,
+  and projpred gives one message per call of
+  [`varsel()`](https://mc-stan.org/projpred/reference/varsel.md),
+  [`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)
+  or [`project()`](https://mc-stan.org/projpred/reference/project.md)
+  that names these submodels. For the other unsupported cases, projpred
+  throws an error before the search or the projection starts.
+
+- `TRUE`: monotonic projections. projpred throws an error for all cases
+  that are not supported, also for an additive submodel without a
+  constrained fit on a fixed basis (this error comes when the submodel
+  is projected).
+
+- `FALSE`: the coefficients of the indicators are not constrained (so
+  the projected effect of `x` is not necessarily monotonic), and all
+  these cases are supported. projpred gives no message.
+
+projpred reads the option when it projects. With `refit_prj = FALSE`,
+the submodel fits of the search are reused, so the value of the option
+at the time of the search applies. In a parallel run, the workers use
+the value of the option in the main R session. In a screened forward
+search (argument `search_screen` of
+[`varsel()`](https://mc-stan.org/projpred/reference/varsel.md) and
+[`cv_varsel()`](https://mc-stan.org/projpred/reference/cv_varsel.md)),
+the screening criterion ranks the candidates without the monotonicity
+constraint; the exact projections onto the m best candidates apply it.
 
 ## Arguments `ref_predfun`, `proj_predfun`, and `div_minimizer`
 
@@ -380,7 +536,12 @@ prototypes:
     of a numeric vector) or `NULL` (for using a vector of ones as
     weights). In LOO CV with `validate_search = TRUE`, the left-out
     observation gets weight 0. `div_minimizer` must then give the fit
-    without this observation.
+    without this observation. The default `div_minimizer` gives this fit
+    without the response of this observation. For Gaussian additive
+    submodels without group-level terms, its fixed basis of the smooth
+    terms uses the predictor values of this observation (see option
+    `projpred.smooth_fixed_basis` in
+    [internal-global-options](https://mc-stan.org/projpred/reference/internal-global-options.md)).
 
   - `projpred_var` accepts an \\N \times S\_{\mathrm{prj}}\\ matrix of
     predictive variances (necessary for projpred's internal GLM fitter)

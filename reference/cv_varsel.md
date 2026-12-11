@@ -53,11 +53,9 @@ cv_varsel(
   K = if (!inherits(object, "datafit")) 5 else 10,
   cvfits = object$cvfits,
   search_control = NULL,
-  lambda_min_ratio = 1e-05,
-  nlambda = 150,
-  thresh = 1e-06,
   validate_search = TRUE,
   loo_perturb_alpha = 10,
+  fulldata_path = FALSE,
   seed = NA,
   search_terms = NULL,
   search_screen = NULL,
@@ -90,7 +88,8 @@ cv_varsel(
   as well as section "Draw-wise divergence minimizers" of
   [projpred-package](https://mc-stan.org/projpred/reference/projpred-package.md))
   when refitting the submodels for the performance evaluation (if
-  `refit_prj` is `TRUE`).
+  `refit_prj` is `TRUE`). A name close to an argument of `cv_varsel()`
+  (a misspelled argument) gives a warning.
 
 - cv_method:
 
@@ -172,11 +171,12 @@ cv_varsel(
 
 - ndraws:
 
-  Number of posterior draws used in the search part. Ignored if
-  `nclusters` is not `NULL` or in case of L1 search (because L1 search
-  always uses a single cluster). If both (`nclusters` and `ndraws`) are
-  `NULL`, the number of posterior draws from the reference model is used
-  for `ndraws`. See also section "Details" below.
+  Number of posterior draws used in the search part. Ignored with a
+  warning if `nclusters` is not `NULL` (the default is 20) or in case of
+  L1 search (because L1 search always uses a single cluster). To use
+  `ndraws`, set `nclusters = NULL`. If both (`nclusters` and `ndraws`)
+  are `NULL`, the number of posterior draws from the reference model is
+  used for `ndraws`. See also section "Details" below.
 
 - nclusters:
 
@@ -214,7 +214,12 @@ cv_varsel(
   the number of terms in the reference model (or in `search_terms`, if
   supplied). Note that `nterms_max` does not count the intercept, so use
   `nterms_max = 0` for the intercept-only model. (Correspondingly, `D`
-  above does not count the intercept.)
+  above does not count the intercept.) If the search reaches the
+  submodel with all search terms and these are all terms of the
+  reference model, this submodel gets the predictive performance of the
+  reference model, without a projection (see section "Submodel with all
+  terms of the reference model" in
+  [projpred-package](https://mc-stan.org/projpred/reference/projpred-package.md)).
 
 - penalty:
 
@@ -260,25 +265,13 @@ cv_varsel(
   - `thresh`: Convergence threshold when computing the L1 path (default:
     `1e-6`). Usually, there is no need to change this.
 
-- lambda_min_ratio:
+- fulldata_path:
 
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Ratio between the smallest and largest lambda in the
-  L1-penalized search. This parameter essentially determines how long
-  the search is carried out, i.e., how large submodels are explored. No
-  need to change this unless the program gives a warning about this.
-
-- nlambda:
-
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Number of values in the lambda grid for L1-penalized search.
-  No need to change this unless the program gives a warning about this.
-
-- thresh:
-
-  Deprecated (please use `search_control` instead). Only relevant for L1
-  search. Convergence threshold when computing the L1 path. Usually,
-  there is no need to change this.
+  A single logical value. Only for `cv_method = "LOO"` and
+  `validate_search = TRUE`. If `TRUE`, each LOO fold also evaluates the
+  submodels along the full-data predictor ranking, in the same way as
+  the submodels along its own predictor ranking (see section "Note").
+  This takes more time.
 
 - seed:
 
@@ -305,11 +298,21 @@ cv_varsel(
   [`union()`](https://rdrr.io/r/base/sets.html), so there's no
   difference between including it explicitly or omitting it. The default
   `search_terms` considers all the terms in the reference model's
-  formula and, for each smooth term, the linear terms of its variables.
-  A smooth term can enter the search only after the linear terms of its
-  variables that are search terms without a smooth term; the smooth term
-  then adds the nonlinear part. To search a smooth term without its
-  linear terms, leave these linear terms out of `search_terms`.
+  formula and, for each smooth term, the linear terms of its variables
+  (except the factor of a factor smooth) and its `by` factor. A smooth
+  term can enter the search only after or together with those linear
+  terms of its variables (including the factor of a factor smooth and
+  the `by` factor) that are search terms without a smooth term; the
+  smooth term then adds the nonlinear part. To search a smooth term
+  without its linear terms, leave these linear terms out of
+  `search_terms`. If a linear term of custom `search_terms` can enter
+  the search only after a smooth term that contains it, where it adds
+  nothing, the forward search drops it from the elements that also have
+  this smooth term, with a message. (A factor smooth contains only the
+  linear term of its factor.) The same holds for a `mo()` term of the
+  variable of the linear term if the submodels have an intercept.
+  Element `args_search` of the output then holds the changed
+  `search_terms`.
 
 - search_screen:
 
@@ -330,9 +333,8 @@ cv_varsel(
     submodel, which approximates the reduction of the KL divergence. The
     model matrix of the search terms must be possible to build (for
     example, no missing values and no zero-variance columns). With
-    offsets, the score statistic approximates the reduction of the
-    objective that the submodels are fitted to, which has no offsets;
-    the exact projections still choose the term. We recommend m = 3.
+    offsets, the score statistic uses the reference and submodel means
+    with offsets. We recommend m = 3.
 
   - Augmented-data projection with the
     [`brms::cumulative()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
@@ -370,6 +372,8 @@ An object of class `vsel`. The elements of this object are not meant to
 be accessed directly but instead via helper functions (see the main
 vignette and
 [projpred-package](https://mc-stan.org/projpred/reference/projpred-package.md)).
+Exceptions are elements `loo_ref` and `psis_eval_diagnostics` of a
+`cv_varsel()` result (see section "Details" of `cv_varsel()`).
 
 ## Details
 
@@ -424,13 +428,15 @@ simpler way that leads to the same results,
 `search_terms = c("x1", "x1 + x2", "x1 + x3")`, for which helper
 function
 [`force_search_terms()`](https://mc-stan.org/projpred/reference/force_search_terms.md)
-exists). This search would start with `y ~ 1` as the only candidate at
-model size 0. At model size 1, `y ~ x1` would be the only candidate. At
-model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would be the two
-candidates. At the last model size of 3, `y ~ x1 + x2 + x3` would be the
-only candidate. As another example, to exclude `x1` from the search,
-specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a simpler way
-that leads to the same results, `search_terms = c("x2", "x3")`).
+exists; `search_terms = force_search_terms("x1")` takes the other terms
+from the reference model). This search would start with `y ~ 1` as the
+only candidate at model size 0. At model size 1, `y ~ x1` would be the
+only candidate. At model size 2, `y ~ x1 + x2` and `y ~ x1 + x3` would
+be the two candidates. At the last model size of 3, `y ~ x1 + x2 + x3`
+would be the only candidate. As another example, to exclude `x1` from
+the search, specify `search_terms = c("x2", "x3", "x2 + x3")` (or, in a
+simpler way that leads to the same results,
+`search_terms = c("x2", "x3")`).
 
 The elements of `search_terms` are not exclusive alternatives. A
 candidate model consists of the `chosen` predictor terms and the terms
@@ -486,14 +492,51 @@ the fold-wise searches used (`Inf` if they did not use weights).
 `cv_varsel.vsel()` re-uses the fold-wise predictor rankings only for the
 same value.
 
+With `cv_method = "LOO"` and `validate_search = TRUE`, `cv_varsel()`
+also stores the fast PSIS-LOO CV along the full-data search path (as
+with `validate_search = FALSE`).
+`plot(<vsel>, show_fulldata_path = TRUE)` shows these results with the
+results of the validated search (see
+[`plot.vsel()`](https://mc-stan.org/projpred/reference/plot.vsel.md)).
+With `fulldata_path = TRUE`, each LOO fold also evaluates the submodels
+along the full-data predictor ranking, in the same way as the submodels
+along its own predictor ranking, and the plot shows these results
+instead. For a submodel size where the first terms of both rankings are
+the same set, the fold re-uses its own results. So the extra cost is
+mainly the projections of the other submodel sizes. With `method = "L1"`
+and `refit_prj = FALSE`, the submodels of the search are not
+projections, so `fulldata_path = TRUE` has no effect (with a warning),
+and the plot shows the fast PSIS-LOO results.
+
 PSIS uses the Pareto-\\\hat{k}\\ diagnostic to assess the reliability of
 PSIS-LOO CV. Global option `projpred.warn_psis` (default `TRUE`)
 controls whether the Pareto-\\\hat{k}\\ diagnostics may result in
 warnings. See
 [loo::loo-glossary](https://mc-stan.org/loo/reference/loo-glossary.html)
 for how to interpret the Pareto-\\\hat{k}\\ values and the warning
-thresholds. projpred does not support the usually recommended
-moment-matching (see
+thresholds. For PSIS-LOO CV, the `vsel` object keeps the diagnostics,
+also when they give no warning:
+
+- Element `loo_ref` holds the PSIS-LOO CV results of the reference model
+  (for the latent projection, on the original response scale), as
+  [`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) returns
+  them (class `psis_loo`). The functions of loo apply to it, for example
+  `loo::pareto_k_table(<vsel>$loo_ref)`.
+
+- Element `psis_eval_diagnostics` holds the diagnostics (element
+  `diagnostics` of a `psis` object) of the reference model's PSIS-LOO
+  weights for the projected draws (or clusters) of the performance
+  evaluation. It exists for `validate_search = FALSE` and for subsampled
+  PSIS-LOO CV, where these weights enter the estimates. The importance
+  ratios do not depend on the submodel, so all submodel sizes share
+  these diagnostics. Attribute `is_method` gives the importance sampling
+  method; for `"sis"` (see below), the Pareto-\\\hat{k}\\ values are
+  `NA`.
+
+[`print.vselsummary()`](https://mc-stan.org/projpred/reference/print.vselsummary.md)
+gives a line for each of these two sets of Pareto-\\\hat{k}\\ values
+that has values above the threshold. projpred does not support the
+usually recommended moment-matching (see
 [`loo::loo_moment_match()`](https://mc-stan.org/loo/reference/loo_moment_match.html)
 and
 [`brms::loo_moment_match()`](https://mc-stan.org/loo/reference/loo_moment_match.html)),
@@ -504,14 +547,16 @@ or `reloo`-ing
 If the reference model PSIS-LOO CV Pareto-\\\hat{k}\\ values are good,
 but there are high Pareto-\\\hat{k}\\ values for the projected models,
 you can try increasing the number of draws used for the PSIS-LOO CV
-(`ndraws` in case of `refit_prj = FALSE`; `ndraws_pred` in case of
-`refit_prj = TRUE`). If increasing the number of draws does not help and
-if the reference model PSIS-LOO CV Pareto-\\\hat{k}\\ values are high,
-and the reference model PSIS-LOO CV results change substantially when
-using moment-matching, mixture importance sampling, or `reloo`-ing, we
-recommend to use \\K\\-fold CV within `projpred`.
+(`nclusters`, or `ndraws` with `nclusters = NULL`, in case of
+`refit_prj = FALSE`; `ndraws_pred` in case of `refit_prj = TRUE`). If
+increasing the number of draws does not help and if the reference model
+PSIS-LOO CV Pareto-\\\hat{k}\\ values are high, and the reference model
+PSIS-LOO CV results change substantially when using moment-matching,
+mixture importance sampling, or `reloo`-ing, we recommend to use
+\\K\\-fold CV within `projpred`.
 
 For PSIS-LOO CV, projpred calls
+[`loo::loo()`](https://mc-stan.org/loo/reference/loo.html) and
 [`loo::psis()`](https://mc-stan.org/loo/reference/psis.html) (or,
 exceptionally,
 [`loo::sis()`](https://mc-stan.org/loo/reference/sis.html), see below)

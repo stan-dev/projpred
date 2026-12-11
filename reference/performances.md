@@ -39,7 +39,7 @@ performances(object, ...)
 
   For `performances.vsel()`: arguments passed to
   [`summary.vsel()`](https://mc-stan.org/projpred/reference/summary.vsel.md).
-  For `performances.vselsummary()`: currently ignored.
+  For `performances.vselsummary()`: ignored, with a warning.
 
 ## Value
 
