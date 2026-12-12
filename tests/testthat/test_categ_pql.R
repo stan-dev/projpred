@@ -323,8 +323,9 @@ test_that("fit_categ_mlvl() stops for `catCov` other than \"free\"", {
 })
 
 # A factor `f` with 3 levels in the group-level term `(1 + f | g)`, with
-# treatment contrasts and with sum contrasts set in the training data:
-expect_factor_slope_ok <- function(use_mblogit, n = 300, n_g = 8) {
+# treatment contrasts and with sum contrasts set in the training data. The
+# arguments in `...` go to fit_categ_mlvl():
+expect_factor_slope_ok <- function(use_mblogit, n = 300, n_g = 8, ...) {
   set.seed(4417)
   dat <- data.frame(f = factor(rep_len(c("a", "b", "c"), n)), x = rnorm(n),
                     g = factor(paste0("g", rep_len(seq_len(n_g), n))))
@@ -346,7 +347,7 @@ expect_factor_slope_ok <- function(use_mblogit, n = 300, n_g = 8) {
       formula = y ~ f + x + (1 + f | g),
       projpred_formula_no_random = y ~ f + x,
       projpred_random = ~ (1 + f | g), data = dat_aug,
-      family = list(link = "logit"), weights = as.vector(P)
+      family = list(link = "logit"), weights = as.vector(P), ...
     ))
     expect_identical(fit$response.type,
                      if (use_mblogit) "factor" else "matrix", info = info_crr)
@@ -386,7 +387,9 @@ test_that(paste("categ_pql_fit(): repair_re() and get_subparams() handle a",
 test_that(paste("mblogit(): repair_re() and get_subparams() handle a factor",
                 "in a group-level term"), {
   skip_on_cran()
-  expect_factor_slope_ok(use_mblogit = TRUE)
+  # The checks hold for any fit, so 2 iterations of mblogit() are sufficient
+  # (the fit to convergence takes much longer):
+  expect_factor_slope_ok(use_mblogit = TRUE, maxit = 2)
 })
 
 test_that("categ_mat_resp() needs the augmented-data layout", {

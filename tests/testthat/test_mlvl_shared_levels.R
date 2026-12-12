@@ -255,8 +255,9 @@ test_that(paste(
   expect_shared_invariant(fit_clmm, prd_fun = subprd_augdat, info = "clmm")
 })
 
-# The categorical augmented-data fits: projpred's PQL fit and mblogit().
-fit_categ_shared <- function(d) {
+# The categorical augmented-data fits: projpred's PQL fit and mblogit(). The
+# arguments in `...` go to fit_categ_mlvl().
+fit_categ_shared <- function(d, ...) {
   P <- d$P
   d$P <- NULL
   d_aug <- d[rep(seq_len(nrow(d)), ncol(P)), ]
@@ -265,7 +266,7 @@ fit_categ_shared <- function(d) {
     formula = y ~ x + (1 | g) + (1 | h),
     projpred_formula_no_random = y ~ x,
     projpred_random = ~ (1 | g) + (1 | h), data = d_aug,
-    family = list(link = "logit"), weights = as.vector(P)
+    family = list(link = "logit"), weights = as.vector(P), ...
   )))
 }
 
@@ -285,8 +286,10 @@ test_that(paste(
   skip_on_cran()
   skip_if_not_installed("mclogit")
   withr::local_options(projpred.categ_mlvl_mblogit = TRUE)
-  expect_shared_invariant(fit_categ_shared, prd_fun = subprd_augdat,
-                          info = "mblogit")
+  # The predictions must agree for any fit, so 2 iterations of mblogit() are
+  # sufficient (the fit to convergence takes much longer):
+  expect_shared_invariant(function(d) fit_categ_shared(d, maxit = 2),
+                          prd_fun = subprd_augdat, info = "mblogit")
 })
 
 test_that("re_row_groups() gives the grouping variable of each row", {
