@@ -103,7 +103,6 @@ p_clust_cases <- function(inp) {
 }
 
 test_that("get_p_clust() gives the results of the cluster loop", {
-  skip_on_cran()
   expect_warning(fam_t <- Student_t(nu = 4), "deprecated")
   fams <- list(extend_family(gaussian()),
                extend_family(fam_t),
