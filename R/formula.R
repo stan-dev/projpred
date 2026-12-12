@@ -500,6 +500,79 @@ grp_fctrs_multi <- function(group_terms) {
   return(unique(grp_fctrs[duplicated(grp_fctrs)]))
 }
 
+# The `|` group terms of `formula` (without `.`) as a data frame: the term
+# label, its left-hand side and its grouping factor.
+bar_terms <- function(formula, dbl = FALSE) {
+  labs <- join_lines(attr(terms(formula), "term.labels"))
+  labs <- labs[grepl("|", labs, fixed = TRUE) & is_dbl_bar(labs) == dbl]
+  parts <- strsplit(labs, if (dbl) "||" else "|", fixed = TRUE)
+  is_ok <- lengths(parts) == 2
+  parts <- parts[is_ok]
+  return(data.frame(
+    label = labs[is_ok],
+    lhs = trimws(vapply(parts, "[", character(1), 1)),
+    fctr = trimws(vapply(parts, "[", character(1), 2)),
+    stringsAsFactors = FALSE
+  ))
+}
+
+# Several `|` group terms of one grouping factor are uncorrelated with each
+# other. If each of these terms has one group-level effect (the intercept, or
+# one term without the intercept), `formula` (without `.`) gets one `||` term
+# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. Other terms do
+# not change. Terms of the grouping factors `grp_fctrs_shared_id` (see
+# rm_group_ids()) are correlated and do not change.
+norm_group_bars <- function(formula, grp_fctrs_shared_id = character()) {
+  bars <- bar_terms(formula)
+  grp_fctrs <- setdiff(unique(bars$fctr[duplicated(bars$fctr)]),
+                       grp_fctrs_shared_id)
+  for (grp_fctr in grp_fctrs) {
+    bars_g <- bars[bars$fctr == grp_fctr, , drop = FALSE]
+    is_single <- vapply(bars_g$lhs, function(lhs) {
+      info <- grp_lhs_info(lhs)
+      length(info$labels) + info$intercept == 1
+    }, logical(1))
+    if (!all(is_single)) {
+      next
+    }
+    formula <- update(formula, paste0(
+      ". ~ . - ", paste0("(", bars_g$label, ")", collapse = " - "), " + ",
+      flatten_dbl_bar_term(bars_g$lhs, grp_fctr)
+    ))
+  }
+  return(formula)
+}
+
+# brms models all coefficients of a `||` group term as uncorrelated. The
+# submodels of projpred have correlations between the columns of one term of
+# the left-hand side (see expand_dbl_bars()), so a term with more than one
+# column in `data` (for example a factor) stops.
+check_dbl_bars_brms <- function(formula, data, call = rlang::caller_env()) {
+  bars <- bar_terms(formula, dbl = TRUE)
+  for (i in seq_len(nrow(bars))) {
+    for (lab in grp_lhs_info(bars$lhs[i])$labels) {
+      n_cols <- tryCatch(
+        ncol(stats::model.matrix(
+          stats::as.formula(paste("~ 0 +", lab), env = environment(formula)),
+          data = data
+        )),
+        error = function(e) 1L
+      )
+      if (n_cols > 1) {
+        rlang::abort(paste0(
+          "In the group term `(", bars$label[i], ")`, the term `", lab, "` ",
+          "has more than one coefficient. For such a term, projpred does ",
+          "not support `||` in a brms reference model: brms models all ",
+          "coefficients of a `||` group term as uncorrelated, but the ",
+          "submodels of projpred would have correlations between the ",
+          "coefficients of `", lab, "`."
+        ), call = call)
+      }
+    }
+  }
+  return(invisible(NULL))
+}
+
 ## Parse additive terms (smooth terms) from a list of individual terms. See
 ## `?init_refmodel` for allowed smooth terms.
 ## @param terms list of terms to parse
@@ -726,7 +799,9 @@ flatten_group_terms <- function(terms_) {
     t <- terms(partial_form)
     t.labels <- attr(terms(partial_form), "term.labels")
 
-    if ("1" %in% g) {
+    # The merged term has an intercept if a part has one (a `0 +` of another
+    # part does not remove it):
+    if (any(vapply(g, function(lhs) grp_lhs_info(lhs)$intercept, logical(1)))) {
       attr(t, "intercept") <- 1
     }
 
@@ -1917,7 +1992,11 @@ formula.gamm4 <- function(x, ...) {
   # Keep only the terms of the model, as for a model without group-level
   # terms. The search adds the linear terms of the smooth variables as
   # candidates.
-  form <- flatten_formula(update(formula, paste(". ~ . + ", ref)))
+  # (Uncorrelated group terms of one grouping factor become one `||` term
+  # before flatten_formula() merges the terms of a grouping factor.)
+  form <- flatten_formula(norm_group_bars(
+    update(formula, paste(". ~ . + ", ref))
+  ))
   # TODO (GAMMs): Once rstanarm issue #253 has been resolved, we probably need
   # to include offset terms here (in the output of formula.gamm4()) as well.
   return(form)

@@ -161,11 +161,20 @@
 #'
 #' Group terms with a \pkg{brms} correlation ID, such as `(1 + x |p| g)`, are
 #' used without the ID (here `(1 + x | g)`), and a message tells about this.
-#' Group terms with `||` (uncorrelated group-level effects) are currently not
-#' supported. If a grouping factor has more than one group term, such as
-#' `(1 | g) + (0 + x | g)`, the submodels merge these terms into one term with
-#' correlations (here `(x | g)`), and [init_refmodel()] gives a warning (no
-#' warning if all these terms have the same \pkg{brms} correlation ID).
+#' Group terms with `||` (uncorrelated group-level effects), such as
+#' `(1 + x || g)`, give submodels with uncorrelated group-level effects for the
+#' terms of the left-hand side, and the search can select a group-level slope
+#' without the group-level intercept. Several group terms of one grouping
+#' factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`,
+#' are used as one `||` term (here `(1 + x || g)`). In the submodels, the
+#' coefficients of one term of the left-hand side (for example of a factor)
+#' stay correlated. \pkg{brms} models all coefficients of a `||` term as
+#' uncorrelated, so [init_refmodel()] stops for a \pkg{brms} reference model
+#' with `||` and such a term. It also stops for `||` with the
+#' [brms::categorical()] family. Other group terms of one grouping factor, such
+#' as `(x | g) + (0 + z | g)`, are merged into one term with correlations in
+#' the submodels (here `(x + z | g)`), and [init_refmodel()] gives a warning
+#' (no warning if all these terms have the same \pkg{brms} correlation ID).
 #'
 #' For additive models, only [mgcv::s()] and [mgcv::t2()] are currently
 #' supported as smooth terms, written without a
@@ -1449,6 +1458,11 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- mo_formula_env(formula)
   fml_ids <- rm_group_ids(formula, verbose = !called_from_cvrefbuilder)
   formula <- expand_formula(fml_ids$formula, data)
+  if (inherits(object, "brmsfit")) {
+    check_dbl_bars_brms(formula, data)
+  }
+  # Uncorrelated group terms of one grouping factor as one `||` term:
+  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_shared_id)
   if (!as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
@@ -1506,17 +1520,26 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       ))
     }
   }
+  if (family$family == "categorical" && any(is_dbl_bar(grp_trms))) {
+    rlang::abort(paste0(
+      "projpred does not support group terms with `||` (uncorrelated ",
+      "group-level effects) for the brms::categorical() family."
+    ))
+  }
   # Terms of one grouping factor with the same brms ID are one correlated block
-  # in brms, so merging them does not add correlations:
+  # in brms, so merging them does not add correlations. The other grouping
+  # factors with more than one `|` term here are those whose terms
+  # norm_group_bars() could not write as one `||` term:
   grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms),
                             fml_ids$grp_fctrs_shared_id)
   if (length(grp_fctrs_mult) > 0 && !called_from_cvrefbuilder) {
     warning("The reference model formula has more than one group term for ",
             "the grouping factor(s) ",
-            paste0("`", grp_fctrs_mult, "`", collapse = ", "), ". The ",
-            "submodels merge the group terms of a grouping factor into one ",
-            "term with correlations (for example, `(1 | g) + (0 + x | g)` ",
-            "becomes `(x | g)`), so they can have correlations that the ",
+            paste0("`", grp_fctrs_mult, "`", collapse = ", "), ", and at ",
+            "least one of these terms has more than one group-level effect. ",
+            "The submodels merge such group terms of a grouping factor into ",
+            "one term with correlations (for example, `(x | g) + (0 + z | g)` ",
+            "becomes `(x + z | g)`), so they can have correlations that the ",
             "reference model does not have.")
   }
   # The multilevel submodel fitters estimate the group-level SDs by

@@ -309,7 +309,7 @@ test_that("function calls in group terms fail", {
 })
 
 test_that(paste(
-  "get_refmodel() removes a brms correlation ID with a message and stops for",
+  "get_refmodel() removes a brms correlation ID with a message and keeps",
   "`||`"
 ), {
   tstsetup <- "brms.glmm.brnll.stdformul.without_wobs.without_offs"
@@ -325,9 +325,9 @@ test_that(paste(
   fit_dbar <- get_fit(tstsetup)
   fit_dbar$formula <- update(fit_dbar$formula,
                              . ~ . - (xco.1 | z.1) + (xco.1 || z.1))
-  expect_error(get_refmodel(fit_dbar),
-               "does not support group terms with `||`", fixed = TRUE,
-               info = tstsetup)
+  refmod_dbar <- get_refmodel(fit_dbar)
+  expect_identical(extract_terms_response(refmod_dbar$formula)$group_terms,
+                   "xco.1 || z.1", info = tstsetup)
 })
 
 test_that(paste(

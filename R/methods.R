@@ -2658,7 +2658,11 @@ get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
   # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
-  group_vc_raw <- projpred_varcorr(x)
+  # One element per group-level term, with the name of its grouping factor
+  # (lme4::VarCorr() makes the names of several terms of one grouping factor
+  # unique, for example `g` and `g.1`):
+  group_vc_raw <- unclass(projpred_varcorr(x))
+  names(group_vc_raw) <- names(x@cnms)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
@@ -2734,6 +2738,9 @@ get_subparams.gamm4 <- function(x, ...) {
   sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
   is_grp <- !names(group_vc_raw) %in% sm_nms
   group_vc_raw <- unclass(group_vc_raw)[is_grp]
+  # Each term gets the name of its grouping factor (see
+  # get_subparams.lmerMod()):
+  names(group_vc_raw) <- names(x$mer@cnms)[is_grp]
   coef_nms <- lapply(group_vc_raw, rownames)
   group_vc <- proc_VarCorr(group_vc_raw, coef_nms = coef_nms, ...)
 
@@ -3316,7 +3323,9 @@ predictor_terms.projection <- function(object, ...) {
 #'   the submodel (for a `projection` object, see [predictor_terms()]), with
 #'   two changes that \pkg{projpred} applies to its submodel fits:
 #'   * The group-level terms of one grouping factor are merged into one term.
-#'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
+#'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`, and
+#'   `(1 || g) + (0 + x1 || g)` (uncorrelated group-level effects) becomes
+#'   `(x1 || g)`.
 #'   * A linear main-effect term is dropped if the submodel also has a smooth
 #'   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`,
 #'   and `x1 + f + s(x1, by = f)` becomes `f + s(x1, by = f)`. A factor smooth
