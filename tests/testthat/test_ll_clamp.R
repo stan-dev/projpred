@@ -131,6 +131,7 @@ test_that("Poisson ll_fun() with `eta` is exact where linkinv() clamps", {
 })
 
 test_that("reference model lppd is exact for a large |eta| (predict, CV)", {
+  skip_on_cran()
   for (fam in list(binomial(), poisson())) for (offset in c(FALSE, TRUE)) {
     info <- paste(fam$family, "offset:", offset)
     # The exact log-likelihood (N x S) of the draws of `refm`:

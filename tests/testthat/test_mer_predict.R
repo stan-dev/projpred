@@ -33,6 +33,7 @@ prd_per_draw <- function(fits, newdata) {
 }
 
 test_that("subprd_mer_direct() gives the predictions of the draw-wise path", {
+  skip_on_cran()
   cases <- list(
     lmer_slope = fits_mp(y ~ x1 + x2 + f + (1 + x1 | g) + (1 | h)),
     lmer_icpt = fits_mp(y ~ x1 + (1 | g)),

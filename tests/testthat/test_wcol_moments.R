@@ -43,6 +43,7 @@ test_that(paste(
   "get_p_clust(as_moments = TRUE) describes the centers and predictive",
   "variances of get_p_clust(), and wcol_moments_c() shows non-finite draws"
 ), {
+  skip_on_cran()
   set.seed(9310)
   n <- 25
   S <- 30

@@ -115,6 +115,7 @@ nb_proj_ref <- function(x, mu_draws, shape_draws, v, link = "log", w = 1,
 # stops with coefficients that differ by about 1e-4 from the optimum.
 
 test_that("project() gives the NB projection of each draw", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 4)
   prj <- suppressMessages(project(ref$refm, predictor_terms = c("x1", "x2"),
                                   ndraws = 4, regul = 0, thresh_conv = 1e-15))
@@ -130,6 +131,7 @@ test_that("project() gives the NB projection of each draw", {
 })
 
 test_that("project() gives the NB projection of a cluster (mixture)", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 6)
   prj <- project(ref$refm, predictor_terms = c("x1", "x2"), nclusters = 1,
                  regul = 0, thresh_conv = 1e-15)
@@ -170,6 +172,7 @@ test_that("NB submodels with group-level terms stop with a message", {
 })
 
 test_that("project() gives the NB projections of two clusters", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 12)
   prj <- project(ref$refm, predictor_terms = c("x1", "x2"), nclusters = 2,
                  regul = 0, thresh_conv = 1e-15)
@@ -237,6 +240,7 @@ test_that("the parallel path of divmin() gives the NB projection", {
 })
 
 test_that("the NB projection works with the identity link", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 4, link = "identity")
   prj <- suppressMessages(project(ref$refm, predictor_terms = c("x1", "x2"),
                                   ndraws = 4, regul = 0,
@@ -267,6 +271,7 @@ test_that("unsupported NB cases stop with a message", {
 })
 
 test_that("cv_varsel() with LOO and validated search runs for NB", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 20)
   cvvs <- suppressWarnings(suppressMessages(cv_varsel(
     ref$refm, method = "forward", cv_method = "LOO", nloo = 4,
@@ -278,6 +283,7 @@ test_that("cv_varsel() with LOO and validated search runs for NB", {
 })
 
 test_that("varsel() with L1 search and cv_varsel() with K-fold CV run for NB", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 20)
   # (setup.R turns this warning off.)
   opts_old <- options(projpred.warn_instable_projections = TRUE)
@@ -333,6 +339,7 @@ test_that("get_refmodel() takes the NB shape of an rstanarm fit", {
 })
 
 test_that("the NB projection works with the sqrt link and with weights", {
+  skip_on_cran()
   ref <- refm_nb(ndraws = 3, link = "sqrt")
   prj <- suppressMessages(project(ref$refm, predictor_terms = c("x1", "x2"),
                                   ndraws = 3, regul = 0,
@@ -397,6 +404,7 @@ test_that("a brms reference model with the shape draws as `dis` works", {
 })
 
 test_that("the NB projection with offsets is the KL projection", {
+  skip_on_cran()
   set.seed(361)
   off <- log(runif(60, 0.2, 5))
   ref <- refm_nb(ndraws = 3, offset = off)
@@ -472,6 +480,7 @@ test_that("the L1 search for NB uses the offsets", {
 })
 
 test_that("the NB fits in cv_varsel() get the offsets", {
+  skip_on_cran()
   set.seed(363)
   off <- log(runif(60, 0.2, 5))
   ref <- refm_nb(ndraws = 20, offset = off)
@@ -506,6 +515,7 @@ test_that("the NB fits in cv_varsel() get the offsets", {
 })
 
 test_that("the parallel path of divmin() gives the NB projection with offsets", {
+  skip_on_cran()
   set.seed(365)
   ref <- refm_nb(ndraws = 3, offset = log(runif(60, 0.2, 5)))
   prj_seq <- suppressMessages(project(ref$refm, predictor_terms = c("x1", "x2"),

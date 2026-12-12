@@ -25,6 +25,7 @@ test_that(paste(
   "glmfun: gradients should give the same results as finite",
   "differences"
 ), {
+  skip_on_cran()
   fdiffu <- function(f, x, h = 1e-3, order = 1) {
     ## function for computing derivative of univariate function f at x using
     ## finite difference.

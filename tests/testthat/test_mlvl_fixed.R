@@ -283,6 +283,7 @@ test_that("the latent projection uses the fit on the fixed basis", {
 })
 
 test_that("the other cases keep the fits of lme4::lmer()", {
+  skip_on_cran()
   dat <- dat_mlvl_fixed()
   fml <- cbind(.y.1, .y.2) ~ x1 + (1 | g)
   cases <- list(
@@ -506,6 +507,7 @@ test_that(paste(
   "project(), varsel() and cv_varsel() use the fits on the fixed basis, also",
   "with clusters, and as.matrix() gives their SDs"
 ), {
+  skip_on_cran()
   refm <- refm_mlvl_fixed()
   prj <- suppressWarnings(project(refm, predictor_terms = c("x1", "(1 | g)"),
                                   nclusters = 3, seed = 1, verbose = FALSE))

@@ -1,6 +1,6 @@
 # projpred's Laplace fit of binomial and Poisson multilevel submodels with
 # random intercepts (mlvl_laplace()). These tests need no reference model fits,
-# so they also run on CRAN.
+# so the fast ones also run on CRAN.
 
 # Data with two grouping variables (`g` with 8 levels, `h` with 4 levels, with
 # disjoint level names), a linear predictor `eta` and integer responses.
@@ -127,6 +127,7 @@ test_that(paste(
   "mlvl_laplace() gives the glmer() fit for integer binomial and Poisson",
   "responses"
 ), {
+  skip_on_cran()
   d <- dat_mlvl()
   cases <- list(
     bern = list(fml = y_bern ~ x + z + (1 | g) + (1 | h), fam = binomial()),
@@ -267,6 +268,7 @@ test_that(paste(
   "fit_glmer_callback() uses glmer() for the cases that mlvl_laplace() does",
   "not handle"
 ), {
+  skip_on_cran()
   d <- dat_mlvl()
   expect_glmer <- function(fit) {
     expect_s4_class(fit, "glmerMod")
@@ -351,6 +353,7 @@ test_that(paste(
   "as_glmerMod() gives a `glmerMod` object with the parameters and the",
   "predictions of the `projpred_mlvl` fit"
 ), {
+  skip_on_cran()
   d <- dat_mlvl()
   d$y_frac <- plogis(d$eta + 0.3 * d$z)
   d$y_mean <- exp(d$eta + 0.3 * d$z)
@@ -592,6 +595,7 @@ test_that(paste(
   "cv_varsel() with LOO validated search and weight perturbation uses",
   "mlvl_laplace() with non-integer observation weights"
 ), {
+  skip_on_cran()
   withr::local_seed(3)
   n <- 60
   S <- 20

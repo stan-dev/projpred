@@ -1,5 +1,6 @@
 # The optimizer of the ordinal::clmm() submodel fits and their convergence
-# check. These tests need no reference model fits, so they also run on CRAN.
+# check. These tests need no reference model fits, so the fast ones also run
+# on CRAN.
 
 clmm_test_data <- function() {
   withr::local_seed(5678)
@@ -36,6 +37,7 @@ test_that("fit_cumul_mlvl() uses ucminf() with forward differences", {
 })
 
 test_that("fit_cumul_mlvl() uses nlminb() if clmm() cannot use ucminf()", {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   # clmm() can use ucminf() only for a single `(1 | <group>)` term:
   expect_no_warning(
