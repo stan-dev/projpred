@@ -230,4 +230,40 @@ test_that(paste(
                unname(predict(fit, newdata = nd_old)), tolerance = 1e-12)
 })
 
+test_that(paste(
+  "repair_re() draws the effects of a new level with the covariance matrix of",
+  "each term for a clmm() fit with two terms of one grouping variable"
+), {
+  withr::local_options(projpred.mlvl_pred_new = FALSE)
+  dat_cl <- dat_rt
+  dat_cl$yo <- cut(dat_cl$y, breaks = c(-Inf, quantile(dat_cl$y, 1:3 / 4), Inf),
+                   ordered_result = TRUE)
+  fit <- suppressWarnings(ordinal::clmm(yo ~ x + (1 | g) + (0 + x | g),
+                                        data = dat_cl))
+  vc <- ordinal::VarCorr(fit)
+  cnms_vc <- vapply(vc, rownames, character(1))
+  expect_setequal(cnms_vc, c("(Intercept)", "x"))
+  k_int <- which(cnms_vc == "(Intercept)")
+  k_x <- which(cnms_vc == "x")
+  # Two rows of a new level and one row of an existing level:
+  nd <- data.frame(x = c(0.5, -1, 2), g = c("gNEW", "gNEW", "g1"))
+  # One rmvnorm() call per term of g, in the order of the terms of new data:
+  b_new <- withr::with_seed(3, {
+    c(mvtnorm::rmvnorm(1, sigma = vc[[k_int]][, , drop = FALSE]),
+      mvtnorm::rmvnorm(1, sigma = vc[[k_x]][, , drop = FALSE]))
+  })
+  b_old <- unlist(ordinal::ranef(fit)$g["g1", c("(Intercept)", "x")])
+  re_exp <- -c(b_new[1] + nd$x[1:2] * b_new[2], b_old[1] + nd$x[3] * b_old[2])
+  re_prd <- withr::with_seed(3, repair_re(fit, newdata = nd))
+  expect_equal(unname(re_prd), unname(re_exp), tolerance = 1e-12)
+  # No match of the terms:
+  with_mocked_bindings(
+    expect_error(
+      repair_re(fit, newdata = nd),
+      "cannot match the group-level terms of grouping variable `g`"
+    ),
+    re_term_rows = function(...) NULL
+  )
+})
+
 if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)

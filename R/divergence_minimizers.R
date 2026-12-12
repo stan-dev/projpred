@@ -4298,7 +4298,17 @@ repair_re.clmm <- function(object, newdata) {
   # grouping variable and the level:
   row_grps <- re_row_groups_man(ranefs_prep)
 
+  # One covariance matrix per group-level term of the fit. A grouping variable
+  # can have several terms, so the terms of `newdata` are matched with those of
+  # the fit by the grouping variable and the coefficient names:
   VarCorr_tmp <- ordinal::VarCorr(object)
+  fit_cnms <- lapply(VarCorr_tmp, rownames)
+  term_rows <- re_term_rows(
+    term_vnms = names(ranefs_prep$cnms),
+    term_lvls = unname(ranefs_prep$new_levels[names(ranefs_prep$cnms)]),
+    fit_cnms = fit_cnms, n_rows = length(ranefs_prep$b),
+    term_cnms = ranefs_prep$cnms
+  )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -4306,13 +4316,17 @@ repair_re.clmm <- function(object, newdata) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      is_new <- row_grps == vnm & names(ranefs_prep$b) %in% lvls_new
-      ranefs_prep$b[is_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      if (is.null(term_rows) && sum(names(fit_cnms) == vnm) > 1) {
+        stop("projpred cannot match the group-level terms of grouping ",
+             "variable `", vnm, "` in `newdata` with the terms of the ",
+             "submodel fit, so it cannot draw the group-level effects of the ",
+             "new levels of `", vnm, "`. Please report this at ",
+             "<https://github.com/stan-dev/projpred/issues/>.")
+      }
+      ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
+                                   lvls_new = lvls_new, vc = VarCorr_tmp,
+                                   term_rows = term_rows,
+                                   rows_vnm = row_grps == vnm)
     }
   }
   return(-drop(as(ranefs_prep$b %*% ranefs_prep$Zt, "matrix")))
