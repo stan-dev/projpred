@@ -1852,6 +1852,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     newdata <- fetch_data(data, obs = obs, newdata = newdata)
     if (!is.null(newdata_usr)) {
       newdata <- strip_contrasts(newdata)
+      check_dbl_bar_levels(fits, newdata = newdata, data = data,
+                           dummies = dbl_bar_dummies)
     }
     if (is.null(offset)) {
       offset <- rep(0, nrow(newdata))

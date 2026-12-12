@@ -462,4 +462,115 @@ test_that(paste(
   # Other reference models keep the lme4 meaning (the columns of a factor
   # stay one term):
   expect_null(refm_ids(y ~ x + (x || g))$dbl_bar_dummies)
+
+  # Predictions for new data: rows of the training data, with another order
+  # of the factor levels, give the predictions of the training data.
+  idx <- c(1, 2, 11, 12)
+  nd <- dat_f[idx, ]
+  nd$f <- factor(as.character(nd$f), levels = c("b", "a"))
+  pl_trn <- proj_linpred(prj)
+  pl_nd <- proj_linpred(prj, newdata = nd)
+  expect_equal(unname(pl_nd$pred), unname(pl_trn$pred[, idx, drop = FALSE]),
+               tolerance = 1e-10)
+  # A value of the factor that the reference data do not have stops if the
+  # submodel has the group-level effects of the factor levels:
+  nd_new <- nd
+  nd_new$f <- factor(c("a", "b", "c", "a"))
+  prj_grp <- project(refm, predictor_terms = c("(1 || g)", "(0 + f || g)"),
+                     ndraws = 3, verbose = FALSE)
+  expect_error(proj_linpred(prj_grp, newdata = nd_new),
+               "`newdata` has the value(s) `c` of `f`", fixed = TRUE)
+  expect_identical(dim(proj_linpred(prj_grp, newdata = nd)$pred), c(3L, 4L))
+  # A submodel without these group-level effects does not use the factor:
+  prj_int <- project(refm, predictor_terms = "(1 || g)", ndraws = 3,
+                     verbose = FALSE)
+  expect_identical(dim(proj_linpred(prj_int, newdata = nd_new)$pred),
+                   c(3L, 4L))
+})
+
+test_that(paste(
+  "check_dbl_bar_levels() stops only for a new value of a factor whose",
+  "indicator columns the submodel fits have"
+), {
+  dummies <- list(`f || g` = 'as.numeric(f == "b")')
+  dat <- data.frame(f = c("a", "b"), x = 1:2)
+  nd_new <- data.frame(f = c("a", "c"), x = 1:2)
+  fit_f <- structure(list(), class = "fit_tst")
+  local_mocked_bindings(fit_grp_cnms = function(fit) {
+    if (inherits(fit, "fit_tst")) {
+      return(c("(Intercept)", 'as.numeric(f == "b")'))
+    }
+    return("(Intercept)")
+  })
+  expect_error(check_dbl_bar_levels(list(fit_f), nd_new, dat, dummies),
+               "`newdata` has the value(s) `c` of `f`", fixed = TRUE)
+  # No stop: known values, a fit without the indicator column, new data
+  # without the factor, and a reference model without indicator columns.
+  expect_silent(check_dbl_bar_levels(list(fit_f), dat[2:1, ], dat, dummies))
+  expect_silent(check_dbl_bar_levels(list(list()), nd_new, dat, dummies))
+  expect_silent(check_dbl_bar_levels(list(fit_f), nd_new["x"], dat, dummies))
+  expect_silent(check_dbl_bar_levels(list(fit_f), nd_new, dat, NULL))
+})
+
+test_that(paste(
+  "project() gives uncorrelated group-level effects for a `||` group term of",
+  "a cumulative reference model, and predicts for a new group level"
+), {
+  skip_on_cran()
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  n_draws <- 6
+  inp <- withr::with_seed(11, {
+    dat <- data.frame(x = rnorm(120),
+                      g = factor(paste0("g", rep(1:8, each = 15))))
+    b0 <- rnorm(8, sd = 0.8)
+    b1 <- rnorm(8, sd = 0.6)
+    eta <- 0.7 * dat$x + b0[dat$g] + b1[dat$g] * dat$x
+    dat$y <- cut(eta + rlogis(120), c(-Inf, -0.8, 0.2, 1.1, Inf),
+                 labels = paste0("c", 1:4), ordered_result = TRUE)
+    list(dat = dat,
+         eta = eta + matrix(rnorm(120 * n_draws, sd = 0.1), 120, n_draws))
+  })
+  thres <- c(-0.8, 0.2, 1.1)
+  # An S x N x C_lat array of the thresholds minus the linear predictor:
+  ref_predfun <- function(fit, newdata = NULL) {
+    stopifnot(is.null(newdata))
+    aperm(vapply(thres, function(thr) thr - fit$eta,
+                 matrix(0, nrow(fit$eta), ncol(fit$eta))), c(2, 1, 3))
+  }
+  fam <- extend_family(
+    structure(list(family = "cumulative", link = "logit",
+                   cats = paste0("c", 1:4)), class = "family"),
+    augdat_y_unqs = paste0("c", 1:4), augdat_link = augdat_link_cumul,
+    augdat_ilink = augdat_ilink_cumul, augdat_args_link = list(link = "logit"),
+    augdat_args_ilink = list(link = "logit")
+  )
+  # (A multilevel augmented-data reference model gives a warning about the
+  # projected group-level SDs.)
+  refm <- suppressWarnings(init_refmodel(
+    list(eta = inp$eta), data = inp$dat, formula = y ~ x + (x || g),
+    family = fam, ref_predfun = ref_predfun
+  ))
+  expect_identical(extract_terms_response(refm$formula)$group_terms,
+                   "x || g")
+  # (ordinal::clmm() can give convergence warnings for the projected draws.)
+  prj <- suppressWarnings(project(
+    refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"), ndraws = 2,
+    verbose = FALSE
+  ))
+  fit <- prj$outdmin[[1]]
+  expect_s3_class(fit, "clmm")
+  vc <- ordinal::VarCorr(fit)
+  expect_identical(names(vc), c("g", "g"))
+  expect_setequal(vapply(vc, rownames, character(1)), c("(Intercept)", "x"))
+  nms_br <- colnames(as.matrix(prj, nm_scheme = "brms"))
+  expect_true(all(c("sd_g__Intercept", "sd_g__x", "r_g[g1,Intercept]",
+                    "r_g[g1,x]") %in% nms_br),
+              info = paste(nms_br, collapse = "; "))
+  expect_false(any(grepl("^cor_", nms_br)))
+  expect_identical(anyDuplicated(nms_br), 0L)
+  # A new level of g gets draws of both terms of g:
+  nd <- data.frame(x = c(-1, 0.5, 2), g = c("g1", "gNEW", "gNEW"))
+  pl <- suppressWarnings(proj_linpred(prj, newdata = nd, .seed = 1))
+  expect_true(all(is.finite(pl$pred)))
+  expect_true(3L %in% dim(pl$pred))
 })

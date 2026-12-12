@@ -627,6 +627,55 @@ stop_dbl_bar_cols <- function(grp_trm, lab, call) {
   ), call = call)
 }
 
+# The coefficient names of the group-level terms of a submodel fit (empty for
+# a fit without such names).
+fit_grp_cnms <- function(fit) {
+  if (inherits(fit, "merMod")) {
+    return(unlist(fit@cnms, use.names = FALSE))
+  }
+  if (inherits(fit, "gamm4")) {
+    return(unlist(fit$mer@cnms, use.names = FALSE))
+  }
+  if (inherits(fit, "clmm")) {
+    return(unlist(lapply(ordinal::VarCorr(fit), rownames), use.names = FALSE))
+  }
+  return(character())
+}
+
+# Stops if `newdata` has a value of a factor of `dummies` (see
+# dbl_bar_dummies_brms()) that the data `data` of the reference model do not
+# have, and the submodel fits `fits` (one fit per projected draw) have an
+# indicator column of that factor. All indicator columns are zero for such a
+# value, so the predictions would use the group-level effects of another
+# level, or none.
+check_dbl_bar_levels <- function(fits, newdata, data, dummies) {
+  if (length(dummies) == 0 || !is.list(fits) || length(fits) == 0) {
+    return(invisible(NULL))
+  }
+  cnms <- fit_grp_cnms(fits[[1]])
+  for (key in names(dummies)) {
+    if (!any(dummies[[key]] %in% cnms)) {
+      next
+    }
+    v <- as.character(str2lang(sub(" \\|\\| .*$", "", key)))
+    if (!v %in% names(newdata) || !v %in% names(data)) {
+      next
+    }
+    vals_new <- setdiff(unique(as.character(newdata[[v]])),
+                        unique(as.character(data[[v]])))
+    if (length(vals_new) > 0) {
+      abort_no_call(paste0(
+        "`newdata` has the value(s) ",
+        paste0("`", vals_new, "`", collapse = ", "), " of `", v, "`, which ",
+        "the data of the reference model do not have. The submodel has ",
+        "group-level effects of the levels of `", v, "` (from a `||` group ",
+        "term), so projpred cannot predict for such a value."
+      ))
+    }
+  }
+  return(invisible(NULL))
+}
+
 ## Parse additive terms (smooth terms) from a list of individual terms. See
 ## `?init_refmodel` for allowed smooth terms.
 ## @param terms list of terms to parse
