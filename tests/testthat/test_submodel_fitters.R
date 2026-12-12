@@ -966,22 +966,23 @@ test_that(paste(
   for (use_mblogit in c(FALSE, TRUE)) {
     info_i <- paste("mblogit():", use_mblogit)
     options(projpred.categ_mlvl_mblogit = use_mblogit)
-    # When the group-level variance goes to 0, the inner iterations of
-    # mblogit() warn about a false convergence of nlminb(), but the outer
+    # With mblogit(): when the group-level variance goes to 0, the inner
+    # iterations warn about a false convergence of nlminb(), but the outer
     # iterations converge. With this seed, mblogit() takes about 0.5 s (several
     # seconds for some other seeds).
     res <- with_pkg_call_count(
       suppressWarnings(
         divmin_augdat_tst("x + (1 | g)", d, fam_categ, probs)[[1]]
       ),
-      fun = "mblogit", pkg = "mclogit"
+      fun_nm = "mblogit", pkg = "mclogit"
     )
-    # Only the global option makes the fit use mblogit():
+    # Without offsets and mblogit() settings, the global option selects the
+    # fitter:
     expect_identical(res$n, as.integer(use_mblogit), info = info_i)
     fit_mlvl <- res$value
-    expect_s3_class(fit_mlvl, "mmblogit")
+    expect_true(inherits(fit_mlvl, "mmblogit"), info = info_i)
     expect_true(fit_mlvl$converged, info = info_i)
-    expect_lt(max(abs(unlist(fit_mlvl$VarCov))), 1e-3)
+    expect_true(max(abs(unlist(fit_mlvl$VarCov))) < 1e-3, info = info_i)
     expect_equal(
       unname(fit_mlvl$coefmat[rownames(coef_multinom),
                               colnames(coef_multinom)]),

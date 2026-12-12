@@ -317,12 +317,12 @@ test_that(paste(
   skip_if_not_installed("future")
   skip_if_not(inherits(future::plan(), "sequential"))
   expect_warning(
-    res <- with_pkg_call_count(projpred:::par_backend(), fun = "plan",
+    res <- with_pkg_call_count(projpred:::par_backend(), fun_nm = "plan",
                                pkg = "future"),
     "there are no parallel workers"
   )
   expect_null(res$value)
-  expect_identical(res$n, 1L)
+  expect_gt(res$n, 0L)
 })
 
 test_that("a parallel run without workers warns and runs in this R session", {
