@@ -2,6 +2,16 @@
 
 If you read this from a place other than <https://mc-stan.org/projpred/news/index.html>, please consider switching to that website since it features better formatting and cross-linking.
 
+# projpred 3.1.0.9000
+
+## Major changes
+
+* Group terms with `||` (uncorrelated group-level effects), such as `(1 + x || g)`, are now supported. The submodels have uncorrelated group-level effects for the terms of such a group term, and the search can select a group-level slope without the group-level intercept. Several group terms of one grouping factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`, are used as one `||` term; before, the submodels merged them into one term with correlations. Not supported: `||` with the `brms::categorical()` family, and `||` in a **brms** reference model with a term that has more than one coefficient, for example a factor. (GitHub: #435)
+
+## Bug fixes
+
+* For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. (GitHub: #435)
+
 # projpred 3.1.0
 
 ## Major changes

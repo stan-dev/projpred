@@ -306,3 +306,33 @@ test_that(paste(
   expect_length(rk_grp, 2)
   expect_true(all(is_dbl_bar(rk_grp)), info = paste(rk, collapse = "; "))
 })
+
+test_that(paste(
+  "project() gives uncorrelated group-level effects for a `||` group term of",
+  "a binomial reference model"
+), {
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  dat <- ids_inputs$dat
+  dat$yb <- as.integer(dat$y > median(dat$y))
+  # (A multilevel binomial reference model gives a warning about the projected
+  # group-level SDs.)
+  refm <- suppressWarnings(init_refmodel(
+    list(eta = ids_inputs$eta), data = dat, formula = yb ~ x + (x || g),
+    family = binomial(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$eta
+    }
+  ))
+  prj <- suppressWarnings(project(
+    refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"), ndraws = 2,
+    verbose = FALSE
+  ))
+  fit <- prj$outdmin[[1]]
+  expect_s4_class(fit, "glmerMod")
+  expect_identical(fit@cnms, list(g = "(Intercept)", g = "x"))
+  nms_br <- colnames(suppressWarnings(as.matrix(prj, nm_scheme = "brms")))
+  expect_true(all(c("sd_g__Intercept", "sd_g__x", "r_g[g1,x]") %in% nms_br),
+              info = paste(nms_br, collapse = "; "))
+  expect_false(any(grepl("^cor_", nms_br)))
+})

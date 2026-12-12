@@ -232,11 +232,20 @@ the \code{|} character (e.g., \code{(1 | gr(group_variable))}, which is possible
 
 Group terms with a \pkg{brms} correlation ID, such as \code{(1 + x |p| g)}, are
 used without the ID (here \code{(1 + x | g)}), and a message tells about this.
-Group terms with \code{||} (uncorrelated group-level effects) are currently not
-supported. If a grouping factor has more than one group term, such as
-\code{(1 | g) + (0 + x | g)}, the submodels merge these terms into one term with
-correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning (no
-warning if all these terms have the same \pkg{brms} correlation ID).
+Group terms with \code{||} (uncorrelated group-level effects), such as
+\code{(1 + x || g)}, give submodels with uncorrelated group-level effects for the
+terms of the left-hand side, and the search can select a group-level slope
+without the group-level intercept. Several group terms of one grouping
+factor with one group-level effect each, such as \code{(1 | g) + (0 + x | g)},
+are used as one \code{||} term (here \code{(1 + x || g)}). In the submodels, the
+coefficients of one term of the left-hand side (for example of a factor)
+stay correlated. \pkg{brms} models all coefficients of a \code{||} term as
+uncorrelated, so \code{\link[=init_refmodel]{init_refmodel()}} stops for a \pkg{brms} reference model
+with \code{||} and such a term. It also stops for \code{||} with the
+\code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor, such
+as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations in
+the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning
+(no warning if all these terms have the same \pkg{brms} correlation ID).
 
 For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
 supported as smooth terms, written without a
