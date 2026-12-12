@@ -157,7 +157,9 @@ test_that("the term strings keep `||`", {
 })
 
 test_that("expand_dbl_bars() gives one `|` term per term of a `||` term", {
-  dprs <- function(fml) paste(deparse(fml), collapse = " ")
+  dprs <- function(fml) {
+    paste(deparse(fml, width.cutoff = 500L), collapse = " ")
+  }
   expect_identical(
     dprs(expand_dbl_bars(y ~ x + (x + z || g) + (1 | h))),
     "y ~ x + (1 | g) + (0 + x | g) + (0 + z | g) + (1 | h)"

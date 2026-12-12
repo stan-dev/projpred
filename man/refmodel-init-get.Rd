@@ -239,11 +239,14 @@ without the group-level intercept. Several group terms of one grouping
 factor with one group-level effect each, such as \code{(1 | g) + (0 + x | g)},
 are used as one \code{||} term (here \code{(1 + x || g)}). In the submodels, the
 coefficients of one term of the left-hand side (for example of a factor)
-stay correlated. \pkg{brms} models all coefficients of a \code{||} term as
-uncorrelated, so \code{\link[=init_refmodel]{init_refmodel()}} stops for a \pkg{brms} reference model
-with \code{||} and such a term. It also stops for \code{||} with the
-\code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor, such
-as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations in
+stay correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a
+\code{||} term as uncorrelated. For a \pkg{brms} reference model, a factor with
+treatment contrasts in a \code{||} term therefore gets one uncorrelated
+group-level effect per coefficient in the submodels, and \code{\link[=init_refmodel]{init_refmodel()}}
+stops for another term with more than one coefficient (for example an
+ordered factor or an interaction with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also
+stops for \code{||} with the \code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of
+one grouping factor, such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations in
 the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning
 (no warning if all these terms have the same \pkg{brms} correlation ID).
 

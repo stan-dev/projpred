@@ -168,11 +168,14 @@
 #' factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`,
 #' are used as one `||` term (here `(1 + x || g)`). In the submodels, the
 #' coefficients of one term of the left-hand side (for example of a factor)
-#' stay correlated. \pkg{brms} models all coefficients of a `||` term as
-#' uncorrelated, so [init_refmodel()] stops for a \pkg{brms} reference model
-#' with `||` and such a term. It also stops for `||` with the
-#' [brms::categorical()] family. Other group terms of one grouping factor, such
-#' as `(x | g) + (0 + z | g)`, are merged into one term with correlations in
+#' stay correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a
+#' `||` term as uncorrelated. For a \pkg{brms} reference model, a factor with
+#' treatment contrasts in a `||` term therefore gets one uncorrelated
+#' group-level effect per coefficient in the submodels, and [init_refmodel()]
+#' stops for another term with more than one coefficient (for example an
+#' ordered factor or an interaction with a factor). [init_refmodel()] also
+#' stops for `||` with the [brms::categorical()] family. Other group terms of
+#' one grouping factor, such as `(x | g) + (0 + z | g)`, are merged into one term with correlations in
 #' the submodels (here `(x + z | g)`), and [init_refmodel()] gives a warning
 #' (no warning if all these terms have the same \pkg{brms} correlation ID).
 #'
