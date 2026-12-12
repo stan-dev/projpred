@@ -489,8 +489,14 @@ rm_group_ids <- function(formula, verbose = TRUE) {
   shared <- vapply(split(ids, fctrs), function(ids_f) {
     length(ids_f) > 1 && all(nzchar(ids_f)) && length(unique(ids_f)) == 1
   }, logical(1))
+  # The grouping factors with an ID that at least two of their terms have, so
+  # that some of their terms are correlated:
+  some <- vapply(split(ids, fctrs), function(ids_f) {
+    anyDuplicated(ids_f[nzchar(ids_f)]) > 0
+  }, logical(1))
   return(list(formula = formula,
-              grp_fctrs_shared_id = names(shared)[shared]))
+              grp_fctrs_shared_id = names(shared)[shared],
+              grp_fctrs_some_id = names(some)[some]))
 }
 
 # The grouping factors that have more than one group term. `group_terms` as in
@@ -519,20 +525,24 @@ bar_terms <- function(formula, dbl = FALSE) {
 # Several `|` group terms of one grouping factor are uncorrelated with each
 # other. If each of these terms has one group-level effect (the intercept, or
 # one term without the intercept), `formula` (without `.`) gets one `||` term
-# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. Other terms do
-# not change. Terms of the grouping factors `grp_fctrs_shared_id` (see
-# rm_group_ids()) are correlated and do not change.
-norm_group_bars <- function(formula, grp_fctrs_shared_id = character()) {
+# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. A `||` term of
+# the same grouping factor is merged into it. Other terms do not change. Some
+# terms of the grouping factors `grp_fctrs_corr` (element `grp_fctrs_some_id`
+# of rm_group_ids()) are correlated, so these do not change.
+norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
   bars <- bar_terms(formula)
-  grp_fctrs <- setdiff(unique(bars$fctr[duplicated(bars$fctr)]),
-                       grp_fctrs_shared_id)
-  for (grp_fctr in grp_fctrs) {
-    bars_g <- bars[bars$fctr == grp_fctr, , drop = FALSE]
+  bars_dbl <- bar_terms(formula, dbl = TRUE)
+  for (grp_fctr in setdiff(unique(bars$fctr), grp_fctrs_corr)) {
+    bars_g <- rbind(bars_dbl[bars_dbl$fctr == grp_fctr, , drop = FALSE],
+                    bars[bars$fctr == grp_fctr, , drop = FALSE])
+    if (nrow(bars_g) < 2) {
+      next
+    }
     is_single <- vapply(bars_g$lhs, function(lhs) {
       info <- grp_lhs_info(lhs)
       length(info$labels) + info$intercept == 1
     }, logical(1))
-    if (!all(is_single)) {
+    if (!all(is_single | is_dbl_bar(bars_g$label))) {
       next
     }
     formula <- update(formula, paste0(
@@ -551,13 +561,10 @@ check_dbl_bars_brms <- function(formula, data, call = rlang::caller_env()) {
   bars <- bar_terms(formula, dbl = TRUE)
   for (i in seq_len(nrow(bars))) {
     for (lab in grp_lhs_info(bars$lhs[i])$labels) {
-      n_cols <- tryCatch(
-        ncol(stats::model.matrix(
-          stats::as.formula(paste("~ 0 +", lab), env = environment(formula)),
-          data = data
-        )),
-        error = function(e) 1L
-      )
+      n_cols <- ncol(stats::model.matrix(
+        stats::as.formula(paste("~ 0 +", lab), env = environment(formula)),
+        data = data
+      ))
       if (n_cols > 1) {
         rlang::abort(paste0(
           "In the group term `(", bars$label[i], ")`, the term `", lab, "` ",

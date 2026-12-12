@@ -1953,6 +1953,20 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
         # Use the workaround(s) from <https://stackoverflow.com/questions/
         # 36643713/how-to-specify-different-random-effects-in-nlme-vs-lme4/
         # 38805602#38805602>:
+        # The workaround gives each term a group-level intercept of its
+        # grouping factor, so it needs one term per grouping factor, with a
+        # group-level intercept:
+        random_grps <- sub("^.*\\|[[:blank:]]*", "", random_trms)
+        random_ints <- vapply(
+          sub("[[:blank:]]*\\|.*$", "", random_trms),
+          function(lhs) grp_lhs_info(lhs)$intercept, logical(1)
+        )
+        if (anyDuplicated(random_grps) > 0 || !all(random_ints)) {
+          stop("With the option `projpred.PQL`, projpred does not support ",
+               "several group terms of one grouping factor (for example from ",
+               "a `||` group term) or, next to another group term, a group ",
+               "term without a group-level intercept.")
+        }
         random_trms_nogrp <- lapply(random_trms, function(random_trm) {
           random_fml_nogrp <- as.formula(
             paste("~", sub("[[:blank:]]*\\|.*$", "", random_trm))

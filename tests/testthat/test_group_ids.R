@@ -39,6 +39,7 @@ test_that("rm_group_ids() removes the correlation IDs of group terms", {
                     environment(fml))
   )
   expect_identical(out$grp_fctrs_shared_id, "g")
+  expect_identical(out$grp_fctrs_some_id, "g")
   expect_silent(out_q <- rm_group_ids(fml, verbose = FALSE))
   expect_identical(out_q, out)
 
@@ -74,7 +75,14 @@ test_that("rm_group_ids() removes the correlation IDs of group terms", {
 
   # Terms of one grouping factor with other IDs or without an ID:
   fml_mix <- y ~ (1 |p| g) + (0 + x | g) + (1 |p| h) + (0 + x |q| h)
-  expect_length(rm_group_ids(fml_mix, verbose = FALSE)$grp_fctrs_shared_id, 0)
+  out_mix <- rm_group_ids(fml_mix, verbose = FALSE)
+  expect_length(out_mix$grp_fctrs_shared_id, 0)
+  expect_length(out_mix$grp_fctrs_some_id, 0)
+  # An ID on two of three terms: these two terms are correlated.
+  out_some <- rm_group_ids(y ~ (1 |p| g) + (0 + x |p| g) + (0 + z | g),
+                           verbose = FALSE)
+  expect_length(out_some$grp_fctrs_shared_id, 0)
+  expect_identical(out_some$grp_fctrs_some_id, "g")
 })
 
 test_that("extract_terms_response() gives informative errors", {
@@ -186,16 +194,20 @@ test_that(paste(
     grp_of(norm_group_bars(y ~ (0 + z | g) + (1 | h) + (0 + x | g))),
     c("0 + z + x || g", "1 | h")
   )
-  # No change: a term with more than one group-level effect, one term per
-  # grouping factor, and terms with a shared correlation ID.
+  # A `||` term next to `|` terms with one group-level effect each:
+  expect_identical(grp_of(norm_group_bars(y ~ (1 + x || g) + (0 + z | g))),
+                   "x + z || g")
+  # No change: a term with more than one group-level effect (also next to a
+  # `||` term), one term per grouping factor, and correlated terms.
   for (fml in list(y ~ x + (x | g) + (0 + z | g),
                    y ~ x + (1 | g) + (0 + x + z | g),
                    y ~ x + (x | g) + (1 | h),
-                   y ~ x + (x || g))) {
+                   y ~ x + (x || g),
+                   y ~ x + (x || g) + (1 + z | g))) {
     expect_identical(norm_group_bars(fml), fml, info = deparse(fml))
   }
   fml_id <- y ~ x + (1 | g) + (0 + x | g)
-  expect_identical(norm_group_bars(fml_id, grp_fctrs_shared_id = "g"), fml_id)
+  expect_identical(norm_group_bars(fml_id, grp_fctrs_corr = "g"), fml_id)
 })
 
 test_that(paste(
@@ -249,6 +261,9 @@ test_that(paste(
   ))
   expect_setequal(grp_of(refm_pp), c("1 | g", "0 + x | g"))
   expect_no_warning(refm_ids(y ~ x + (1 + x | g)))
+  # A `||` term next to a `|` term with one group-level effect:
+  expect_no_warning(refm_m <- refm_ids(y ~ x + z + (x || g) + (0 + z | g)))
+  expect_identical(grp_of(refm_m), "x + z || g")
 })
 
 test_that(paste(
@@ -260,6 +275,19 @@ test_that(paste(
                  fixed = TRUE)
   expect_no_warning(refm_ids(y ~ x + z + (x | g) + (0 + z | g),
                              called_from_cvrefbuilder = TRUE))
+  # Two of three terms have the same ID, so they are correlated, and `||`
+  # cannot express the terms:
+  expect_warning(
+    expect_message(
+      refm_some <- refm_ids(
+        y ~ x + z + (1 |p| g) + (0 + x |p| g) + (0 + z | g)
+      ),
+      "`p`"
+    ),
+    wrn, fixed = TRUE
+  )
+  expect_setequal(extract_terms_response(refm_some$formula)$group_terms,
+                  c("1 | g", "0 + x | g", "0 + z | g"))
 })
 
 test_that(paste(
@@ -278,14 +306,14 @@ test_that(paste(
   expect_true(grepl("(x || g)", fml_txt, fixed = TRUE), info = fml_txt)
 
   # The names of the projected draws have the grouping factor of each term:
-  nms_rs <- colnames(suppressWarnings(as.matrix(prj, nm_scheme = "rstanarm")))
+  nms_rs <- colnames(as.matrix(prj, nm_scheme = "rstanarm"))
   expect_true(all(c("Sigma[g:(Intercept),(Intercept)]", "Sigma[g:x,x]",
                     "b[(Intercept) g:g1]", "b[x g:g1]") %in% nms_rs),
               info = paste(nms_rs, collapse = "; "))
   expect_false("Sigma[g:x,(Intercept)]" %in% nms_rs)
   expect_identical(anyDuplicated(nms_rs), 0L)
   expect_identical(sum(grepl("^b\\[", nms_rs)), 16L)
-  nms_br <- colnames(suppressWarnings(as.matrix(prj, nm_scheme = "brms")))
+  nms_br <- colnames(as.matrix(prj, nm_scheme = "brms"))
   expect_true(all(c("sd_g__Intercept", "sd_g__x", "r_g[g1,Intercept]",
                     "r_g[g1,x]") %in% nms_br),
               info = paste(nms_br, collapse = "; "))
@@ -298,8 +326,8 @@ test_that(paste(
   expect_identical(prj_s$outdmin[[1]]@cnms, list(g = "x"))
 
   # The search has the group-level intercept and the slope as separate terms:
-  vs <- suppressWarnings(varsel(refm, nclusters = 2, nclusters_pred = 2,
-                                verbose = FALSE, seed = 1))
+  vs <- varsel(refm, nclusters = 2, nclusters_pred = 2, verbose = FALSE,
+               seed = 1)
   rk <- ranking(vs)[["fulldata"]]
   rk_grp <- grep("|", rk, fixed = TRUE, value = TRUE)
   expect_length(rk, 3)
@@ -335,4 +363,14 @@ test_that(paste(
   expect_true(all(c("sd_g__Intercept", "sd_g__x", "r_g[g1,x]") %in% nms_br),
               info = paste(nms_br, collapse = "; "))
   expect_false(any(grepl("^cor_", nms_br)))
+  # The workaround of the option `projpred.PQL` for several group terms does
+  # not fit two terms of one grouping factor:
+  withr::local_options(projpred.PQL = TRUE)
+  expect_error(
+    suppressWarnings(project(
+      refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"), ndraws = 2,
+      verbose = FALSE
+    )),
+    "does not support several group terms of one grouping factor"
+  )
 })

@@ -1462,7 +1462,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     check_dbl_bars_brms(formula, data)
   }
   # Uncorrelated group terms of one grouping factor as one `||` term:
-  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_shared_id)
+  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_some_id)
   if (!as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
@@ -1536,7 +1536,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     warning("The reference model formula has more than one group term for ",
             "the grouping factor(s) ",
             paste0("`", grp_fctrs_mult, "`", collapse = ", "), ", and at ",
-            "least one of these terms has more than one group-level effect. ",
+            "least one of these terms has more than one group-level effect, ",
+            "or only some of them have the same correlation ID. ",
             "The submodels merge such group terms of a grouping factor into ",
             "one term with correlations (for example, `(x | g) + (0 + z | g)` ",
             "becomes `(x + z | g)`), so they can have correlations that the ",

@@ -10,7 +10,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. (GitHub: #435)
+* For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. Merged group terms of one grouping factor, such as `(x | g) + (0 + z | g)`, now keep the group-level intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub: #435)
 
 # projpred 3.1.0
 
