@@ -665,11 +665,13 @@ check_dbl_bar_levels <- function(fits, newdata, data, dummies) {
                         unique(as.character(data[[v]])))
     if (length(vals_new) > 0) {
       abort_no_call(paste0(
-        "`newdata` has the value(s) ",
-        paste0("`", vals_new, "`", collapse = ", "), " of `", v, "`, which ",
-        "the data of the reference model do not have. The submodel has ",
-        "group-level effects of the levels of `", v, "` (from a `||` group ",
-        "term), so projpred cannot predict for such a value."
+        "The new data (`newdata` or `d_test$data`) have the value(s) ",
+        paste0("`", utils::head(vals_new, 5), "`", collapse = ", "),
+        if (length(vals_new) > 5) ", ...",
+        " of `", v, "`, which the data of the reference model do not have. ",
+        "The submodel has group-level effects of the levels of `", v, "` ",
+        "(from a `||` group term), so projpred cannot predict for such a ",
+        "value."
       ))
     }
   }

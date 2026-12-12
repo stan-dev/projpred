@@ -245,13 +245,16 @@ treatment contrasts in a \code{||} term therefore gets one uncorrelated
 group-level effect per coefficient in the submodels. These coefficients are
 those of the reference model, also in a submodel with the group-level slope
 of the factor but without the group-level intercept (the first level then
-has no group-level effect). \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with
-more than one coefficient (for example an ordered factor, \code{factor(x)} or an
-interaction with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
+has no group-level effect). Predictions for new data stop if the new data
+have a value of such a factor that the data of the reference model do not
+have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
+coefficient (for example an ordered factor, \code{factor(x)} or an interaction
+with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
 \code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor,
-such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations in
-the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning
-(no warning if all these terms have the same \pkg{brms} correlation ID).
+such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations
+in the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a
+warning (no warning if all these terms have the same \pkg{brms}
+correlation ID).
 
 For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
 supported as smooth terms, written without a

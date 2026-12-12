@@ -174,7 +174,8 @@ test_that("expand_dbl_bars() gives one `|` term per term of a `||` term", {
     labels(terms(expand_dbl_bars(y ~ x + (x || g) + offset(o)))),
     c("x", "1 | g", "0 + x | g")
   )
-  expect_true(grepl("offset(o)", dprs(expand_dbl_bars(y ~ (x || g) + offset(o))),
+  expect_true(grepl("offset(o)",
+                    dprs(expand_dbl_bars(y ~ (x || g) + offset(o))),
                     fixed = TRUE))
   # The indicator columns of a factor (see dbl_bar_dummies_brms()):
   expect_identical(
@@ -479,7 +480,7 @@ test_that(paste(
   prj_grp <- project(refm, predictor_terms = c("(1 || g)", "(0 + f || g)"),
                      ndraws = 3, verbose = FALSE)
   expect_error(proj_linpred(prj_grp, newdata = nd_new),
-               "`newdata` has the value(s) `c` of `f`", fixed = TRUE)
+               "have the value(s) `c` of `f`", fixed = TRUE)
   expect_identical(dim(proj_linpred(prj_grp, newdata = nd)$pred), c(3L, 4L))
   # A submodel without these group-level effects does not use the factor:
   prj_int <- project(refm, predictor_terms = "(1 || g)", ndraws = 3,
@@ -503,7 +504,11 @@ test_that(paste(
     return("(Intercept)")
   })
   expect_error(check_dbl_bar_levels(list(fit_f), nd_new, dat, dummies),
-               "`newdata` has the value(s) `c` of `f`", fixed = TRUE)
+               "have the value(s) `c` of `f`", fixed = TRUE)
+  # At most 5 values in the message:
+  nd_many <- data.frame(f = letters[3:9], x = 1)
+  expect_error(check_dbl_bar_levels(list(fit_f), nd_many, dat, dummies),
+               "`c`, `d`, `e`, `f`, `g`, ... of `f`", fixed = TRUE)
   # No stop: known values, a fit without the indicator column, new data
   # without the factor, and a reference model without indicator columns.
   expect_silent(check_dbl_bar_levels(list(fit_f), dat[2:1, ], dat, dummies))
@@ -562,6 +567,7 @@ test_that(paste(
   vc <- ordinal::VarCorr(fit)
   expect_identical(names(vc), c("g", "g"))
   expect_setequal(vapply(vc, rownames, character(1)), c("(Intercept)", "x"))
+  expect_setequal(fit_grp_cnms(fit), c("(Intercept)", "x"))
   nms_br <- colnames(as.matrix(prj, nm_scheme = "brms"))
   expect_true(all(c("sd_g__Intercept", "sd_g__x", "r_g[g1,Intercept]",
                     "r_g[g1,x]") %in% nms_br),
@@ -570,7 +576,8 @@ test_that(paste(
   expect_identical(anyDuplicated(nms_br), 0L)
   # A new level of g gets draws of both terms of g:
   nd <- data.frame(x = c(-1, 0.5, 2), g = c("g1", "gNEW", "gNEW"))
-  pl <- suppressWarnings(proj_linpred(prj, newdata = nd, .seed = 1))
+  pl <- proj_linpred(prj, newdata = nd, .seed = 1)
   expect_true(all(is.finite(pl$pred)))
-  expect_true(3L %in% dim(pl$pred))
+  # Draws, observations and latent categories:
+  expect_identical(dim(pl$pred), c(2L, 3L, 3L))
 })
