@@ -234,6 +234,7 @@ test_that(paste(
   "repair_re() draws the effects of a new level with the covariance matrix of",
   "each term for a clmm() fit with two terms of one grouping variable"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.mlvl_pred_new = FALSE)
   dat_cl <- dat_rt
   dat_cl$yo <- cut(dat_cl$y, breaks = c(-Inf, quantile(dat_cl$y, 1:3 / 4), Inf),
