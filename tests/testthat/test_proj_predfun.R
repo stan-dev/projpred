@@ -337,8 +337,8 @@ VA$cell <- factor(VA$cell,
                   levels = paste0("lvl", seq_len(nlevels(VA$cell))),
                   labels = c("low", "medium", "mid-high", "high"))
 
-# (With only 3 levels of `sbj`, mblogit() needs about 3 times as many
-# iterations.)
+# With 12 levels of `sbj` instead of 3, the mblogit() fit with two group
+# variables needs about a third of the iterations:
 nsbj <- 12L
 VA$sbj <- gl(n = nsbj,
              k = floor(nrow(VA) / nsbj),
