@@ -251,6 +251,25 @@ test_that(paste(
                "the term `fo` has more than one coefficient", fixed = TRUE)
   expect_error(dbl_bar_dummies_brms(y ~ x + (0 + x:f || g), dat_f),
                "the term `x:f` has more than one coefficient", fixed = TRUE)
+  # An expression that gives a factor with two levels has one column next to
+  # the intercept, but it is not one group-level effect in the submodel fits:
+  expect_error(dbl_bar_dummies_brms(y ~ x + (1 + factor(ch) || g), dat_f),
+               "the term `factor(ch)` has more than one coefficient",
+               fixed = TRUE)
+  expect_error(dbl_bar_dummies_brms(y ~ x + (1 + I(x > 0) || g), dat_f),
+               "the term `I(x > 0)` has more than one coefficient",
+               fixed = TRUE)
+  # A logical variable, and a term with one column:
+  dat_f$l <- dat_f$x > 0
+  expect_identical(dbl_bar_dummies_brms(y ~ (1 + l + I(x^2) || g), dat_f),
+                   list(`l || g` = 'as.numeric(l == "TRUE")'))
+
+  # The coefficient names of the indicator columns:
+  expect_identical(
+    dummy_coef_nms(c("(Intercept)", 'as.numeric(f == "b")', "x",
+                     'as.numeric(f == "a\\"b")', "as.numeric(x)")),
+    c("(Intercept)", "fb", "x", 'fa"b', "as.numeric(x)")
+  )
 })
 
 test_that(paste(

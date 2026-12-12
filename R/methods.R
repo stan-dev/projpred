@@ -2626,7 +2626,21 @@ dummy_coef_nms <- function(nms) {
   if (is.null(nms)) {
     return(nms)
   }
-  sub("^as\\.numeric\\((.+) == \"(.*)\"\\)$", "\\1\\2", nms)
+  vapply(nms, function(nm) {
+    if (!startsWith(nm, "as.numeric(")) {
+      return(nm)
+    }
+    e <- tryCatch(str2lang(nm), error = function(e) NULL)
+    if (is.call(e) && identical(e[[1]], as.name("as.numeric")) &&
+        length(e) == 2 && is.call(e[[2]]) &&
+        identical(e[[2]][[1]], as.name("==")) && is.character(e[[2]][[3]])) {
+      return(paste0(
+        paste(deparse(e[[2]][[2]], width.cutoff = 500L), collapse = " "),
+        e[[2]][[3]]
+      ))
+    }
+    return(nm)
+  }, character(1), USE.NAMES = FALSE)
 }
 
 # The group-level covariance matrices `vc` (one element per group-level term,

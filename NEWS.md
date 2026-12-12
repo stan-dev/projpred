@@ -6,7 +6,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Major changes
 
-* Group terms with `||` (uncorrelated group-level effects), such as `(1 + x || g)`, are now supported. The submodels have uncorrelated group-level effects for the terms of such a group term, and the search can select a group-level slope without the group-level intercept. Several group terms of one grouping factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`, are used as one `||` term; before, the submodels merged them into one term with correlations. Not supported: `||` with the `brms::categorical()` family, and `||` in a **brms** reference model with a term that has more than one coefficient and is not a factor with treatment contrasts, for example an ordered factor. (GitHub: #435)
+* Group terms with `||` (uncorrelated group-level effects), such as `(1 + x || g)`, are now supported. The submodels have uncorrelated group-level effects for the terms of such a group term, and the search can select a group-level slope without the group-level intercept. Several group terms of one grouping factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`, are used as one `||` term; before, the submodels merged them into one term with correlations. In a **brms** reference model, each coefficient of a factor in a `||` term gets its own uncorrelated group-level effect in the submodels, as in **brms**. Not supported: `||` with the `brms::categorical()` family, and `||` in a **brms** reference model with a term that has more than one coefficient and is not a factor variable with treatment contrasts, for example an ordered factor. (GitHub: #435)
 
 ## Bug fixes
 

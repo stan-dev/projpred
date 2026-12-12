@@ -563,8 +563,12 @@ norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
 # output is a list with one element per such factor, with the name
 # `<term label> || <grouping factor>`: the expressions (as strings) of the
 # indicator columns, for example `as.numeric(f == "b")`. expand_dbl_bars()
-# writes one `|` term per expression. Another term with more than one column
-# (for example an ordered factor or an interaction with a factor) stops.
+# writes one `|` term per expression. The columns are those of the `||` term
+# of the reference model, also for a submodel with only a part of that term
+# (with a group-level intercept in the reference model, the first level has no
+# column). Another term with more than one column (for example an ordered
+# factor, an expression such as `factor(x)` or an interaction with a factor)
+# stops.
 dbl_bar_dummies_brms <- function(formula, data,
                                  call = rlang::caller_env()) {
   bars <- bar_terms(formula, dbl = TRUE)
@@ -578,8 +582,16 @@ dbl_bar_dummies_brms <- function(formula, data,
       lab_expr <- str2lang(labs[j])
       mm_j <- mm[, attr(mm, "assign") == j, drop = FALSE]
       x <- if (is.name(lab_expr)) data[[as.character(lab_expr)]] else NULL
-      if (is.null(x) || is.numeric(x)) {
-        if (ncol(mm_j) > 1) {
+      if (!(is.factor(x) || is.character(x) || is.logical(x))) {
+        # Not a variable with levels, so the term must have one column. The
+        # check is without the intercept: with it, an expression that gives a
+        # factor with two levels (for example `factor(x)`) has one column.
+        n_cols <- ncol(stats::model.matrix(
+          stats::as.formula(paste("~ 0 +", labs[j]),
+                            env = environment(formula)),
+          data = data
+        ))
+        if (n_cols > 1) {
           stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
         }
         next
@@ -606,7 +618,8 @@ dbl_bar_dummies_brms <- function(formula, data,
 stop_dbl_bar_cols <- function(grp_trm, lab, call) {
   rlang::abort(paste0(
     "In the group term `(", grp_trm, ")`, the term `", lab, "` has more than ",
-    "one coefficient and is not a factor with treatment contrasts. For such ",
+    "one coefficient and is not a factor variable with treatment contrasts. ",
+    "For such ",
     "a term, projpred does not support `||` in a brms reference model: brms ",
     "models all coefficients of a `||` group term as uncorrelated, but the ",
     "submodels of projpred would have correlations between the coefficients ",
