@@ -462,7 +462,9 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   subset$data <- set_contrasts(subset$data, refmodel$contrasts)
   # Without a linear term next to a mo() or smooth term of the same variable,
   # as in the submodel fits (see smooth_covered_terms()):
-  fml_full <- flatten_formula(subset$formula, duplicates = FALSE)
+  fml_full <- expand_dbl_bars(
+    flatten_formula(subset$formula, duplicates = FALSE)
+  )
   args_divmin$formula <- fml_full
   args_divmin$data <- subset$data
   args_divmin$projpred_mo_signs <- NULL

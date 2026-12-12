@@ -398,31 +398,43 @@ extract_response <- function(response) {
 # @return Character vector of parsed group terms, but as extracted by
 #   labels(terms()), i.e., lacking the surrounding parentheses.
 parse_group_terms <- function(group_terms, call = rlang::caller_env()) {
-  if (any(grepl("\\|\\|", group_terms))) {
-    rlang::abort(paste0(
-      "projpred does not support group terms with `||` (uncorrelated ",
-      "group-level effects) yet. You can write `(x || g)` as ",
-      "`(1 | g) + (0 + x | g)`, but then the submodels merge these terms ",
-      "into one term with correlations."
-    ), call = call)
-  }
-  has_call <- sapply(strsplit(group_terms, "\\|"), function(grp_trm_split) {
+  # A term has one `|` or one `||` (uncorrelated group-level effects):
+  is_dbl <- is_dbl_bar(group_terms)
+  parts <- strsplit(sub("||", "|", group_terms, fixed = TRUE), "\\|")
+  has_call <- vapply(parts, function(grp_trm_split) {
     if (length(grp_trm_split) != 2) {
       rlang::abort(paste0(
         "projpred does not support group terms with more than one `|` ",
-        "character (except for `(<terms> |<ID>| <group>)` in the ",
-        "reference model formula) or a `|` inside a function call."
+        "character (except for `||` and for `(<terms> |<ID>| <group>)` in ",
+        "the reference model formula) or a `|` inside a function call."
       ), call = call)
     }
     grepl("\\(", grp_trm_split[2])
-  })
+  }, logical(1))
   if (any(has_call)) {
     rlang::abort(paste0(
       "Function calls on the right-hand side of a group-term `|` ",
       "character are not allowed."
     ), call = call)
   }
+  grp_fctrs <- trimws(vapply(parts, "[", character(1), 2))
+  grp_fctrs_mixed <- intersect(grp_fctrs[is_dbl], grp_fctrs[!is_dbl])
+  if (length(grp_fctrs_mixed) > 0) {
+    rlang::abort(paste0(
+      "projpred does not support group terms with `|` and group terms with ",
+      "`||` for the same grouping factor (",
+      paste0("`", grp_fctrs_mixed, "`", collapse = ", "), "). If the ",
+      "group-level effects of a grouping factor are uncorrelated in the ",
+      "reference model, write all its group terms with `||`."
+    ), call = call)
+  }
   return(group_terms)
+}
+
+# Whether a group term (a term label or a term in parentheses) has `||`
+# (uncorrelated group-level effects).
+is_dbl_bar <- function(group_terms) {
+  grepl("||", group_terms, fixed = TRUE)
 }
 
 # Remove the correlation IDs of brms group terms: `(<terms> |<ID>| <group>)`
@@ -690,19 +702,25 @@ flatten_group_terms <- function(terms_) {
     return(terms_)
   }
   split_terms_ <- strsplit(terms_, "[ ]*\\|([^\\|]*\\||)[ ]*")
-  group_names <- unique(unlist(lapply(split_terms_, function(t) t[2])))
+  # The `|` terms of a grouping factor become one term, and its `||` terms
+  # (uncorrelated group-level effects) become one `||` term:
+  is_dbl <- is_dbl_bar(terms_)
+  grp_of_term <- vapply(split_terms_, function(t) t[2], character(1))
+  keys <- unique(data.frame(g = grp_of_term, dbl = is_dbl,
+                            stringsAsFactors = FALSE))
+  group_names <- keys$g
 
-  group_terms <- setNames(
-    lapply(group_names, function(g) {
-      lapply(split_terms_, function(t) if (t[2] == g) t[1] else NA)
-    }),
-    group_names
-  )
-  group_terms <- lapply(group_terms, function(g) unlist(g[!is.na(g)]))
+  group_terms <- lapply(seq_len(nrow(keys)), function(i) {
+    is_i <- grp_of_term == keys$g[i] & is_dbl == keys$dbl[i]
+    vapply(split_terms_[is_i], function(t) t[1], character(1))
+  })
 
   group_terms <- lapply(seq_along(group_terms), function(i) {
     g <- group_terms[[i]]
     g_name <- group_names[i]
+    if (keys$dbl[i]) {
+      return(flatten_dbl_bar_term(g, g_name))
+    }
 
     partial_form <- as.formula(paste0(". ~ ", paste(g, collapse = " + ")))
     t <- terms(partial_form)
@@ -727,6 +745,81 @@ flatten_group_terms <- function(terms_) {
     }
   })
   return(unlist(group_terms))
+}
+
+# The intercept and the term labels of the left-hand side `lhs` (a string or
+# an expression) of a group term.
+grp_lhs_info <- function(lhs) {
+  if (is.character(lhs)) {
+    lhs <- str2lang(lhs)
+  }
+  tt <- terms(eval(call("~", lhs)))
+  return(list(intercept = attr(tt, "intercept") == 1,
+              labels = join_lines(attr(tt, "term.labels"))))
+}
+
+# One `||` term (in parentheses) for the left-hand sides `lhs_parts` of the
+# `||` terms of grouping factor `g_name`. The group-level effects of a `||`
+# term are uncorrelated term by term, so the result has the terms of all parts
+# and an intercept if a part has one: `(1 || g)`, `(x || g)` (with the
+# intercept) or `(0 + x || g)`.
+flatten_dbl_bar_term <- function(lhs_parts, g_name) {
+  infos <- lapply(lhs_parts, grp_lhs_info)
+  labs <- unique(unlist(lapply(infos, "[[", "labels")))
+  has_int <- any(vapply(infos, "[[", logical(1), "intercept"))
+  if (length(labs) == 0) {
+    lhs <- if (has_int) "1" else "0"
+  } else {
+    lhs <- paste0(if (!has_int) "0 + ", paste(labs, collapse = " + "))
+  }
+  return(paste0("(", lhs, " || ", g_name, ")"))
+}
+
+# The formula for a submodel fit: each `||` group term of `formula` becomes one
+# `|` term per term of its left-hand side, for example `(x + z || g)` becomes
+# `(1 | g) + (0 + x | g) + (0 + z | g)`. So the fitters and the functions that
+# read a fit get only `|` terms. A term with several columns (for example a
+# factor) keeps the correlations between its columns.
+expand_dbl_bars <- function(formula) {
+  dbl <- as.name("||")
+  split_bar <- function(e) {
+    # `e` is a `lhs || g` call:
+    info <- grp_lhs_info(e[[2]])
+    lhs_k <- c(if (info$intercept) list(1),
+               lapply(info$labels, function(lab) {
+                 call("+", 0, str2lang(lab))
+               }))
+    if (length(lhs_k) == 0) {
+      stop("A `||` group term needs an intercept or at least one other term.")
+    }
+    bars <- lapply(lhs_k, function(l) call("(", call("|", l, e[[3]])))
+    return(Reduce(function(a, b) call("+", a, b), bars))
+  }
+  expand <- function(e) {
+    if (!is.call(e)) {
+      return(e)
+    }
+    if (identical(e[[1]], as.name("(")) && is.call(e[[2]]) &&
+        identical(e[[2]][[1]], dbl) && length(e[[2]]) == 3) {
+      return(split_bar(e[[2]]))
+    }
+    if (identical(e[[1]], dbl) && length(e) == 3) {
+      return(split_bar(e))
+    }
+    if (as.character(e[[1]])[1] %in% c("+", "-", "(")) {
+      for (i in seq_along(e)[-1]) {
+        e[[i]] <- expand(e[[i]])
+      }
+    }
+    return(e)
+  }
+  rhs <- expand(formula[[length(formula)]])
+  if (identical(rhs, formula[[length(formula)]])) {
+    return(formula)
+  }
+  formula[[length(formula)]] <- rhs
+  # (update() writes the nested sums of the new terms as one sum.)
+  return(update(formula, . ~ .))
 }
 
 ## Simplify and split a formula by breaking it into all possible submodels.
@@ -1014,6 +1107,25 @@ split_group_term <- function(term, add_lower_terms = TRUE) {
 
   group_intercept <- tt$global_intercept
 
+  if (is_dbl_bar(term)) {
+    # Uncorrelated group-level effects: a group-level slope does not need the
+    # group-level intercept, so each slope is a term without it.
+    slope_term <- function(v) {
+      if (add_lower_terms) {
+        return(paste0(v, " + ", "(0 + ", v, " || ", group, ")"))
+      }
+      return(paste0("(0 + ", v, " || ", group, ")"))
+    }
+    group_terms <- c(
+      if (group_intercept) list(paste0("(1 || ", group, ")")),
+      lapply(lin_v, slope_term),
+      lapply(int_v, function(v) {
+        slope_term(split_interaction_term(v, add_lower_terms = add_lower_terms))
+      })
+    )
+    return(group_terms)
+  }
+
   if (group_intercept) {
     group_terms <- list(paste0("(1 | ", group, ")"))
     if (add_lower_terms) {
@@ -1228,13 +1340,10 @@ count_terms_in_group_term <- function(term) {
   tt <- extract_terms_response(lhs)
   terms_ <- c(tt$individual_terms, tt$interaction_terms)
 
-  if ("0" %in% terms_) {
-    terms_ <- setdiff(terms_, "0")
-  } else if (!("1" %in% terms_)) {
-    terms_ <- c(terms_, "1")
-  }
-
-  return(length(terms_))
+  # The group-level intercept counts only if the term has one (`(0 + x | g)`
+  # has none):
+  return(length(setdiff(terms_, c("0", "1"))) +
+           as.integer(isTRUE(tt$global_intercept)))
 }
 
 # Cache for results that depend only on strings (term labels, formula text).
@@ -1413,8 +1522,9 @@ select_possible_terms_size_simple <- function(chosen, terms, size, term_info,
   }
   if (length(chosen) > 0) {
     add_chosen <- paste0(" + ", paste(chosen, collapse = "+"))
-    remove_chosen <- paste0(" - ",
-                            paste(gsub("\\+", "-", chosen), collapse = "-"))
+    # (The parts of the chosen terms at their top level: a `+` inside a term,
+    # for example in `(0 + x | g)`, is not a separator.)
+    remove_chosen <- paste0(" - ", paste(split_plus(chosen), collapse = " - "))
   } else {
     add_chosen <- ""
     remove_chosen <- ""
@@ -1541,8 +1651,9 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   )
   if (length(chosen) > 0) {
     add_chosen <- paste0(" + ", paste(chosen, collapse = "+"))
-    remove_chosen <- paste0(" - ",
-                            paste(gsub("\\+", "-", chosen), collapse = "-"))
+    # (The parts of the chosen terms at their top level: a `+` inside a term,
+    # for example in `(0 + x | g)`, is not a separator.)
+    remove_chosen <- paste0(" - ", paste(split_plus(chosen), collapse = " - "))
   } else {
     add_chosen <- ""
     remove_chosen <- ""

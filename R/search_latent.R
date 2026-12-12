@@ -291,7 +291,9 @@ search_forward_latent_mlvl <- function(p_ref, refmodel, nterms_max, verbose,
 # with the terms `terms_` and the response of `fml_base`, with the group-level
 # terms of each grouping factor combined as for the projection.
 latent_mlvl_formula <- function(terms_, fml_base) {
-  return(flatten_formula(make_formula(terms_, formula = fml_base)))
+  return(expand_dbl_bars(
+    flatten_formula(make_formula(terms_, formula = fml_base))
+  ))
 }
 
 # The criterion of search_forward_latent_mlvl() for the submodel with the terms
