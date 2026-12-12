@@ -553,31 +553,65 @@ norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
   return(formula)
 }
 
-# brms models all coefficients of a `||` group term as uncorrelated. The
-# submodels of projpred have correlations between the columns of one term of
-# the left-hand side (see expand_dbl_bars()), so a term with more than one
-# column in `data` (for example a factor) stops.
-check_dbl_bars_brms <- function(formula, data, call = rlang::caller_env()) {
+# brms models all coefficients of a `||` group term as uncorrelated: each
+# column of the model matrix of its left-hand side has its own group-level SD.
+# The submodel fits of projpred have one `|` term per term of the left-hand
+# side (see expand_dbl_bars()), so the columns of a factor would be correlated.
+# For the `||` terms of `formula` (without `.`), this function gives the
+# factors (also character and logical variables) of the left-hand sides whose
+# columns in `data` are indicators of their levels (treatment contrasts). The
+# output is a list with one element per such factor, with the name
+# `<term label> || <grouping factor>`: the expressions (as strings) of the
+# indicator columns, for example `as.numeric(f == "b")`. expand_dbl_bars()
+# writes one `|` term per expression. Another term with more than one column
+# (for example an ordered factor or an interaction with a factor) stops.
+dbl_bar_dummies_brms <- function(formula, data,
+                                 call = rlang::caller_env()) {
   bars <- bar_terms(formula, dbl = TRUE)
+  dummies <- list()
   for (i in seq_len(nrow(bars))) {
-    for (lab in grp_lhs_info(bars$lhs[i])$labels) {
-      n_cols <- ncol(stats::model.matrix(
-        stats::as.formula(paste("~ 0 +", lab), env = environment(formula)),
-        data = data
-      ))
-      if (n_cols > 1) {
-        rlang::abort(paste0(
-          "In the group term `(", bars$label[i], ")`, the term `", lab, "` ",
-          "has more than one coefficient. For such a term, projpred does ",
-          "not support `||` in a brms reference model: brms models all ",
-          "coefficients of a `||` group term as uncorrelated, but the ",
-          "submodels of projpred would have correlations between the ",
-          "coefficients of `", lab, "`."
-        ), call = call)
+    fml_lhs <- stats::as.formula(paste("~", bars$lhs[i]),
+                                 env = environment(formula))
+    mm <- stats::model.matrix(fml_lhs, data = data)
+    labs <- join_lines(attr(terms(fml_lhs), "term.labels"))
+    for (j in seq_along(labs)) {
+      lab_expr <- str2lang(labs[j])
+      mm_j <- mm[, attr(mm, "assign") == j, drop = FALSE]
+      x <- if (is.name(lab_expr)) data[[as.character(lab_expr)]] else NULL
+      if (is.null(x) || is.numeric(x)) {
+        if (ncol(mm_j) > 1) {
+          stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
+        }
+        next
       }
+      lvls <- if (is.factor(x)) levels(x) else as.character(unique(x))
+      exprs <- vapply(seq_len(ncol(mm_j)), function(k) {
+        is_lvl <- vapply(lvls, function(lvl) {
+          all(mm_j[, k] == as.numeric(as.character(x) == lvl))
+        }, logical(1))
+        if (sum(is_lvl) != 1) {
+          stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
+        }
+        paste(deparse(
+          call("as.numeric", call("==", lab_expr, lvls[is_lvl])),
+          width.cutoff = 500L, backtick = TRUE
+        ), collapse = " ")
+      }, character(1))
+      dummies[[paste0(labs[j], " || ", bars$fctr[i])]] <- exprs
     }
   }
-  return(invisible(NULL))
+  return(dummies)
+}
+
+stop_dbl_bar_cols <- function(grp_trm, lab, call) {
+  rlang::abort(paste0(
+    "In the group term `(", grp_trm, ")`, the term `", lab, "` has more than ",
+    "one coefficient and is not a factor with treatment contrasts. For such ",
+    "a term, projpred does not support `||` in a brms reference model: brms ",
+    "models all coefficients of a `||` group term as uncorrelated, but the ",
+    "submodels of projpred would have correlations between the coefficients ",
+    "of `", lab, "`."
+  ), call = call)
 }
 
 ## Parse additive terms (smooth terms) from a list of individual terms. See
@@ -861,16 +895,21 @@ flatten_dbl_bar_term <- function(lhs_parts, g_name) {
 # `|` term per term of its left-hand side, for example `(x + z || g)` becomes
 # `(1 | g) + (0 + x | g) + (0 + z | g)`. So the fitters and the functions that
 # read a fit get only `|` terms. A term with several columns (for example a
-# factor) keeps the correlations between its columns.
-expand_dbl_bars <- function(formula) {
+# factor) keeps the correlations between its columns, except if `dummies`
+# (see dbl_bar_dummies_brms()) has its indicator columns: then each of these
+# columns becomes one term, for example `(0 + as.numeric(f == "b") | g)`.
+expand_dbl_bars <- function(formula, dummies = NULL) {
   dbl <- as.name("||")
   split_bar <- function(e) {
     # `e` is a `lhs || g` call:
     info <- grp_lhs_info(e[[2]])
+    grp_fctr <- paste(deparse(e[[3]], width.cutoff = 500L, backtick = TRUE),
+                      collapse = " ")
     lhs_k <- c(if (info$intercept) list(1),
-               lapply(info$labels, function(lab) {
-                 call("+", 0, str2lang(lab))
-               }))
+               unlist(lapply(info$labels, function(lab) {
+                 exprs <- dummies[[paste0(lab, " || ", grp_fctr)]] %||% lab
+                 lapply(exprs, function(x) call("+", 0, str2lang(x)))
+               }), recursive = FALSE))
     if (length(lhs_k) == 0) {
       stop("A `||` group term needs an intercept or at least one other term.")
     }

@@ -1458,8 +1458,11 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- mo_formula_env(formula)
   fml_ids <- rm_group_ids(formula, verbose = !called_from_cvrefbuilder)
   formula <- expand_formula(fml_ids$formula, data)
+  # For a brms fit: the factors in `||` group terms whose levels get
+  # uncorrelated group-level effects in the submodel fits:
+  dbl_bar_dummies <- NULL
   if (inherits(object, "brmsfit")) {
-    check_dbl_bars_brms(formula, data)
+    dbl_bar_dummies <- dbl_bar_dummies_brms(formula, data)
   }
   # Uncorrelated group terms of one grouping factor as one `||` term:
   formula <- norm_group_bars(formula, fml_ids$grp_fctrs_some_id)
@@ -2204,7 +2207,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     fetch_data = fetch_data_wrapper, wobs = weights, wdraws_ref, offset, cvfun,
     cvfits, extract_model_data, ref_predfun, mu_fun, cvrefbuilder,
     y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs,
-    mo_order
+    mo_order, dbl_bar_dummies
   )
   if (proper_model) {
     class(refmodel) <- "refmodel"

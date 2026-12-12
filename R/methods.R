@@ -2619,6 +2619,45 @@ proc_ranef <- function(group_ef_raw, nms_lats = NULL, ncoefs, grps_lvls, VarCov,
   return(group_ef)
 }
 
+# The coefficient names of the indicator columns that expand_dbl_bars() writes
+# for the levels of a factor: `as.numeric(f == "b")` becomes `fb`, the name of
+# the column in stats::model.matrix().
+dummy_coef_nms <- function(nms) {
+  if (is.null(nms)) {
+    return(nms)
+  }
+  sub("^as\\.numeric\\((.+) == \"(.*)\"\\)$", "\\1\\2", nms)
+}
+
+# The group-level covariance matrices `vc` (one element per group-level term,
+# as from lme4::VarCorr()) with the coefficient names of dummy_coef_nms().
+vc_dummy_nms <- function(vc) {
+  lapply(vc, function(vc_k) {
+    if (!is.null(dimnames(vc_k))) {
+      dimnames(vc_k) <- lapply(dimnames(vc_k), dummy_coef_nms)
+    }
+    if (!is.null(attr(vc_k, "stddev"))) {
+      names(attr(vc_k, "stddev")) <- dummy_coef_nms(names(attr(vc_k,
+                                                               "stddev")))
+    }
+    if (!is.null(attr(vc_k, "correlation"))) {
+      dimnames(attr(vc_k, "correlation")) <- lapply(
+        dimnames(attr(vc_k, "correlation")), dummy_coef_nms
+      )
+    }
+    vc_k
+  })
+}
+
+# The group-level effects `re` (as from lme4::ranef()) with the coefficient
+# names of dummy_coef_nms().
+ranef_dummy_nms <- function(re) {
+  lapply(re, function(re_g) {
+    names(re_g) <- dummy_coef_nms(names(re_g))
+    re_g
+  })
+}
+
 # An (internal) generic for extracting the coefficients and any other parameter
 # estimates from a submodel fit.
 get_subparams <- function(x, ...) {
@@ -2663,13 +2702,14 @@ get_subparams.lmerMod <- function(x, ...) {
   # unique, for example `g` and `g.1`):
   group_vc_raw <- unclass(projpred_varcorr(x))
   names(group_vc_raw) <- names(x@cnms)
+  group_vc_raw <- vc_dummy_nms(group_vc_raw)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
   subparams <- c(population_effects, group_vc)
 
   if (!getOption("projpred.mlvl_pred_new", FALSE)) {
-    group_ef <- proc_ranef(lme4::ranef(x, condVar = FALSE),
+    group_ef <- proc_ranef(ranef_dummy_nms(lme4::ranef(x, condVar = FALSE)),
                            coef_nms = lapply(group_vc_raw, rownames), ...)
     subparams <- c(subparams, group_ef)
   }
@@ -2741,6 +2781,7 @@ get_subparams.gamm4 <- function(x, ...) {
   # Each term gets the name of its grouping factor (see
   # get_subparams.lmerMod()):
   names(group_vc_raw) <- names(x$mer@cnms)[is_grp]
+  group_vc_raw <- vc_dummy_nms(group_vc_raw)
   coef_nms <- lapply(group_vc_raw, rownames)
   group_vc <- proc_VarCorr(group_vc_raw, coef_nms = coef_nms, ...)
 
@@ -2750,7 +2791,8 @@ get_subparams.gamm4 <- function(x, ...) {
     group_ef_raw <- lme4::ranef(x$mer, condVar = FALSE)
     group_ef_raw <- unclass(group_ef_raw)[names(group_ef_raw) %in%
                                             names(group_vc_raw)]
-    group_ef <- proc_ranef(group_ef_raw, coef_nms = coef_nms, ...)
+    group_ef <- proc_ranef(ranef_dummy_nms(group_ef_raw), coef_nms = coef_nms,
+                           ...)
     subparams <- c(subparams, group_ef)
   }
 
@@ -2771,14 +2813,14 @@ get_subparams.clmm <- function(x, ...) {
   thres <- x$alpha
   names(thres) <- mknms_thres(names(thres), ...)
 
-  group_vc_raw <- ordinal::VarCorr(x)
+  group_vc_raw <- vc_dummy_nms(ordinal::VarCorr(x))
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
   subparams <- c(thres, replace_population_names(x$beta, ...), group_vc)
 
   if (!getOption("projpred.mlvl_pred_new", FALSE)) {
-    group_ef <- proc_ranef(ordinal::ranef(x),
+    group_ef <- proc_ranef(ranef_dummy_nms(ordinal::ranef(x)),
                            coef_nms = lapply(group_vc_raw, rownames), ...)
     subparams <- c(subparams, group_ef)
   }

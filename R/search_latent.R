@@ -266,7 +266,8 @@ search_forward_latent_mlvl <- function(p_ref, refmodel, nterms_max, verbose,
     fit_idx <- seq_along(cands)
     if (size > 1L && length(cands) > screen_m) {
       rss <- vapply(cands, function(cand) {
-        latent_mlvl_rss(c(chosen, cand), dat = dat, fml_base = fml_base)
+        latent_mlvl_rss(c(chosen, cand), dat = dat, fml_base = fml_base,
+                        dummies = refmodel$dbl_bar_dummies)
       }, numeric(1))
       fit_idx <- sort(union(which(is.na(rss)),
                             utils::head(order(rss, na.last = NA), screen_m)))
@@ -290,9 +291,10 @@ search_forward_latent_mlvl <- function(p_ref, refmodel, nterms_max, verbose,
 # The formula of a screen fit of search_forward_latent_mlvl(): the submodel
 # with the terms `terms_` and the response of `fml_base`, with the group-level
 # terms of each grouping factor combined as for the projection.
-latent_mlvl_formula <- function(terms_, fml_base) {
+latent_mlvl_formula <- function(terms_, fml_base, dummies = NULL) {
   return(expand_dbl_bars(
-    flatten_formula(make_formula(terms_, formula = fml_base))
+    flatten_formula(make_formula(terms_, formula = fml_base)),
+    dummies = dummies
   ))
 }
 
@@ -303,8 +305,8 @@ latent_mlvl_formula <- function(terms_, fml_base) {
 # the residuals use the conditional fitted values; `NA` if lme4::lmer() fails.
 # Without group-level terms, the fit is weighted least squares. A variable
 # that is not in `dat` is an error.
-latent_mlvl_rss <- function(terms_, dat, fml_base) {
-  fml <- latent_mlvl_formula(terms_, fml_base)
+latent_mlvl_rss <- function(terms_, dat, fml_base, dummies = NULL) {
+  fml <- latent_mlvl_formula(terms_, fml_base, dummies = dummies)
   vars_miss <- setdiff(all.vars(fml), names(dat))
   if (length(vars_miss) > 0) {
     stop("Unexpected variable(s) in a screen fit: ",

@@ -174,6 +174,16 @@ test_that("expand_dbl_bars() gives one `|` term per term of a `||` term", {
   )
   expect_true(grepl("offset(o)", dprs(expand_dbl_bars(y ~ (x || g) + offset(o))),
                     fixed = TRUE))
+  # The indicator columns of a factor (see dbl_bar_dummies_brms()):
+  expect_identical(
+    dprs(expand_dbl_bars(
+      y ~ x + (f + x || g),
+      dummies = list(`f || g` = c('as.numeric(f == "b")',
+                                  'as.numeric(f == "c")'))
+    )),
+    paste('y ~ x + (1 | g) + (0 + as.numeric(f == "b") | g) +',
+          '(0 + as.numeric(f == "c") | g) + (0 + x | g)')
+  )
   # No `||`: no change.
   fml <- y ~ x + (x | g) + I(a || b)
   expect_identical(expand_dbl_bars(fml), fml)
@@ -211,16 +221,33 @@ test_that(paste(
 })
 
 test_that(paste(
-  "check_dbl_bars_brms() stops for a `||` term with more than one coefficient",
-  "in a term of its left-hand side"
+  "dbl_bar_dummies_brms() gives the indicator columns of the factors in `||`",
+  "group terms"
 ), {
   dat_f <- ids_inputs$dat
-  dat_f$f <- factor(rep(c("a", "b"), 40))
-  expect_silent(check_dbl_bars_brms(y ~ x + (1 + x + x:z || g), dat_f))
-  expect_silent(check_dbl_bars_brms(y ~ x + (1 + f | g), dat_f))
-  expect_error(check_dbl_bars_brms(y ~ x + (1 + f || g), dat_f),
-               "the term `f` has more than one coefficient", fixed = TRUE)
-  expect_error(check_dbl_bars_brms(y ~ x + (0 + x:f || g), dat_f),
+  dat_f$f <- factor(rep(c("a", "b", "c"), length.out = 80))
+  dat_f$ch <- rep(c("u", "v"), 40)
+  dat_f$fo <- factor(dat_f$f, ordered = TRUE)
+  # No factor in a `||` term:
+  expect_identical(dbl_bar_dummies_brms(y ~ x + (1 + x + x:z || g), dat_f),
+                   list())
+  expect_identical(dbl_bar_dummies_brms(y ~ x + (1 + f | g), dat_f), list())
+  # With the intercept, the first level has no column:
+  expect_identical(
+    dbl_bar_dummies_brms(y ~ x + (1 + f + x || g), dat_f),
+    list(`f || g` = c('as.numeric(f == "b")', 'as.numeric(f == "c")'))
+  )
+  # Without the intercept, all levels of the first factor have a column:
+  expect_identical(
+    dbl_bar_dummies_brms(y ~ (0 + f + ch || g), dat_f),
+    list(`f || g` = c('as.numeric(f == "a")', 'as.numeric(f == "b")',
+                      'as.numeric(f == "c")'),
+         `ch || g` = 'as.numeric(ch == "v")')
+  )
+  # Columns that are not indicators of levels, and an interaction:
+  expect_error(dbl_bar_dummies_brms(y ~ x + (1 + fo || g), dat_f),
+               "the term `fo` has more than one coefficient", fixed = TRUE)
+  expect_error(dbl_bar_dummies_brms(y ~ x + (0 + x:f || g), dat_f),
                "the term `x:f` has more than one coefficient", fixed = TRUE)
 })
 
@@ -294,6 +321,7 @@ test_that(paste(
   "project() and varsel() give submodels with uncorrelated group-level",
   "effects for a `||` group term"
 ), {
+  skip_on_cran()
   refm <- refm_ids(y ~ x + (x || g))
   prj <- project(refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"),
                  ndraws = 3, verbose = FALSE)
@@ -339,6 +367,7 @@ test_that(paste(
   "project() gives uncorrelated group-level effects for a `||` group term of",
   "a binomial reference model"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
   dat <- ids_inputs$dat
   dat$yb <- as.integer(dat$y > median(dat$y))
@@ -373,4 +402,43 @@ test_that(paste(
     )),
     "does not support several group terms of one grouping factor"
   )
+})
+
+test_that(paste(
+  "a factor in a `||` group term of a brms reference model gets one",
+  "uncorrelated group-level effect per coefficient"
+), {
+  skip_on_cran()
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  dat_f <- ids_inputs$dat
+  dat_f$f <- factor(rep(c("a", "b"), 40))
+  # init_refmodel() needs only the class of a brms fit here:
+  refm <- init_refmodel(
+    structure(list(eta = ids_inputs$eta), class = "brmsfit"), data = dat_f,
+    formula = y ~ f + (1 + f || g), family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit[["eta"]]
+    },
+    dis = rep(0.5, ncol(ids_inputs$eta))
+  )
+  expect_identical(refm$dbl_bar_dummies,
+                   list(`f || g` = 'as.numeric(f == "b")'))
+  expect_identical(extract_terms_response(refm$formula)$group_terms,
+                   "1 + f || g")
+  prj <- project(refm, predictor_terms = c("f", "(1 || g)", "(0 + f || g)"),
+                 ndraws = 3, verbose = FALSE)
+  fit <- prj$outdmin[[1]]
+  # brms has the coefficients `Intercept` and `fb`, without a correlation:
+  expect_identical(fit@cnms,
+                   list(g = "(Intercept)", g = 'as.numeric(f == "b")'))
+  nms_br <- colnames(as.matrix(prj, nm_scheme = "brms"))
+  expect_true(all(c("sd_g__Intercept", "sd_g__fb", "r_g[g1,Intercept]",
+                    "r_g[g1,fb]") %in% nms_br),
+              info = paste(nms_br, collapse = "; "))
+  expect_false(any(grepl("as.numeric", nms_br, fixed = TRUE)))
+  expect_false(any(grepl("^cor_", nms_br)))
+  # Other reference models keep the lme4 meaning (the columns of a factor
+  # stay one term):
+  expect_null(refm_ids(y ~ x + (x || g))$dbl_bar_dummies)
 })
