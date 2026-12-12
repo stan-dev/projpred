@@ -609,6 +609,14 @@ test_that(paste(
       b_exp(f$projpred_vc[is_g], f$mer@cnms[is_g], s)
   }, numeric(1))
   expect_equal(unname(prd_g[1, ]), prd_g_exp, tolerance = 1e-12)
+  # Without a match of the terms, the two terms of g stop:
+  with_mocked_bindings(
+    expect_error(
+      subprd(fits_g, nd),
+      "cannot match the group-level terms of grouping variable `g`"
+    ),
+    re_term_rows = function(...) NULL
+  )
 })
 
 test_that(paste(
