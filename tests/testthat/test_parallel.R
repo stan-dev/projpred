@@ -310,6 +310,21 @@ test_that(paste(
                "The parallel workers (load|cannot load) projpred")
 })
 
+test_that(paste(
+  "par_backend() reads the plan of the future package and warns if there are",
+  "no parallel workers"
+), {
+  skip_if_not_installed("future")
+  skip_if_not(inherits(future::plan(), "sequential"))
+  expect_warning(
+    res <- with_pkg_call_count(projpred:::par_backend(), fun = "plan",
+                               pkg = "future"),
+    "there are no parallel workers"
+  )
+  expect_null(res$value)
+  expect_identical(res$n, 1L)
+})
+
 test_that("a parallel run without workers warns and runs in this R session", {
   skip_if_not(run_cvvs)
   skip_if_not_installed("future")
