@@ -525,14 +525,17 @@ bar_terms <- function(formula, dbl = FALSE) {
 # Several `|` group terms of one grouping factor are uncorrelated with each
 # other. If each of these terms has one group-level effect (the intercept, or
 # one term without the intercept), `formula` (without `.`) gets one `||` term
-# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. A `||` term of
-# the same grouping factor is merged into it. Other terms do not change. Some
-# terms of the grouping factors `grp_fctrs_corr` (element `grp_fctrs_some_id`
-# of rm_group_ids()) are correlated, so these do not change.
+# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. The `||` terms
+# of the same grouping factor are merged into it, also without a `|` term, for
+# example `(x || g)` for `(1 || g) + (0 + x || g)`. Other terms do not change.
+# Some terms of the grouping factors `grp_fctrs_corr` (element
+# `grp_fctrs_some_id` of rm_group_ids()) are correlated, so these do not
+# change.
 norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
   bars <- bar_terms(formula)
   bars_dbl <- bar_terms(formula, dbl = TRUE)
-  for (grp_fctr in setdiff(unique(bars$fctr), grp_fctrs_corr)) {
+  grp_fctrs <- unique(c(bars$fctr, bars_dbl$fctr))
+  for (grp_fctr in setdiff(grp_fctrs, grp_fctrs_corr)) {
     bars_g <- rbind(bars_dbl[bars_dbl$fctr == grp_fctr, , drop = FALSE],
                     bars[bars$fctr == grp_fctr, , drop = FALSE])
     if (nrow(bars_g) < 2) {

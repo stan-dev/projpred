@@ -210,6 +210,13 @@ test_that(paste(
   # A `||` term next to `|` terms with one group-level effect each:
   expect_identical(grp_of(norm_group_bars(y ~ (1 + x || g) + (0 + z | g))),
                    "x + z || g")
+  # Only `||` terms of one grouping factor:
+  expect_identical(grp_of(norm_group_bars(y ~ x + (1 || g) + (0 + x || g))),
+                   "x || g")
+  expect_setequal(
+    grp_of(norm_group_bars(y ~ (0 + z || g) + (1 | h) + (0 + x || g))),
+    c("0 + z + x || g", "1 | h")
+  )
   # No change: a term with more than one group-level effect (also next to a
   # `||` term), one term per grouping factor, and correlated terms.
   for (fml in list(y ~ x + (x | g) + (0 + z | g),
@@ -271,6 +278,18 @@ test_that(paste(
                      'as.numeric(f == "a\\"b")', "as.numeric(x)")),
     c("(Intercept)", "fb", "x", 'fa"b', "as.numeric(x)")
   )
+
+  # Two `||` terms of one grouping factor become one `||` term, which keeps
+  # the indicator columns of all levels from the term without the intercept:
+  grp_exp <- function(fml) {
+    d <- dbl_bar_dummies_brms(fml, dat_f)
+    extract_terms_response(expand_dbl_bars(norm_group_bars(fml), d))$group_terms
+  }
+  ind_terms <- paste0('0 + as.numeric(f == "', c("a", "b", "c"), '") | g')
+  expect_setequal(grp_exp(y ~ x + (1 || g) + (0 + f || g)),
+                  c("1 | g", ind_terms))
+  expect_setequal(grp_exp(y ~ x + (0 + f || g) + (1 + x || g)),
+                  c("1 | g", ind_terms, "0 + x | g"))
 })
 
 test_that(paste(
@@ -299,6 +318,8 @@ test_that(paste(
   expect_identical(grp_of(refm), "x || g")
   expect_no_warning(refm_s <- refm_ids(y ~ x + (1 | g) + (0 + x | g)))
   expect_identical(grp_of(refm_s), "x || g")
+  expect_no_warning(refm_d <- refm_ids(y ~ x + (1 || g) + (0 + x || g)))
+  expect_identical(grp_of(refm_d), "x || g")
   # Terms with different IDs (or one without an ID) are uncorrelated in brms:
   expect_no_warning(expect_message(
     refm_p <- refm_ids(y ~ x + (1 |p| g) + (0 + x | g)), "`p`"

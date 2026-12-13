@@ -165,9 +165,10 @@
 #' `(1 + x || g)`, give submodels with uncorrelated group-level effects for the
 #' terms of the left-hand side, and the search can select a group-level slope
 #' without the group-level intercept. Several group terms of one grouping
-#' factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`,
-#' are used as one `||` term (here `(1 + x || g)`). In the submodels, the
-#' coefficients of one term of the left-hand side (for example of a factor)
+#' factor, each with `||` or with one group-level effect, such as
+#' `(1 | g) + (0 + x | g)` or `(1 || g) + (0 + x || g)`, are used as one `||`
+#' term (here `(1 + x || g)`). In the submodels, the coefficients of one term
+#' of the left-hand side (for example of a factor)
 #' stay correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a
 #' `||` term as uncorrelated. For a \pkg{brms} reference model, a factor with
 #' treatment contrasts in a `||` term therefore gets one uncorrelated
@@ -1540,7 +1541,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
   # Terms of one grouping factor with the same brms ID are one correlated block
   # in brms, so merging them does not add correlations. The other grouping
-  # factors with more than one `|` term here are those whose terms
+  # factors with more than one group term here are those whose terms
   # norm_group_bars() could not write as one `||` term:
   grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms),
                             fml_ids$grp_fctrs_shared_id)
