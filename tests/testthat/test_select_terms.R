@@ -2,6 +2,7 @@ test_that(paste(
   "select_possible_terms_size() gives the same candidates with and without",
   "search_term_info()"
 ), {
+  skip_on_cran()
   term_sets <- list(
     union("1", split_formula(
       y ~ x1 + x2 + x3 + f + x1:x2 + poly(x4, 2) + I(x5^2) + x3:x6,
@@ -203,6 +204,7 @@ test_that(paste(
   "the forward search with a smooth term and its linear term in one element,",
   "or with the linear term after the smooth term, reaches all search terms"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.warn_proj_drawwise = FALSE,
                        projpred.check_convergence = FALSE,
                        projpred.mssg_smooth_linear = FALSE)

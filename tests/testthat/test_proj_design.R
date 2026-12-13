@@ -85,6 +85,7 @@ test_that(paste(
   "proj_prepare_design() gives the cache entries of the general path, and",
   "NULL for interactions"
 ), {
+  skip_on_cran()
   dat <- dat_design()
   refm <- refm_parts(dat, fml_design)
   cand <- labels(terms(fml_design))

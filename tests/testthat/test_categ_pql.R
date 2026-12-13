@@ -1,6 +1,6 @@
 # Tests of categ_pql_fit(), projpred's PQL fit of multilevel submodels for the
 # brms::categorical() family, against mclogit::mblogit(). These tests need no
-# reference model fits, so they also run on CRAN.
+# reference model fits, so the fast ones also run on CRAN.
 
 # Data with one row per observation and a response matrix of category
 # probabilities (the data form of the augmented-data projection).
@@ -74,6 +74,7 @@ with_inner_warnings_only <- function(expr) {
 }
 
 test_that("categ_pql_fit() agrees with mblogit() for a group-level intercept", {
+  skip_on_cran()
   dat <- categ_pql_test_data()
   fit_ref <- mblogit_fixed(P ~ x1 + x2, random = ~ 1 | g, data = dat)
   fit <- with_inner_warnings_only(
@@ -84,6 +85,7 @@ test_that("categ_pql_fit() agrees with mblogit() for a group-level intercept", {
 })
 
 test_that("categ_pql_fit() agrees with mblogit() for a slope and two groups", {
+  skip_on_cran()
   dat <- categ_pql_test_data(seed = 13)
   fit_ref <- mblogit_fixed(P ~ x1 + x2, random = list(~ 1 + x1 | g, ~ 1 | h),
                            data = dat)
@@ -122,6 +124,7 @@ test_that("the gradient of the inner PQL objective is correct", {
 })
 
 test_that("categ_pql_fit() handles zero weights, factors and character groups", {
+  skip_on_cran()
   dat <- categ_pql_test_data()
   dat$P[1:3, ] <- 0
   dat$f <- factor(rep(c("u", "v"), length.out = nrow(dat)),
@@ -261,6 +264,7 @@ categ_pql_aug_args <- function(dat) {
 }
 
 test_that("fit_categ_mlvl() uses categ_pql_fit() for augmented data", {
+  skip_on_cran()
   dat <- categ_pql_test_data()
   args <- categ_pql_aug_args(dat)
   fit <- suppressWarnings(do.call(fit_categ_mlvl, args))
@@ -300,6 +304,7 @@ test_that("fit_categ_mlvl() uses categ_pql_fit() for augmented data", {
 })
 
 test_that("global option `projpred.categ_mlvl_mblogit` selects mblogit()", {
+  skip_on_cran()
   opts_old <- options(projpred.categ_mlvl_mblogit = TRUE)
   on.exit(options(opts_old), add = TRUE)
   fit <- suppressWarnings(
@@ -380,6 +385,7 @@ expect_factor_slope_ok <- function(use_mblogit, n = 300, n_g = 8) {
 
 test_that(paste("categ_pql_fit(): repair_re() and get_subparams() handle a",
                 "factor in a group-level term"), {
+  skip_on_cran()
   expect_factor_slope_ok(use_mblogit = FALSE)
 })
 

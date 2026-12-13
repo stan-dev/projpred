@@ -116,6 +116,7 @@ test_that(paste(
   "force_search_terms() without `optional_terms` takes the optional terms",
   "from the default search terms"
 ), {
+  skip_on_cran()
   frc <- force_search_terms(c("x1", "x2"))
   expect_s3_class(frc, "forced_search_terms", exact = TRUE)
   expect_identical(unclass(frc), c("x1", "x2"))
@@ -286,6 +287,7 @@ test_that(paste(
   "force_search_terms() without `optional_terms` gives a full search with",
   "a forced linear term or a forced smooth term"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.warn_proj_drawwise = FALSE,
                        projpred.check_convergence = FALSE,
                        projpred.mssg_smooth_linear = FALSE)
@@ -416,6 +418,7 @@ test_that(paste(
 # <https://github.com/stan-dev/projpred/pull/496#issuecomment-2481313265>), then
 # changed function name and added seed reset:
 test_that(".srs_diff_est_w() works as expected", {
+  skip_on_cran()
   withr::local_seed(1234)
   N <- 1000
   y_true <- 1:N
@@ -450,6 +453,7 @@ test_that(".srs_diff_est_w() works as expected", {
 
 # Adapted from the test above:
 test_that(".srs_diff_est_w() works as expected with `wobs` not full of ones", {
+  skip_on_cran()
   withr::local_seed(seed3_tst)
   N <- 1e3
   y_true <- seq_len(N)
@@ -496,6 +500,7 @@ test_that(".srs_diff_est_w() works as expected with `wobs` not full of ones", {
 })
 
 test_that(".srs_diff_est_w() gives a correct `v_y_hat` with unequal `wobs`", {
+  skip_on_cran()
   withr::local_seed(3)
   N <- 1e3
   m <- 1e2

@@ -416,6 +416,7 @@ test_that(paste(
   "project() warns about the projection onto the full Gaussian multilevel",
   "model, also for a smooth term without the linear term of its variable"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.warn_instable_projections = TRUE,
                        projpred.warn_proj_drawwise = FALSE,
                        projpred.check_convergence = FALSE,

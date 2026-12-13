@@ -56,6 +56,7 @@ test_that("expect_all_true_tst() works as expect_true(all())", {
 })
 
 test_that("drop_mer_ptrs() keeps the differences between lme4 fits", {
+  skip_on_cran()
   fml <- Reaction ~ Days + (1 | Subject)
   fit1 <- lme4::lmer(fml, data = lme4::sleepstudy)
   fit2 <- lme4::lmer(fml, data = lme4::sleepstudy)

@@ -204,6 +204,7 @@ test_that(paste(
   "varsel() changes only the response-scale results of the submodels, and",
   "`latent_lost = \"none\"` gives the results without the term"
 ), {
+  skip_on_cran()
   vs <- lapply(c(none = "none", draws = "draws"), function(lost) {
     varsel(refm_lost(latent_lost = lost), nclusters = 5, nclusters_pred = 20,
            verbose = FALSE, seed = 8)
@@ -231,6 +232,7 @@ test_that(paste(
   "LOO CV with validated search: the cross-product evaluation gives the",
   "lost signal of the draw-wise evaluation"
 ), {
+  skip_on_cran()
   ns <- asNamespace("projpred")
   calls <- new.env()
   calls$n <- 0L

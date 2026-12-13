@@ -1,6 +1,6 @@
 # projpred's Laplace fit of cumulative-link multilevel submodels with one
 # group-level intercept term (mlvl_laplace_cumul()). These tests need no
-# reference model fits, so they also run on CRAN.
+# reference model fits, so the fast ones also run on CRAN.
 
 links_cumul_tst <- c("logit", "probit", "loglog", "cloglog", "cauchit")
 
@@ -108,6 +108,7 @@ test_that(paste(
   "mlvl_cumul_c() gives `Inf` or a finite objective and gradient for extreme",
   "parameter values"
 ), {
+  skip_on_cran()
   dat <- dat_cumul_tst(n = 60, n_grp = 6)
   x <- as.matrix(dat$d_aug[, c("x", "z")])
   grp <- as.integer(dat$d_aug$g) - 1L
@@ -192,6 +193,7 @@ test_that(paste(
 })
 
 test_that("mlvl_laplace_cumul() gives the clmm() fit for each link", {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   for (link in links_cumul_tst) {
     dat <- dat_cumul_tst(link)
@@ -301,6 +303,7 @@ test_that(paste(
   "fit_cumul_mlvl() uses clmm() for the cases that mlvl_laplace_cumul() does",
   "not handle"
 ), {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   dat <- dat_cumul_tst(n = 120, n_grp = 6)
   expect_clmm <- function(fit) {
@@ -355,6 +358,7 @@ test_that(paste(
   "fit_cumul_mlvl() refits with clmm() if mlvl_laplace_cumul() does not",
   "converge, and returns the clmm() fit as a `projpred_mlvl_cumul` object"
 ), {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   local_mocked_bindings(mlvl_cumul_optim = function(des, link, ...) {
     list(alpha = c(-1, 0, 1), beta = rep(0, ncol(des$x)), tau = 1,
@@ -390,6 +394,7 @@ test_that(paste(
   "mlvl_laplace_cumul() gives the clmm() fit for factor predictors, a",
   "numeric grouping variable and a submodel without predictors"
 ), {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   fmls <- list(y ~ x + f + (1 | g), y ~ x + (1 | g_num), y ~ 1 + (1 | g),
                y ~ (1 | g))
@@ -482,6 +487,7 @@ test_that(paste(
   "cv_varsel() with LOO validated search and weight perturbation uses",
   "mlvl_laplace_cumul() with perturbed weights and gives the clmm() results"
 ), {
+  skip_on_cran()
   skip_if_not_installed("ordinal")
   withr::local_seed(8)
   n <- 60

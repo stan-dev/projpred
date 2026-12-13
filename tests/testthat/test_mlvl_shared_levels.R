@@ -3,7 +3,7 @@
 # fitter must equal those for the same data with the levels renamed to
 # disjoint names (prefixed by the name of the grouping variable, which keeps
 # the order of the levels), also the draws for new group levels. These tests
-# need no reference model fits, so they also run on CRAN.
+# need no reference model fits, so the fast ones also run on CRAN.
 
 # Data with grouping variables `g` (7 levels) and `h` (4 levels). The codes
 # have one digit, so the alphabetical order of the level names is the numeric
@@ -102,6 +102,7 @@ test_that(paste(
   "lmer() and glmer() submodels predict for grouping variables that share",
   "level names"
 ), {
+  skip_on_cran()
   fit_lmer <- function(d) {
     lapply(c("y1", "y2"), function(y_nm) {
       d$y <- d[[y_nm]]
@@ -179,6 +180,7 @@ test_that(paste(
 test_that(paste(
   "gamm4() submodels predict for grouping variables that share level names"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   fit_gamm <- function(d, y_nms = c("y1", "y2")) {
     lapply(y_nms, function(y_nm) {
@@ -210,6 +212,7 @@ test_that(paste(
   "the Gaussian fits of all draws at once predict for grouping variables",
   "that share level names"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   divmin_shared <- function(formula, cls) {
     function(d) {
@@ -347,6 +350,7 @@ test_that(paste(
   "lme4 submodels with two terms of each grouping variable predict for",
   "shared level names in one-row new data and in another order of the terms"
 ), {
+  skip_on_cran()
   vrsns <- c("prefix", "shared")
   dats <- lapply(setNames(nm = vrsns), dat_shared)
   fits <- lapply(dats, fit_2x2)
@@ -408,6 +412,7 @@ test_that(paste(
   "varsel() and cv_varsel() with K-fold CV and new group levels give the same",
   "results for grouping variables that share level names"
 ), {
+  skip_on_cran()
   # The only submodel with both grouping variables is the full model, so it is
   # projected:
   withr::local_options(projpred.full_size_ref = FALSE)

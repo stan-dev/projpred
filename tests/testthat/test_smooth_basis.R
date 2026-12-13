@@ -191,6 +191,7 @@ expect_sds_zero <- function(m, m_ref, zero_nms, info = NULL) {
 }
 
 test_that("as.matrix.projection() gives smooth terms in the brms basis", {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fml <- y ~ s(x) + t2(z, w) + v
   fit <- brmsfit_sb(fml)
@@ -250,6 +251,7 @@ test_that(paste(
   "as.matrix.projection() gives the fits on the fixed basis in the brms and",
   "the rstanarm basis, with SDs from the coefficients"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fml <- y ~ s(x) + t2(z, w) + v
   fit <- brmsfit_sb(fml)
@@ -301,6 +303,7 @@ test_that(paste(
   "a smoothing parameter at the value for a variance component of 0 gives an",
   "SD of 0, only for its block"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fml <- y ~ s(x) + t2(z, w) + v
   fit <- brmsfit_sb(fml)
@@ -333,6 +336,7 @@ test_that(paste(
   "as.matrix.projection() gives smooth terms in the rstanarm basis, without",
   "the SD of the null space"
 ), {
+  skip_on_cran()
   fml <- y ~ s(x) + t2(z, w) + v
   fit <- stanreg_sb(fml)
   sd_nms <- paste0("smooth_sd[", c("s(x)1", "t2(z,w)rr", "t2(z,w)nr",
@@ -362,6 +366,7 @@ test_that(paste(
   "as.matrix.projection() gives smooth terms with the arguments `k` and `bs`",
   "in the brms basis and in the rstanarm basis"
 ), {
+  skip_on_cran()
   # For each formula: the numbers of brms `s_*` coefficients per SD parameter
   # and the rstanarm SD parameters that the submodel has.
   cases <- list(
@@ -414,6 +419,7 @@ test_that(paste(
   "as.matrix.projection() gives the fits on the fixed basis of smooth terms",
   "with `k` and `bs` in the brms basis and in the rstanarm basis"
 ), {
+  skip_on_cran()
   fmls <- list(y ~ s(x, k = 5) + s(z, bs = "cr") + v,
                y ~ s(x, bs = "ps", k = 6) + t2(z, w, k = c(3, 4)) + v)
   for (fml in fmls) {
@@ -508,6 +514,7 @@ test_that(paste(
   "as.matrix.projection() gives `NA` SDs if the submodel reproduces the",
   "reference model exactly"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fml <- y ~ s(x)
   fit <- brmsfit_sb(fml)
@@ -528,6 +535,7 @@ test_that(paste(
   "as.matrix.projection() keeps the mgcv basis with a warning if the bases do",
   "not match"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fml <- y ~ s(x)
   fit <- brmsfit_sb(fml)
@@ -557,6 +565,7 @@ test_that(paste(
   "as.matrix.projection() gives the smooth and the group-level terms of GAMM",
   "submodels in the brms basis"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   skip_if_not_installed("gamm4")
   # The known warnings of the multilevel projections and of lme4:
@@ -733,6 +742,7 @@ test_that(paste(
   "as.matrix.projection() maps the smooth terms if the reference model data",
   "is a model frame"
 ), {
+  skip_on_cran()
   # (As the data of a rstanarm::stan_gamm4() fit with argument `random`.)
   dat_mf <- model.frame(y ~ x + v, data = dat_sb)
   fml <- y ~ s(x) + v
@@ -762,6 +772,7 @@ test_that(paste(
   "as.matrix.projection() gives smooth terms with a factor `by` variable in",
   "the brms basis, one smooth for each level"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   mm <- model.matrix(~ id + v, dat_sb)
   fit <- brmsfit_sb(fml_by_sb)
@@ -792,6 +803,7 @@ test_that(paste(
   "as.matrix.projection() gives smooth terms with a factor `by` variable in",
   "the rstanarm basis, one smooth for each level"
 ), {
+  skip_on_cran()
   fit_r <- stanreg_sb(fml_by_sb)
   X_r <- fit_r$x
   par_r <- c("(Intercept)", "idb", "idc", "v")
@@ -848,6 +860,7 @@ test_that(paste(
   "as.matrix.projection() gives factor smooths in the brms basis (the brms",
   "smooth has no `Xs` columns), with the SDs of the fits on the fixed basis"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   fit <- brmsfit_sb(fml_fs_sb)
   X_sm <- brms_basis_sb(fit)
@@ -878,6 +891,7 @@ test_that(paste(
   "as.matrix.projection() gives factor smooths in the rstanarm basis, with",
   "the SDs of the fits on the fixed basis"
 ), {
+  skip_on_cran()
   # (mgcv::jagam() warns about the overlap of s(x) and the factor smooth.)
   fit_r <- withCallingHandlers(stanreg_sb(fml_fs_sb), warning = function(w) {
     if (grepl("repeated 1-d smooths", conditionMessage(w))) {
@@ -961,6 +975,7 @@ test_that(paste(
   "the Gaussian GAMM submodel fits on the fixed basis in the brms and the",
   "rstanarm basis"
 ), {
+  skip_on_cran()
   fml <- update(fml_by_sb, . ~ . + (1 | g))
   trms <- c(trms_by_sb, "(1 | g)")
   prj_gamm_fx <- function(fit) {
