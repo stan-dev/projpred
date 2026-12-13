@@ -3232,6 +3232,8 @@ solution_terms <- function(object, ...) {
                        "`projection` object instead."))
 }
 
+# The methods stay registered (not exported) although the generic does not
+# dispatch; a plain `@export` would export them as functions.
 #' @rdname solution_terms
 #' @exportS3Method solution_terms vsel
 solution_terms.vsel <- function(object, ...) {
