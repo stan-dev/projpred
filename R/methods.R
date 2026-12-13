@@ -3334,7 +3334,9 @@ predictor_terms.projection <- function(object, ...) {
 #'   * For a two-column binomial response (`cbind(successes, failures)`), the
 #'   left-hand side is only the first column. The projection still uses the
 #'   numbers of trials (`successes + failures`): \pkg{projpred} keeps them in
-#'   the reference model object (element `wobs`), not in the formula.
+#'   the reference model object (element `wobs`), not in the formula. The
+#'   latent projection takes them from element `latent_oscale_vars` of the
+#'   family (see [extend_family()]).
 #'   * For a \pkg{brms} reference model, the left-hand side is only the
 #'   response variable, without addition terms such as `trials()` or
 #'   `weights()`. The projection still uses them: \pkg{projpred} keeps the

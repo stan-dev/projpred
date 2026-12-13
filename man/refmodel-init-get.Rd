@@ -166,8 +166,12 @@ default that essentially corresponds to \code{\link[=y_wobs_offs]{y_wobs_offs()}
 binomial response (successes and failures), this internal default uses the
 sums of the two columns (the numbers of trials) as observation weights.
 Then a \code{newdata} in prediction functions must contain the variables of the
-response columns, or the call must supply \code{weightsnew}. See also section
-"Argument \code{extract_model_data}" below.}
+response columns, or the call must supply \code{weightsnew}. The latent
+projection uses observation weights of 1 instead and gets the numbers of
+trials from the response columns (see argument \code{latent_oscale_vars} of
+\code{\link[=extend_family]{extend_family()}}); a \code{newdata} on response scale then needs the variables
+of the response columns. See also section "Argument
+\code{extract_model_data}" below.}
 
 \item{cvfits}{For \eqn{K}-fold CV only. A \code{list} containing the \eqn{K}
 reference model refits from which reference model objects are created. This

@@ -2,6 +2,17 @@
 
 If you read this from a place other than <https://mc-stan.org/projpred/news/index.html>, please consider switching to that website since it features better formatting and cross-linking.
 
+# projpred 3.1.0.9000
+
+## Major changes
+
+* The latent projection supports the binomial family with more than one trial per observation, with a 2-column response `cbind(successes, failures)` in `init_refmodel()` and `get_refmodel.stanreg()`, or with the numbers of trials in argument `latent_oscale_vars` of `extend_family()`. (GitHub: #NNN)
+
+## Minor changes
+
+* In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #NNN)
+* With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #NNN)
+
 # projpred 3.1.0
 
 ## Major changes

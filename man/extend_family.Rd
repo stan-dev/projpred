@@ -84,8 +84,10 @@ See also section "Latent projection" below.}
 \item{latent_oscale_vars}{Only relevant for the latent projection. \code{NULL}
 (the default) or a right-hand side formula (for example \code{~ ntrials}) of
 variables that the response-scale functions need for each observation,
-for example the numbers of trials of a beta-binomial model. See also
-section "Latent projection" below.}
+for example the numbers of trials of a beta-binomial model. For the
+\code{\link[=binomial]{binomial()}} family with the internal default response-scale functions,
+the formula needs exactly one variable, which gives the numbers of trials.
+See also section "Latent projection" below.}
 
 \item{latent_lost}{Only relevant for the latent projection. How the
 response-scale results of a submodel take into account the latent signal of
@@ -340,6 +342,21 @@ an argument \code{data_oscale} or \code{...}. With it, these functions can use v
 that differ between the observations, for example the numbers of trials of a
 beta-binomial model (the latent projection itself needs observation weights
 of 1, see \code{\link[=init_refmodel]{init_refmodel()}}).
+
+For the \code{\link[=binomial]{binomial()}} family (and \code{\link[brms:bernoulli]{brms::bernoulli()}}), the internal default
+response-scale functions assume one trial per observation if
+\code{latent_oscale_vars} is \code{NULL}. For more than one trial, set
+\code{latent_oscale_vars} to a formula with one variable that holds the numbers of
+trials (for example \code{~ ntrials}), and use observation weights of 1. The
+response values are then the numbers of successes. The default
+\code{latent_ilink} gives the probabilities of success, and the default
+\code{latent_epred} gives the expected numbers of successes. The latent Gaussian
+submodels do not use the numbers of trials. Log-likelihood values (and thus
+LOO CV) are per observation, not per trial. The performance statistics
+\code{"acc"}, \code{"pctcorr"}, and \code{"auc"} are then not available on response
+scale. For a 2-column response (\code{cbind(successes, failures)}),
+\code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}} set \code{latent_oscale_vars} to
+the sum of the two columns.
 
 For a submodel with a lost signal (see argument \code{latent_lost}),
 \pkg{projpred} integrates the response-scale results over the lost signal

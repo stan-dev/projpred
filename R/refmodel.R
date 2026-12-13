@@ -77,8 +77,12 @@
 #'   binomial response (successes and failures), this internal default uses the
 #'   sums of the two columns (the numbers of trials) as observation weights.
 #'   Then a `newdata` in prediction functions must contain the variables of the
-#'   response columns, or the call must supply `weightsnew`. See also section
-#'   "Argument `extract_model_data`" below.
+#'   response columns, or the call must supply `weightsnew`. The latent
+#'   projection uses observation weights of 1 instead and gets the numbers of
+#'   trials from the response columns (see argument `latent_oscale_vars` of
+#'   [extend_family()]); a `newdata` on response scale then needs the variables
+#'   of the response columns. See also section "Argument
+#'   `extract_model_data`" below.
 #' @param family An object of class `family` representing the observation model
 #'   (i.e., the distributional family for the response) of the *submodels*.
 #'   (However, the link and the inverse-link function of this `family` are also
@@ -1169,6 +1173,8 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   # columns for the weights and offsets:
   formula <- expand_formula(formula, object$data)
   response_name <- extract_terms_response(formula)$response
+  # The numbers of trials of a 2-column response in the latent projection:
+  trials_2col <- NULL
   if (length(response_name) == 2) {
     if (family$family != "binomial") {
       rlang::abort(
@@ -1181,20 +1187,35 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
         "allowed for the binomial family."
       ))
     }
-    if ("projpred_internal_wobs_stanreg" %in% names(data)) {
-      rlang::abort(paste0(
-        "Need to write to column `projpred_internal_wobs_stanreg` of ",
-        "`data`, but that column already exists. Please rename this ",
-        "column in `data` and try again."
-      ))
+    if (latent) {
+      # The latent projection uses observation weights of 1 and gets the
+      # numbers of trials from `latent_oscale_vars` (see
+      # latent_binom_trials_setup()):
+      if ("latent_oscale_vars" %in% ...names()) {
+        rlang::abort(paste0(
+          "For a 2-column binomial response, the latent projection takes ",
+          "the numbers of trials from the response columns. Do not supply ",
+          "argument `latent_oscale_vars`."
+        ))
+      }
+      trials_2col <- trials_2col_formula(response_name,
+                                         env = environment(formula))
+    } else {
+      if ("projpred_internal_wobs_stanreg" %in% names(data)) {
+        rlang::abort(paste0(
+          "Need to write to column `projpred_internal_wobs_stanreg` of ",
+          "`data`, but that column already exists. Please rename this ",
+          "column in `data` and try again."
+        ))
+      }
+      data$projpred_internal_wobs_stanreg <- eval_rhs(
+        as.formula(paste(
+          "~", response_name[2], "+", response_name[1]
+        )),
+        data = data
+      )
+      default_wrhs <- ~ projpred_internal_wobs_stanreg
     }
-    data$projpred_internal_wobs_stanreg <- eval_rhs(
-      as.formula(paste(
-        "~", response_name[2], "+", response_name[1]
-      )),
-      data = data
-    )
-    default_wrhs <- ~ projpred_internal_wobs_stanreg
     response_name <- response_name[1]
   } else if (length(response_name) > 2) {
     rlang::abort("The response is not allowed to have more than two columns.")
@@ -1366,6 +1387,9 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
       # Free up some memory:
       rm(draws_mat)
     }
+    if (!is.null(trials_2col)) {
+      args_latent <- c(args_latent, list(latent_oscale_vars = trials_2col))
+    }
     # TODO (latent): Add response-scale support for more families: For
     # response-scale support, they all need a specific `latent_ilink` function;
     # some families (those for which the response can be numeric) also require
@@ -1465,25 +1489,30 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       rlang::abort(
         "For non-binomial families, a two-column response is not allowed."
       )
-    } else if (family$for_augdat || family$for_latent) {
+    } else if (family$for_augdat) {
       rlang::abort(paste0(
-        "Currently, the ",
-        if (family$for_augdat) "augmented-data" else "latent",
-        " projection may not be combined with a 2-column response. ",
-        binom_trials_hint(family, "2col")
+        "Currently, the augmented-data projection may not be combined with a ",
+        "2-column response. ", binom_trials_hint(family, "2col")
       ))
     }
   } else if (length(response_name) > 2) {
     rlang::abort("The response is not allowed to have more than two columns.")
   }
   # 2-column binomial response: the default `extract_model_data` below uses the
-  # row sums (the numbers of trials) as observation weights.
+  # row sums (the numbers of trials) as observation weights. The latent
+  # projection uses observation weights of 1 and gets the numbers of trials
+  # from `latent_oscale_vars` instead (see latent_binom_trials_setup()).
   wrhs_2col <- NULL
   if (length(response_name) == 2) {
-    wrhs_2col <- as.formula(
-      paste0("~ (", response_name[1], ") + (", response_name[2], ")"),
-      env = environment(formula)
-    )
+    if (family$for_latent) {
+      family <- latent_binom_trials_2col(family, response_name,
+                                         env = environment(formula))
+    } else {
+      wrhs_2col <- as.formula(
+        paste0("~ (", response_name[1], ") + (", response_name[2], ")"),
+        env = environment(formula)
+      )
+    }
   }
   # Remove parentheses from the response:
   response_name <- gsub("[()]", "", response_name)
@@ -1955,6 +1984,21 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
         warning("Assuming that the original response values are numbers of ",
                 "successes (not proportions of successes).")
       }
+      if (identical(family$latent_ll_oscale, latent_ll_oscale_binom_nocats)) {
+        # The default response-scale log likelihood needs numbers of successes
+        # between 0 and the numbers of trials (1 without `latent_oscale_vars`):
+        ntrials <- with_error_call(latent_binom_trials(
+          latent_oscale_data(family, data), n_obs = length(y_oscale)
+        ))
+        if (any(y_oscale < 0 | y_oscale > ntrials)) {
+          rlang::abort(paste0(
+            "For the latent projection with the binomial family, the ",
+            "original response values must be numbers of successes between ",
+            "0 and the numbers of trials (1 if `latent_oscale_vars` is ",
+            "`NULL`; see ?extend_family)."
+          ))
+        }
+      }
     }
   } else {
     y <- model_data$y
@@ -2006,8 +2050,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
 
   # Already performed by extract_model_data(). get_standard_y() changes the
-  # observation weights only for a 2-column `y`, which the augmented-data and
-  # the latent projection reject above, so this is only a guard:
+  # observation weights only for a 2-column `y`. The augmented-data projection
+  # rejects it above, and the latent `y` has one column (the mean latent
+  # predictions), so this is only a guard:
   check_wobs_aug_lat(family, weights)
 
   # The reference model predictions exclude the offsets (see ref_predfun()
@@ -2205,23 +2250,29 @@ family_resp <- function(family) {
 }
 
 # Workarounds for a binomial model with more than one trial per observation,
-# which the augmented-data and the latent projection do not support. For the
-# binomial family, projpred uses the observation weights as the numbers of
-# trials. `what` is "weights" (trials as observation weights) or "2col" (a
-# 2-column response). The 2-column message does not name the traditional
-# projection: with the default `extract_model_data`, init_refmodel() reads only
-# the first column there and uses weights of 1.
+# which the augmented-data projection does not support. For the binomial
+# family, projpred uses the observation weights as the numbers of trials. The
+# latent projection needs observation weights of 1 and takes the numbers of
+# trials from a 2-column response or from `latent_oscale_vars`. `what` is
+# "weights" (trials as observation weights) or "2col" (a 2-column response).
+# The 2-column message does not name the traditional projection: with the
+# default `extract_model_data`, init_refmodel() reads only the first column
+# there and uses weights of 1.
 binom_trials_hint <- function(family, what) {
   deagg <- paste("de-aggregate the data into Bernoulli trials (one row per",
                  "trial, with a 0/1 response).")
-  if (what == "weights") {
-    trad <- paste0(
-      "The traditional projection",
-      if (isTRUE(family$for_latent)) " (`latent = FALSE`)",
-      " supports more than one trial per observation."
-    )
+  if (what == "weights" && isTRUE(family$for_latent)) {
     paste("For the binomial family, projpred uses the observation weights as",
-          "the numbers of trials.", trad, "Alternatively,", deagg)
+          "the numbers of trials. The latent projection needs observation",
+          "weights of 1 and takes the numbers of trials from a 2-column",
+          "response (`cbind(successes, failures)`) or from argument",
+          "`latent_oscale_vars` (see ?extend_family). The traditional",
+          "projection (`latent = FALSE`) supports the numbers of trials as",
+          "observation weights.")
+  } else if (what == "weights") {
+    paste("For the binomial family, projpred uses the observation weights as",
+          "the numbers of trials. The traditional projection supports more",
+          "than one trial per observation. Alternatively,", deagg)
   } else {
     paste("As a workaround,", deagg)
   }

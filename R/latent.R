@@ -30,19 +30,32 @@ latent_ppd_oscale_cats <- function(ilpreds_resamp,
 
 # Situation: For the binomial family if `family$cats` (*after* applying
 # extend_family(); see extend_family()'s argument `latent_y_unqs`) is `NULL`.
+# The output of `latent_ilink` is the success probability. The numbers of trials
+# come from the single column of `data_oscale` (see latent_binom_trials()); one
+# trial per observation if `data_oscale` is `NULL`.
 latent_ll_oscale_binom_nocats <- function(ilpreds,
                                           dis = rep(NA, nrow(ilpreds)),
                                           y_oscale,
                                           wobs = rep(1, ncol(ilpreds)),
                                           cens,
                                           cl_ref,
-                                          wdraws_ref = rep(1, length(cl_ref))) {
+                                          wdraws_ref = rep(1, length(cl_ref)),
+                                          data_oscale = NULL) {
   # Ensure finite log() values:
   ilpreds[ilpreds %in% c(0)] <- .Machine$double.eps
   ilpreds[ilpreds %in% c(1)] <- 1 - .Machine$double.eps
 
   ilpreds <- t(ilpreds)
-  ll_unw <- y_oscale * log(ilpreds) + (1 - y_oscale) * log(1 - ilpreds)
+  if (is.null(data_oscale)) {
+    # One trial (`y_oscale` can also be a proportion with the numbers of trials
+    # in `wobs`):
+    ll_unw <- y_oscale * log(ilpreds) + (1 - y_oscale) * log(1 - ilpreds)
+  } else {
+    # (`ilpreds` is N x S here.)
+    ntrials <- latent_binom_trials(data_oscale, n_obs = nrow(ilpreds))
+    ll_unw <- lchoose(ntrials, y_oscale) + y_oscale * log(ilpreds) +
+      (ntrials - y_oscale) * log(1 - ilpreds)
+  }
   return(t(wobs * ll_unw))
 }
 latent_ppd_oscale_binom_nocats <- function(ilpreds_resamp,
@@ -50,11 +63,132 @@ latent_ppd_oscale_binom_nocats <- function(ilpreds_resamp,
                                            wobs = rep(1, ncol(ilpreds_resamp)),
                                            cl_ref,
                                            wdraws_ref = rep(1, length(cl_ref)),
-                                           idxs_prjdraws) {
+                                           idxs_prjdraws,
+                                           data_oscale = NULL) {
+  n_obs <- ncol(ilpreds_resamp)
+  ntrials <- latent_binom_trials(data_oscale, n_obs = n_obs)
+  # The latent projection has observation weights of 1, so `ntrials * wobs` is
+  # `ntrials`:
+  ntrials <- rep_len(ntrials * wobs, n_obs)
   ilpreds_resamp <- t(ilpreds_resamp)
-  ppd <- rbinom(prod(dim(ilpreds_resamp)), size = wobs, prob = ilpreds_resamp)
-  ppd <- matrix(ppd, ncol = length(wobs), byrow = TRUE)
+  ppd <- rbinom(prod(dim(ilpreds_resamp)), size = ntrials,
+                prob = ilpreds_resamp)
+  ppd <- matrix(ppd, ncol = n_obs, byrow = TRUE)
   return(ppd)
+}
+# The expected values (numbers of successes) for the default `latent_ilink` of
+# the binomial family with `latent_oscale_vars` (see latent_binom_trials_setup()).
+latent_epred_binom_trials <- function(ilpreds,
+                                      dis = rep(NA, nrow(ilpreds)),
+                                      cl_ref,
+                                      wdraws_ref = rep(1, length(cl_ref)),
+                                      data_oscale = NULL) {
+  ntrials <- latent_binom_trials(data_oscale, n_obs = ncol(ilpreds))
+  return(ilpreds * rep(ntrials, each = nrow(ilpreds)))
+}
+
+# The numbers of trials of the default binomial response-scale functions: the
+# single column of `data_oscale` (the variable of `family$latent_oscale_vars`),
+# or 1 if `data_oscale` is `NULL`.
+latent_binom_trials <- function(data_oscale, n_obs) {
+  if (is.null(data_oscale)) {
+    return(rep(1, n_obs))
+  }
+  ntrials <- data_oscale[[1]]
+  if (!is.numeric(ntrials) || !all(is.finite(ntrials)) || any(ntrials < 0) ||
+      !all(is_wholenumber(ntrials))) {
+    abort_no_call(paste0(
+      "The numbers of trials (the variable of `latent_oscale_vars`) must be ",
+      "non-negative whole numbers."
+    ))
+  }
+  return(ntrials)
+}
+
+# The formula of the numbers of trials of a 2-column binomial response with the
+# column names `response_name` (successes and failures), for
+# `latent_oscale_vars`.
+trials_2col_formula <- function(response_name, env) {
+  return(as.formula(
+    paste0("~ I((", response_name[1], ") + (", response_name[2], "))"),
+    env = env
+  ))
+}
+
+# Does one of the response-scale functions in the list `funs` (`NULL` elements
+# are ignored) have an argument `data_oscale` or `...`?
+has_data_oscale_fun <- function(funs) {
+  funs <- Filter(Negate(is.null), funs)
+  return(any(vapply(funs, function(fun) {
+    any(c("data_oscale", "...") %in% methods::formalArgs(fun))
+  }, logical(1))))
+}
+
+# For the binomial family with `latent_oscale_vars` and the default
+# response-scale functions: the variable of `latent_oscale_vars` gives the
+# numbers of trials. Adds the default `latent_epred` (numbers of trials times
+# success probability) if `latent_ilink` is the default and `latent_epred` is
+# `NULL`. Other families and custom functions are returned unchanged.
+latent_binom_trials_setup <- function(family, call = rlang::caller_env()) {
+  if (!isTRUE(family$for_latent) ||
+      !identical(family$family_oscale, "binomial") ||
+      !is.null(family$cats) || is.null(family$latent_oscale_vars)) {
+    return(family)
+  }
+  # The default `latent_ilink` is a closure with attribute "projpred_default".
+  # The defaults of the other two functions are the package functions:
+  add_epred <- isTRUE(attr(family$latent_ilink, "projpred_default")) &&
+    is.null(family$latent_epred)
+  uses_trials <- add_epred ||
+    identical(family$latent_ll_oscale, latent_ll_oscale_binom_nocats) ||
+    identical(family$latent_ppd_oscale, latent_ppd_oscale_binom_nocats)
+  n_vars <- length(attr(stats::terms(family$latent_oscale_vars),
+                        "variables")) - 1L
+  if (uses_trials && n_vars != 1) {
+    rlang::abort(paste0(
+      "For the binomial family, the default response-scale functions of the ",
+      "latent projection take the numbers of trials from ",
+      "`latent_oscale_vars`, which then needs exactly one variable (for ",
+      "example `~ ntrials`)."
+    ), call = call)
+  }
+  if (add_epred) {
+    family$latent_epred <- latent_epred_binom_trials
+  }
+  return(family)
+}
+
+# For the latent projection with a 2-column binomial response (successes and
+# failures, names `response_name`): sets `latent_oscale_vars` to the sum of the
+# two columns (the numbers of trials) and calls latent_binom_trials_setup().
+latent_binom_trials_2col <- function(family, response_name, env,
+                                     call = rlang::caller_env()) {
+  trials_fml <- trials_2col_formula(response_name, env = env)
+  # A family that this function extended before (for example, the family of a
+  # reference model object passed to init_refmodel() again) has this formula
+  # already:
+  vars_usr <- family$latent_oscale_vars
+  if (!is.null(vars_usr) &&
+      !identical(deparse1(vars_usr), deparse1(trials_fml))) {
+    rlang::abort(paste0(
+      "For a 2-column binomial response, the latent projection takes the ",
+      "numbers of trials from the response columns. Do not supply argument ",
+      "`latent_oscale_vars`."
+    ), call = call)
+  }
+  if (!has_data_oscale_fun(list(family$latent_ilink, family$latent_ll_oscale,
+                                family$latent_ppd_oscale,
+                                family$latent_epred))) {
+    rlang::abort(paste0(
+      "For a 2-column binomial response, the latent projection passes the ",
+      "numbers of trials to the response-scale functions in argument ",
+      "`data_oscale`, but none of the supplied functions has an argument ",
+      "`data_oscale` or `...` (see section \"Latent projection\" of ",
+      "?extend_family)."
+    ), call = call)
+  }
+  family$latent_oscale_vars <- trials_fml
+  return(latent_binom_trials_setup(family, call = call))
 }
 
 # Situation: For the Poisson family.
