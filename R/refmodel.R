@@ -1586,8 +1586,25 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
                          resp_form = resp_fml))
     }
   }
-  # Wrap `extract_model_data_usr`:
+  # Wrap `extract_model_data_usr`. The result for the training data (the fit of
+  # the reference model, `newdata = NULL`, no `wrhs` and no `orhs`) comes from
+  # the first call (below in this function) and is used again: the prediction
+  # functions ask for it once per projection, and for a brms fit, one call
+  # takes about 0.25 s. A call with `extract_y = FALSE` gets it without `y`.
+  fit_train <- object
+  mdat_train <- new.env(parent = emptyenv())
   extract_model_data <- function(object, newdata, ...) {
+    dots <- list(...)
+    is_train <- is.null(newdata) && is.null(dots$wrhs) && is.null(dots$orhs) &&
+      all(names(dots) %in% c("wrhs", "orhs", "extract_y")) &&
+      identical(object, fit_train)
+    if (is_train && !is.null(mdat_train$mdat)) {
+      mdat <- mdat_train$mdat
+      if (isFALSE(dots$extract_y)) {
+        mdat["y"] <- list(NULL)
+      }
+      return(mdat)
+    }
     newdata <- newdata %||% data
     mdat <- extract_model_data_usr(object = object, newdata = newdata, ...)
     if (length(mdat$weights) != nrow(newdata)) {
@@ -1605,6 +1622,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       ))
     }
     check_wobs_aug_lat(family, mdat$weights, call = NULL)
+    if (is_train && !isFALSE(dots$extract_y)) {
+      mdat_train$mdat <- mdat
+    }
     return(mdat)
   }
 
