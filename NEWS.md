@@ -2,6 +2,12 @@
 
 If you read this from a place other than <https://mc-stan.org/projpred/news/index.html>, please consider switching to that website since it features better formatting and cross-linking.
 
+# projpred 3.1.0.9000
+
+## Minor changes
+
+* The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #N)
+
 # projpred 3.1.0
 
 ## Major changes
