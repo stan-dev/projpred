@@ -70,6 +70,7 @@ test_that(paste(
   "with uncorrelated slopes (two terms of one grouping variable), two",
   "grouping variables and observation weights"
 ), {
+  skip_on_cran()
   dat <- dat_slopes(n_draws = 1)
   rnds <- c("(x1 | g)", "(1 | g) + (0 + x1 | g)", "(x1 | g) + (1 | h)")
   for (wcase in c("unit", "random")) {
@@ -100,6 +101,7 @@ test_that(paste(
   "also if a grouping variable has fewer levels than the smooth term has",
   "random columns (other order of the terms)"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes(n_draws = 1)
   rnds <- list(~ (x1 | g), ~ (x1 | g) + (1 | h))
@@ -128,6 +130,7 @@ test_that(paste(
   "over the draws with their weights; equal weights give the fits without",
   "weights"
 ), {
+  skip_on_cran()
   dat <- dat_slopes()
   fml <- cbind(.y.1, .y.2, .y.3) ~ x1 + x2 + (x1 | g)
   wd <- c(0.1, 0.3, 0.6)
@@ -230,6 +233,7 @@ test_that(paste(
   "a row with weight 0 does not affect the fits, and its group level is a",
   "new level"
 ), {
+  skip_on_cran()
   dat <- dat_slopes()
   dat$g <- factor(as.character(dat$g), levels = c(levels(dat$g), "gONE"))
   dat$g[1] <- "gONE"
@@ -331,6 +335,7 @@ test_that(paste(
   "0 removes a draw from the criterion); equal weights give the fits",
   "without weights, which are those before the weights"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
   # `ref`: the penalties of these fits before the weights of the draws
@@ -422,6 +427,7 @@ test_that(paste(
   "the SDs and correlations as for the draw-wise fits (brms and rstanarm",
   "names), also in the latent projection"
 ), {
+  skip_on_cran()
   wd_seen <- NULL
   setup_orig <- slopes_fixed_setup
   local_mocked_bindings(slopes_fixed_setup = function(...) {
@@ -467,6 +473,7 @@ test_that(paste(
   "the lme4 messages of the design go to the first draw (with the shared",
   "lme4::lFormula()) or to each draw (option `projpred.lmer_shared = FALSE`)"
 ), {
+  skip_on_cran()
   dat <- dat_slopes()
   # A rank-deficient model matrix (lme4 drops x3 with a message):
   dat$x3 <- dat$x1
@@ -512,6 +519,7 @@ test_that(paste(
   "covariance matrices, and the draw-wise divergence minimizer holds only",
   "the objects that it uses"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
   # The parallel branch of divmin() without workers: par_lapply() runs its
@@ -567,6 +575,7 @@ test_that(paste(
   "a new level of a grouping variable with two terms gets independent",
   "effects for both terms, from their covariance matrices"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
   nd <- dat[1, , drop = FALSE]
@@ -624,6 +633,7 @@ test_that(paste(
   "fixed basis leave out, t2() terms and unconstrained mo() terms (also with",
   "smooth terms)"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
   withr::local_seed(12)
@@ -725,6 +735,7 @@ test_that(paste(
   "a GAMM submodel whose shared theta has a zero element gives no CHOLMOD",
   "warning of gamm4's getVb()"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_slopes()
   # The variance of the slope effects at its lower bound 0 (a common optimum),

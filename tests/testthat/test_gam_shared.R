@@ -62,6 +62,7 @@ expect_gam_equal <- function(fit, fit_ref, info) {
 }
 
 test_that("divmin() gives the same gam() fits with and without sharing", {
+  skip_on_cran()
   fits_shared <- divmin_gs(TRUE)
   fits_drawwise <- divmin_gs(FALSE)
   expect_length(fits_shared, n_draws_gs)
@@ -86,6 +87,7 @@ test_that("divmin() gives the same gam() fits with and without sharing", {
 })
 
 test_that("divmin() passes the arguments of gam() and drops the others", {
+  skip_on_cran()
   opts_old <- options(projpred.gam_shared = TRUE)
   on.exit(options(opts_old))
   divmin_args <- function(shared, ...) {
@@ -192,6 +194,7 @@ test_that(paste(
   "divmin() gives the same gam() fits with and without sharing if an",
   "observation has weight 0"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.gam_shared = TRUE)
   on.exit(options(opts_old))
   wts_0 <- replace(wts_gs, 1, 0)

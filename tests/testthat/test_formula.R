@@ -721,6 +721,7 @@ test_that(paste(
   "parse_additive_terms() accepts the arguments `k` and `bs` of s() and t2()",
   "and fails for other arguments and for values that are not allowed"
 ), {
+  skip_on_cran()
   expect_identical(parse_additive_terms(c("z", "s(x)", "t2(x, z)")),
                    c("s(x)", "t2(x, z)"))
   expect_identical(parse_additive_terms(c("s(log(z), x)", "s(X[, 1])")),

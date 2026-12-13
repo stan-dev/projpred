@@ -22,6 +22,7 @@ refm_args <- function(S = 30, n = 40, seed = 4719, parts = FALSE) {
 # Ignored `ndraws` --------------------------------------------------------
 
 test_that("varsel() and cv_varsel() warn if they ignore `ndraws`", {
+  skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
   S <- 30
   ref <- refm_args(S = S)
@@ -202,6 +203,7 @@ test_that("the methods warn about unused or misspelled arguments", {
 })
 
 test_that("cv_proportions() and plot.ranking() split their `...`", {
+  skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
   ref <- refm_args()
   cvvs <- suppressWarnings(cv_varsel(

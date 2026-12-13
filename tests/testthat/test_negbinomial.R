@@ -14,6 +14,7 @@ nb_geval_exact <- function(mu, r, phi) {
 }
 
 test_that("nb_geval() agrees with the long sum", {
+  skip_on_cran()
   cases <- expand.grid(mu = c(0.01, 3, 100, 1e4), r = c(0.3, 1, 10, 1000))
   for (i in seq_len(nrow(cases))) {
     mu <- cases$mu[i]
@@ -31,6 +32,7 @@ test_that("nb_geval() agrees with the long sum", {
 })
 
 test_that("nb_gsum() with the quadrature agrees with the long sum", {
+  skip_on_cran()
   cases <- expand.grid(mu = c(0.01, 3, 60, 100, 1e3, 1e4),
                        r = c(0.1, 0.3, 1, 10, 1000, 1e5, 1e8, Inf))
   for (i in seq_len(nrow(cases))) {

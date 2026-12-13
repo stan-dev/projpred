@@ -265,6 +265,7 @@ test_that(paste(
   "get_p_clust() computes the variances in clust_moments_c() only if",
   "predvar_mix() uses them"
 ), {
+  skip_on_cran()
   need_var_args <- logical()
   clust_moments_orig <- clust_moments_c
   expect_warning(fam_t <- Student_t(nu = 4), "deprecated")

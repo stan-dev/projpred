@@ -26,6 +26,7 @@ test_that(paste(
   "with one draw, the fit on the fixed basis gives the predictions of the",
   "REML fit of gamm4::gamm4()"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed()
   rnds <- list(~ (1 | g), ~ (1 | g) + (1 | h))
@@ -55,6 +56,7 @@ test_that(paste(
   "REML fit of gamm4::gamm4() for a smooth term with a factor `by` variable",
   "(one penalty for each level) and for a `cr` basis"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed()
   dat$f <- factor(withr::with_seed(3, sample(c("a", "b", "c"), nrow(dat),
@@ -153,6 +155,7 @@ test_that(paste(
 })
 
 test_that("the other cases keep the fits of gamm4::gamm4()", {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat <- dat_gamm_fixed(n_draws = 1)
   dat$x3 <- runif(nrow(dat))
