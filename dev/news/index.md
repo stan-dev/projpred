@@ -6,6 +6,17 @@
 
 ### Minor changes
 
+- The documentation of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
+  and
+  [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
+  describes argument `cvrefbuilder` of
+  [`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
+  (**brms** 2.24.0 or later). The latent-projection vignette has a
+  K-fold CV example for a **brms** reference model with custom
+  response-scale functions and argument `dis`. (GitHub:
+  [\#734](https://github.com/stan-dev/projpred/issues/734))
+
 ### Bug fixes
 
 ## projpred 3.1.0

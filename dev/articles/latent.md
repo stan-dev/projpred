@@ -307,7 +307,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     36.308   0.065  12.133 
+     47.937   0.090  16.789 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -428,7 +428,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-         12.133      53.896 
+         16.789      59.682 
 
 ``` r
 
@@ -944,12 +944,6 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: Some (1 / 500) Pareto k's for the reference model's PSIS-LOO weights
-    are > 0.7.
-
-    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
-    In general, we recommend K-fold CV in this case.
-
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
 can come from the short MCMC run of this vignette. In a real analysis,
 we would run more MCMC iterations, check the Pareto \\\hat{k}\\ values
@@ -1148,10 +1142,10 @@ cvvs_lnorm <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: Some (2 / 500) Pareto k's for the reference model's PSIS-LOO weights
+    Warning: Some (4 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (5 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (7 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1250,22 +1244,15 @@ inside a function that takes the fitted model object as its argument and
 calls
 [`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md).
 Then define a function that calls this outer function with the fold-wise
-refit. For an **rstanarm** reference model, pass this function as
-argument `cvrefbuilder` of
+refit. Pass this function as argument `cvrefbuilder` of
 [`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md).
-In the call inside `cvrefbuilder`, argument
+This works for **rstanarm** and for **brms** (2.24.0 or later) reference
+models. In the call inside `cvrefbuilder`, argument
 `called_from_cvrefbuilder = TRUE` suppresses some warnings that are
 already shown for the full-data reference model object (see
 [`?init_refmodel`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)).
-Method
-[`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
-does not accept a `cvrefbuilder` argument. For a **brms** reference
-model, create the reference model object first, then set its element
-`cvrefbuilder` to this function. The default `cvrefbuilder` of
-[`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
-also passes its arguments `resp` and `brms_seed`. If you use these
-arguments, pass them in the custom `cvrefbuilder` too. For the negative
-binomial example, this can look as follows:
+For the negative binomial example (**rstanarm**), this can look as
+follows:
 
 ``` r
 
@@ -1317,11 +1304,45 @@ refm_nebin_kfold <- get_refmodel_nebin(
 Then `cv_varsel(refm_nebin_kfold, cv_method = "kfold")` uses the
 `reciprocal_dispersion` draws of the fold-wise refit in each fold. We do
 not run K-fold CV here, because it refits the reference model \\K\\
-times. For the Weibull example, define `refm_shape` inside such a
-function in the same way. For the log-normal example, pass
-`dis = as.matrix(fit)[, "sigma", drop = FALSE]` to
-[`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
-inside such a function.
+times. For the Weibull example (**brms**), define `refm_shape` inside an
+outer function in the same way.
+
+For the log-normal example (**brms**), the outer function computes `dis`
+from the fitted model object and sets the other arguments of
+[`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md):
+
+``` r
+
+get_refmodel_lnorm <- function(fit, resp = NULL, ...) {
+  get_refmodel(
+    fit,
+    resp = resp,
+    latent = TRUE,
+    latent_ilink = function(lpreds, cl_ref,
+                            wdraws_ref = rep(1, length(cl_ref))) lpreds,
+    latent_ll_oscale = latent_ll_oscale_lnorm,
+    latent_ppd_oscale = latent_ppd_oscale_lnorm,
+    dis = as.matrix(fit)[, "sigma", drop = FALSE],
+    ...
+  )
+}
+refm_lnorm_kfold <- get_refmodel_lnorm(
+  refm_fit_lnorm,
+  cvrefbuilder = function(cvfit) {
+    get_refmodel_lnorm(cvfit, called_from_cvrefbuilder = TRUE)
+  }
+)
+```
+
+Then `cv_varsel(refm_lnorm_kfold, cv_method = "kfold")` uses the `sigma`
+draws of the fold-wise refit in each fold. Argument `resp` is needed
+only for a multivariate **brms** model. In that case, pass `resp` to
+`get_refmodel_lnorm()` in both calls, the outer one and the one inside
+`cvrefbuilder`. The default `cvrefbuilder` of
+[`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
+also passes `brms_seed = brms_seed + cvfit$projpred_k` if argument
+`brms_seed` is not `NULL`. If you use `brms_seed`, set it in the custom
+`cvrefbuilder`, too.
 
 ## References
 

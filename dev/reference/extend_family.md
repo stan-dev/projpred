@@ -486,14 +486,17 @@ fold-wise refits, define the functions (and compute `dis`) inside a
 function that takes the fitted model object as its argument and calls
 [`get_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md).
 Then define a function that calls this outer function with the fold-wise
-refit. For an rstanarm reference model, pass this function as argument
-`cvrefbuilder` of
-[`get_refmodel.stanreg()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md).
-Method
+refit. Pass this function as argument `cvrefbuilder` of
+[`get_refmodel.stanreg()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
+or of
 [`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
-does not accept a `cvrefbuilder` argument; for a brms reference model,
-set element `cvrefbuilder` of the reference model object to this
-function instead. The latent-projection vignette shows an example.
+(brms 2.24.0 or later). The default `cvrefbuilder` of
+[`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
+also passes argument `resp`. If argument `brms_seed` is not `NULL`, it
+also passes `brms_seed = brms_seed + cvfit$projpred_k`, where `cvfit` is
+the fold-wise fit. If you use `resp` or `brms_seed`, set them in the
+custom `cvrefbuilder`, too. The latent-projection vignette shows
+examples for both packages.
 
 If `family$cats` is not `NULL` (after taking `latent_y_unqs` into
 account), then the response vector resulting from `extract_model_data`

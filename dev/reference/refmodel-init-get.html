@@ -241,9 +241,12 @@ in that fold) and <code>projpred_k</code> (containing the integer \(k\)) if that
 assumption <code>dis = 0</code>) if <code>object</code> is <code>NULL</code>. For <code>get_refmodel.stanreg()</code>,
 <code>cvrefbuilder = NULL</code> uses an internal default that calls <code>get_refmodel()</code>
 on the fold-wise fit with the arguments <code>latent</code>, <code>dis</code>, and <code>...</code> of the
-original call and with <code>called_from_cvrefbuilder = TRUE</code>. A custom
-<code>cvrefbuilder</code> is needed, for example, if the reference model uses custom
-functions that depend on the posterior draws (see <code><a href="extend_family.html">extend_family()</a></code>).</p></dd>
+original call and with <code>called_from_cvrefbuilder = TRUE</code>.
+Method <code><a href="https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html" class="external-link">brms::get_refmodel.brmsfit()</a></code> (<span class="pkg">brms</span> 2.24.0 or later) has
+this argument, too. Its default also passes <code>resp</code> and a fold-wise
+<code>brms_seed</code> (see <code><a href="extend_family.html">extend_family()</a></code>). A custom <code>cvrefbuilder</code> is needed, for example, if the
+reference model uses custom functions that depend on the posterior draws
+(see <code><a href="extend_family.html">extend_family()</a></code>).</p></dd>
 
 
 <dt id="arg-data">data<a class="anchor" aria-label="anchor" href="#arg-data"></a></dt>

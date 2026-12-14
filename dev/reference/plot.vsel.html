@@ -3,16 +3,16 @@
   </script><script src="../lightswitch.js"></script><script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"><link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet"><script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/Source_Sans_3-0.5.0/font.css" rel="stylesheet"><link href="../deps/Source_Code_Pro-0.5.0/font.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet"><link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet"><script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- Font Awesome 7.0.1 for Bluesky icon --><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css" referrerpolicy="no-referrer"><!-- pkgdown --><script src="../pkgdown.js"></script><meta property="og:title" content="Plot predictive performance — plot.vsel"><meta name="description" content="This is the plot() method for vsel objects (returned by varsel() or
 cv_varsel()). It visualizes the predictive performance of the reference
 model (possibly also that of some other &quot;baseline&quot; model) and that of the
-submodels along the full-data predictor ranking. Basic information about the
-(CV) variability in the ranking of the predictors is included as well (if
-available; inferred from cv_proportions()). For a tabular representation,
-see summary.vsel() and performances()."><meta property="og:description" content="This is the plot() method for vsel objects (returned by varsel() or
+submodels along the full-data predictor ranking. With show_cv_proportions = TRUE, the plot also gives basic information about the (CV) variability in
+the ranking of the predictors (if available; inferred from
+cv_proportions()). For a tabular representation, see summary.vsel() and
+performances()."><meta property="og:description" content="This is the plot() method for vsel objects (returned by varsel() or
 cv_varsel()). It visualizes the predictive performance of the reference
 model (possibly also that of some other &quot;baseline&quot; model) and that of the
-submodels along the full-data predictor ranking. Basic information about the
-(CV) variability in the ranking of the predictors is included as well (if
-available; inferred from cv_proportions()). For a tabular representation,
-see summary.vsel() and performances()."><meta property="og:image" content="https://mc-stan.org/projpred/logo.svg"><meta name="robots" content="noindex"></head><body>
+submodels along the full-data predictor ranking. With show_cv_proportions = TRUE, the plot also gives basic information about the (CV) variability in
+the ranking of the predictors (if available; inferred from
+cv_proportions()). For a tabular representation, see summary.vsel() and
+performances()."><meta property="og:image" content="https://mc-stan.org/projpred/logo.svg"><meta name="robots" content="noindex"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -80,10 +80,10 @@ see summary.vsel() and performances()."><meta property="og:image" content="https
     <p>This is the <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> method for <code>vsel</code> objects (returned by <code><a href="varsel.html">varsel()</a></code> or
 <code><a href="cv_varsel.html">cv_varsel()</a></code>). It visualizes the predictive performance of the reference
 model (possibly also that of some other "baseline" model) and that of the
-submodels along the full-data predictor ranking. Basic information about the
-(CV) variability in the ranking of the predictors is included as well (if
-available; inferred from <code><a href="cv_proportions.html">cv_proportions()</a></code>). For a tabular representation,
-see <code><a href="summary.vsel.html">summary.vsel()</a></code> and <code><a href="performances.html">performances()</a></code>.</p>
+submodels along the full-data predictor ranking. With <code>show_cv_proportions = TRUE</code>, the plot also gives basic information about the (CV) variability in
+the ranking of the predictors (if available; inferred from
+<code><a href="cv_proportions.html">cv_proportions()</a></code>). For a tabular representation, see <code><a href="summary.vsel.html">summary.vsel()</a></code> and
+<code><a href="performances.html">performances()</a></code>.</p>
     </div>
 
     <div class="section level2">
@@ -249,10 +249,12 @@ bars.</p></dd>
 
 <dt id="arg-ranking-nterms-max">ranking_nterms_max<a class="anchor" aria-label="anchor" href="#arg-ranking-nterms-max"></a></dt>
 <dd><p>Maximum submodel size (number of predictor terms)
-for which the predictor names and the corresponding ranking proportions are
-added on the x-axis. Using <code>NULL</code> is effectively the same as using
-<code>nterms_max</code>. Using <code>NA</code> causes the predictor names and the corresponding
-ranking proportions to be omitted, which requires <code>size_position = "primary_x_bottom"</code>. Note that <code>ranking_nterms_max</code> does not count the
+for which the predictor names and (with <code>show_cv_proportions = TRUE</code>) the
+corresponding ranking proportions are added on the x-axis. Using <code>NULL</code> is
+effectively the same as using <code>nterms_max</code>. Using <code>NA</code> causes the predictor
+names and the corresponding ranking proportions to be omitted, which
+requires <code>size_position = "primary_x_bottom"</code>. Note that
+<code>ranking_nterms_max</code> does not count the
 intercept, so <code>ranking_nterms_max = 1</code> corresponds to the submodel
 consisting of the first (non-intercept) predictor term.</p></dd>
 
@@ -271,9 +273,10 @@ to be passed to <code><a href="https://rdrr.io/r/base/abbreviate.html" class="ex
 
 <dt id="arg-ranking-repel">ranking_repel<a class="anchor" aria-label="anchor" href="#arg-ranking-repel"></a></dt>
 <dd><p>Either <code>NULL</code>, <code>"text"</code>, or <code>"label"</code>. By <code>NULL</code>, the
-full-data predictor ranking and the corresponding ranking proportions are
-placed below the x-axis. By <code>"text"</code> or <code>"label"</code>, they are placed within
-the plotting area, using <code><a href="https://ggrepel.slowkow.com/reference/geom_text_repel.html" class="external-link">ggrepel::geom_text_repel()</a></code> or
+full-data predictor ranking and the corresponding ranking proportions (if
+shown, see argument <code>show_cv_proportions</code>) are placed below the x-axis. By
+<code>"text"</code> or <code>"label"</code>, they are placed within the plotting area, using
+<code><a href="https://ggrepel.slowkow.com/reference/geom_text_repel.html" class="external-link">ggrepel::geom_text_repel()</a></code> or
 <code><a href="https://ggrepel.slowkow.com/reference/geom_text_repel.html" class="external-link">ggrepel::geom_label_repel()</a></code>, respectively. See also argument
 <code>ranking_repel_args</code>.</p></dd>
 
@@ -301,13 +304,20 @@ appropriate in the first place).</p></dd>
 <dt id="arg-show-cv-proportions">show_cv_proportions<a class="anchor" aria-label="anchor" href="#arg-show-cv-proportions"></a></dt>
 <dd><p>A single logical value indicating whether the CV
 ranking proportions (see <code><a href="cv_proportions.html">cv_proportions()</a></code>) should be displayed (<code>TRUE</code>)
-or not (<code>FALSE</code>).</p></dd>
+or not (<code>FALSE</code>, the default if global option
+<code>projpred.plot_vsel_show_cv_proportions</code> is not set). If <code>TRUE</code> and if
+fold-wise predictor rankings exist (see <code><a href="cv_proportions.html">cv_proportions()</a></code>), the label of
+each predictor term from the full-data predictor ranking also gives the
+proportion of CV folds whose predictor ranking has this term at the same
+position as the full-data predictor ranking (or, with <code>cumulate = TRUE</code>,
+at this position or earlier). See argument <code>ranking_repel</code> for the place
+of these labels.</p></dd>
 
 
 <dt id="arg-cumulate">cumulate<a class="anchor" aria-label="anchor" href="#arg-cumulate"></a></dt>
-<dd><p>Passed to argument <code>cumulate</code> of <code><a href="cv_proportions.html">cv_proportions()</a></code>. Affects
-the ranking proportions given on the x-axis (below the full-data predictor
-ranking).</p></dd>
+<dd><p>Only relevant if <code>show_cv_proportions</code> is <code>TRUE</code>. Passed to
+argument <code>cumulate</code> of <code><a href="cv_proportions.html">cv_proportions()</a></code>. Affects the ranking proportions
+in the predictor labels and, with <code>ranking_colored = TRUE</code>, the colors.</p></dd>
 
 
 <dt id="arg-text-angle">text_angle<a class="anchor" aria-label="anchor" href="#arg-text-angle"></a></dt>

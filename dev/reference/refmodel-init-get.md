@@ -165,9 +165,13 @@ init_refmodel(
   `cvrefbuilder = NULL` uses an internal default that calls
   `get_refmodel()` on the fold-wise fit with the arguments `latent`,
   `dis`, and `...` of the original call and with
-  `called_from_cvrefbuilder = TRUE`. A custom `cvrefbuilder` is needed,
-  for example, if the reference model uses custom functions that depend
-  on the posterior draws (see
+  `called_from_cvrefbuilder = TRUE`. Method
+  [`brms::get_refmodel.brmsfit()`](https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html)
+  (brms 2.24.0 or later) has this argument, too. Its default also passes
+  `resp` and a fold-wise `brms_seed` (see
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
+  A custom `cvrefbuilder` is needed, for example, if the reference model
+  uses custom functions that depend on the posterior draws (see
   [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
 
 - data:

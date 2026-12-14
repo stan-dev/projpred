@@ -435,12 +435,13 @@ folds use the draws from the full-data fit. To use the draws from the
 fold-wise refits, define the functions (and compute <code>dis</code>) inside a function
 that takes the fitted model object as its argument and calls
 <code><a href="refmodel-init-get.html">get_refmodel()</a></code>. Then define a function that calls this outer function with
-the fold-wise refit. For an <span class="pkg">rstanarm</span> reference model, pass this
-function as argument <code>cvrefbuilder</code> of <code><a href="refmodel-init-get.html">get_refmodel.stanreg()</a></code>. Method
-<code><a href="https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html" class="external-link">brms::get_refmodel.brmsfit()</a></code> does not accept a <code>cvrefbuilder</code> argument;
-for a <span class="pkg">brms</span> reference model, set element <code>cvrefbuilder</code> of the
-reference model object to this function instead. The latent-projection
-vignette shows an example.</p>
+the fold-wise refit. Pass this function as argument <code>cvrefbuilder</code> of
+<code><a href="refmodel-init-get.html">get_refmodel.stanreg()</a></code> or of <code><a href="https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html" class="external-link">brms::get_refmodel.brmsfit()</a></code> (<span class="pkg">brms</span>
+2.24.0 or later). The default <code>cvrefbuilder</code> of
+<code><a href="https://paulbuerkner.com/brms/reference/get_refmodel.brmsfit.html" class="external-link">brms::get_refmodel.brmsfit()</a></code> also passes argument <code>resp</code>. If argument
+<code>brms_seed</code> is not <code>NULL</code>, it also passes <code>brms_seed = brms_seed + cvfit$projpred_k</code>, where <code>cvfit</code> is the fold-wise fit. If you use <code>resp</code> or
+<code>brms_seed</code>, set them in the custom <code>cvrefbuilder</code>, too.
+The latent-projection vignette shows examples for both packages.</p>
 <p>If <code>family$cats</code> is not <code>NULL</code> (after taking <code>latent_y_unqs</code> into account),
 then the response vector resulting from <code>extract_model_data</code> (see
 <code><a href="refmodel-init-get.html">init_refmodel()</a></code>) is coerced to a <code>factor</code> (using <code><a href="https://rdrr.io/r/base/factor.html" class="external-link">as.factor()</a></code>) at multiple

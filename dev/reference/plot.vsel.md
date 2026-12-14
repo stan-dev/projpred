@@ -6,9 +6,10 @@ method for `vsel` objects (returned by
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)).
 It visualizes the predictive performance of the reference model
 (possibly also that of some other "baseline" model) and that of the
-submodels along the full-data predictor ranking. Basic information about
-the (CV) variability in the ranking of the predictors is included as
-well (if available; inferred from
+submodels along the full-data predictor ranking. With
+`show_cv_proportions = TRUE`, the plot also gives basic information
+about the (CV) variability in the ranking of the predictors (if
+available; inferred from
 [`cv_proportions()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md)).
 For a tabular representation, see
 [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md)
@@ -208,14 +209,14 @@ plot(
 - ranking_nterms_max:
 
   Maximum submodel size (number of predictor terms) for which the
-  predictor names and the corresponding ranking proportions are added on
-  the x-axis. Using `NULL` is effectively the same as using
-  `nterms_max`. Using `NA` causes the predictor names and the
-  corresponding ranking proportions to be omitted, which requires
-  `size_position = "primary_x_bottom"`. Note that `ranking_nterms_max`
-  does not count the intercept, so `ranking_nterms_max = 1` corresponds
-  to the submodel consisting of the first (non-intercept) predictor
-  term.
+  predictor names and (with `show_cv_proportions = TRUE`) the
+  corresponding ranking proportions are added on the x-axis. Using
+  `NULL` is effectively the same as using `nterms_max`. Using `NA`
+  causes the predictor names and the corresponding ranking proportions
+  to be omitted, which requires `size_position = "primary_x_bottom"`.
+  Note that `ranking_nterms_max` does not count the intercept, so
+  `ranking_nterms_max = 1` corresponds to the submodel consisting of the
+  first (non-intercept) predictor term.
 
 - ranking_abbreviate:
 
@@ -234,9 +235,9 @@ plot(
 - ranking_repel:
 
   Either `NULL`, `"text"`, or `"label"`. By `NULL`, the full-data
-  predictor ranking and the corresponding ranking proportions are placed
-  below the x-axis. By `"text"` or `"label"`, they are placed within the
-  plotting area, using
+  predictor ranking and the corresponding ranking proportions (if shown,
+  see argument `show_cv_proportions`) are placed below the x-axis. By
+  `"text"` or `"label"`, they are placed within the plotting area, using
   [`ggrepel::geom_text_repel()`](https://ggrepel.slowkow.com/reference/geom_text_repel.html)
   or
   [`ggrepel::geom_label_repel()`](https://ggrepel.slowkow.com/reference/geom_text_repel.html),
@@ -269,14 +270,23 @@ plot(
   A single logical value indicating whether the CV ranking proportions
   (see
   [`cv_proportions()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md))
-  should be displayed (`TRUE`) or not (`FALSE`).
+  should be displayed (`TRUE`) or not (`FALSE`, the default if global
+  option `projpred.plot_vsel_show_cv_proportions` is not set). If `TRUE`
+  and if fold-wise predictor rankings exist (see
+  [`cv_proportions()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md)),
+  the label of each predictor term from the full-data predictor ranking
+  also gives the proportion of CV folds whose predictor ranking has this
+  term at the same position as the full-data predictor ranking (or, with
+  `cumulate = TRUE`, at this position or earlier). See argument
+  `ranking_repel` for the place of these labels.
 
 - cumulate:
 
-  Passed to argument `cumulate` of
+  Only relevant if `show_cv_proportions` is `TRUE`. Passed to argument
+  `cumulate` of
   [`cv_proportions()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md).
-  Affects the ranking proportions given on the x-axis (below the
-  full-data predictor ranking).
+  Affects the ranking proportions in the predictor labels and, with
+  `ranking_colored = TRUE`, the colors.
 
 - text_angle:
 
