@@ -1091,13 +1091,11 @@ test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
   pp <- plot(vs)
   expect_identical(ggplot2::get_labs(pp)$y, "ELPD")
   expect_null(ggplot2::get_strip_labels(pp))
-  expect_match(pp$labels$subtitle, "interval of the ELPD($|\n)")
+  expect_match(pp$labels$subtitle,
+               "^Bars: 68.3% normal-approximation intervals($|\n)")
   pp <- plot(vs, deltas = "all")
   expect_identical(ggplot2::get_labs(pp)$y,
                    "ELPD difference vs. reference model")
-  expect_match(pp$labels$subtitle,
-               "interval of the ELPD difference vs. the reference model",
-               fixed = TRUE)
   pp <- plot(vs, deltas = "uncertainty")
   expect_identical(ggplot2::get_labs(pp)$y,
                    "ELPD\n(bars: difference vs. reference model)")
@@ -1368,10 +1366,9 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
       expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
       expect_equal(ld$x, tab_exp$size + 0.2, info = info_d)
       expect_false(anyNA(ld$y), info = info_d)
-      expect_match(pp$labels$subtitle, paste(
-        "Gray triangles: submodels along the full-data predictor ranking",
-        "(LOO-CV with the projections in the folds)"
-      ), fixed = TRUE)
+      expect_match(pp$labels$subtitle,
+                   "Gray: full-data ranking, LOO-CV in the folds",
+                   fixed = TRUE)
       expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
     }
   }
@@ -1403,10 +1400,9 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
     expect_length(gray_layers(pp), 3L)
     expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
                  tab_fd$diff[is_sub], info = tstsetup)
-    expect_match(pp$labels$subtitle, paste(
-      "Gray triangles: submodels along the full-data predictor ranking",
-      "(PSIS-LOO CV with one projection)"
-    ), fixed = TRUE)
+    expect_match(pp$labels$subtitle,
+                 "Gray: full-data ranking, PSIS-LOO, one projection",
+                 fixed = TRUE)
   }
   # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
   # summary.vsel(), it would replace the results with validated search

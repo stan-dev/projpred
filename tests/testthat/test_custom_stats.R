@@ -340,8 +340,7 @@ test_that("plot.vsel() works with custom statistics and uses `label`", {
                               B = 20, seed = 1))
   expect_s3_class(pp, "ggplot")
   expect_match(pp$labels$subtitle, "bootstrap")
-  expect_match(pp$labels$subtitle, "interval of the c_auc difference vs. ",
-               fixed = TRUE)
+  expect_match(pp$labels$subtitle, "^Bars: 68.3% bootstrap intervals")
   # one statistic: the label is the y-axis title
   expect_match(ggplot2::get_labs(pp)$y,
                "^c_auc\n(.*\n)?\\(bars: difference vs\\. ")

@@ -1453,32 +1453,23 @@ plot.vsel <- function(
   } else {
     ci_type <- ""
   }
-  # What the bars show, for example "Bars: 68.3% normal-approximation interval
-  # of the MLPD difference vs. the reference model":
-  bars_of <- if (length(stats) == 1) paste0(" of the ", stat_labs) else ""
-  if (!isFALSE(deltas)) {
-    bars_of <- paste0(bars_of, if (length(stats) == 1) " " else " of the ",
-                      diff_pretty, " vs. the ", baseline_pretty)
-  }
+  # The subtitle explains the plot elements in short lines; the y-axis title
+  # says what the bars show (statistic, difference vs. the baseline model):
   interval_description <- paste0(
-    "Bars: ", round(100 * (1 - alpha), 1), "% ", ci_type, "interval",
-    if (length(stats) > 1) "s", bars_of
+    "Bars: ", round(100 * (1 - alpha), 1), "% ", ci_type, "intervals"
   )
   if (any(is_full_pt)) {
-    interval_description <- paste0(
-      interval_description, "\nOpen point: reference model (all search terms)"
-    )
+    interval_description <- paste0(interval_description,
+                                   "\nOpen point: reference model")
   }
   if (show_fulldata_path) {
     interval_description <- paste0(
-      interval_description,
-      "\nGray triangles: submodels along the full-data predictor ranking (",
+      interval_description, "\nGray: full-data ranking, ",
       if (identical(fd_source, "folds")) {
-        "LOO-CV with the projections in the folds"
+        "LOO-CV in the folds"
       } else {
-        "PSIS-LOO CV with one projection"
-      },
-      ")"
+        "PSIS-LOO, one projection"
+      }
     )
   }
   if (identical(size_position, "secondary_x")) {
