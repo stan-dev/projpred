@@ -1357,15 +1357,9 @@ plot.vsel <- function(
       x_color_txt <- "black"
     }
     pp <- pp +
-      if (utils::packageVersion("ggplot2") < "4.0.0") {
-        geom_text(aes(y = -Inf, label = .data[["size_chr"]]), vjust = -0.5,
-                  color = x_color_txt)
-      } else {
-        geom_text(aes(y = -Inf, label = .data[["size_chr"]],
-                      size = from_theme(fontsize * 0.7)),
-                  vjust = -0.5, color = x_color_txt)
-
-      }
+      geom_text(aes(y = -Inf, label = .data[["size_chr"]],
+                    size = from_theme(fontsize * 0.7)),
+                vjust = -0.5, color = x_color_txt)
   }
   # Miscellaneous stuff (axes, theming, faceting, etc.):
   if (!is.na(ranking_nterms_max) && ranking_colored &&
@@ -3611,7 +3605,11 @@ cv_proportions.vsel <- function(object, ...) {
 #' predictor rankings in a cross-validation with fold-wise searches. This is a
 #' visualization of the *transposed* matrix returned by [cv_proportions()]. The
 #' proportions printed as text inside of the colored tiles are rounded to whole
-#' percentage points (the plotted proportions themselves are not rounded).
+#' percentage points (the plotted proportions themselves are not rounded). The
+#' size of this text is 70% of the font size of the `geom` element of the
+#' \pkg{ggplot2} theme. To change it, change the theme, for example with
+#' argument `base_size` of [ggplot2::theme_grey()] or with argument `fontsize`
+#' of [ggplot2::element_geom()] (see the examples).
 #'
 #' @param x For [plot.cv_proportions()]: an object of class `cv_proportions`
 #'   (returned by [cv_proportions()], possibly with `cumulate = TRUE`). For
@@ -3664,6 +3662,9 @@ cv_proportions.vsel <- function(object, ...) {
 #' # legend:
 #' print(gg_pr_rk + ggplot2::theme(legend.position = "none"))
 #'
+#' # A smaller text inside of the tiles (for example, for many submodel sizes):
+#' print(gg_pr_rk + ggplot2::theme(geom = ggplot2::element_geom(fontsize = 8)))
+#'
 #' @export
 plot.cv_proportions <- function(
     x,
@@ -3685,8 +3686,8 @@ plot.cv_proportions <- function(
     # Note: The original code for this function specified argument `fontface`
     # in the aes() call of geom_text(), but incorrectly (as constantly `1`):
     geom_text(mapping = aes(label = paste(round(100 * .data[["propcv"]]), "%"),
-                            color = I(.data[["txtcolor"]])),
-              size = 3) +
+                            color = I(.data[["txtcolor"]]),
+                            size = from_theme(fontsize * 0.7))) +
     scale_y_discrete(limits = rev(levels(cv_props_long$pterm))) +
     # Filling color:
     ### Option 1:

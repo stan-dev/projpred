@@ -9,6 +9,8 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm.
+* projpred needs **ggplot2** 4.0.0 or later.
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes

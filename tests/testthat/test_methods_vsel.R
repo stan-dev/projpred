@@ -866,6 +866,18 @@ test_that("the ggplot can be modified", {
   }
 })
 
+test_that("the text size in the tiles follows the theme font size", {
+  # Layer 1 is geom_tile(), layer 2 is geom_text():
+  for (plotpr_i in list(plotpr_dummy, plotprc_dummy)) {
+    ld <- ggplot2::layer_data(plotpr_i + theme_grey(base_size = 20), 2)
+    expect_equal(unique(ld$size), 20 * 0.7 / ggplot2::.pt)
+    ld <- ggplot2::layer_data(
+      plotpr_i + theme(geom = element_geom(fontsize = 8)), 2
+    )
+    expect_equal(unique(ld$size), 8 * 0.7 / ggplot2::.pt)
+  }
+})
+
 # Interval of "acc" ---------------------------------------------------------
 
 test_that("\"acc\" has a logit-normal interval without a baseline", {

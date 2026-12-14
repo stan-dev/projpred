@@ -325,8 +325,6 @@ test_that("custom statistic fails for the latent projection with `cats`", {
 
 test_that("plot.vsel() works with custom statistics and uses `label`", {
   skip_if_not(run_vs || run_cvvs)
-  # get_strip_labels() exists since ggplot2 3.5.0:
-  has_strip_fun <- utils::packageVersion("ggplot2") >= "3.5.0"
   objs <- Filter(function(vs) {
     is_binom_unit(vs) && !is_subsampled(vs) && !is_datafit(vs)
   }, vsel_objs_cstat())
@@ -334,15 +332,11 @@ test_that("plot.vsel() works with custom statistics and uses `label`", {
   pp <- suppressMessages(plot(objs[[1]], stats = list("elpd", cstat_mse)))
   expect_s3_class(pp, "ggplot")
   expect_match(pp$labels$subtitle, "normal-approximation")
-  if (has_strip_fun) {
-    expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic,
-                     c("Custom MSE", "elpd"))
-  }
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic,
+                   c("Custom MSE", "elpd"))
   pp <- suppressMessages(plot(objs[[1]], stats = cstat_auc, deltas = "mixed",
                               B = 20, seed = 1))
   expect_s3_class(pp, "ggplot")
   expect_match(pp$labels$subtitle, "bootstrap")
-  if (has_strip_fun) {
-    expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic, "c_auc")
-  }
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic, "c_auc")
 })
