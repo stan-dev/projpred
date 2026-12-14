@@ -9,7 +9,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #NNN)
+* The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes
 
