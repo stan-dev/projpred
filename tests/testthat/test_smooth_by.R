@@ -246,6 +246,7 @@ test_that(paste(
   "project() gives mgcv::gam() fits with one smooth for each level of the",
   "`by` variable, also without the factor in the reference model formula"
 ), {
+  skip_on_cran()
   # The mgcv::gam() fits, not the fits on the fixed basis:
   opts_old <- options(projpred.smooth_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
@@ -303,6 +304,7 @@ test_that(paste(
 })
 
 test_that("GAMM submodels take smooth terms with a `by` variable", {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   # The fits of gamm4::gamm4(), not the fits on the fixed basis:
   opts_old <- options(projpred.mlvl_fixed_basis = FALSE)
@@ -429,6 +431,7 @@ test_that(paste(
   "varsel() and cv_varsel() rank a smooth term with a `by` variable after the",
   "linear term of its predictor and with or after the factor"
 ), {
+  skip_on_cran()
   opts_keep <- options("projpred.smooth_fixed_basis", "projpred.full_size_ref")
   on.exit(options(opts_keep), add = TRUE)
   for (fixed in c(TRUE, FALSE)) {
@@ -706,6 +709,7 @@ test_that(paste(
   "cv_varsel() with LOO CV and validated search handles a level of the `by`",
   "variable that only one observation has"
 ), {
+  skip_on_cran()
   dat_l <- dat_sb[1:45, ]
   dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
   dat_l$id[1] <- "d"
@@ -884,6 +888,7 @@ test_that(paste(
   "the fits of submodels with a factor smooth give a level that the fit does",
   "not know the contribution 0 of the factor smooth, also in a LOO fold"
 ), {
+  skip_on_cran()
   nd <- dat_new_sb
   nd$id <- factor(c("a", "zz", "b", "zz"), levels = c("a", "b", "c", "zz"))
   dat_l <- dat_sb
@@ -1028,6 +1033,7 @@ test_that(paste(
   "at one theta, also for new levels of the grouping variable and of the",
   "factor"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   refm <- refm_sb(update(fml_fs_sb, . ~ . + (z | g)),
                   eta_draws = eta_draws_g_sb)
@@ -1077,6 +1083,7 @@ test_that(paste(
   "one theta and predict `NA` for a level of the `by` variable that the fit",
   "does not know"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   refm <- refm_sb(y ~ id + s(x, by = id) + z + (z | g),
                   eta_draws = eta_draws_g_sb)
@@ -1125,6 +1132,7 @@ test_that(paste(
   "slope gives the observation with weight 0 and the only case of a level",
   "the contribution 0 of the factor smooth"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   dat_l <- dat_sb
   dat_l$id <- factor(as.character(dat_l$id), levels = c("a", "b", "c", "d"))
@@ -1153,6 +1161,7 @@ test_that(paste(
   "the fits on the fixed basis with two smooth terms that have the same `by`",
   "variable predict"
 ), {
+  skip_on_cran()
   refm <- refm_sb(y ~ id + s(x, by = id) + s(z, by = id))
   prj <- project(refm, predictor_terms = c("id", "s(x, by = id)",
                                            "s(z, by = id)"),

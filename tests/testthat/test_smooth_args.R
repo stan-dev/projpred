@@ -64,6 +64,7 @@ test_that(paste(
   "project() gives mgcv::gam() fits with the basis dimension and the basis",
   "type from `k` and `bs`"
 ), {
+  skip_on_cran()
   # The mgcv::gam() fits, not the fits on the fixed basis:
   opts_old <- options(projpred.smooth_fixed_basis = FALSE)
   on.exit(options(opts_old), add = TRUE)
@@ -137,6 +138,7 @@ test_that(paste(
 })
 
 test_that("GAMM submodels take smooth terms with `k` and `bs`", {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   trms <- c("s(x, k = 4)", "s(z, bs = \"cr\", k = 5)", "(1 | g)")
   refm <- refm_sa(y ~ s(x, k = 4) + s(z, bs = "cr", k = 5) + (1 | g),
@@ -232,6 +234,7 @@ test_that(paste(
   "cv_varsel() with LOO CV and validated search works with a smooth term",
   "with `k`"
 ), {
+  skip_on_cran()
   s_x <- "s(x, k = 4)"
   # More draws, for the importance sampling of LOO CV:
   eta_draws <- sapply(seq_len(40), function(s) {

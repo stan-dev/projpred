@@ -251,6 +251,7 @@ test_that("multilevel submodels with offsets give the KL projection", {
 })
 
 test_that("additive submodels with offsets give the KL projection", {
+  skip_on_cran()
   withr::local_seed(6765)
   off <- log(runif(80, 0.2, 5))
   ref <- refm_offs(poisson(), ndraws = 2, off = off, smooth = TRUE)

@@ -67,6 +67,7 @@ test_that(paste(
   "perturb_refmodel() uses the range of the linear predictor that the caller",
   "computes once for all folds"
 ), {
+  skip_on_cran()
   r <- cre_ref_wp()
   refm <- r$ref
   ll <- t(refm$family$ll_fun(refm$mu_offs, refm$dis, refm$y, refm$wobs))

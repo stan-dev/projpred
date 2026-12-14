@@ -154,6 +154,7 @@ test_that(paste(
 test_that(paste(
   "the cross-product search and the draw-wise search use the same contrasts"
 ), {
+  skip_on_cran()
   refm <- refm_contr(dat_contr(ctr_f = contr.sum(3), ctr_o = ctr_o_cust))
   des <- gauss_crossprod_design(refm, c("1", "f", "o", "x"), 1e-4)
   expect_equal(des$contrasts$f, refm$contrasts$f)
@@ -314,6 +315,7 @@ test_that(paste(
   "the LOO CV with validated search works with contrasts and a level that",
   "only one observation has"
 ), {
+  skip_on_cran()
   dat <- dat_contr(n = 30)
   dat$f <- factor(c("d", as.character(dat$f[-1])))
   contrasts(dat$f) <- contr.sum(4)

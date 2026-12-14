@@ -190,6 +190,7 @@ test_that(paste(
   "additive multilevel submodels use projpred's mo() also if another mo()",
   "comes first on the search path (as brms::mo() after library(brms))"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.warn_instable_projections = FALSE,
@@ -518,6 +519,7 @@ test_that(paste(
   "glm_ridge() with sign constraints gives the constrained optimum (KKT",
   "conditions, equality with the fit without the bound columns)"
 ), {
+  skip_on_cran()
   lambda <- 1e-4
   fams <- list(extend_family(gaussian()), extend_family(binomial()),
                extend_family(poisson()))
@@ -774,6 +776,7 @@ test_that("interactions of mo() terms work in forward and L1 search", {
 })
 
 test_that("multilevel and additive submodels with mo() terms work", {
+  skip_on_cran()
   skip_if_not_installed("lme4")
   skip_if_not_installed("mgcv")
   sim <- mo_sim()
@@ -892,6 +895,7 @@ test_that(paste(
   "Gaussian additive multilevel submodels with mo() terms use the fits on",
   "the fixed basis or the fits at one relative covariance factor"
 ), {
+  skip_on_cran()
   skip_if_not_installed("gamm4")
   withr::local_options(projpred.mo_monotone = FALSE)
   sim <- mo_sim(n = 200)
@@ -1711,6 +1715,7 @@ test_that(paste(
   "KKT conditions at the shared smoothing parameters (with negative signs,",
   "observation weights and a factor interaction)"
 ), {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   set.seed(4)
   n <- 160
@@ -1813,6 +1818,7 @@ test_that(paste(
   "penalty at its bound, non-Gaussian families and the search with smooth",
   "terms, and the fallback message comes once per call"
 ), {
+  skip_on_cran()
   skip_if_not_installed("mgcv")
   opts_old <- options(projpred.mo_monotone = NULL,
                       projpred.warn_instable_projections = FALSE,
@@ -2274,6 +2280,7 @@ test_that(paste(
   "models with smooth terms give monotonic projections, and additive",
   "submodels without a fit on the fixed basis give one message per call"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.warn_instable_projections = FALSE,
                       projpred.warn_psis = FALSE,
@@ -2485,6 +2492,7 @@ test_that(paste(
   "a linear term next to a mo() term of the same variable is covered by the",
   "mo() term, as next to a smooth term"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.warn_instable_projections = FALSE,
                       projpred.check_convergence = FALSE,
@@ -2917,6 +2925,7 @@ test_that(paste(
 # Cross-validation --------------------------------------------------------
 
 test_that("cv_varsel() works with mo() terms (LOO and K-fold CV)", {
+  skip_on_cran()
   # The Pareto k warnings come from the small number of draws:
   opts_old <- options(projpred.warn_psis = FALSE)
   on.exit(options(opts_old), add = TRUE)
@@ -3248,6 +3257,7 @@ test_that(paste(
   "the Gaussian cross-product computations give the results of the draw-wise",
   "fits, with and without monotonic projections of mo() terms"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.mo_monotone = TRUE,
                       projpred.search_gauss_crossprod = TRUE,
                       projpred.warn_psis = FALSE)
@@ -3531,6 +3541,7 @@ test_that(paste(
   "monotonic projections onto negative binomial submodels take the signs",
   "from the negative binomial projection onto the full model"
 ), {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   opts_old <- options(projpred.mo_monotone = TRUE)
   on.exit(options(opts_old), add = TRUE)
@@ -3687,6 +3698,7 @@ test_that(paste(
   "the negative binomial projection converges for draws close to the point",
   "where the sign constraint of mo() terms switches"
 ), {
+  skip_on_cran()
   skip_if_not_installed("MASS")
   opts_old <- options(projpred.mo_monotone = TRUE)
   on.exit(options(opts_old), add = TRUE)
