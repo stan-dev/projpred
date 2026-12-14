@@ -332,11 +332,17 @@ test_that("plot.vsel() works with custom statistics and uses `label`", {
   pp <- suppressMessages(plot(objs[[1]], stats = list("elpd", cstat_mse)))
   expect_s3_class(pp, "ggplot")
   expect_match(pp$labels$subtitle, "normal-approximation")
+  # two statistics: the strips name them, and there is no y-axis title
   expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic,
-                   c("Custom MSE", "elpd"))
+                   c("Custom MSE", "ELPD"))
+  expect_null(ggplot2::get_labs(pp)$y)
   pp <- suppressMessages(plot(objs[[1]], stats = cstat_auc, deltas = "mixed",
                               B = 20, seed = 1))
   expect_s3_class(pp, "ggplot")
   expect_match(pp$labels$subtitle, "bootstrap")
-  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic, "c_auc")
+  expect_match(pp$labels$subtitle, "interval of the c_auc difference vs. ",
+               fixed = TRUE)
+  # one statistic: the label is the y-axis title
+  expect_match(ggplot2::get_labs(pp)$y,
+               "^c_auc\n(.*\n)?\\(bars: difference vs\\. ")
 })

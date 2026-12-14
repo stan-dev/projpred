@@ -1065,6 +1065,82 @@ test_that("plot.vsel() names the logit-normal interval of \"acc\"", {
   }
 })
 
+test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
+  skip_if_not(run_vs)
+  tstsetups <- Filter(function(tstsetup) {
+    !get_vs(tstsetup)$refmodel$family$for_latent
+  }, kept_tst("vs", names(args_vs)))
+  skip_if(length(tstsetups) == 0, "no non-latent `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  all_layer_data <- function(pp) {
+    lapply(seq_along(pp$layers), ggplot2::layer_data, plot = pp)
+  }
+  # the new values give the same plot as the older values:
+  for (dlt in list(list("none", FALSE), list("all", TRUE),
+                   list("uncertainty", "mixed"))) {
+    pp_new <- plot(vs, deltas = dlt[[1]])
+    pp_old <- plot(vs, deltas = dlt[[2]])
+    expect_equal(all_layer_data(pp_new), all_layer_data(pp_old),
+                 info = dlt[[1]])
+    expect_identical(ggplot2::get_labs(pp_new)$y,
+                     ggplot2::get_labs(pp_old)$y, info = dlt[[1]])
+  }
+  expect_error(plot(vs, deltas = "yes"),
+               "Argument `deltas` must be \"none\", \"all\", or")
+  # one statistic: the y-axis title names it, and there are no facets
+  pp <- plot(vs)
+  expect_identical(ggplot2::get_labs(pp)$y, "ELPD")
+  expect_null(ggplot2::get_strip_labels(pp))
+  expect_match(pp$labels$subtitle, "interval of the ELPD($|\n)")
+  pp <- plot(vs, deltas = "all")
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "ELPD difference vs. reference model")
+  expect_match(pp$labels$subtitle,
+               "interval of the ELPD difference vs. the reference model",
+               fixed = TRUE)
+  pp <- plot(vs, deltas = "uncertainty")
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "ELPD\n(bars: difference vs. reference model)")
+  pp <- plot(vs, deltas = "all", baseline = "best")
+  expect_identical(ggplot2::get_labs(pp)$y, "ELPD difference vs. best submodel")
+  pp <- plot(vs, stats = "gmpd", deltas = "all")
+  expect_identical(ggplot2::get_labs(pp)$y, "GMPD ratio vs. reference model")
+  # more than one statistic: the strips on the left name them
+  pp <- plot(vs, stats = c("elpd", "mlpd"), deltas = "all")
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic,
+                   c("ELPD", "MLPD"))
+  expect_identical(ggplot2::get_labs(pp)$y, "Difference vs. reference model")
+  expect_identical(pp$facet$params$switch, "y")
+  pp <- plot(vs, stats = c("elpd", "gmpd"), deltas = "uncertainty")
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "Bars: difference (ratio for GMPD) vs. reference model")
+  pp <- plot(vs, stats = c("elpd", "mlpd"))
+  expect_null(ggplot2::get_labs(pp)$y)
+  # `show_subtitle`:
+  expect_null(plot(vs, show_subtitle = FALSE)$labels$subtitle)
+  expect_error(plot(vs, show_subtitle = NA),
+               "Argument `show_subtitle` must be `TRUE` or `FALSE`.",
+               fixed = TRUE)
+})
+
+test_that("plot.vsel(): the y-axis titles give the scale (latent)", {
+  skip_if_not(run_vs)
+  tstsetups <- Filter(function(tstsetup) {
+    get_vs(tstsetup)$refmodel$family$for_latent
+  }, kept_tst("vs", names(args_vs)))
+  skip_if(length(tstsetups) == 0, "no latent `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  pp <- plot(vs, resp_oscale = FALSE)
+  expect_identical(ggplot2::get_labs(pp)$y, "ELPD\n(latent scale)")
+  pp <- plot(vs, stats = c("elpd", "mlpd"), resp_oscale = FALSE)
+  expect_identical(ggplot2::get_labs(pp)$y, "Latent scale")
+  pp <- plot(vs, deltas = "uncertainty", resp_oscale = FALSE)
+  expect_identical(
+    ggplot2::get_labs(pp)$y,
+    "ELPD\n(latent scale)\n(bars: difference vs. reference model)"
+  )
+})
+
 ## show_fulldata_path ---------------------------------------------------
 
 # The test setups with a LOO validated search (not K-fold CV, not
