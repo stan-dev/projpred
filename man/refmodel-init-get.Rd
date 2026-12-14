@@ -115,9 +115,12 @@ in that fold) and \code{projpred_k} (containing the integer \eqn{k}) if that
 assumption \code{dis = 0}) if \code{object} is \code{NULL}. For \code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}},
 \code{cvrefbuilder = NULL} uses an internal default that calls \code{\link[=get_refmodel]{get_refmodel()}}
 on the fold-wise fit with the arguments \code{latent}, \code{dis}, and \code{...} of the
-original call and with \code{called_from_cvrefbuilder = TRUE}. A custom
-\code{cvrefbuilder} is needed, for example, if the reference model uses custom
-functions that depend on the posterior draws (see \code{\link[=extend_family]{extend_family()}}).}
+original call and with \code{called_from_cvrefbuilder = TRUE}.
+Method \code{\link[brms:get_refmodel.brmsfit]{brms::get_refmodel.brmsfit()}} (\pkg{brms} 2.24.0 or later) has
+this argument, too. Its default also passes \code{resp} and a fold-wise
+\code{brms_seed} (see \code{\link[=extend_family]{extend_family()}}). A custom \code{cvrefbuilder} is needed, for example, if the
+reference model uses custom functions that depend on the posterior draws
+(see \code{\link[=extend_family]{extend_family()}}).}
 
 \item{data}{A \code{data.frame} containing the data to use for the projection
 predictive variable selection. The \code{contrasts} attributes of the factor
