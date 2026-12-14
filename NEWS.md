@@ -2,6 +2,12 @@
 
 If you read this from a place other than <https://mc-stan.org/projpred/news/index.html>, please consider switching to that website since it features better formatting and cross-linking.
 
+# projpred 3.1.0.9000
+
+## Minor changes
+
+* For an **rstanarm** reference model, the prediction functions compute the observation weights for `newdata` from its columns if `weightsnew` is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave an error. (GitHub: #218)
+
 # projpred 3.1.0
 
 ## Major changes

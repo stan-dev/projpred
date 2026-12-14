@@ -1169,6 +1169,26 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   # columns for the weights and offsets:
   formula <- expand_formula(formula, object$data)
   response_name <- extract_terms_response(formula)$response
+  # Formulas that give the observation weights and the offsets from the columns
+  # of `newdata` (see extract_model_data() below):
+  wobs_rule <- NULL
+  if (!is.null(default_wrhs)) {
+    wobs_rule <- stanreg_newdata_rule(
+      list(object$call[["weights"]]), data = data, target = object$weights,
+      env = environment(formula)
+    )
+  }
+  offs_rule <- NULL
+  if (!is.null(default_orhs)) {
+    tt <- terms(formula)
+    offs_exprs <- as.list(attr(tt, "variables"))[-1][attr(tt, "offset")]
+    if (!is.null(object$call[["offset"]])) {
+      offs_exprs <- c(offs_exprs, list(object$call[["offset"]]))
+    }
+    offs_rule <- stanreg_newdata_rule(offs_exprs, data = data,
+                                      target = object$offset,
+                                      env = environment(formula))
+  }
   if (length(response_name) == 2) {
     if (family$family != "binomial") {
       rlang::abort(
@@ -1195,6 +1215,10 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
       data = data
     )
     default_wrhs <- ~ projpred_internal_wobs_stanreg
+    wobs_rule <- stanreg_newdata_rule(
+      lapply(response_name, str2lang), data = data,
+      target = data$projpred_internal_wobs_stanreg, env = environment(formula)
+    )
     response_name <- response_name[1]
   } else if (length(response_name) > 2) {
     rlang::abort("The response is not allowed to have more than two columns.")
@@ -1222,20 +1246,18 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
         if ("projpred_internal_wobs_stanreg" %in% names(newdata)) {
           wrhs <- default_wrhs
         } else {
-          abort_no_call(paste0(
-            "Observation weights for `newdata` must not be `NULL` if the ",
-            "original model was fitted with observation weights."
-          ))
+          wrhs <- stanreg_newdata_rule_check(wobs_rule, newdata,
+                                             what = "observation weights",
+                                             arg = "weightsnew")
         }
       }
       if (!is.null(default_orhs) && is.null(orhs)) {
         if ("projpred_internal_offs_stanreg" %in% names(newdata)) {
           orhs <- default_orhs
         } else {
-          abort_no_call(paste0(
-            "Offsets for `newdata` must not be `NULL` if the original ",
-            "model was fitted with offsets."
-          ))
+          orhs <- stanreg_newdata_rule_check(offs_rule, newdata,
+                                             what = "offsets",
+                                             arg = "offsetnew")
         }
       }
     }
@@ -2196,6 +2218,68 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
 
   return(refmodel)
+}
+
+# A right-hand side formula that gives the sum of the expressions in `exprs`,
+# for the observation weights or the offsets of an rstanarm fit in `newdata`.
+# `NULL` if an element of `exprs` is not a symbol or a call with a variable (for
+# example, a numeric vector in the fit call), if a variable is not a column of
+# the fit data `data`, or if the formula does not give the stored values
+# `target` in `data`. The formula must also give the values of `target` for
+# `data` without its first row and for the first and the last row alone. This
+# gives `NULL` for most expressions that depend on all rows (for example
+# `w / mean(w)` or `w / max(w)`).
+stanreg_newdata_rule <- function(exprs, data, target, env) {
+  usable <- vapply(exprs, function(expr) {
+    (is.symbol(expr) || is.call(expr)) && length(all.vars(expr)) > 0
+  }, logical(1))
+  if (length(exprs) == 0 || !all(usable) || nrow(data) < 2 ||
+      length(target) != nrow(data)) {
+    return(NULL)
+  }
+  rule <- eval(call("~", Reduce(function(a, b) call("+", a, b), exprs)))
+  environment(rule) <- env
+  if (!all(all.vars(rule) %in% names(data))) {
+    return(NULL)
+  }
+  target <- unname(as.numeric(target))
+  gives_target <- function(rows) {
+    vals <- tryCatch(
+      suppressWarnings(eval_rhs(rule, data[rows, , drop = FALSE])),
+      error = function(e) NULL
+    )
+    is.numeric(vals) && length(vals) == length(rows) &&
+      isTRUE(all.equal(unname(as.numeric(vals)), target[rows]))
+  }
+  n_obs <- nrow(data)
+  if (!gives_target(seq_len(n_obs)) || !gives_target(seq_len(n_obs)[-1L]) ||
+      !gives_target(1L) || !gives_target(n_obs)) {
+    return(NULL)
+  }
+  return(rule)
+}
+
+# Returns `rule` (see stanreg_newdata_rule()) if `newdata` has all its
+# variables, otherwise an error. `what` names the values, `arg` the argument of
+# the prediction functions that supplies them.
+stanreg_newdata_rule_check <- function(rule, newdata, what, arg) {
+  if (is.null(rule)) {
+    abort_no_call(paste0(
+      "The original model was fitted with ", what, ", and projpred cannot ",
+      "compute them from the columns of `newdata` for this model. Use ",
+      "argument `", arg, "` to supply the ", what, " for `newdata`."
+    ))
+  }
+  vars_miss <- setdiff(all.vars(rule), names(newdata))
+  if (length(vars_miss) > 0) {
+    abort_no_call(paste0(
+      "`newdata` lacks the variable(s) ",
+      paste0("`", vars_miss, "`", collapse = ", "), " that give the ", what,
+      " of the original model. Add them to `newdata` or use argument `", arg,
+      "`."
+    ))
+  }
+  return(rule)
 }
 
 # The response family on the original scale (for the latent projection, the

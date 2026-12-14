@@ -133,6 +133,160 @@ test_that("offsets specified via argument `offset` work", {
     tolerance = .Machine$double.eps,
     info = "rstanarm.glm.gauss.stdformul.with_wobs.with_offs"
   )
+
+  # The fit call holds the offsets as a numeric vector, which cannot be
+  # evaluated in `newdata`:
+  dat_new <- dat[c(2, 5, 11), ]
+  expect_error(
+    refmod_offs_arg$extract_model_data(fit_offs_arg, newdata = dat_new,
+                                       wrhs = ~ wobs_col, extract_y = FALSE),
+    "cannot compute them from the columns of `newdata`"
+  )
+  # As for a fit with `offset = offs_col`:
+  fit_offs_arg$call$offset <- quote(offs_col)
+  emd <- get_refmodel(fit_offs_arg)$extract_model_data(
+    fit_offs_arg, newdata = dat_new, wrhs = ~ wobs_col, extract_y = FALSE
+  )
+  expect_equal(emd$offset, dat_new$offs_col)
+})
+
+test_that(paste(
+  "get_refmodel.stanreg() takes the observation weights and the offsets for",
+  "`newdata` from the columns of `newdata`"
+), {
+  tstsetups <- grep("^rstanarm\\.glmm?\\.gauss\\..*\\.with_wobs\\.with_offs$",
+                    names(args_fit), value = TRUE)
+  skip_if_not(length(tstsetups) > 0)
+  dat_new <- dat[c(2, 5, 11), ]
+  for (tstsetup in tstsetups) {
+    fit <- get_fit(tstsetup)
+    # The test fits pass the weights as a numeric vector, which cannot be
+    # evaluated in `newdata`. The offsets of the formula come from `newdata`:
+    refmod <- get_refmodel(fit)
+    expect_error(
+      refmod$extract_model_data(fit, newdata = dat_new, extract_y = FALSE),
+      "cannot compute them from the columns of `newdata`",
+      info = tstsetup
+    )
+    emd <- refmod$extract_model_data(fit, newdata = dat_new, wrhs = ~ wobs_col,
+                                     extract_y = FALSE)
+    expect_equal(emd$offset, dat_new$offs_col, info = tstsetup)
+
+    # As for a fit with `weights = wobs_col`:
+    fit$call$weights <- quote(wobs_col)
+    refmod <- get_refmodel(fit)
+    emd <- refmod$extract_model_data(fit, newdata = dat_new)
+    expect_equal(emd$weights, dat_new$wobs_col, info = tstsetup)
+    expect_equal(emd$offset, dat_new$offs_col, info = tstsetup)
+    withCallingHandlers(
+      expect_equal(
+        predict(refmod, dat_new, ynew = emd$y),
+        predict(refmod, dat_new, ynew = emd$y, weightsnew = ~ wobs_col,
+                offsetnew = ~ offs_col),
+        info = tstsetup
+      ),
+      warning = function(w) {
+        # rstanarm calls functions that lme4 moved to reformulas:
+        if (grepl("(nobars|subbars|findbars|mkReTrms).*reformulas",
+                  conditionMessage(w))) {
+          invokeRestart("muffleWarning")
+        }
+      }
+    )
+    # `wrhs` and `orhs` (`weightsnew` and `offsetnew`) take priority:
+    emd <- refmod$extract_model_data(fit, newdata = dat_new, wrhs = rep(2, 3),
+                                     orhs = ~ xco.1, extract_y = FALSE)
+    expect_equal(emd$weights, rep(2, 3), info = tstsetup)
+    expect_equal(emd$offset, dat_new$xco.1, info = tstsetup)
+    expect_error(
+      refmod$extract_model_data(
+        fit, newdata = dat_new[setdiff(names(dat_new), "offs_col")],
+        extract_y = FALSE
+      ),
+      "^`newdata` lacks the variable\\(s\\) `offs_col` that give the offsets",
+      info = tstsetup
+    )
+
+    # Expressions with an object that is not a column of the data, or that
+    # depend on all rows, cannot be computed for `newdata`:
+    # The check of single rows needs a first or last row without the minimum:
+    stopifnot(any(dat$wobs_col[c(1, nrow(dat))] != min(dat$wobs_col)))
+    wexprs <- list(
+      quote(dat$wobs_col),
+      bquote(wobs_col * length(wobs_col) / .(nrow(dat))),
+      bquote(wobs_col / min(wobs_col) * .(min(dat$wobs_col)))
+    )
+    for (wexpr in wexprs) {
+      fit$call$weights <- wexpr
+      expect_error(
+        get_refmodel(fit)$extract_model_data(fit, newdata = dat_new,
+                                             extract_y = FALSE),
+        "cannot compute them from the columns of `newdata`",
+        info = paste(tstsetup, deparse1(wexpr))
+      )
+    }
+    fit$call$weights <- quote(wobs_col)
+
+    # The offsets of the formula and an `offset` argument with the same
+    # variable do not give the stored offsets:
+    fit$call$offset <- quote(offs_col)
+    expect_error(
+      get_refmodel(fit)$extract_model_data(fit, newdata = dat_new,
+                                           extract_y = FALSE),
+      "cannot compute them from the columns of `newdata`",
+      info = tstsetup
+    )
+  }
+
+  tstsetup <- grep("^rstanarm\\.glm\\.", tstsetups, value = TRUE)[1]
+  skip_if(is.na(tstsetup))
+  # An offset term longer than one line of deparse():
+  fit <- get_fit(tstsetup)
+  fit$call$weights <- quote(wobs_col)
+  fit$formula <- as.formula(
+    sub("offset(offs_col)",
+        "offset(offs_col + 0 * (xco.1 + xco.2 + xco.3 + xco.1 * xco.2 * xco.3))",
+        deparse1(fit$formula), fixed = TRUE),
+    env = environment(fit$formula)
+  )
+  emd <- get_refmodel(fit)$extract_model_data(fit, newdata = dat_new,
+                                              extract_y = FALSE)
+  expect_equal(emd$offset, dat_new$offs_col)
+
+  # proj_linpred():
+  prj_nms <- Filter(function(nm) {
+    identical(args_prj[[nm]]$tstsetup_ref, paste0(tstsetup, ".trad"))
+  }, names(args_prj))
+  prj_nms <- kept_tst("prj", prj_nms)
+  skip_if(length(prj_nms) == 0)
+  prj <- get_prj(prj_nms[1])
+  expect_equal(
+    proj_linpred(prj, newdata = dat_new, weightsnew = ~ wobs_col),
+    proj_linpred(prj, newdata = dat_new, weightsnew = ~ wobs_col,
+                 offsetnew = ~ offs_col),
+    info = prj_nms[1]
+  )
+})
+
+test_that(paste(
+  "get_refmodel.stanreg() takes the numbers of trials of a 2-column binomial",
+  "response for `newdata` from the response columns"
+), {
+  skip_on_cran()
+  skip_if_not_installed("rstanarm")
+  fit_binom <- suppressWarnings(rstanarm::stan_glm(
+    cbind(y_glm_binom, wobs_col - y_glm_binom) ~ xco.1 + xco.2,
+    family = f_binom, data = dat,
+    chains = 1L, seed = seed_fit, iter = 200L, refresh = 0
+  ))
+  refmod <- get_refmodel(fit_binom)
+  dat_new <- dat[c(2, 5, 11), ]
+  emd <- refmod$extract_model_data(fit_binom, newdata = dat_new)
+  expect_equal(emd$weights, dat_new$wobs_col)
+  expect_equal(
+    predict(refmod, dat_new, ynew = emd$y),
+    predict(refmod, dat_new, ynew = emd$y, weightsnew = ~ wobs_col)
+  )
 })
 
 test_that(paste(
