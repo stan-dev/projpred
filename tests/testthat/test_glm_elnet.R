@@ -24,6 +24,12 @@ test_that(paste(
   "should give same result"
 ), {
   skip_if_not_installed("glmnet")
+  # On CRAN, only the setups with an intercept, offsets and weights:
+  lgl_setups <- if (identical(Sys.getenv("NOT_CRAN"), "true")) {
+    c(FALSE, TRUE)
+  } else {
+    TRUE
+  }
   fams <- list(gaussian(), binomial(), poisson())
   x_list <- lapply(fams, function(fam) x_tr)
   y_list <- lapply(fams, function(fam) {
@@ -42,15 +48,15 @@ test_that(paste(
     list(y = y, y_glmnet = y_glmnet)
   })
 
-  for (intercept in c(FALSE, TRUE)) {
+  for (intercept in lgl_setups) {
     ## cannot test 0 < alpha < 1 because it seems glmnet uses the 'unnaive'
     ## elastic net
     for (alpha in c(0, 1)) {
       ## it seems glmnet does the normalization differently so we can't test
       ## normalize TRUE
       for (normalize in c(FALSE)) {
-        for (use_offset in c(FALSE, TRUE)) {
-          for (use_weights in c(FALSE, TRUE)) {
+        for (use_offset in lgl_setups) {
+          for (use_weights in lgl_setups) {
             for (i in seq_along(fams)) {
               x <- x_list[[i]]
               y <- y_list[[i]]$y
@@ -164,6 +170,7 @@ test_that(paste(
 })
 
 test_that("glm_elnet with alpha=0 and glm_ridge give the same result.", {
+  skip_on_cran()
   for (famstr in c("gaussian", "binomial", "poisson")) {
     if (famstr == "gaussian") {
       fam <- gaussian(link = "identity")

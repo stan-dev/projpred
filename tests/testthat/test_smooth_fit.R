@@ -53,6 +53,7 @@ test_that(paste(
   "divmin() fits Gaussian additive submodels on the fixed basis with one",
   "smoothing parameter vector for all draws"
 ), {
+  skip_on_cran()
   refm <- refm_smooth_fit()
   for (weighted in c(FALSE, TRUE)) {
     info <- paste("weighted:", weighted)
@@ -176,6 +177,7 @@ test_that(paste(
   "the optimizer of the shared smoothing parameters converges also where",
   "nlminb() stops early"
 ), {
+  skip_on_cran()
   # Seeds of the reference model for which nlminb() with one restart stopped
   # before the minimum (a step of 0.5 in one log smoothing parameter lowered
   # the log GCV score by more than 1e-3):
@@ -196,6 +198,7 @@ test_that(paste(
   "the fits on the fixed basis apply to the latent projection and can be",
   "turned off"
 ), {
+  skip_on_cran()
   refm_lat <- refm_smooth_fit(latent = TRUE)
   expect_true(refm_lat$family$for_latent)
   prj_lat <- project(refm_lat, predictor_terms = c("s(x1)", "f"),
@@ -226,6 +229,7 @@ test_that(paste(
   "the fits on the fixed basis use the basis of all rows in a LOO CV with",
   "validated search"
 ), {
+  skip_on_cran()
   refm <- refm_smooth_fit(n = 40)
   cvvs <- suppressWarnings(cv_varsel(
     refm, cv_method = "LOO", validate_search = TRUE, nloo = 4,

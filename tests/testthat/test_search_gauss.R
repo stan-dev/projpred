@@ -59,6 +59,7 @@ test_that(paste(
   "the cross-product search gives the same results as the search with",
   "draw-wise projections"
 ), {
+  skip_on_cran()
   for (weighted in c(FALSE, TRUE)) {
     refm <- refm_search_gauss(fml_search_gauss, weighted = weighted)
     expect_identical(all(refm$wobs == 1), !weighted)
@@ -127,6 +128,7 @@ test_that(paste(
   "force_search_terms() without `optional_terms` gives the search with the",
   "optional terms from the reference model"
 ), {
+  skip_on_cran()
   refm <- refm_search_gauss(fml_search_gauss)
   st_expl <- force_search_terms(
     "x1", c("x2 + x1:x2", "x2", "x3", "x4", "f", "poly(x3, 2)")
@@ -172,6 +174,7 @@ test_that(paste(
   "the LOO CV with validated search gives the same results with and without",
   "the cross-product computations"
 ), {
+  skip_on_cran()
   refm <- refm_search_gauss(fml_search_gauss, n = 40)
   # glm_ridge() stops before its first step if the start values are already
   # close to the solution (relative to `thresh_conv`), for example for an
@@ -213,6 +216,7 @@ test_that(paste(
   "the LOO CV with validated search uses the reweighted reference",
   "distribution without draw matrices and falls back to the full one"
 ), {
+  skip_on_cran()
   ns <- asNamespace("projpred")
   n_light <- 0L
   count_light <- function() {
@@ -376,6 +380,7 @@ test_that(paste(
   "the cross-product search and evaluation apply to the latent projection",
   "and give the same results as the draw-wise projections"
 ), {
+  skip_on_cran()
   set.seed(7391)
   n <- 50
   dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n),
@@ -478,6 +483,7 @@ test_that(paste(
   "a `regul` of zero or below zero uses the draw-wise path for collinear",
   "columns"
 ), {
+  skip_on_cran()
   # With a `regul` of zero or below zero, both arms below use the same
   # draw-wise code. The test checks that the cross-product search does not run
   # and that no error occurs.
@@ -514,6 +520,7 @@ test_that(paste(
   "the cross-product search and evaluation return `NULL` for a matrix that",
   "is not positive definite"
 ), {
+  skip_on_cran()
   # With `x5 = x1 + x2` and a negative `regul`, the matrix of the columns x1,
   # x2 and x5 is not positive definite. The evaluation below has this matrix
   # only if it projects onto the submodel with all terms:
@@ -563,6 +570,7 @@ test_that(paste(
   "terms with `+` inside a call work in the search and the evaluation, with",
   "and without the cross-product computations"
 ), {
+  skip_on_cran()
   # A split of the term strings at each `+` gives the part "x3)" twice:
   refm <- refm_search_gauss(y ~ I(x1 + x3) + I(x2 + x3) + x4, n = 40)
   args_vs <- list(refm, nclusters = 3, nclusters_pred = 5, seed = 3317,
@@ -633,6 +641,7 @@ test_that(paste(
   "search_forward_gauss() and varsel() work with a candidate string of more",
   "than 10000 bytes (the limit of an environment key)"
 ), {
+  skip_on_cran()
   set.seed(5307)
   n <- 30
   # The smallest `p` with more than 10000 bytes in `block` (8 bytes per term).
@@ -672,6 +681,7 @@ test_that(paste(
   "the cross-product search and evaluation find functions from the",
   "environment of the reference model formula"
 ), {
+  skip_on_cran()
   # `sq_local()` exists only in the environment of the formula:
   make_refm_local <- function() {
     sq_local <- function(x) x^2
@@ -984,6 +994,7 @@ test_that(paste(
   "the cross-product search ranks smooth terms by least-squares fits on a",
   "fixed basis"
 ), {
+  skip_on_cran()
   for (case in c("s", "weights", "t2")) {
     if (case == "t2") {
       refm <- refm_search_smooth(y ~ s(x1) + t2(x2, x3) + f)
@@ -1062,6 +1073,7 @@ test_that(paste(
 test_that(paste(
   "varsel() and cv_varsel() rank smooth terms with the cross-product search"
 ), {
+  skip_on_cran()
   needs <- list("s(x1)" = "x1", "s(x2)" = "x2")
   terms_all <- c("x1", "x2", "x3", "f", names(needs))
   for (latent in c(FALSE, TRUE)) {
@@ -1121,6 +1133,7 @@ test_that(paste(
   "varsel() with `refit_prj = FALSE` and smooth terms does not project onto",
   "the submodel with all terms in the cross-product search"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.full_size_ref = NULL)
   refm <- refm_search_smooth(n = 40)
   vs_fun <- function() {
@@ -1161,6 +1174,7 @@ test_that(paste(
   "smooth_search_basis() and the cross-product search use the basis from the",
   "arguments `k` and `bs` of a smooth term"
 ), {
+  skip_on_cran()
   # (The submodel with all terms reproduces the reference model draws; the
   # convergence check of the fits on the fixed basis can then fail.)
   opts_old <- options(projpred.check_convergence = FALSE)
@@ -1240,6 +1254,7 @@ test_that(paste(
   "smooth_search_basis() and the cross-product search take a smooth term with",
   "a factor `by` variable"
 ), {
+  skip_on_cran()
   # (The submodel with all terms reproduces the reference model draws; the
   # convergence check of the fits on the fixed basis can then fail.)
   opts_old <- options(projpred.check_convergence = FALSE)
@@ -1333,6 +1348,7 @@ test_that(paste(
 test_that(paste(
   "smooth_search_basis() and the cross-product search take a factor smooth"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.check_convergence = FALSE)
   on.exit(options(opts_old), add = TRUE)
   fs <- "s(x1, f, bs = \"fs\")"
@@ -1379,6 +1395,7 @@ test_that(paste(
   "smooth_search_basis() and the cross-product search take a factor smooth",
   "after its factor if the factor is a linear search term"
 ), {
+  skip_on_cran()
   opts_old <- options(projpred.check_convergence = FALSE,
                       projpred.smooth_fixed_basis = TRUE)
   on.exit(options(opts_old), add = TRUE)

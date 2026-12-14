@@ -79,6 +79,7 @@ test_that(paste(
   "the latent projection stops for brms families with several linear",
   "predictors"
 ), {
+  skip_on_cran()
   skip_if_not_installed("brms")
   msg_categ <- paste("support the latent projection for the brms family",
                      "`categorical()`")

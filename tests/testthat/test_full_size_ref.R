@@ -133,6 +133,7 @@ test_that(paste(
   "the submodel with all terms of the reference model gets the results of the",
   "reference model in varsel() and cv_varsel(), without a projection"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE,
                        projpred.warn_kfold_refits = FALSE,
                        projpred.full_size_ref = NULL)
@@ -248,6 +249,7 @@ test_that(paste(
   "the submodel with all search terms is projected if it is not the reference",
   "model or if global option `projpred.full_size_ref` is `FALSE`"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE,
                        projpred.full_size_ref = NULL)
   dat <- dat_full_ref()
@@ -372,6 +374,7 @@ test_that(paste(
   "project() returns the reference model draws for the submodel with all",
   "terms of the reference model, and the prediction functions use them"
 ), {
+  skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE,
                        projpred.full_size_ref = NULL)
   dat <- dat_full_ref()

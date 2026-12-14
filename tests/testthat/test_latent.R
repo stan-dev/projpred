@@ -50,6 +50,7 @@ test_that(paste(
 })
 
 test_that("cl_agg() gives the results of a loop over the clusters", {
+  skip_on_cran()
   # The loop over the clusters (the reference for the computation in one pass):
   cl_agg_loop <- function(draws, cl = seq_len(nrow(draws)),
                           wdraws = rep(1, nrow(draws)), eps_wdraws = 0) {
@@ -590,6 +591,7 @@ test_that(paste(
   "without offsets, init_refmodel() and the LOO CV of the latent projection",
   "reuse the latent linear predictors instead of calling ref_predfun() again"
 ), {
+  skip_on_cran()
   # Global option `projpred.mlvl_proj_ref_new` turns the reuse off. Without
   # group-level terms, it does not change the predictions, so it gives the
   # results without the reuse:
@@ -1056,6 +1058,7 @@ test_that(paste(
   "The integral over the lost signal uses the numbers of trials of the",
   "observations, also for `newdata` with other numbers of trials"
 ), {
+  skip_on_cran()
   r_t <- cre_ref_trials(latent_lost = "draws")
   # The empty submodel loses the signal of `x1`. Then the likelihood of the
   # observations with many trials is narrow, and the adaptive passes of

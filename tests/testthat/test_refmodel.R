@@ -46,6 +46,7 @@ test_that("`object` of class `stanreg` or `brmsfit` works", {
 })
 
 test_that("missing `data` fails", {
+  skip_on_cran()
   skip_if_not_installed("rstanarm")
   fit_nodata <- suppressWarnings(rstanarm::stan_glm(
     dat$y_glm_gauss ~ dat$xco.1 + dat$xco.2 + dat$xco.3 +
@@ -62,6 +63,7 @@ test_that("missing `data` fails", {
 })
 
 test_that("`formula` as a character string fails", {
+  skip_on_cran()
   skip_if_not_installed("rstanarm")
   # If `formula` is a character string, rstanarm::stan_glm() is not able to find
   # objects supplied to arguments `weights` or `offset`, at least when using
@@ -137,6 +139,7 @@ test_that(paste(
   "binomial family with 1-column response and weights which are not all ones",
   "errors"
 ), {
+  skip_on_cran()
   skip_if_not_installed("rstanarm")
   dat_prop <- within(dat, {
     ybinprop_glm <- y_glm_binom / wobs_col
@@ -252,6 +255,7 @@ test_that(paste(
   "get_refmodel.stanreg() expands `.` in the formula without the columns for",
   "the observation weights and offsets"
 ), {
+  skip_on_cran()
   skip_if_not_installed("rstanarm")
   xco <- dat[c("xco.1", "xco.2", "xco.3")]
   dat_dot <- data.frame(y = dat$y_glm_gauss, xco)

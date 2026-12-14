@@ -953,29 +953,42 @@ probs_categ <- function(d) {
 }
 
 test_that(paste(
-  "an mblogit() submodel fit without group-level variation equals the",
-  "multinom() fit"
+  "a multilevel categorical submodel fit without group-level variation equals",
+  "the multinom() fit, with categ_pql_fit() and with mblogit()"
 ), {
-  # When the group-level variance goes to 0, the inner iterations of mblogit()
-  # warn about a false convergence of nlminb(), but the outer iterations
-  # converge. With this seed, mblogit() takes about 0.5 s (several seconds for
-  # some other seeds).
   d <- dat_fitters(seed = 4, sd_grp = 0)
   probs <- probs_categ(d)
-  fit_mblogit <- suppressWarnings(
-    divmin_augdat_tst("x + (1 | g)", d, fam_categ, probs)[[1]]
-  )
   fit_multinom <- divmin_augdat_tst("x", d, fam_categ, probs)[[1]]
-  expect_s3_class(fit_mblogit, "mmblogit")
   expect_s3_class(fit_multinom, "multinom")
-  expect_true(fit_mblogit$converged)
-  expect_lt(max(abs(unlist(fit_mblogit$VarCov))), 1e-3)
   coef_multinom <- coef(fit_multinom)
-  expect_equal(
-    unname(fit_mblogit$coefmat[rownames(coef_multinom),
-                               colnames(coef_multinom)]),
-    unname(coef_multinom), tolerance = 1e-3
-  )
+  opts_old <- options(projpred.categ_mlvl_mblogit = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  for (use_mblogit in c(FALSE, TRUE)) {
+    info_i <- paste("mblogit():", use_mblogit)
+    options(projpred.categ_mlvl_mblogit = use_mblogit)
+    # With mblogit(): when the group-level variance goes to 0, the inner
+    # iterations warn about a false convergence of nlminb(), but the outer
+    # iterations converge. With this seed, mblogit() takes about 0.5 s (several
+    # seconds for some other seeds).
+    res <- with_pkg_call_count(
+      suppressWarnings(
+        divmin_augdat_tst("x + (1 | g)", d, fam_categ, probs)[[1]]
+      ),
+      fun_nm = "mblogit", pkg = "mclogit"
+    )
+    # Without offsets and mblogit() settings, the global option selects the
+    # fitter:
+    expect_identical(res$n, as.integer(use_mblogit), info = info_i)
+    fit_mlvl <- res$value
+    expect_true(inherits(fit_mlvl, "mmblogit"), info = info_i)
+    expect_true(fit_mlvl$converged, info = info_i)
+    expect_true(max(abs(unlist(fit_mlvl$VarCov))) < 1e-3, info = info_i)
+    expect_equal(
+      unname(fit_mlvl$coefmat[rownames(coef_multinom),
+                              colnames(coef_multinom)]),
+      unname(coef_multinom), tolerance = 1e-3, info = info_i
+    )
+  }
 })
 
 # Shared setups of divmin() -----------------------------------------------

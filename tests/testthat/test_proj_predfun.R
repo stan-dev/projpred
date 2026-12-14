@@ -167,6 +167,7 @@ test_that("repair_re() works for GLMMs", {
 })
 
 test_that("repair_re() works for multilevel cumulative() models", {
+  skip_on_cran()
   skip_if_not_installed("brms")
 
   # Setup -------------------------------------------------------------------
@@ -389,6 +390,7 @@ test_that(paste(
   "repair_re() works for multilevel categorical() models with only a single",
   "group variable"
 ), {
+  skip_on_cran()
   ### Fit with mclogit::mblogit() -------------------------------------------
 
   expect_warning_all(
@@ -622,6 +624,7 @@ test_that(paste(
   "repair_re() works for multilevel categorical() models with multiple group",
   "variables"
 ), {
+  skip_on_cran()
   skip_if_not(packageVersion("mclogit") >= "0.9")
 
   ### Fit with mclogit::mblogit() -------------------------------------------
@@ -897,6 +900,7 @@ test_that(paste(
   "subprd() of a GAMM uses the smooth bases of the training data for any",
   "`newdata`, and repair_re() works for GAMMs"
 ), {
+  skip_on_cran()
   withr::local_seed(seed2_tst)
 
   # Data and fits -----------------------------------------------------------
@@ -1001,6 +1005,7 @@ test_that(paste(
   "subprd() of the GAMM fits of several draws gives the predictions of",
   "predict.gamm4() for each fit, also for new group levels"
 ), {
+  skip_on_cran()
   withr::local_seed(4917)
   n <- 120L
   dat <- data.frame(
