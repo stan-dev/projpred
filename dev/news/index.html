@@ -15,7 +15,7 @@
       projpred
     </a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">3.0.0.9000</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">3.1.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -64,9 +64,21 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="3.0.0.9000" id="projpred-3009000">projpred 3.0.0.9000<a class="anchor" aria-label="anchor" href="#projpred-3009000"></a></h2>
+<h2 class="pkg-version" data-toc-text="3.1.0.9000" id="projpred-3109000">projpred 3.1.0.9000<a class="anchor" aria-label="anchor" href="#projpred-3109000"></a></h2>
 <div class="section level3">
-<h3 id="major-changes-3-0-0-9000">Major changes<a class="anchor" aria-label="anchor" href="#major-changes-3-0-0-9000"></a></h3>
+<h3 id="major-changes-3-1-0-9000">Major changes<a class="anchor" aria-label="anchor" href="#major-changes-3-1-0-9000"></a></h3>
+</div>
+<div class="section level3">
+<h3 id="minor-changes-3-1-0-9000">Minor changes<a class="anchor" aria-label="anchor" href="#minor-changes-3-1-0-9000"></a></h3>
+</div>
+<div class="section level3">
+<h3 id="bug-fixes-3-1-0-9000">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-3-1-0-9000"></a></h3>
+</div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="3.1.0" id="projpred-310">projpred 3.1.0<a class="anchor" aria-label="anchor" href="#projpred-310"></a></h2><p class="text-muted">CRAN release: 2026-12-13</p>
+<div class="section level3">
+<h3 id="major-changes-3-1-0">Major changes<a class="anchor" aria-label="anchor" href="#major-changes-3-1-0"></a></h3>
 <ul><li>In <code><a href="../reference/varsel.html">varsel()</a></code> and <code><a href="../reference/cv_varsel.html">cv_varsel()</a></code>, the submodel with all terms of the reference model gets the results of the reference model, not of a projection. This avoids the unstable full multilevel projection. Global option <code>projpred.full_size_ref</code> turns this off. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/323" class="external-link">#323</a>, <a href="https://github.com/stan-dev/projpred/issues/441" class="external-link">#441</a>, <a href="https://github.com/stan-dev/projpred/issues/685" class="external-link">#685</a>)</li>
 <li>For the submodel with all terms of the reference model, <code><a href="../reference/project.html">project()</a></code> on a <code>vsel</code> object returns thinned draws of the reference model, with a warning. <code><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix()</a></code>, <code><a href="https://mc-stan.org/posterior/reference/draws_matrix.html" class="external-link">as_draws_matrix()</a></code> and <code><a href="../reference/mo_effects.html">mo_effects()</a></code> stop for these draws. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/323" class="external-link">#323</a>, <a href="https://github.com/stan-dev/projpred/issues/441" class="external-link">#441</a>, <a href="https://github.com/stan-dev/projpred/issues/685" class="external-link">#685</a>)</li>
 <li>The traditional projection supports the negative binomial family (<code><a href="https://mc-stan.org/rstanarm/reference/neg_binomial_2.html" class="external-link">rstanarm::neg_binomial_2()</a></code>, <code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::negbinomial()</a></code>, <code><a href="https://rdrr.io/pkg/MASS/man/negative.binomial.html" class="external-link">MASS::negative.binomial()</a></code>) for submodels without group-level and additive terms. The shape parameter is projected, too. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/361" class="external-link">#361</a>, <a href="https://github.com/stan-dev/projpred/issues/675" class="external-link">#675</a>)</li>
@@ -81,7 +93,7 @@
 <li>Support for monotonic terms <code>mo()</code> (as in <strong>brms</strong>). By default, the projected effect of each <code>mo()</code> term is monotonic (global option <code>projpred.mo_monotone</code>). New function <code><a href="../reference/mo_effects.html">mo_effects()</a></code> gives these effects in the <strong>brms</strong> parametrization. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/557" class="external-link">#557</a>, <a href="https://github.com/stan-dev/projpred/issues/591" class="external-link">#591</a>)</li>
 </ul></div>
 <div class="section level3">
-<h3 id="minor-changes-3-0-0-9000">Minor changes<a class="anchor" aria-label="anchor" href="#minor-changes-3-0-0-9000"></a></h3>
+<h3 id="minor-changes-3-1-0">Minor changes<a class="anchor" aria-label="anchor" href="#minor-changes-3-1-0"></a></h3>
 <ul><li>For submodels with smooth terms, <code><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix()</a></code> and <code><a href="https://mc-stan.org/posterior/reference/draws_matrix.html" class="external-link">as_draws_matrix()</a></code> give the smooth terms in the basis and with the parameter names of a <strong>brms</strong> or <code><a href="https://mc-stan.org/rstanarm/reference/stan_gamm4.html" class="external-link">rstanarm::stan_gamm4()</a></code> reference model fit, with the SDs of the penalized parts of the smooth terms. They now also support GAMM submodels. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/131" class="external-link">#131</a>, <a href="https://github.com/stan-dev/projpred/issues/151" class="external-link">#151</a>, <a href="https://github.com/stan-dev/projpred/issues/152" class="external-link">#152</a>, <a href="https://github.com/stan-dev/projpred/issues/676" class="external-link">#676</a>)</li>
 <li>New <code><a href="https://rdrr.io/r/stats/formula.html" class="external-link">formula()</a></code> methods for <code>projection</code> and <code>vsel</code> objects. They give the formula of the submodel in the form that projpred fits, for example to set up the submodel in another package. <code>formula(vs, nterms = k)</code> needs no projection. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/678" class="external-link">#678</a>, <a href="https://github.com/stan-dev/projpred/issues/712" class="external-link">#712</a>)</li>
 <li>Tests: The tests build the shared test objects (reference model fits, <code>refmodel</code>, <code>vsel</code> and projection objects) when a test first needs them. A run of one test file no longer fits all reference models. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/565" class="external-link">#565</a>, <a href="https://github.com/stan-dev/projpred/issues/688" class="external-link">#688</a>)</li>
@@ -105,7 +117,7 @@
 <li>Errors about user input name the function that the user called, for example <code>Error in `varsel()`</code>, not an internal helper. <code><a href="../reference/pred-projection.html">proj_linpred()</a></code>, <code><a href="../reference/pred-projection.html">proj_epred()</a></code> and <code><a href="../reference/pred-projection.html">proj_predict()</a></code> stop early if <code>newdata</code> lacks a variable of the submodel. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/727" class="external-link">#727</a>)</li>
 </ul></div>
 <div class="section level3">
-<h3 id="bug-fixes-3-0-0-9000">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-3-0-0-9000"></a></h3>
+<h3 id="bug-fixes-3-1-0">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-3-1-0"></a></h3>
 <ul><li>
 <code><a href="../reference/varsel.html">varsel()</a></code>, <code><a href="../reference/cv_varsel.html">cv_varsel()</a></code>, <code><a href="../reference/project.html">project()</a></code> and the <code>proj_*()</code> functions work for a fit with the arguments <code>formula</code> or <code>data</code> of <code><a href="../reference/refmodel-init-get.html">init_refmodel()</a></code> in <code>...</code>, for example <code>varsel(fit, data = dat, formula = y ~ x, ...)</code>. Before, the submodel fitters stopped with an error. (GitHub: <a href="https://github.com/stan-dev/projpred/issues/725" class="external-link">#725</a>)</li>
 <li>

@@ -1,6 +1,16 @@
 # Changelog
 
-## projpred 3.0.0.9000
+## projpred 3.1.0.9000
+
+### Major changes
+
+### Minor changes
+
+### Bug fixes
+
+## projpred 3.1.0
+
+CRAN release: 2026-12-13
 
 ### Major changes
 
