@@ -145,5 +145,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x5c0e805a61d0>
+#> <environment: 0x587547373e88>
 ```

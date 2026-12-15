@@ -592,7 +592,7 @@ offsets corresponding to <code>newdata</code> (typically, the offsets are stored
 column of <code>newdata</code>; if the model was fitted without offsets, a vector of
 zeros should be used).</p></li>
 <li><p><code>extract_y</code> accepts a single logical value indicating whether output
-element <code>y</code> (see below) shall be <code>NULL</code> (<code>TRUE</code>) or not (<code>FALSE</code>).</p></li>
+element <code>y</code> (see below) shall be <code>NULL</code> (<code>FALSE</code>) or not (<code>TRUE</code>).</p></li>
 </ul><p>The return value of <code>extract_model_data</code> needs to be a <code>list</code> with elements
 <code>y</code>, <code>weights</code>, and <code>offset</code>, each being a numeric vector containing the data
 for the response, the observation weights, and the offsets, respectively. An
@@ -600,6 +600,12 @@ exception is that <code>y</code> may also be <code>NULL</code> (depending on arg
 a non-numeric vector, or a <code>factor</code>.</p>
 <p>The weights and offsets returned by <code>extract_model_data</code> will be assumed to
 hold for the reference model as well as for the submodels.</p>
+<p><code>init_refmodel()</code> calls <code>extract_model_data</code> once for the training data
+(argument <code>object</code>, <code>newdata = NULL</code> replaced by argument <code>data</code>, <code>wrhs = NULL</code>, <code>orhs = NULL</code>, and <code>extract_y = TRUE</code>). Later calls with these
+arguments (for example by the prediction functions without <code>newdata</code>,
+<code>weightsnew</code>, and <code>offsetnew</code>) get this result and do not call the function
+again (with <code>extract_y = FALSE</code>, output element <code>y</code> is then <code>NULL</code>). So the
+result needs to depend only on the arguments.</p>
 <p>Above, arguments <code>wrhs</code> and <code>orhs</code> were assumed to have defaults of <code>NULL</code>.
 It should be possible to use defaults other than <code>NULL</code>, but we strongly
 recommend to use <code>NULL</code>. If defaults other than <code>NULL</code> are used, they need to

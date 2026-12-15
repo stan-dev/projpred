@@ -6,6 +6,19 @@
 
 ### Minor changes
 
+- The prediction functions
+  [`proj_linpred()`](https://mc-stan.org/projpred/dev/reference/pred-projection.md),
+  [`proj_epred()`](https://mc-stan.org/projpred/dev/reference/pred-projection.md)
+  and
+  [`proj_predict()`](https://mc-stan.org/projpred/dev/reference/pred-projection.md)
+  without `newdata`, `weightsnew` and `offsetnew` do not call the
+  `extract_model_data` function again. They use the result of the call
+  for the training data from
+  [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md).
+  This makes these functions faster for **brms** reference models. A
+  custom `extract_model_data` function must give a result that depends
+  only on its arguments. (GitHub:
+  [\#736](https://github.com/stan-dev/projpred/issues/736))
 - The documentation of
   [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
   and

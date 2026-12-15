@@ -614,7 +614,7 @@ where:
   offsets, a vector of zeros should be used).
 
 - `extract_y` accepts a single logical value indicating whether output
-  element `y` (see below) shall be `NULL` (`TRUE`) or not (`FALSE`).
+  element `y` (see below) shall be `NULL` (`FALSE`) or not (`TRUE`).
 
 The return value of `extract_model_data` needs to be a `list` with
 elements `y`, `weights`, and `offset`, each being a numeric vector
@@ -625,6 +625,14 @@ offsets, respectively. An exception is that `y` may also be `NULL`
 
 The weights and offsets returned by `extract_model_data` will be assumed
 to hold for the reference model as well as for the submodels.
+
+`init_refmodel()` calls `extract_model_data` once for the training data
+(argument `object`, `newdata = NULL` replaced by argument `data`,
+`wrhs = NULL`, `orhs = NULL`, and `extract_y = TRUE`). Later calls with
+these arguments (for example by the prediction functions without
+`newdata`, `weightsnew`, and `offsetnew`) get this result and do not
+call the function again (with `extract_y = FALSE`, output element `y` is
+then `NULL`). So the result needs to depend only on the arguments.
 
 Above, arguments `wrhs` and `orhs` were assumed to have defaults of
 `NULL`. It should be possible to use defaults other than `NULL`, but we
