@@ -67,8 +67,10 @@
 #' @param latent_oscale_vars Only relevant for the latent projection. `NULL`
 #'   (the default) or a right-hand side formula (for example `~ ntrials`) of
 #'   variables that the response-scale functions need for each observation,
-#'   for example the numbers of trials of a beta-binomial model. See also
-#'   section "Latent projection" below.
+#'   for example the numbers of trials of a beta-binomial model. For the
+#'   [binomial()] family with the internal default response-scale functions,
+#'   the formula needs exactly one variable, which gives the numbers of trials.
+#'   See also section "Latent projection" below.
 #' @param latent_lost Only relevant for the latent projection. How the
 #'   response-scale results of a submodel take into account the latent signal of
 #'   the reference model that the submodel does not predict (the lost signal).
@@ -291,6 +293,21 @@
 #' beta-binomial model (the latent projection itself needs observation weights
 #' of 1, see [init_refmodel()]).
 #'
+#' For the [binomial()] family (and [brms::bernoulli()]), the internal default
+#' response-scale functions assume one trial per observation if
+#' `latent_oscale_vars` is `NULL`. For more than one trial, set
+#' `latent_oscale_vars` to a formula with one variable that holds the numbers of
+#' trials (for example `~ ntrials`), and use observation weights of 1. The
+#' response values are then the numbers of successes. The default
+#' `latent_ilink` gives the probabilities of success, and the default
+#' `latent_epred` gives the expected numbers of successes. The latent Gaussian
+#' submodels do not use the numbers of trials. Log-likelihood values (and thus
+#' LOO CV) are per observation, not per trial. The performance statistics
+#' `"acc"`, `"pctcorr"`, and `"auc"` are then not available on response
+#' scale. For a 2-column response (`cbind(successes, failures)`),
+#' [init_refmodel()] and [get_refmodel.stanreg()] set `latent_oscale_vars` to
+#' the sum of the two columns.
+#'
 #' For a submodel with a lost signal (see argument `latent_lost`),
 #' \pkg{projpred} integrates the response-scale results over the lost signal
 #' with Gauss-Hermite quadrature (adaptive for `latent_ll_oscale`). It calls
@@ -340,12 +357,14 @@
 #' fold-wise refits, define the functions (and compute `dis`) inside a function
 #' that takes the fitted model object as its argument and calls
 #' [get_refmodel()]. Then define a function that calls this outer function with
-#' the fold-wise refit. For an \pkg{rstanarm} reference model, pass this
-#' function as argument `cvrefbuilder` of [get_refmodel.stanreg()]. Method
-#' [brms::get_refmodel.brmsfit()] does not accept a `cvrefbuilder` argument;
-#' for a \pkg{brms} reference model, set element `cvrefbuilder` of the
-#' reference model object to this function instead. The latent-projection
-#' vignette shows an example.
+#' the fold-wise refit. Pass this function as argument `cvrefbuilder` of
+#' [get_refmodel.stanreg()] or of [brms::get_refmodel.brmsfit()] (\pkg{brms}
+#' 2.24.0 or later). The default `cvrefbuilder` of
+#' [brms::get_refmodel.brmsfit()] also passes argument `resp`. If argument
+#' `brms_seed` is not `NULL`, it also passes `brms_seed = brms_seed +
+#' cvfit$projpred_k`, where `cvfit` is the fold-wise fit. If you use `resp` or
+#' `brms_seed`, set them in the custom `cvrefbuilder`, too.
+#' The latent-projection vignette shows examples for both packages.
 #'
 #' If `family$cats` is not `NULL` (after taking `latent_y_unqs` into account),
 #' then the response vector resulting from `extract_model_data` (see
@@ -495,6 +514,8 @@ extend_family <- function(family,
             }
             return(ilpreds)
           }
+          # (Marks the default for latent_binom_trials_setup().)
+          attr(latent_ilink, "projpred_default") <- TRUE
         } else if (family$family_oscale %in% fams_trials) {
           # `family$linkinv` gives the success probability, not the expected
           # value, which depends on the numbers of trials:
@@ -615,12 +636,8 @@ extend_family <- function(family,
       }
       if (!is.null(latent_oscale_vars)) {
         # Without a function that uses them, the variables would be ignored:
-        funs_oscale <- Filter(Negate(is.null), list(
-          latent_ilink, latent_ll_oscale, latent_ppd_oscale, latent_epred
-        ))
-        if (!any(vapply(funs_oscale, function(fun) {
-          any(c("data_oscale", "...") %in% methods::formalArgs(fun))
-        }, logical(1)))) {
+        if (!has_data_oscale_fun(list(latent_ilink, latent_ll_oscale,
+                                      latent_ppd_oscale, latent_epred))) {
           rlang::abort(paste0(
             "Argument `latent_oscale_vars` needs a response-scale function ",
             "with an argument `data_oscale` or `...` (see section \"Latent ",
@@ -657,6 +674,8 @@ extend_family <- function(family,
     }
     family$for_latent <- latent
     family$for_augdat <- FALSE
+    # The binomial family with the numbers of trials in `latent_oscale_vars`:
+    family <- latent_binom_trials_setup(family)
   } else {
     if (!is.null(augdat_y_unqs)) {
       family$cats <- augdat_y_unqs

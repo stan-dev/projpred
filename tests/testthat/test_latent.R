@@ -325,8 +325,9 @@ test_that(paste0(
 ## Observation weights ----------------------------------------------------
 
 test_that(paste(
-  "the latent and the augmented-data projection stop for binomial trials > 1",
-  "and name the workarounds"
+  "the latent projection stops for binomial trials as observation weights,",
+  "the augmented-data projection for binomial trials > 1, and both name the",
+  "workarounds"
 ), {
   set.seed(5301)
   n <- 30
@@ -354,25 +355,11 @@ test_that(paste(
     ),
     paste("latent projection may not be combined with observation weights",
           "\\(other than 1\\)\\. For the binomial family,",
-          ".*\\(`latent = FALSE`\\).*de-aggregate")
+          ".*2-column response .*`latent_oscale_vars`.*\\(`latent = FALSE`\\)")
   )
-  # Trials in a 2-column response. The message does not name the traditional
-  # projection, which reads only the first column with the default
-  # `extract_model_data`:
-  err_2col <- tryCatch(
-    init_refmodel(
-      fit, data = dat, formula = cbind(y, trials - y) ~ x1,
-      family = binomial(), ref_predfun = ref_predfun, dis = rep(1, ndraws),
-      latent = TRUE
-    ),
-    error = function(e) conditionMessage(e)
-  )
-  expect_match(err_2col, paste(
-    "latent projection may not be combined with a 2-column response\\.",
-    "As a workaround, de-aggregate"
-  ))
-  expect_no_match(err_2col, "traditional", fixed = TRUE)
-  # The same for the augmented-data projection:
+  # Trials in a 2-column response, augmented-data projection. The message does
+  # not name the traditional projection, which reads only the first column
+  # with the default `extract_model_data`:
   err_2col_aug <- tryCatch(
     init_refmodel(
       fit, data = dat, formula = cbind(y, trials - y) ~ x1,
@@ -401,7 +388,7 @@ test_that(paste(
                                  augdat_ilink = augdat_ilink_binom)
   fam_trad_binom <- extend_family(binomial())
   expect_error(check_wobs_aug_lat(fam_lat_binom, wobs),
-               "latent projection .*`latent = FALSE`.*de-aggregate")
+               "latent projection .*`latent_oscale_vars`.*`latent = FALSE`")
   err_aug <- tryCatch(check_wobs_aug_lat(fam_aug_binom, wobs),
                       error = function(e) conditionMessage(e))
   expect_match(err_aug, "augmented-data projection .*traditional .*de-aggregate")
@@ -1093,4 +1080,278 @@ test_that(paste(
   pp <- proj_predict(prj, newdata = nd, nresample_clusters = 50, .seed = 1)
   ntr_pp <- matrix(nd$ntr, nrow(pp), ncol(pp), byrow = TRUE)
   expect_all_true_tst(pp >= 0 & pp <= ntr_pp)
+})
+
+## Binomial trials with the default response-scale functions ---------------
+
+test_that(paste(
+  "the default binomial response-scale functions use the numbers of trials",
+  "of `latent_oscale_vars`"
+), {
+  fam <- extend_family(binomial(), latent = TRUE, latent_oscale_vars = ~ ntr)
+  expect_identical(fam$latent_oscale_vars, ~ ntr)
+  expect_identical(fam$latent_ll_oscale, latent_ll_oscale_binom_nocats)
+  expect_identical(fam$latent_epred, latent_epred_binom_trials)
+  ilpreds <- matrix(c(0.2, 0.3, 0.5, 0.6, 0.9, 0.7), nrow = 2)
+  d <- data.frame(ntr = c(1, 4, 10))
+  y <- c(1, 3, 0)
+  y_mat <- matrix(y, 2, 3, byrow = TRUE)
+  ntr_mat <- matrix(d$ntr, 2, 3, byrow = TRUE)
+  ll <- call_oscale(fam$latent_ll_oscale, ilpreds, dis = c(1.6, 1.6),
+                    y_oscale = y, cens = NULL, cl_ref = 1:2, data_oscale = d)
+  expect_equal(ll, dbinom(y_mat, ntr_mat, ilpreds, log = TRUE))
+  expect_identical(
+    latent_epred_apply(fam, ilpreds, dis = c(1.6, 1.6), cl_ref = 1:2,
+                       data_oscale = d),
+    ntr_mat * ilpreds
+  )
+  withr::local_seed(5320)
+  ilp_pp <- matrix(rep(c(0.2, 0.5, 0.9), each = 200), nrow = 200)
+  pp <- call_oscale(fam$latent_ppd_oscale, ilp_pp, dis_resamp = rep(1.6, 200),
+                    cl_ref = 1:2, idxs_prjdraws = seq_len(200),
+                    data_oscale = data.frame(ntr = c(0, 4, 10)))
+  expect_identical(dim(pp), dim(ilp_pp))
+  expect_true(all(pp[, 1] == 0))
+  expect_true(all(pp[, 2] %in% 0:4) && all(pp[, 3] %in% 0:10))
+  expect_gt(mean(pp[, 3]), 8)
+  # Without `data_oscale`, one trial: the log likelihood of the Bernoulli
+  # distribution, as before the numbers of trials:
+  y_01 <- c(1, 0, 1)
+  y01_mat <- matrix(y_01, 2, 3, byrow = TRUE)
+  expect_identical(
+    latent_ll_oscale_binom_nocats(ilpreds, y_oscale = y_01, cens = NULL,
+                                  cl_ref = 1:2),
+    y01_mat * log(ilpreds) + (1 - y01_mat) * log(1 - ilpreds)
+  )
+  expect_null(extend_family(binomial(), latent = TRUE)$latent_epred)
+  # Invalid numbers of trials:
+  expect_error(
+    call_oscale(fam$latent_ll_oscale, ilpreds, y_oscale = y, cens = NULL,
+                cl_ref = 1:2, data_oscale = data.frame(ntr = c(1, -4, 10))),
+    "must be non-negative whole numbers", fixed = TRUE
+  )
+  # The default functions need exactly one variable:
+  expect_error(
+    extend_family(binomial(), latent = TRUE, latent_oscale_vars = ~ ntr + z),
+    "`latent_oscale_vars`, which then needs exactly one variable",
+    fixed = TRUE
+  )
+  # Custom functions can use more variables. With a custom `latent_ilink`,
+  # there is no default `latent_epred`:
+  ilink <- function(lpreds, cl_ref, wdraws_ref = rep(1, length(cl_ref)),
+                    data_oscale) {
+    plogis(lpreds)
+  }
+  ll_usr <- function(ilpreds, dis, y_oscale, wobs = rep(1, ncol(ilpreds)),
+                     cens, cl_ref, wdraws_ref = rep(1, length(cl_ref)),
+                     data_oscale) {
+    ilpreds
+  }
+  ppd_usr <- function(ilpreds_resamp, dis_resamp,
+                      wobs = rep(1, ncol(ilpreds_resamp)), cl_ref,
+                      wdraws_ref = rep(1, length(cl_ref)), idxs_prjdraws,
+                      data_oscale) {
+    ilpreds_resamp
+  }
+  fam_usr <- extend_family(binomial(), latent = TRUE, latent_ilink = ilink,
+                           latent_ll_oscale = ll_usr,
+                           latent_ppd_oscale = ppd_usr,
+                           latent_oscale_vars = ~ ntr + z)
+  expect_null(fam_usr$latent_epred)
+  fam_ilink <- extend_family(binomial(), latent = TRUE, latent_ilink = ilink,
+                             latent_oscale_vars = ~ ntr)
+  expect_null(fam_ilink$latent_epred)
+})
+
+# A latent reference model of binomial counts (fixed draws) with a 2-column
+# response (`two_col = TRUE`) or with the numbers of trials in
+# `latent_oscale_vars`, and the default response-scale functions:
+cre_ref_binom_dflt <- function(two_col, dat = NULL, latent_lost = "none") {
+  withr::local_seed(5321)
+  n <- 40
+  S <- 30
+  if (is.null(dat)) {
+    dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n),
+                      ntr = sample(1:20, n, replace = TRUE))
+    dat$y <- rbinom(n, dat$ntr, plogis(0.3 + 0.8 * dat$x1))
+    dat$f <- dat$ntr - dat$y
+  }
+  fit <- list(beta = rbind(rnorm(S, 0.3, 0.05), rnorm(S, 0.8, 0.05),
+                           rnorm(S, 0, 0.05)))
+  ref_predfun <- function(fit, newdata = NULL) {
+    model.matrix(~ x1 + x2, newdata %||% dat) %*% fit$beta
+  }
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  args <- list(fit, data = dat, family = binomial(),
+               ref_predfun = ref_predfun, dis = rep(1, S), latent = TRUE,
+               latent_lost = latent_lost)
+  if (two_col) {
+    args <- c(args, list(formula = cbind(y, f) ~ x1 + x2))
+  } else {
+    args <- c(args, list(formula = y ~ x1 + x2, latent_oscale_vars = ~ ntr))
+  }
+  list(ref = do.call(init_refmodel, args), dat = dat,
+       eta = ref_predfun(fit))
+}
+
+test_that(paste(
+  "init_refmodel() with a 2-column binomial response in the latent",
+  "projection uses the numbers of trials"
+), {
+  r_2c <- cre_ref_binom_dflt(two_col = TRUE)
+  r_v <- cre_ref_binom_dflt(two_col = FALSE)
+  dat <- r_2c$dat
+  expect_identical(r_2c$ref$wobs, rep(1, nrow(dat)))
+  expect_identical(r_2c$ref$y_oscale, dat$y)
+  expect_identical(deparse1(r_2c$ref$family$latent_oscale_vars),
+                   "~I((y) + (f))")
+  expect_identical(r_2c$ref$family$latent_epred, latent_epred_binom_trials)
+  ref_oscale <- ll_trials(r_2c$eta, dat)
+  for (r in list(r_2c, r_v)) {
+    expect_equal(unname(predict(r$ref, type = "response")),
+                 unname(colMeans(ref_oscale$mu)))
+    expect_equal(unname(predict(r$ref, ynew = dat$y)),
+                 unname(lppd_trials(ref_oscale$ll)))
+    prj <- project(r$ref, predictor_terms = "x1", ndraws = 30,
+                   verbose = FALSE)
+    pl_lat <- proj_linpred(prj, transform = FALSE)$pred
+    pl <- proj_linpred(prj, transform = TRUE)
+    sub_oscale <- ll_trials(t(pl_lat), dat)
+    expect_equal(unname(pl$pred), unname(sub_oscale$mu))
+    expect_equal(unname(pl$lpd), unname(sub_oscale$ll))
+    pp <- proj_predict(prj, nresample_clusters = 50, .seed = 1)
+    ntr_pp <- matrix(dat$ntr, nrow(pp), ncol(pp), byrow = TRUE)
+    expect_all_true_tst(pp >= 0 & pp <= ntr_pp)
+  }
+  # `newdata` needs the response columns on response scale, not on the latent
+  # scale:
+  prj_2c <- project(r_2c$ref, predictor_terms = "x1", ndraws = 30,
+                    verbose = FALSE)
+  expect_error(proj_linpred(prj_2c, newdata = dat[c("x1", "x2")],
+                            transform = TRUE),
+               "of `latent_oscale_vars` in the data", fixed = TRUE)
+  expect_no_error(proj_linpred(prj_2c, newdata = dat[c("x1", "x2")]))
+  # `latent_oscale_vars` together with a 2-column response:
+  expect_error(
+    init_refmodel(list(), data = dat, formula = cbind(y, f) ~ x1 + x2,
+                  family = binomial(), ref_predfun = function(...) NULL,
+                  latent = TRUE, latent_oscale_vars = ~ ntr),
+    "Do not supply argument `latent_oscale_vars`", fixed = TRUE
+  )
+})
+
+test_that(paste(
+  "the latent binomial projection with the default response-scale",
+  "functions checks the numbers of successes"
+), {
+  dat <- cre_ref_binom_dflt(two_col = FALSE)$dat
+  msg <- "must be numbers of successes between 0 and the numbers of trials"
+  dat_bad <- dat
+  dat_bad$y[3] <- dat_bad$ntr[3] + 1
+  dat_bad$f <- dat_bad$ntr - dat_bad$y
+  for (two_col in c(FALSE, TRUE)) {
+    expect_error(cre_ref_binom_dflt(two_col = two_col, dat = dat_bad), msg,
+                 fixed = TRUE, info = two_col)
+  }
+  # A negative number of failures can give a negative number of trials:
+  dat_neg <- dat
+  dat_neg$f[3] <- -dat_neg$y[3] - 1
+  expect_error(cre_ref_binom_dflt(two_col = TRUE, dat = dat_neg),
+               "must be non-negative whole numbers", fixed = TRUE)
+  # Without `latent_oscale_vars`, one trial per observation:
+  dat_1 <- dat
+  dat_1$y <- as.numeric(dat$y > 0)
+  dat_1$y[1] <- 2
+  expect_error(
+    suppressWarnings(init_refmodel(
+      list(beta = matrix(0, 3, 5)), data = dat_1, formula = y ~ x1 + x2,
+      family = binomial(), latent = TRUE, dis = rep(1, 5),
+      ref_predfun = function(fit, newdata = NULL) {
+        model.matrix(~ x1 + x2, newdata %||% dat_1) %*% fit$beta
+      }
+    )),
+    msg, fixed = TRUE
+  )
+})
+
+test_that(paste(
+  "varsel() and cv_varsel() with LOO work for the latent binomial projection",
+  "with a 2-column response; `acc`, `pctcorr` and `auc` give an error"
+), {
+  skip_on_cran()
+  r_2c <- cre_ref_binom_dflt(two_col = TRUE, latent_lost = NULL)
+  vs <- varsel(r_2c$ref, nterms_max = 2, ndraws_pred = 30, seed = 1,
+               verbose = FALSE)
+  expect_true(all(is.finite(summary(vs, stats = "elpd")$perf_sub$elpd)))
+  cvvs <- muffle_pareto(cv_varsel(r_2c$ref, nterms_max = 2,
+                                  nclusters_pred = 10, seed = 1,
+                                  validate_search = FALSE, verbose = FALSE))
+  smmry <- summary(cvvs, stats = c("elpd", "mse"))$perf_sub
+  expect_true(all(is.finite(smmry$elpd)) && all(is.finite(smmry$mse)))
+  for (stat in c("acc", "pctcorr", "auc")) {
+    expect_error(summary(vs, stats = stat),
+                 "binomial family with `latent_oscale_vars`", fixed = TRUE,
+                 info = stat)
+  }
+})
+
+test_that(paste(
+  "the integral over the lost signal uses the numbers of trials of a",
+  "2-column binomial response with the default response-scale functions"
+), {
+  skip_on_cran()
+  r_2c <- cre_ref_binom_dflt(two_col = TRUE, latent_lost = "draws")
+  dat <- r_2c$dat
+  prj <- project(r_2c$ref, predictor_terms = character(), ndraws = 30,
+                 verbose = FALSE)
+  expect_true(all(prj$lost_sd > 0.3))
+  nd <- dat[c(7, 2, 15, 30), ]
+  lp <- proj_linpred(prj, newdata = nd[c("x1", "x2")], transform = FALSE)$pred
+  pl <- proj_linpred(prj, newdata = nd, transform = TRUE)
+  int_e <- function(f) {
+    integrate(function(e) f(e) * dnorm(e), -Inf, Inf, rel.tol = 1e-10)$value
+  }
+  ll_int <- mu_int <- matrix(NA_real_, nrow(lp), ncol(lp))
+  for (s in seq_len(nrow(lp))) {
+    for (i in seq_len(ncol(lp))) {
+      p_e <- function(e) plogis(lp[s, i] + prj$lost_sd[s] * e)
+      ll_int[s, i] <- log(int_e(function(e) dbinom(nd$y[i], nd$ntr[i], p_e(e))))
+      mu_int[s, i] <- nd$ntr[i] * int_e(p_e)
+    }
+  }
+  expect_equal(unname(pl$lpd), ll_int, tolerance = 1e-6)
+  expect_equal(unname(pl$pred), mu_int, tolerance = 1e-6)
+})
+
+test_that(paste(
+  "get_refmodel.stanreg() with a 2-column binomial response and",
+  "`latent = TRUE` uses the numbers of trials"
+), {
+  skip_on_cran()
+  skip_if_not_installed("rstanarm")
+  # (The default test setups have no rstanarm binomial fit. The call holds the
+  # values, because the K-fold refits of rstanarm evaluate it again.)
+  fit <- suppressWarnings(do.call(rstanarm::stan_glm, list(
+    formula = cbind(y_glm_binom, wobs_col - y_glm_binom) ~ xco.1 + xco.2 +
+      xco.3,
+    family = f_binom, data = dat, chains = chains_tst, seed = seed_fit,
+    iter = iter_tst, refresh = 0
+  )))
+  ref_trad <- get_refmodel(fit)
+  ref_lat <- get_refmodel(fit, latent = TRUE)
+  expect_identical(ref_lat$wobs, rep(1, nrow(dat)))
+  expect_equal(ref_lat$y_oscale, dat$y_glm_binom, ignore_attr = TRUE)
+  expect_identical(all.vars(ref_lat$family$latent_oscale_vars),
+                   c("y_glm_binom", "wobs_col"))
+  expect_equal(predict(ref_lat, type = "response"),
+               dat$wobs_col * predict(ref_trad, type = "response"))
+  expect_error(get_refmodel(fit, latent = TRUE, latent_oscale_vars = ~ a),
+               "Do not supply argument `latent_oscale_vars`", fixed = TRUE)
+  # K-fold CV: the default `cvrefbuilder` builds the fold-wise reference model
+  # objects with the numbers of trials, too:
+  cvvs <- suppressWarnings(cv_varsel(
+    ref_lat, cv_method = "kfold", K = 2, nterms_max = 1, nclusters_pred = 5,
+    validate_search = FALSE, seed = 1, verbose = FALSE
+  ))
+  expect_true(all(is.finite(summary(cvvs, stats = "elpd")$perf_sub$elpd)))
 })

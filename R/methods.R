@@ -744,10 +744,11 @@ utils::globalVariables("fontsize")
 #' This is the [plot()] method for `vsel` objects (returned by [varsel()] or
 #' [cv_varsel()]). It visualizes the predictive performance of the reference
 #' model (possibly also that of some other "baseline" model) and that of the
-#' submodels along the full-data predictor ranking. Basic information about the
-#' (CV) variability in the ranking of the predictors is included as well (if
-#' available; inferred from [cv_proportions()]). For a tabular representation,
-#' see [summary.vsel()] and [performances()].
+#' submodels along the full-data predictor ranking. With `show_cv_proportions =
+#' TRUE`, the plot also gives basic information about the (CV) variability in
+#' the ranking of the predictors (if available; inferred from
+#' [cv_proportions()]). For a tabular representation, see [summary.vsel()] and
+#' [performances()].
 #'
 #' @inheritParams summary.vsel
 #' @param x An object of class `vsel` (returned by [varsel()] or [cv_varsel()]).
@@ -774,11 +775,12 @@ utils::globalVariables("fontsize")
 #'   [ggplot2::geom_linerange()] and controls the thickness of the uncertainty
 #'   bars.
 #' @param ranking_nterms_max Maximum submodel size (number of predictor terms)
-#'   for which the predictor names and the corresponding ranking proportions are
-#'   added on the x-axis. Using `NULL` is effectively the same as using
-#'   `nterms_max`. Using `NA` causes the predictor names and the corresponding
-#'   ranking proportions to be omitted, which requires `size_position =
-#'   "primary_x_bottom"`. Note that `ranking_nterms_max` does not count the
+#'   for which the predictor names and (with `show_cv_proportions = TRUE`) the
+#'   corresponding ranking proportions are added on the x-axis. Using `NULL` is
+#'   effectively the same as using `nterms_max`. Using `NA` causes the predictor
+#'   names and the corresponding ranking proportions to be omitted, which
+#'   requires `size_position = "primary_x_bottom"`. Note that
+#'   `ranking_nterms_max` does not count the
 #'   intercept, so `ranking_nterms_max = 1` corresponds to the submodel
 #'   consisting of the first (non-intercept) predictor term.
 #' @param ranking_abbreviate A single logical value indicating whether the
@@ -788,9 +790,10 @@ utils::globalVariables("fontsize")
 #' @param ranking_abbreviate_args A `list` of arguments (except for `names.arg`)
 #'   to be passed to [abbreviate()] in case of `ranking_abbreviate = TRUE`.
 #' @param ranking_repel Either `NULL`, `"text"`, or `"label"`. By `NULL`, the
-#'   full-data predictor ranking and the corresponding ranking proportions are
-#'   placed below the x-axis. By `"text"` or `"label"`, they are placed within
-#'   the plotting area, using [ggrepel::geom_text_repel()] or
+#'   full-data predictor ranking and the corresponding ranking proportions (if
+#'   shown, see argument `show_cv_proportions`) are placed below the x-axis. By
+#'   `"text"` or `"label"`, they are placed within the plotting area, using
+#'   [ggrepel::geom_text_repel()] or
 #'   [ggrepel::geom_label_repel()], respectively. See also argument
 #'   `ranking_repel_args`.
 #' @param ranking_repel_args A `list` of arguments (except for `mapping`) to be
@@ -809,10 +812,17 @@ utils::globalVariables("fontsize")
 #'   appropriate in the first place).
 #' @param show_cv_proportions A single logical value indicating whether the CV
 #'   ranking proportions (see [cv_proportions()]) should be displayed (`TRUE`)
-#'   or not (`FALSE`).
-#' @param cumulate Passed to argument `cumulate` of [cv_proportions()]. Affects
-#'   the ranking proportions given on the x-axis (below the full-data predictor
-#'   ranking).
+#'   or not (`FALSE`, the default if global option
+#'   `projpred.plot_vsel_show_cv_proportions` is not set). If `TRUE` and if
+#'   fold-wise predictor rankings exist (see [cv_proportions()]), the label of
+#'   each predictor term from the full-data predictor ranking also gives the
+#'   proportion of CV folds whose predictor ranking has this term at the same
+#'   position as the full-data predictor ranking (or, with `cumulate = TRUE`,
+#'   at this position or earlier). See argument `ranking_repel` for the place
+#'   of these labels.
+#' @param cumulate Only relevant if `show_cv_proportions` is `TRUE`. Passed to
+#'   argument `cumulate` of [cv_proportions()]. Affects the ranking proportions
+#'   in the predictor labels and, with `ranking_colored = TRUE`, the colors.
 #' @param text_angle Passed to argument `angle` of [ggplot2::element_text()] for
 #'   the x-axis tick labels. Note that the default of argument `angle` in
 #'   [ggplot2::element_text()] is `NULL` (which implies no rotation) whereas we
@@ -3295,15 +3305,17 @@ solution_terms <- function(object, ...) {
                        "`projection` object instead."))
 }
 
+# The methods stay registered (not exported) although the generic does not
+# dispatch; a plain `@export` would export them as functions.
 #' @rdname solution_terms
-#' @export
+#' @exportS3Method solution_terms vsel
 solution_terms.vsel <- function(object, ...) {
   .Defunct(msg = paste("solution_terms.vsel() is defunct. Use",
                        "ranking(object)$fulldata instead."))
 }
 
 #' @rdname solution_terms
-#' @export
+#' @exportS3Method solution_terms projection
 solution_terms.projection <- function(object, ...) {
   .Defunct(msg = paste("solution_terms.projection() is defunct. Use",
                        "predictor_terms() instead."))
@@ -3399,7 +3411,9 @@ predictor_terms.projection <- function(object, ...) {
 #'   * For a two-column binomial response (`cbind(successes, failures)`), the
 #'   left-hand side is only the first column. The projection still uses the
 #'   numbers of trials (`successes + failures`): \pkg{projpred} keeps them in
-#'   the reference model object (element `wobs`), not in the formula.
+#'   the reference model object (element `wobs`), not in the formula. The
+#'   latent projection takes them from element `latent_oscale_vars` of the
+#'   family (see [extend_family()]).
 #'   * For a \pkg{brms} reference model, the left-hand side is only the
 #'   response variable, without addition terms such as `trials()` or
 #'   `weights()`. The projection still uses them: \pkg{projpred} keeps the
