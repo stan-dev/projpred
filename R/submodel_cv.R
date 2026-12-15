@@ -18,14 +18,19 @@
 #' @param lpd `NULL`, a numeric vector with the in-sample log predictive
 #'   density of the submodel for each observation, or a function without
 #'   arguments that returns this vector (`submodel_cv()` calls it only if
-#'   `object` has a usable validated elpd). If `NULL`, `prj` gives it (the
-#'   result of [proj_linpred()] with `integrated = TRUE`, for the latent
-#'   projection on the response scale). Without `prj`, `p_loo` (or `p_kfold`)
-#'   is `NA`.
+#'   `object` has a usable validated elpd). If `NULL`, `prj` gives it: the log
+#'   of the weighted mean of the likelihood from [proj_linpred()] over the
+#'   projected draws `draw_ids` (for the latent projection on the response
+#'   scale). Without `prj`, `p_loo` (or `p_kfold`) is `NA`.
 #' @param mcse `NULL` or a numeric vector with a Monte Carlo standard error
 #'   (MCSE) of the elpd for each observation, for example from a PSIS-LOO CV
 #'   of the submodel without validated search. Only subsampled LOO CV uses it.
 #'   If `NULL`, the MCSE column is `NA`.
+#' @param draw_ids `NULL` or a vector of distinct indices of the projected
+#'   draws of `prj`. The in-sample lpd from `prj` then uses only these draws,
+#'   with their weights (element `wdraws_prj` of `prj`) normalized to sum 1.
+#'   If `NULL`, it uses all projected draws. Only possible with `prj` and
+#'   `lpd = NULL`.
 #' @param ... Currently ignored.
 #'
 #' @details The result depends on the CV of `object`:
@@ -91,7 +96,7 @@
 #'
 #' @export
 submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
-                        mcse = NULL, ...) {
+                        mcse = NULL, draw_ids = NULL, ...) {
   warn_unused_dots("submodel_cv()", names(formals(submodel_cv)), ...)
   if (!inherits(object, "vsel")) {
     rlang::abort("`object` must be of class `vsel`.")
@@ -133,6 +138,20 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
       "`mcse` must be a numeric vector with one value per observation."
     )
   }
+  if (!is.null(draw_ids)) {
+    if (is.null(prj) || !is.null(lpd)) {
+      rlang::abort("`draw_ids` requires `prj` and `lpd = NULL`.")
+    }
+    ndraws_all <- length(prj[["wdraws_prj"]])
+    if (!is.numeric(draw_ids) || length(draw_ids) == 0 || anyNA(draw_ids) ||
+        any(draw_ids != round(draw_ids)) || any(draw_ids < 1) ||
+        any(draw_ids > ndraws_all) || anyDuplicated(draw_ids) > 0) {
+      rlang::abort(paste0(
+        "`draw_ids` must be distinct indices of the projected draws of ",
+        "`prj` (from 1 to ", ndraws_all, ")."
+      ))
+    }
+  }
   no_cv <- function(reason) {
     return(list(criterion = NA_character_, cv = NULL, reason = reason))
   }
@@ -171,13 +190,20 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
     if (is.null(prj)) {
       lpd <- rep(NA_real_, n)
     } else {
-      lpd <- as.vector(proj_linpred(prj, transform = TRUE,
-                                    integrated = TRUE)$lpd)
-      if (length(lpd) != n) {
+      # (as proj_linpred() with `integrated = TRUE`, but only for the draws
+      # `draw_ids`)
+      draw_ids <- draw_ids %||% seq_along(prj[["wdraws_prj"]])
+      ll <- proj_linpred(prj, transform = TRUE, integrated = FALSE,
+                         allow_nonconst_wdraws_prj = TRUE)$lpd
+      if (!identical(dim(ll), c(length(prj[["wdraws_prj"]]), n))) {
         stop("Internal error: the lpd of `prj` does not have one value per ",
-             "observation. Please notify the package maintainer.")
+             "projected draw and observation. Please notify the package ",
+             "maintainer.")
       }
-      ndraws_prj <- length(prj[["wdraws_prj"]])
+      w <- prj[["wdraws_prj"]][draw_ids]
+      lpd <- unname(apply(ll[draw_ids, , drop = FALSE], 2,
+                          log_weighted_mean_exp, w / sum(w)))
+      ndraws_prj <- length(draw_ids)
     }
   }
   lpd <- lpd[idx]

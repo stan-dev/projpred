@@ -97,6 +97,48 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
   expect_true(any(grepl("with validated search, submodel size 2", pr,
                         fixed = TRUE)))
   expect_true(any(grepl("uses the 50 projected draws", pr, fixed = TRUE)))
+  # the in-sample lpd of some projected draws
+  ids <- c(3, 1, 10:40)
+  lo_ids <- submodel_cv(cvvs, prj = prj, draw_ids = ids)$cv
+  ll <- proj_linpred(prj, transform = TRUE, integrated = FALSE)$lpd
+  lpd_ids <- unname(apply(ll[ids, , drop = FALSE], 2,
+                         function(x) log(mean(exp(x)))))
+  expect_equal(unname(lo_ids$pointwise[, "p_loo"]),
+               lpd_ids - cvvs$summaries$sub[[3]]$lppd)
+  expect_identical(attr(lo_ids, "ndraws_prj"), 33L)
+  expect_null(rownames(lo_ids$pointwise))
+  expect_true(any(grepl("uses the 33 projected draws",
+                        capture.output(print(lo_ids)), fixed = TRUE)))
+  msg_ids <- "must be distinct indices of the projected draws"
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = c(1, 51)), msg_ids)
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = c(1, 1)), msg_ids)
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = 1.5), msg_ids)
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = 0), msg_ids)
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = integer(0)), msg_ids)
+  expect_error(submodel_cv(cvvs, prj = prj, draw_ids = c(1, NA)), msg_ids)
+  expect_error(submodel_cv(cvvs, nterms = 2, draw_ids = 1), "requires `prj`")
+  expect_error(submodel_cv(cvvs, prj = prj, lpd = rep(0, n), draw_ids = 1),
+               "requires `prj`")
+  # projected draws with different weights (clustering)
+  prj_cl <- suppressWarnings(project(cvvs, nterms = 2, nclusters = 5,
+                                     seed = 7, verbose = 0))
+  w_cl <- prj_cl$wdraws_prj
+  expect_false(isTRUE(all.equal(w_cl, rep(0.2, 5))))
+  expect_equal(
+    unname(submodel_cv(cvvs, prj = prj_cl)$cv$pointwise[, "p_loo"]),
+    as.vector(proj_linpred(prj_cl, transform = TRUE, integrated = TRUE)$lpd) -
+      cvvs$summaries$sub[[3]]$lppd
+  )
+  ll_cl <- unclass(proj_linpred(prj_cl, transform = TRUE, integrated = FALSE,
+                                allow_nonconst_wdraws_prj = TRUE)$lpd)
+  ids_cl <- c(2, 4, 5)
+  lpd_cl <- unname(log(colSums(exp(ll_cl[ids_cl, ]) * w_cl[ids_cl]) /
+                         sum(w_cl[ids_cl])))
+  expect_equal(
+    unname(submodel_cv(cvvs, prj = prj_cl,
+                       draw_ids = ids_cl)$cv$pointwise[, "p_loo"]),
+    lpd_cl - cvvs$summaries$sub[[3]]$lppd
+  )
   # size 0 (the intercept-only submodel)
   lo_0 <- submodel_cv(cvvs, nterms = 0)$cv
   expect_equal(unname(lo_0$pointwise[, "elpd_loo"]),
