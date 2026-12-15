@@ -77,8 +77,12 @@
 #'   binomial response (successes and failures), this internal default uses the
 #'   sums of the two columns (the numbers of trials) as observation weights.
 #'   Then a `newdata` in prediction functions must contain the variables of the
-#'   response columns, or the call must supply `weightsnew`. See also section
-#'   "Argument `extract_model_data`" below.
+#'   response columns, or the call must supply `weightsnew`. The latent
+#'   projection uses observation weights of 1 instead and gets the numbers of
+#'   trials from the response columns (see argument `latent_oscale_vars` of
+#'   [extend_family()]); a `newdata` on response scale then needs the variables
+#'   of the response columns. See also section "Argument
+#'   `extract_model_data`" below.
 #' @param family An object of class `family` representing the observation model
 #'   (i.e., the distributional family for the response) of the *submodels*.
 #'   (However, the link and the inverse-link function of this `family` are also
@@ -121,9 +125,12 @@
 #'   assumption `dis = 0`) if `object` is `NULL`. For [get_refmodel.stanreg()],
 #'   `cvrefbuilder = NULL` uses an internal default that calls [get_refmodel()]
 #'   on the fold-wise fit with the arguments `latent`, `dis`, and `...` of the
-#'   original call and with `called_from_cvrefbuilder = TRUE`. A custom
-#'   `cvrefbuilder` is needed, for example, if the reference model uses custom
-#'   functions that depend on the posterior draws (see [extend_family()]).
+#'   original call and with `called_from_cvrefbuilder = TRUE`.
+#'   Method [brms::get_refmodel.brmsfit()] (\pkg{brms} 2.24.0 or later) has
+#'   this argument, too. Its default also passes `resp` and a fold-wise
+#'   `brms_seed` (see [extend_family()]). A custom `cvrefbuilder` is needed, for example, if the
+#'   reference model uses custom functions that depend on the posterior draws
+#'   (see [extend_family()]).
 #' @param called_from_cvrefbuilder A single logical value indicating whether
 #'   [init_refmodel()] is called from a `cvrefbuilder` function (`TRUE`) or not
 #'   (`FALSE`). Currently, `TRUE` only causes some warnings to be suppressed
@@ -413,7 +420,7 @@
 #' column of `newdata`; if the model was fitted without offsets, a vector of
 #' zeros should be used).
 #' * `extract_y` accepts a single logical value indicating whether output
-#' element `y` (see below) shall be `NULL` (`TRUE`) or not (`FALSE`).
+#' element `y` (see below) shall be `NULL` (`FALSE`) or not (`TRUE`).
 #'
 #' The return value of `extract_model_data` needs to be a `list` with elements
 #' `y`, `weights`, and `offset`, each being a numeric vector containing the data
@@ -423,6 +430,14 @@
 #'
 #' The weights and offsets returned by `extract_model_data` will be assumed to
 #' hold for the reference model as well as for the submodels.
+#'
+#' [init_refmodel()] calls `extract_model_data` once for the training data
+#' (argument `object`, `newdata = NULL` replaced by argument `data`, `wrhs =
+#' NULL`, `orhs = NULL`, and `extract_y = TRUE`). Later calls with these
+#' arguments (for example by the prediction functions without `newdata`,
+#' `weightsnew`, and `offsetnew`) get this result and do not call the function
+#' again (with `extract_y = FALSE`, output element `y` is then `NULL`). So the
+#' result needs to depend only on the arguments.
 #'
 #' Above, arguments `wrhs` and `orhs` were assumed to have defaults of `NULL`.
 #' It should be possible to use defaults other than `NULL`, but we strongly
@@ -1169,6 +1184,8 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   # columns for the weights and offsets:
   formula <- expand_formula(formula, object$data)
   response_name <- extract_terms_response(formula)$response
+  # The numbers of trials of a 2-column response in the latent projection:
+  trials_2col <- NULL
   # Formulas that give the observation weights and the offsets from the columns
   # of `newdata` (see extract_model_data() below):
   wobs_rule <- NULL
@@ -1201,24 +1218,40 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
         "allowed for the binomial family."
       ))
     }
-    if ("projpred_internal_wobs_stanreg" %in% names(data)) {
-      rlang::abort(paste0(
-        "Need to write to column `projpred_internal_wobs_stanreg` of ",
-        "`data`, but that column already exists. Please rename this ",
-        "column in `data` and try again."
-      ))
+    if (latent) {
+      # The latent projection uses observation weights of 1 and gets the
+      # numbers of trials from `latent_oscale_vars` (see
+      # latent_binom_trials_setup()):
+      if ("latent_oscale_vars" %in% ...names()) {
+        rlang::abort(paste0(
+          "For a 2-column binomial response, the latent projection takes ",
+          "the numbers of trials from the response columns. Do not supply ",
+          "argument `latent_oscale_vars`."
+        ))
+      }
+      trials_2col <- trials_2col_formula(response_name,
+                                         env = environment(formula))
+    } else {
+      if ("projpred_internal_wobs_stanreg" %in% names(data)) {
+        rlang::abort(paste0(
+          "Need to write to column `projpred_internal_wobs_stanreg` of ",
+          "`data`, but that column already exists. Please rename this ",
+          "column in `data` and try again."
+        ))
+      }
+      data$projpred_internal_wobs_stanreg <- eval_rhs(
+        as.formula(paste(
+          "~", response_name[2], "+", response_name[1]
+        )),
+        data = data
+      )
+      default_wrhs <- ~ projpred_internal_wobs_stanreg
+      wobs_rule <- stanreg_newdata_rule(
+        lapply(response_name, str2lang), data = data,
+        target = data$projpred_internal_wobs_stanreg,
+        env = environment(formula)
+      )
     }
-    data$projpred_internal_wobs_stanreg <- eval_rhs(
-      as.formula(paste(
-        "~", response_name[2], "+", response_name[1]
-      )),
-      data = data
-    )
-    default_wrhs <- ~ projpred_internal_wobs_stanreg
-    wobs_rule <- stanreg_newdata_rule(
-      lapply(response_name, str2lang), data = data,
-      target = data$projpred_internal_wobs_stanreg, env = environment(formula)
-    )
     response_name <- response_name[1]
   } else if (length(response_name) > 2) {
     rlang::abort("The response is not allowed to have more than two columns.")
@@ -1388,6 +1421,9 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
       # Free up some memory:
       rm(draws_mat)
     }
+    if (!is.null(trials_2col)) {
+      args_latent <- c(args_latent, list(latent_oscale_vars = trials_2col))
+    }
     # TODO (latent): Add response-scale support for more families: For
     # response-scale support, they all need a specific `latent_ilink` function;
     # some families (those for which the response can be numeric) also require
@@ -1487,25 +1523,30 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       rlang::abort(
         "For non-binomial families, a two-column response is not allowed."
       )
-    } else if (family$for_augdat || family$for_latent) {
+    } else if (family$for_augdat) {
       rlang::abort(paste0(
-        "Currently, the ",
-        if (family$for_augdat) "augmented-data" else "latent",
-        " projection may not be combined with a 2-column response. ",
-        binom_trials_hint(family, "2col")
+        "Currently, the augmented-data projection may not be combined with a ",
+        "2-column response. ", binom_trials_hint(family, "2col")
       ))
     }
   } else if (length(response_name) > 2) {
     rlang::abort("The response is not allowed to have more than two columns.")
   }
   # 2-column binomial response: the default `extract_model_data` below uses the
-  # row sums (the numbers of trials) as observation weights.
+  # row sums (the numbers of trials) as observation weights. The latent
+  # projection uses observation weights of 1 and gets the numbers of trials
+  # from `latent_oscale_vars` instead (see latent_binom_trials_setup()).
   wrhs_2col <- NULL
   if (length(response_name) == 2) {
-    wrhs_2col <- as.formula(
-      paste0("~ (", response_name[1], ") + (", response_name[2], ")"),
-      env = environment(formula)
-    )
+    if (family$for_latent) {
+      family <- latent_binom_trials_2col(family, response_name,
+                                         env = environment(formula))
+    } else {
+      wrhs_2col <- as.formula(
+        paste0("~ (", response_name[1], ") + (", response_name[2], ")"),
+        env = environment(formula)
+      )
+    }
   }
   # Remove parentheses from the response:
   response_name <- gsub("[()]", "", response_name)
@@ -1608,8 +1649,29 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
                          resp_form = resp_fml))
     }
   }
-  # Wrap `extract_model_data_usr`:
+  # Wrap `extract_model_data_usr`. The result for the training data (the fit of
+  # the reference model, `newdata = NULL`, no `wrhs` and no `orhs`) comes from
+  # the call in section "Data" below and is used again, without a call of
+  # `extract_model_data_usr`: the prediction functions ask for it once per
+  # projection, and for a brms fit, each call runs brms::standata(). A call
+  # with `extract_y = FALSE` gets it without `y`. (`init_env$object` instead
+  # of a copy of `object`: saveRDS() would write the fit twice.)
+  init_env <- environment()
+  mdat_train <- new.env(parent = emptyenv())
   extract_model_data <- function(object, newdata, ...) {
+    dots <- list(...)
+    is_train <- is.null(newdata) && is.null(dots$wrhs) && is.null(dots$orhs) &&
+      (length(dots) == 0 ||
+         (!is.null(names(dots)) && all(nzchar(names(dots))) &&
+            all(names(dots) %in% c("wrhs", "orhs", "extract_y")))) &&
+      identical(object, init_env$object)
+    if (is_train && !is.null(mdat_train$mdat)) {
+      mdat <- mdat_train$mdat
+      if (isFALSE(dots$extract_y)) {
+        mdat["y"] <- list(NULL)
+      }
+      return(mdat)
+    }
     newdata <- newdata %||% data
     mdat <- extract_model_data_usr(object = object, newdata = newdata, ...)
     if (length(mdat$weights) != nrow(newdata)) {
@@ -1627,6 +1689,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       ))
     }
     check_wobs_aug_lat(family, mdat$weights, call = NULL)
+    if (is_train && !isFALSE(dots$extract_y)) {
+      mdat_train$mdat <- mdat
+    }
     return(mdat)
   }
 
@@ -1977,6 +2042,21 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
         warning("Assuming that the original response values are numbers of ",
                 "successes (not proportions of successes).")
       }
+      if (identical(family$latent_ll_oscale, latent_ll_oscale_binom_nocats)) {
+        # The default response-scale log likelihood needs numbers of successes
+        # between 0 and the numbers of trials (1 without `latent_oscale_vars`):
+        ntrials <- with_error_call(latent_binom_trials(
+          latent_oscale_data(family, data), n_obs = length(y_oscale)
+        ))
+        if (any(y_oscale < 0 | y_oscale > ntrials)) {
+          rlang::abort(paste0(
+            "For the latent projection with the binomial family, the ",
+            "original response values must be numbers of successes between ",
+            "0 and the numbers of trials (1 if `latent_oscale_vars` is ",
+            "`NULL`; see ?extend_family)."
+          ))
+        }
+      }
     }
   } else {
     y <- model_data$y
@@ -2028,8 +2108,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
 
   # Already performed by extract_model_data(). get_standard_y() changes the
-  # observation weights only for a 2-column `y`, which the augmented-data and
-  # the latent projection reject above, so this is only a guard:
+  # observation weights only for a 2-column `y`. The augmented-data projection
+  # rejects it above, and the latent `y` has one column (the mean latent
+  # predictions), so this is only a guard:
   check_wobs_aug_lat(family, weights)
 
   # The reference model predictions exclude the offsets (see ref_predfun()
@@ -2293,23 +2374,29 @@ family_resp <- function(family) {
 }
 
 # Workarounds for a binomial model with more than one trial per observation,
-# which the augmented-data and the latent projection do not support. For the
-# binomial family, projpred uses the observation weights as the numbers of
-# trials. `what` is "weights" (trials as observation weights) or "2col" (a
-# 2-column response). The 2-column message does not name the traditional
-# projection: with the default `extract_model_data`, init_refmodel() reads only
-# the first column there and uses weights of 1.
+# which the augmented-data projection does not support. For the binomial
+# family, projpred uses the observation weights as the numbers of trials. The
+# latent projection needs observation weights of 1 and takes the numbers of
+# trials from a 2-column response or from `latent_oscale_vars`. `what` is
+# "weights" (trials as observation weights) or "2col" (a 2-column response).
+# The 2-column message does not name the traditional projection: with the
+# default `extract_model_data`, init_refmodel() reads only the first column
+# there and uses weights of 1.
 binom_trials_hint <- function(family, what) {
   deagg <- paste("de-aggregate the data into Bernoulli trials (one row per",
                  "trial, with a 0/1 response).")
-  if (what == "weights") {
-    trad <- paste0(
-      "The traditional projection",
-      if (isTRUE(family$for_latent)) " (`latent = FALSE`)",
-      " supports more than one trial per observation."
-    )
+  if (what == "weights" && isTRUE(family$for_latent)) {
     paste("For the binomial family, projpred uses the observation weights as",
-          "the numbers of trials.", trad, "Alternatively,", deagg)
+          "the numbers of trials. The latent projection needs observation",
+          "weights of 1 and takes the numbers of trials from a 2-column",
+          "response (`cbind(successes, failures)`) or from argument",
+          "`latent_oscale_vars` (see ?extend_family). The traditional",
+          "projection (`latent = FALSE`) supports the numbers of trials as",
+          "observation weights.")
+  } else if (what == "weights") {
+    paste("For the binomial family, projpred uses the observation weights as",
+          "the numbers of trials. The traditional projection supports more",
+          "than one trial per observation. Alternatively,", deagg)
   } else {
     paste("As a workaround,", deagg)
   }
