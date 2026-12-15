@@ -62,7 +62,7 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
   expect_equal(unname(lo$pointwise[, "elpd_loo"]), cvvs$summaries$sub[[3]]$lppd)
   expect_equal(lo$estimates["elpd_loo", "Estimate"],
                summary_elpd_scv(cvvs, 2))
-  # without `prj` and `lpd`, p_loo is NA
+  # without `prj`, p_loo is NA
   expect_true(all(is.na(lo$pointwise[, "p_loo"])))
   expect_true(any(grepl("p_loo is NA (no in-sample lpd).",
                         capture.output(print(lo)), fixed = TRUE)))
@@ -117,8 +117,8 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
   expect_error(submodel_cv(cvvs, prj = prj, draw_ids = integer(0)), msg_ids)
   expect_error(submodel_cv(cvvs, prj = prj, draw_ids = c(1, NA)), msg_ids)
   expect_error(submodel_cv(cvvs, nterms = 2, draw_ids = 1), "requires `prj`")
-  expect_error(submodel_cv(cvvs, prj = prj, lpd = rep(0, n), draw_ids = 1),
-               "requires `prj`")
+  # (`submodel_cv()` has no argument `lpd`)
+  expect_warning(submodel_cv(cvvs, prj = prj, lpd = rep(0, n)), "lpd")
   # projected draws with different weights (clustering)
   prj_cl <- suppressWarnings(project(cvvs, nterms = 2, nclusters = 5,
                                      seed = 7, verbose = 0))
@@ -147,35 +147,12 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
                                     verbose = 0))
   expect_identical(submodel_cv(cvvs, prj = prj_0)$criterion, "loo")
   expect_error(submodel_cv(cvvs, prj = prj, nterms = 1), "size of `prj`")
-  # argument `lpd` replaces the lpd of `prj`
-  lo_lpd <- submodel_cv(cvvs, prj = prj, lpd = rep(0, n))$cv
-  expect_equal(unname(lo_lpd$pointwise[, "p_loo"]),
-               -cvvs$summaries$sub[[3]]$lppd)
-  expect_true(any(grepl("comes from the caller of submodel_cv()",
-                        capture.output(print(lo_lpd)), fixed = TRUE)))
   # the same terms in another order
   prj_rev <- suppressWarnings(project(
     refm, predictor_terms = rev(cvvs$predictor_ranking[1:2]), ndraws = 50,
     seed = 7, verbose = 0
   ))
   expect_identical(submodel_cv(cvvs, prj = prj_rev)$criterion, "loo")
-  expect_error(submodel_cv(cvvs, nterms = 2, lpd = 1:3),
-               "one value per observation")
-  # `lpd` as a function: called only with a usable validated elpd
-  n_calls <- 0
-  lpd_fun <- function() {
-    n_calls <<- n_calls + 1
-    rep(0, n)
-  }
-  expect_equal(submodel_cv(cvvs, nterms = 2, lpd = lpd_fun)$cv$pointwise,
-               lo_lpd$pointwise)
-  cvvs_sz0 <- cvvs
-  cvvs_sz0$summaries$sub <- cvvs$summaries$sub[1:2]
-  expect_false(is.null(submodel_cv(cvvs_sz0, nterms = 2,
-                                   lpd = lpd_fun)$reason))
-  expect_identical(n_calls, 1)
-  expect_error(submodel_cv(cvvs, nterms = 2, lpd = function() 1:3),
-               "function that returns such a vector")
   expect_error(submodel_cv(cvvs$summaries), "must be of class `vsel`")
   expect_error(submodel_cv(cvvs, prj = list()), "of class `projection`")
 })
@@ -275,14 +252,25 @@ test_that("submodel_cv() gives the validated K-fold CV of a submodel", {
   cvfits <- structure(refm$cvfun(folds), folds = folds)
   cvvs <- cvvs_scv(refm, cv_method = "kfold", cvfits = cvfits,
                    validate_search = TRUE)
-  res <- submodel_cv(cvvs, nterms = 1, lpd = rep(-1, n))
+  prj <- suppressWarnings(project(cvvs, nterms = 1, ndraws = 20, seed = 7,
+                                  verbose = 0))
+  res <- submodel_cv(cvvs, prj = prj)
   expect_identical(res$criterion, "kfold")
   kf <- res$cv
   expect_s3_class(kf, c("projpred_loo", "kfold", "loo"), exact = TRUE)
   expect_equal(unname(kf$pointwise[, "elpd_kfold"]),
                cvvs$summaries$sub[[2]]$lppd)
+  lpd <- as.vector(proj_linpred(prj, transform = TRUE,
+                                integrated = TRUE)$lpd)
   expect_equal(unname(kf$pointwise[, "p_kfold"]),
-               -1 - cvvs$summaries$sub[[2]]$lppd)
+               lpd - cvvs$summaries$sub[[2]]$lppd)
+  expect_identical(attr(kf, "dims"), c(20L, n))
+  # without `prj`
+  kf0 <- submodel_cv(cvvs, nterms = 1)$cv
+  expect_true(all(is.na(kf0$pointwise[, "p_kfold"])))
+  expect_identical(attr(kf0, "dims"), c(NA_integer_, n))
+  expect_true(any(grepl("p_kfold is NA (no in-sample lpd).",
+                        capture.output(print(kf0)), fixed = TRUE)))
   expect_equal(attr(kf, "K"), 2)
   expect_identical(attr(kf, "folds"), folds)
   expect_null(attr(kf, "search_overfit"))

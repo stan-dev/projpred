@@ -10,18 +10,14 @@
 #'   [cv_varsel()]).
 #' @param prj `NULL` or an object of class `projection` (returned by
 #'   [project()]) for the submodel. It gives the predictor terms of the
-#'   submodel and, if `lpd` is `NULL`, the in-sample lpd for `p_loo` (or
-#'   `p_kfold`).
+#'   submodel and the in-sample lpd for `p_loo` (or `p_kfold`): the log of the
+#'   weighted mean of the likelihood from [proj_linpred()] over the projected
+#'   draws (all, or those of `draw_ids`; for the latent projection on the
+#'   response scale).
+#'   Without `prj`, `p_loo` (or `p_kfold`) is `NA`.
 #' @param nterms If `prj` is `NULL`: the submodel size (the submodel has the
 #'   first `nterms` terms of the predictor ranking). If `NULL`,
 #'   [suggest_size()] gives it.
-#' @param lpd `NULL`, a numeric vector with the in-sample log predictive
-#'   density of the submodel for each observation, or a function without
-#'   arguments that returns this vector (`submodel_cv()` calls it only if
-#'   `object` has a usable validated elpd). If `NULL`, `prj` gives it: the log
-#'   of the weighted mean of the likelihood from [proj_linpred()] over the
-#'   projected draws `draw_ids` (for the latent projection on the response
-#'   scale). Without `prj`, `p_loo` (or `p_kfold`) is `NA`.
 #' @param mcse `NULL` or a numeric vector with a Monte Carlo standard error
 #'   (MCSE) of the elpd for each observation, for example from a PSIS-LOO CV
 #'   of the submodel without validated search. Only subsampled LOO CV uses it.
@@ -29,8 +25,7 @@
 #' @param draw_ids `NULL` or a vector of distinct indices of the projected
 #'   draws of `prj`. The in-sample lpd from `prj` then uses only these draws,
 #'   with their weights (element `wdraws_prj` of `prj`) normalized to sum 1.
-#'   If `NULL`, it uses all projected draws. Only possible with `prj` and
-#'   `lpd = NULL`.
+#'   If `NULL`, it uses all projected draws. Only possible with `prj`.
 #' @param ... Currently ignored.
 #'
 #' @details The result depends on the CV of `object`:
@@ -95,8 +90,8 @@
 #' print(res$cv)
 #'
 #' @export
-submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
-                        mcse = NULL, draw_ids = NULL, ...) {
+submodel_cv <- function(object, prj = NULL, nterms = NULL, mcse = NULL,
+                        draw_ids = NULL, ...) {
   warn_unused_dots("submodel_cv()", names(formals(submodel_cv)), ...)
   if (!inherits(object, "vsel")) {
     rlang::abort("`object` must be of class `vsel`.")
@@ -121,26 +116,14 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
   }
   nterms <- length(prd_trms)
   n <- object[["nobs_train"]]
-  check_lpd <- function(lpd) {
-    if (!is.numeric(lpd) || length(lpd) != n) {
-      rlang::abort(paste(
-        "`lpd` must be a numeric vector with one value per observation, or a",
-        "function that returns such a vector."
-      ), call = call)
-    }
-  }
-  call <- rlang::current_env()
-  if (!is.null(lpd) && !is.function(lpd)) {
-    check_lpd(lpd)
-  }
   if (!is.null(mcse) && (!is.numeric(mcse) || length(mcse) != n)) {
     rlang::abort(
       "`mcse` must be a numeric vector with one value per observation."
     )
   }
   if (!is.null(draw_ids)) {
-    if (is.null(prj) || !is.null(lpd)) {
-      rlang::abort("`draw_ids` requires `prj` and `lpd = NULL`.")
+    if (is.null(prj)) {
+      rlang::abort("`draw_ids` requires `prj`.")
     }
     ndraws_all <- length(prj[["wdraws_prj"]])
     if (!is.numeric(draw_ids) || length(draw_ids) == 0 || anyNA(draw_ids) ||
@@ -182,29 +165,23 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, lpd = NULL,
   }
   elpd <- elpd_all[idx]
   ndraws_prj <- NA_integer_
-  if (is.function(lpd)) {
-    lpd <- lpd()
-    check_lpd(lpd)
-  }
-  if (is.null(lpd)) {
-    if (is.null(prj)) {
-      lpd <- rep(NA_real_, n)
-    } else {
-      # (as proj_linpred() with `integrated = TRUE`, but only for the draws
-      # `draw_ids`)
-      draw_ids <- draw_ids %||% seq_along(prj[["wdraws_prj"]])
-      ll <- proj_linpred(prj, transform = TRUE, integrated = FALSE,
-                         allow_nonconst_wdraws_prj = TRUE)$lpd
-      if (!identical(dim(ll), c(length(prj[["wdraws_prj"]]), n))) {
-        stop("Internal error: the lpd of `prj` does not have one value per ",
-             "projected draw and observation. Please notify the package ",
-             "maintainer.")
-      }
-      w <- prj[["wdraws_prj"]][draw_ids]
-      lpd <- unname(apply(ll[draw_ids, , drop = FALSE], 2,
-                          log_weighted_mean_exp, w / sum(w)))
-      ndraws_prj <- length(draw_ids)
+  if (is.null(prj)) {
+    lpd <- rep(NA_real_, n)
+  } else {
+    # (as proj_linpred() with `integrated = TRUE`, but only for the draws
+    # `draw_ids`)
+    draw_ids <- draw_ids %||% seq_along(prj[["wdraws_prj"]])
+    ll <- proj_linpred(prj, transform = TRUE, integrated = FALSE,
+                       allow_nonconst_wdraws_prj = TRUE)$lpd
+    if (!identical(dim(ll), c(length(prj[["wdraws_prj"]]), n))) {
+      stop("Internal error: the lpd of `prj` does not have one value per ",
+           "projected draw and observation. Please notify the package ",
+           "maintainer.")
     }
+    w <- prj[["wdraws_prj"]][draw_ids]
+    lpd <- unname(apply(ll[draw_ids, , drop = FALSE], 2,
+                        log_weighted_mean_exp, w / sum(w)))
+    ndraws_prj <- length(draw_ids)
   }
   lpd <- lpd[idx]
   cv <- switch(
@@ -457,15 +434,11 @@ overfit_elpd_nv <- function(object, nterms, idx, sub_lppd, n) {
 # gives the text about the observations, `sfx` is the suffix of `p_loo` or
 # `p_kfold`, and `digits` gives the digits of the search overfit.
 print_submodel_cv_header <- function(x, cv, obs, sfx, digits = 1) {
-  ndraws_prj <- attr(x, "ndraws_prj")
-  lpd_txt <- if (is.na(ndraws_prj)) {
-    paste0("The lpd in p_", sfx, " comes from the caller of submodel_cv().\n")
+  lpd_txt <- if (all(is.na(x$pointwise[, paste0("p_", sfx)]))) {
+    paste0("p_", sfx, " is NA (no in-sample lpd).\n")
   } else {
-    paste0("The lpd in p_", sfx, " uses the ", ndraws_prj,
+    paste0("The lpd in p_", sfx, " uses the ", attr(x, "ndraws_prj"),
            " projected draws.\n")
-  }
-  if (all(is.na(x$pointwise[, paste0("p_", sfx)]))) {
-    lpd_txt <- paste0("p_", sfx, " is NA (no in-sample lpd).\n")
   }
   # (lines of at most 80 characters for digits = 1 and usual estimates)
   cat(paste0(

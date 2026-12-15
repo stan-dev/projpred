@@ -8,7 +8,6 @@ submodel_cv(
   object,
   prj = NULL,
   nterms = NULL,
-  lpd = NULL,
   mcse = NULL,
   draw_ids = NULL,
   ...
@@ -20,20 +19,15 @@ submodel_cv(
 
 \item{prj}{\code{NULL} or an object of class \code{projection} (returned by
 \code{\link[=project]{project()}}) for the submodel. It gives the predictor terms of the
-submodel and, if \code{lpd} is \code{NULL}, the in-sample lpd for \code{p_loo} (or
-\code{p_kfold}).}
+submodel and the in-sample lpd for \code{p_loo} (or \code{p_kfold}): the log of the
+weighted mean of the likelihood from \code{\link[=proj_linpred]{proj_linpred()}} over the projected
+draws (all, or those of \code{draw_ids}; for the latent projection on the
+response scale).
+Without \code{prj}, \code{p_loo} (or \code{p_kfold}) is \code{NA}.}
 
 \item{nterms}{If \code{prj} is \code{NULL}: the submodel size (the submodel has the
 first \code{nterms} terms of the predictor ranking). If \code{NULL},
 \code{\link[=suggest_size]{suggest_size()}} gives it.}
-
-\item{lpd}{\code{NULL}, a numeric vector with the in-sample log predictive
-density of the submodel for each observation, or a function without
-arguments that returns this vector (\code{submodel_cv()} calls it only if
-\code{object} has a usable validated elpd). If \code{NULL}, \code{prj} gives it: the log
-of the weighted mean of the likelihood from \code{\link[=proj_linpred]{proj_linpred()}} over the
-projected draws \code{draw_ids} (for the latent projection on the response
-scale). Without \code{prj}, \code{p_loo} (or \code{p_kfold}) is \code{NA}.}
 
 \item{mcse}{\code{NULL} or a numeric vector with a Monte Carlo standard error
 (MCSE) of the elpd for each observation, for example from a PSIS-LOO CV
@@ -43,8 +37,7 @@ If \code{NULL}, the MCSE column is \code{NA}.}
 \item{draw_ids}{\code{NULL} or a vector of distinct indices of the projected
 draws of \code{prj}. The in-sample lpd from \code{prj} then uses only these draws,
 with their weights (element \code{wdraws_prj} of \code{prj}) normalized to sum 1.
-If \code{NULL}, it uses all projected draws. Only possible with \code{prj} and
-\code{lpd = NULL}.}
+If \code{NULL}, it uses all projected draws. Only possible with \code{prj}.}
 
 \item{...}{Currently ignored.}
 }
