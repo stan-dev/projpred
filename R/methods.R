@@ -1962,7 +1962,8 @@ mk_colnms_smmry <- function(type, stats, deltas) {
 #' @export
 print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
                               ...) {
-  rlang::check_number_whole(digits, min = 0)
+  # (the range of argument `digits` of format())
+  rlang::check_number_whole(digits, min = 1, max = 22)
   if (x$family$for_latent) {
     cat("------\nResponse-scale family:\n")
     print(structure(x$family[c("family_oscale", "link_oscale")],

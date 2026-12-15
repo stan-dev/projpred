@@ -1158,6 +1158,18 @@ check_verbose <- function(verbose, arg = rlang::caller_arg(verbose),
   return(invisible(NULL))
 }
 
+# Stops if an argument is not `NULL` or a function. `args` is a named list of
+# the argument values.
+check_functions_or_null <- function(args, call = rlang::caller_env()) {
+  for (arg_nm in names(args)) {
+    if (!is.null(args[[arg_nm]]) && !is.function(args[[arg_nm]])) {
+      rlang::stop_input_type(args[[arg_nm]], "a function", allow_null = TRUE,
+                             arg = arg_nm, call = call)
+    }
+  }
+  return(invisible(NULL))
+}
+
 # Stops if `filter_nterms` of the proj_*() functions is not `NULL` or a vector
 # of whole numbers larger than or equal to 0.
 check_filter_nterms <- function(filter_nterms, call = rlang::caller_env()) {

@@ -966,10 +966,12 @@ test_that("ranking(), cv_proportions() and their plots check arguments", {
                   as.name("plot"))
   expect_err_call(plot(rk, cumulate = "a"),
                   "^`cumulate` must be `TRUE` or `FALSE`", as.name("plot"))
-  expect_err_call(print(cvvs, digits = -1),
-                  paste0("^`digits` must be a whole number larger than or ",
-                         "equal to 0, not the number -1\\.$"),
-                  as.name("print"))
+  for (digits in c(-1, 0, 23)) {
+    expect_err_call(print(cvvs, digits = digits),
+                    paste0("^`digits` must be a whole number between 1 and ",
+                           "22, not the number ", digits, "\\.$"),
+                    as.name("print"), info = paste("digits:", digits))
+  }
 })
 
 test_that("as.matrix() and predict() of a reference model check arguments", {
@@ -1048,4 +1050,69 @@ test_that("force_search_terms() and break_up_matrix_term() check arguments", {
   expect_err_call(break_up_matrix_term(y ~ x, list(x = 1)),
                   "^`data` must be a data frame, not a list\\.$",
                   as.name("break_up_matrix_term"))
+})
+
+test_that("init_refmodel() and extend_family() check their arguments", {
+  local_err_opts()
+  withr::local_seed(4719)
+  n <- 40
+  S <- 30
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$y <- 2 * dat$x1 + rnorm(n)
+  fit <- list(beta = rbind(rnorm(S, sd = 0.1), 2 + rnorm(S, sd = 0.1)),
+              data = dat)
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) fit$data else newdata
+    cbind(1, nd$x1) %*% fit$beta
+  }
+  init_ref <- function(...) {
+    args <- utils::modifyList(
+      list(object = fit, data = dat, formula = y ~ x1 + x2,
+           family = gaussian(), ref_predfun = ref_predfun, dis = rep(1, S)),
+      list(...)
+    )
+    suppressWarnings(do.call("init_refmodel", args))
+  }
+  expect_init_err <- function(regexp, ...) {
+    expect_err_call(init_ref(...), regexp, as.name("init_refmodel"))
+  }
+  expect_init_err("^`data` must be a data frame, not the string \"a\"\\.$",
+                  data = "a")
+  dat_na <- dat
+  dat_na$x2[1] <- NA
+  expect_init_err("^`data` must not contain missing values\\.$",
+                  data = dat_na)
+  expect_init_err("^`formula` must be a formula, not the string ",
+                  formula = "y ~ x1 + x2")
+  expect_init_err(paste0("^`family` must be a family object \\(for example ",
+                         "from `gaussian\\(\\)`\\), not the string \"a\"\\.$"),
+                  family = "a")
+  expect_init_err("^`ref_predfun` must be a function or `NULL`, not the ",
+                  ref_predfun = "a")
+  expect_init_err("^`cvfun` must be a function or `NULL`, not the number 1",
+                  cvfun = 1)
+  expect_init_err("^`cvfits` must be a list or `NULL`, not the string ",
+                  cvfits = "a")
+  expect_init_err(paste0("^`dis` must have one value per draw of the ",
+                         "reference model \\(30\\), not 2\\.$"),
+                  dis = c(1, 1))
+  expect_init_err("^`dis` must be a numeric vector or `NULL`, not ",
+                  dis = rep("a", S))
+  # (extend_family() through init_refmodel())
+  expect_init_err("^`latent` must be `TRUE` or `FALSE`, not the string ",
+                  latent = "a")
+  # extend_family() itself:
+  expect_err_call(extend_family("a"), "^`family` must be a family object",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(gaussian(), latent = NA),
+                  "^`latent` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(gaussian(), latent = TRUE, latent_ilink = 1),
+                  "^`latent_ilink` must be a function or `NULL`, not ",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(binomial(), augdat_args_link = 1),
+                  "^`augdat_args_link` must be a list, not the number 1",
+                  as.name("extend_family"))
+  # Valid values still work (`dis` of `NA`s for a family without dispersion):
+  expect_s3_class(init_ref(family = poisson(), dis = rep(NA, S)), "refmodel")
 })

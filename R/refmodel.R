@@ -1048,12 +1048,8 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   if (!requireNamespace("rstanarm", quietly = TRUE)) {
     rlang::abort("Please install the 'rstanarm' package.")
   }
-  if (!is.null(cvfun) && !is.function(cvfun)) {
-    rlang::abort("Argument `cvfun` must be a function or `NULL`.")
-  }
-  if (!is.null(cvrefbuilder) && !is.function(cvrefbuilder)) {
-    rlang::abort("Argument `cvrefbuilder` must be a function or `NULL`.")
-  }
+  check_functions_or_null(list(cvfun = cvfun, cvrefbuilder = cvrefbuilder))
+  rlang::check_bool(latent)
 
   # Family ------------------------------------------------------------------
 
@@ -1077,7 +1073,12 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   # Data --------------------------------------------------------------------
 
   data <- object$data
-  stopifnot(is.data.frame(data))
+  if (!is.data.frame(data)) {
+    rlang::abort(paste0(
+      "The rstanarm fit has no data frame of the data. Fit the model with ",
+      "argument `data` of the rstanarm modeling function."
+    ))
+  }
   # rstanarm stores the contrasts of the fit in `object$contrasts`, not as
   # attributes of the factor columns (init_refmodel() takes them from these
   # attributes). A matrix for other levels (for example, if the fit dropped an
@@ -1180,7 +1181,12 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
     formula <- formula(object)
   }
 
-  stopifnot(inherits(formula, "formula"))
+  if (!inherits(formula, "formula")) {
+    rlang::abort(paste0(
+      "The formula of the rstanarm fit is not a formula object. Fit the ",
+      "model with a formula, not with a character string."
+    ))
+  }
   # Expand `.` with the columns of the fit data, not with the internal
   # columns for the weights and offsets:
   formula <- expand_formula(formula, object$data)
@@ -1418,6 +1424,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     rlang::local_error_call(get_refmodel_frame())
   }
 
+  check_functions_or_null(list(
+    ref_predfun = ref_predfun, div_minimizer = div_minimizer,
+    proj_predfun = proj_predfun, extract_model_data = extract_model_data,
+    cvfun = cvfun, cvrefbuilder = cvrefbuilder
+  ))
+  if (!is.null(cvfits) && !is.list(cvfits)) {
+    rlang::stop_input_type(cvfits, "a list", allow_null = TRUE)
+  }
+
   # Family ------------------------------------------------------------------
 
   family <- with_error_call(extend_family(family, ...), from = "extend_family")
@@ -1457,9 +1472,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
 
   # Formula -----------------------------------------------------------------
 
-  stopifnot(inherits(formula, "formula"))
-  data <- na.fail(data)
-  stopifnot(is.data.frame(data))
+  if (!inherits(formula, "formula")) {
+    rlang::stop_input_type(formula, "a formula")
+  }
+  if (!is.data.frame(data)) {
+    rlang::stop_input_type(data, "a data frame")
+  }
+  # (complete.cases() as in na.fail(), which this check replaces)
+  if (!all(stats::complete.cases(data))) {
+    rlang::abort("`data` must not contain missing values.")
+  }
   # (Before update() below changes the order of the variables.)
   mo_order <- mo_vars_order(formula)
   formula <- mo_formula_env(formula)
@@ -2158,7 +2180,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       }
     }
   } else {
-    stopifnot(length(dis) == ndraws)
+    if (!is.numeric(dis) && !all(is.na(dis))) {
+      rlang::stop_input_type(dis, "a numeric vector", allow_null = TRUE)
+    }
+    if (length(dis) != ndraws) {
+      rlang::abort(paste0(
+        "`dis` must have one value per draw of the reference model (",
+        ndraws, "), not ", length(dis), "."
+      ))
+    }
     if (!proper_model) {
       warning(
         "A non-`NULL` argument `dis` was supplied for a `datafit`. The ",
