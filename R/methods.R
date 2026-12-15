@@ -850,14 +850,14 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
 #'   works with `ranking_nterms_max = NA`).
 #' @param show_fulldata_path A single logical value. If `TRUE`, the plot
-#'   also shows (in gray, moved slightly to the right) the LOO CV results of
-#'   the submodels along the full-data predictor ranking. Only for
+#'   also shows (as gray triangles, moved slightly to the right) the LOO CV
+#'   results of the submodels along the full-data predictor ranking. Only for
 #'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
 #'   TRUE`. See section "Search overfit" below.
 #' @param show_subtitle A single logical value. If `TRUE` (the default if
 #'   global option `projpred.plot_vsel_show_subtitle` is not set), the subtitle
 #'   of the plot explains the plot elements: the uncertainty bars, the open
-#'   point, and the gray triangles. If `FALSE`, the plot has no subtitle, for
+#'   circle, and the gray triangles. If `FALSE`, the plot has no subtitle, for
 #'   example when a figure caption explains these elements.
 #'
 #' @inherit summary.vsel details
@@ -1507,11 +1507,11 @@ plot.vsel <- function(
   )
   if (any(is_full_pt)) {
     interval_description <- paste0(interval_description,
-                                   "\nOpen point: reference model")
+                                   "\nOpen circle: reference model")
   }
   if (show_fulldata_path) {
     interval_description <- paste0(
-      interval_description, "\nGray: full-data ranking, ",
+      interval_description, "\nGray triangles: full-data ranking, ",
       if (identical(fd_source, "folds")) {
         "LOO-CV in the folds"
       } else {
@@ -1643,6 +1643,28 @@ parse_deltas_plot <- function(deltas, call = rlang::caller_env()) {
   ), call = call)
 }
 
+# summary.vsel()'s `deltas`: `"none"` and `"all"` (or the older values `FALSE`
+# and `TRUE`) give `FALSE` and `TRUE`.
+parse_deltas_summary <- function(deltas, call = rlang::caller_env()) {
+  if (isFALSE(deltas) || identical(deltas, "none")) {
+    return(FALSE)
+  }
+  if (isTRUE(deltas) || identical(deltas, "all")) {
+    return(TRUE)
+  }
+  if (identical(deltas, "uncertainty") || identical(deltas, "mixed")) {
+    rlang::abort(paste0(
+      "`deltas = \"", deltas, "\"` is only available in plot.vsel(). A ",
+      "table has no uncertainty bars to combine with the point estimates. ",
+      "Use \"none\" or \"all\"."
+    ), call = call)
+  }
+  rlang::abort(paste0(
+    "Argument `deltas` must be \"none\" or \"all\" (or one of the older ",
+    "values `FALSE` and `TRUE`)."
+  ), call = call)
+}
+
 # For plot.vsel()'s `deltas = "uncertainty"`: the uncertainty bounds of the
 # difference (ratio for the GMPD) to the baseline model, shifted (multiplied)
 # by the baseline value from `stats_table_bs`
@@ -1713,15 +1735,15 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   bounds of the MLPD.
 #'   * `"mse"`: mean squared error (only available in the situations mentioned
 #'   in section "Details" below). For the corresponding uncertainty interval, a
-#'   log-normal approximation is used if `deltas` is `FALSE` (`"none"` in
-#'   [plot.vsel()]) and a normal approximation is used if `deltas` is `TRUE`
-#'   (`"all"` or `"uncertainty"` in [plot.vsel()]).
+#'   log-normal approximation is used if `deltas = "none"` and a normal
+#'   approximation is used if `deltas = "all"` (or `"uncertainty"` in
+#'   [plot.vsel()]).
 #'   * `"rmse"`: root mean squared error (only available in the situations
 #'   mentioned in section "Details" below). For the corresponding standard
 #'   error, the delta method is used. For the corresponding uncertainty
-#'   interval, a log-normal approximation is used if `deltas` is `FALSE`
-#'   (`"none"` in [plot.vsel()]) and a normal approximation is used if `deltas`
-#'   is `TRUE` (`"all"` or `"uncertainty"` in [plot.vsel()]).
+#'   interval, a log-normal approximation is used if `deltas = "none"` and a
+#'   normal approximation is used if `deltas = "all"` (or `"uncertainty"` in
+#'   [plot.vsel()]).
 #'   * `"R2"`: R-squared, i.e., coefficient of determination (only available in
 #'   the situations mentioned in section "Details" below). For the corresponding
 #'   standard error, the delta method is used. For the corresponding uncertainty
@@ -1732,13 +1754,12 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   observations. For this, the response category ("class") with highest
 #'   probability (the probabilities are model-based) is taken as the prediction
 #'   ("classification") for an observation. For the corresponding uncertainty
-#'   interval, a logit-normal approximation is used if `deltas` is `FALSE`
-#'   (`"none"` in [plot.vsel()]). The standard error on the logit scale comes
-#'   from the delta method. A normal approximation is used if `deltas` is `TRUE`
-#'   (`"all"` or `"uncertainty"` in [plot.vsel()]). It is also used if `deltas`
-#'   is `FALSE` (`"none"` in [plot.vsel()]) and the estimate is not strictly
-#'   between 0 and 1 (an estimate outside of \[0, 1\] is possible with
-#'   subsampled LOO-CV).
+#'   interval, a logit-normal approximation is used if `deltas = "none"`. The
+#'   standard error on the logit scale comes from the delta method. A normal
+#'   approximation is used if `deltas = "all"` (or `"uncertainty"` in
+#'   [plot.vsel()]). It is also used if `deltas = "none"` and the estimate is
+#'   not strictly between 0 and 1 (an estimate outside of \[0, 1\] is possible
+#'   with subsampled LOO-CV).
 #'   * `"auc"`: area under the ROC curve (only available in the situations
 #'   mentioned in section "Details" below). For the corresponding standard error
 #'   and lower and upper uncertainty interval bounds, bootstrapping is used. Not
@@ -1760,21 +1781,25 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   reference model, not the difference). The uncertainty interval bounds
 #'   belong to uncertainty intervals with (nominal) coverage `1 - alpha`. Items
 #'   `"diff"`, `"diff.lower"`, `"diff.upper"`, and `"diff.se"` are only
-#'   supported if `deltas` is `FALSE`.
-#' @param deltas May be set to `FALSE` or `TRUE`. If `FALSE`, the submodel
-#'   performance statistics are estimated on their actual scale. If `TRUE`, the
-#'   submodel statistics are estimated relatively to the baseline model (see
-#'   argument `baseline`). For the GMPD, the term "relatively" refers to the
-#'   *ratio* vs. the baseline model (i.e., the submodel statistic divided by the
-#'   baseline model statistic). For all other `stats`, "relatively" refers to
-#'   the *difference* from the baseline model (i.e., the submodel statistic
-#'   minus the baseline model statistic).
+#'   supported if `deltas = "none"`.
+#' @param deltas A single character string: `"none"` or `"all"`. If `"none"`,
+#'   the submodel performance statistics are estimated on their actual scale. If
+#'   `"all"`, the submodel statistics are estimated relatively to the baseline
+#'   model (see argument `baseline`). For the GMPD, the term "relatively" refers
+#'   to the *ratio* vs. the baseline model (i.e., the submodel statistic divided
+#'   by the baseline model statistic). For all other `stats`, "relatively"
+#'   refers to the *difference* from the baseline model (i.e., the submodel
+#'   statistic minus the baseline model statistic). The older values `FALSE`
+#'   and `TRUE` are still accepted and correspond to `"none"` and `"all"`,
+#'   respectively. Value `"uncertainty"` of [plot.vsel()] is not available
+#'   here, because a table has no uncertainty bars to combine with the point
+#'   estimates.
 #' @param alpha A number determining the (nominal) coverage `1 - alpha` of the
 #'   uncertainty intervals. For example, in case of a normal-approximation
 #'   uncertainty interval, `alpha = 2 * pnorm(-1)` corresponds to a uncertainty
 #'   interval stretching by one standard error on either side of the point
 #'   estimate.
-#' @param baseline For [summary.vsel()]: Only relevant if `deltas` is `TRUE`.
+#' @param baseline For [summary.vsel()]: Only relevant if `deltas = "all"`.
 #'   For [plot.vsel()]: Always relevant. Either `"ref"` or `"best"`, indicating
 #'   whether the baseline is the reference model or the best submodel found (in
 #'   terms of `stats[1]`), respectively. In case of subsampled LOO-CV, `baseline
@@ -1854,13 +1879,15 @@ summary.vsel <- function(
     nterms_max = NULL,
     stats = "elpd",
     type = c("mean", "se", "diff", "diff.se"),
-    deltas = FALSE,
+    deltas = "none",
     alpha = 2 * pnorm(-1),
     baseline = if (!inherits(object$refmodel, "datafit")) "ref" else "best",
     resp_oscale = TRUE,
     cumulate = FALSE,
     ...
 ) {
+  # internally, `deltas` is `FALSE` or `TRUE`:
+  deltas <- parse_deltas_summary(deltas)
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
@@ -2128,8 +2155,9 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
   } else {
     scale_string <- ""
   }
+  deltas_string <- if (isTRUE(x$deltas)) "\"all\"" else "\"none\""
   cat("Submodel performance evaluation summary", scale_string, " with ",
-      "`deltas = ", x$deltas, "` and `cumulate = ", x$cumulate, "`:\n",
+      "`deltas = ", deltas_string, "` and `cumulate = ", x$cumulate, "`:\n",
       sep = "")
   print(x$perf_sub, row.names = FALSE, digits = digits, ...)
   if (!is.null(x$full_ref_size)) {
@@ -2139,7 +2167,7 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
   }
   cat("\n")
   cat("Reference model performance evaluation summary", scale_string, " with ",
-      "`deltas = ", x$deltas, "`:\n", sep = "")
+      "`deltas = ", deltas_string, "`:\n", sep = "")
   print(x$perf_ref, digits = digits, ...)
   return(invisible(x))
 }
@@ -2195,7 +2223,7 @@ print.vsel <- function(x, digits = getOption("projpred.digits", 2), ...) {
 #'   whether to throw warnings if automatic suggestion fails. Usually there is
 #'   no reason to set this to `FALSE`.
 #' @param ... Arguments passed to [summary.vsel()], except for `object`, `stats`
-#'   (which is set to `stat`), `type`, and `deltas` (which is set to `TRUE`).
+#'   (which is set to `stat`), `type`, and `deltas` (which is set to `"all"`).
 #'   See section "Details" below for some important arguments which may be
 #'   passed here.
 #'
@@ -2321,7 +2349,7 @@ suggest_size.vsel <- function(
   }
   stats <- with_error_call(
     summary.vsel(object, stats = stat, type = c("mean", "upper", "lower"),
-                 deltas = TRUE, ..., fun_dots = "suggest_size()"),
+                 deltas = "all", ..., fun_dots = "suggest_size()"),
     from = "summary.vsel"
   )
   stats <- stats$perf_sub

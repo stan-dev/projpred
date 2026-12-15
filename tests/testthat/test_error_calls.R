@@ -81,6 +81,17 @@ test_that("an invalid `baseline` names plot() or summary()", {
   expect_err_call(summary(vs, baseline = "x"), msg, as.name("summary"))
 })
 
+test_that("`deltas = \"uncertainty\"` names summary() or its callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg <- "^`deltas = \"uncertainty\"` is only available in plot\\.vsel\\(\\)\\."
+  expect_err_call(summary(vs, deltas = "uncertainty"), msg,
+                  as.name("summary"))
+  expect_err_call(print(vs, deltas = "uncertainty"), msg, as.name("print"))
+  expect_err_call(performances(vs, deltas = "uncertainty"), msg,
+                  as.name("performances"))
+})
+
 test_that("suggest_size() checks `type`", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)

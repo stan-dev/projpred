@@ -66,15 +66,15 @@ uncertainty interval bounds are the exponentiated uncertainty interval
 bounds of the MLPD.
 \item \code{"mse"}: mean squared error (only available in the situations mentioned
 in section "Details" below). For the corresponding uncertainty interval, a
-log-normal approximation is used if \code{deltas} is \code{FALSE} (\code{"none"} in
-\code{\link[=plot.vsel]{plot.vsel()}}) and a normal approximation is used if \code{deltas} is \code{TRUE}
-(\code{"all"} or \code{"uncertainty"} in \code{\link[=plot.vsel]{plot.vsel()}}).
+log-normal approximation is used if \code{deltas = "none"} and a normal
+approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
+\code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"rmse"}: root mean squared error (only available in the situations
 mentioned in section "Details" below). For the corresponding standard
 error, the delta method is used. For the corresponding uncertainty
-interval, a log-normal approximation is used if \code{deltas} is \code{FALSE}
-(\code{"none"} in \code{\link[=plot.vsel]{plot.vsel()}}) and a normal approximation is used if \code{deltas}
-is \code{TRUE} (\code{"all"} or \code{"uncertainty"} in \code{\link[=plot.vsel]{plot.vsel()}}).
+interval, a log-normal approximation is used if \code{deltas = "none"} and a
+normal approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
+\code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"R2"}: R-squared, i.e., coefficient of determination (only available in
 the situations mentioned in section "Details" below). For the corresponding
 standard error, the delta method is used. For the corresponding uncertainty
@@ -85,13 +85,12 @@ available in the situations mentioned in section "Details" below). By
 observations. For this, the response category ("class") with highest
 probability (the probabilities are model-based) is taken as the prediction
 ("classification") for an observation. For the corresponding uncertainty
-interval, a logit-normal approximation is used if \code{deltas} is \code{FALSE}
-(\code{"none"} in \code{\link[=plot.vsel]{plot.vsel()}}). The standard error on the logit scale comes
-from the delta method. A normal approximation is used if \code{deltas} is \code{TRUE}
-(\code{"all"} or \code{"uncertainty"} in \code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas}
-is \code{FALSE} (\code{"none"} in \code{\link[=plot.vsel]{plot.vsel()}}) and the estimate is not strictly
-between 0 and 1 (an estimate outside of [0, 1] is possible with
-subsampled LOO-CV).
+interval, a logit-normal approximation is used if \code{deltas = "none"}. The
+standard error on the logit scale comes from the delta method. A normal
+approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
+\code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas = "none"} and the estimate is
+not strictly between 0 and 1 (an estimate outside of [0, 1] is possible
+with subsampled LOO-CV).
 \item \code{"auc"}: area under the ROC curve (only available in the situations
 mentioned in section "Details" below). For the corresponding standard error
 and lower and upper uncertainty interval bounds, bootstrapping is used. Not
@@ -124,7 +123,7 @@ uncertainty interval, \code{alpha = 2 * pnorm(-1)} corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.}
 
-\item{baseline}{For \code{\link[=summary.vsel]{summary.vsel()}}: Only relevant if \code{deltas} is \code{TRUE}.
+\item{baseline}{For \code{\link[=summary.vsel]{summary.vsel()}}: Only relevant if \code{deltas = "all"}.
 For \code{\link[=plot.vsel]{plot.vsel()}}: Always relevant. Either \code{"ref"} or \code{"best"}, indicating
 whether the baseline is the reference model or the best submodel found (in
 terms of \code{stats[1]}), respectively. In case of subsampled LOO-CV, \code{baseline = "best"} is not supported.}
@@ -227,14 +226,14 @@ combined with \code{ranking_nterms_max = NA} (i.e., only \code{"primary_x_bottom
 works with \code{ranking_nterms_max = NA}).}
 
 \item{show_fulldata_path}{A single logical value. If \code{TRUE}, the plot
-also shows (in gray, moved slightly to the right) the LOO CV results of
-the submodels along the full-data predictor ranking. Only for
+also shows (as gray triangles, moved slightly to the right) the LOO CV
+results of the submodels along the full-data predictor ranking. Only for
 \code{\link[=cv_varsel]{cv_varsel()}} output with \code{cv_method = "LOO"} and \code{validate_search = TRUE}. See section "Search overfit" below.}
 
 \item{show_subtitle}{A single logical value. If \code{TRUE} (the default if
 global option \code{projpred.plot_vsel_show_subtitle} is not set), the subtitle
 of the plot explains the plot elements: the uncertainty bars, the open
-point, and the gray triangles. If \code{FALSE}, the plot has no subtitle, for
+circle, and the gray triangles. If \code{FALSE}, the plot has no subtitle, for
 example when a figure caption explains these elements.}
 
 \item{...}{Arguments passed to the internal function which is used for

@@ -217,7 +217,7 @@ Specifically, to create the table matching the predictive performance plot above
 smmry <- summary(cvvs,
                  stats = "mlpd",
                  type = c("mean", "lower", "upper"),
-                 deltas = TRUE,
+                 deltas = "all",
                  nterms_max = 12)
 print(smmry, digits = 2)
 ```

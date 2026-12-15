@@ -111,6 +111,31 @@ test_that("invalid `baseline` fails", {
   }
 })
 
+test_that("summary.vsel(): `deltas` takes \"none\" and \"all\"", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs), 1)
+  skip_if(length(tstsetups) == 0)
+  vs <- get_vs(tstsetups[1])
+  # the new values give the same summary as the older values:
+  for (dlt in list(list("none", FALSE), list("all", TRUE))) {
+    expect_equal(summary(vs, deltas = dlt[[1]]),
+                 summary(vs, deltas = dlt[[2]]), info = dlt[[1]])
+  }
+  smmry <- summary(vs)
+  expect_false(smmry$deltas)
+  expect_output(print(smmry), "with `deltas = \"none\"`", fixed = TRUE)
+  expect_output(print(summary(vs, deltas = "all")),
+                "with `deltas = \"all\"`", fixed = TRUE)
+  # a table has no uncertainty bars:
+  for (dlt in c("uncertainty", "mixed")) {
+    expect_error(summary(vs, deltas = dlt),
+                 "is only available in plot.vsel()", fixed = TRUE,
+                 info = dlt)
+  }
+  expect_error(summary(vs, deltas = "yes"),
+               "Argument `deltas` must be \"none\" or \"all\"", fixed = TRUE)
+})
+
 test_that(paste(
   "`object` of class `vsel` (created by varsel()) and arguments `nterms_max`,",
   "`stats`, and `type` work"
@@ -1462,7 +1487,7 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
       expect_equal(ld$x, tab_exp$size + 0.2, info = info_d)
       expect_false(anyNA(ld$y), info = info_d)
       expect_match(pp$labels$subtitle,
-                   "Gray: full-data ranking, LOO-CV in the folds",
+                   "Gray triangles: full-data ranking, LOO-CV in the folds",
                    fixed = TRUE)
       expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
     }
@@ -1502,8 +1527,11 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
     )
     expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
                  tab_fd$diff[is_sub], info = tstsetup)
+    # the subtitle names the triangles:
+    expect_identical(pp$layers[[gray_point_idx(pp)]]$aes_params$shape, 17,
+                     info = tstsetup)
     expect_match(pp$labels$subtitle,
-                 "Gray: full-data ranking, PSIS-LOO, one projection",
+                 "Gray triangles: full-data ranking, PSIS-LOO, one projection",
                  fixed = TRUE)
   }
   # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
