@@ -143,10 +143,12 @@ controls the size of the points.}
 bars.}
 
 \item{ranking_nterms_max}{Maximum submodel size (number of predictor terms)
-for which the predictor names and the corresponding ranking proportions are
-added on the x-axis. Using \code{NULL} is effectively the same as using
-\code{nterms_max}. Using \code{NA} causes the predictor names and the corresponding
-ranking proportions to be omitted, which requires \code{size_position = "primary_x_bottom"}. Note that \code{ranking_nterms_max} does not count the
+for which the predictor names and (with \code{show_cv_proportions = TRUE}) the
+corresponding ranking proportions are added on the x-axis. Using \code{NULL} is
+effectively the same as using \code{nterms_max}. Using \code{NA} causes the predictor
+names and the corresponding ranking proportions to be omitted, which
+requires \code{size_position = "primary_x_bottom"}. Note that
+\code{ranking_nterms_max} does not count the
 intercept, so \code{ranking_nterms_max = 1} corresponds to the submodel
 consisting of the first (non-intercept) predictor term.}
 
@@ -159,9 +161,10 @@ predictor names in the full-data predictor ranking should be abbreviated by
 to be passed to \code{\link[=abbreviate]{abbreviate()}} in case of \code{ranking_abbreviate = TRUE}.}
 
 \item{ranking_repel}{Either \code{NULL}, \code{"text"}, or \code{"label"}. By \code{NULL}, the
-full-data predictor ranking and the corresponding ranking proportions are
-placed below the x-axis. By \code{"text"} or \code{"label"}, they are placed within
-the plotting area, using \code{\link[ggrepel:geom_text_repel]{ggrepel::geom_text_repel()}} or
+full-data predictor ranking and the corresponding ranking proportions (if
+shown, see argument \code{show_cv_proportions}) are placed below the x-axis. By
+\code{"text"} or \code{"label"}, they are placed within the plotting area, using
+\code{\link[ggrepel:geom_text_repel]{ggrepel::geom_text_repel()}} or
 \code{\link[ggrepel:geom_label_repel]{ggrepel::geom_label_repel()}}, respectively. See also argument
 \code{ranking_repel_args}.}
 
@@ -183,11 +186,18 @@ appropriate in the first place).}
 
 \item{show_cv_proportions}{A single logical value indicating whether the CV
 ranking proportions (see \code{\link[=cv_proportions]{cv_proportions()}}) should be displayed (\code{TRUE})
-or not (\code{FALSE}).}
+or not (\code{FALSE}, the default if global option
+\code{projpred.plot_vsel_show_cv_proportions} is not set). If \code{TRUE} and if
+fold-wise predictor rankings exist (see \code{\link[=cv_proportions]{cv_proportions()}}), the label of
+each predictor term from the full-data predictor ranking also gives the
+proportion of CV folds whose predictor ranking has this term at the same
+position as the full-data predictor ranking (or, with \code{cumulate = TRUE},
+at this position or earlier). See argument \code{ranking_repel} for the place
+of these labels.}
 
-\item{cumulate}{Passed to argument \code{cumulate} of \code{\link[=cv_proportions]{cv_proportions()}}. Affects
-the ranking proportions given on the x-axis (below the full-data predictor
-ranking).}
+\item{cumulate}{Only relevant if \code{show_cv_proportions} is \code{TRUE}. Passed to
+argument \code{cumulate} of \code{\link[=cv_proportions]{cv_proportions()}}. Affects the ranking proportions
+in the predictor labels and, with \code{ranking_colored = TRUE}, the colors.}
 
 \item{text_angle}{Passed to argument \code{angle} of \code{\link[ggplot2:element_text]{ggplot2::element_text()}} for
 the x-axis tick labels. Note that the default of argument \code{angle} in
@@ -229,10 +239,10 @@ abbreviations to be easily mapped back to the original predictor names).
 This is the \code{\link[=plot]{plot()}} method for \code{vsel} objects (returned by \code{\link[=varsel]{varsel()}} or
 \code{\link[=cv_varsel]{cv_varsel()}}). It visualizes the predictive performance of the reference
 model (possibly also that of some other "baseline" model) and that of the
-submodels along the full-data predictor ranking. Basic information about the
-(CV) variability in the ranking of the predictors is included as well (if
-available; inferred from \code{\link[=cv_proportions]{cv_proportions()}}). For a tabular representation,
-see \code{\link[=summary.vsel]{summary.vsel()}} and \code{\link[=performances]{performances()}}.
+submodels along the full-data predictor ranking. With \code{show_cv_proportions = TRUE}, the plot also gives basic information about the (CV) variability in
+the ranking of the predictors (if available; inferred from
+\code{\link[=cv_proportions]{cv_proportions()}}). For a tabular representation, see \code{\link[=summary.vsel]{summary.vsel()}} and
+\code{\link[=performances]{performances()}}.
 }
 \details{
 The \code{stats} options \code{"mse"}, \code{"rmse"}, and \code{"R2"} are only available

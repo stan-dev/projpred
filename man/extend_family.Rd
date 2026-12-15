@@ -389,12 +389,13 @@ folds use the draws from the full-data fit. To use the draws from the
 fold-wise refits, define the functions (and compute \code{dis}) inside a function
 that takes the fitted model object as its argument and calls
 \code{\link[=get_refmodel]{get_refmodel()}}. Then define a function that calls this outer function with
-the fold-wise refit. For an \pkg{rstanarm} reference model, pass this
-function as argument \code{cvrefbuilder} of \code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}}. Method
-\code{\link[brms:get_refmodel.brmsfit]{brms::get_refmodel.brmsfit()}} does not accept a \code{cvrefbuilder} argument;
-for a \pkg{brms} reference model, set element \code{cvrefbuilder} of the
-reference model object to this function instead. The latent-projection
-vignette shows an example.
+the fold-wise refit. Pass this function as argument \code{cvrefbuilder} of
+\code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}} or of \code{\link[brms:get_refmodel.brmsfit]{brms::get_refmodel.brmsfit()}} (\pkg{brms}
+2.24.0 or later). The default \code{cvrefbuilder} of
+\code{\link[brms:get_refmodel.brmsfit]{brms::get_refmodel.brmsfit()}} also passes argument \code{resp}. If argument
+\code{brms_seed} is not \code{NULL}, it also passes \code{brms_seed = brms_seed + cvfit$projpred_k}, where \code{cvfit} is the fold-wise fit. If you use \code{resp} or
+\code{brms_seed}, set them in the custom \code{cvrefbuilder}, too.
+The latent-projection vignette shows examples for both packages.
 
 If \code{family$cats} is not \code{NULL} (after taking \code{latent_y_unqs} into account),
 then the response vector resulting from \code{extract_model_data} (see

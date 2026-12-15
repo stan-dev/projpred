@@ -121,9 +121,12 @@
 #'   assumption `dis = 0`) if `object` is `NULL`. For [get_refmodel.stanreg()],
 #'   `cvrefbuilder = NULL` uses an internal default that calls [get_refmodel()]
 #'   on the fold-wise fit with the arguments `latent`, `dis`, and `...` of the
-#'   original call and with `called_from_cvrefbuilder = TRUE`. A custom
-#'   `cvrefbuilder` is needed, for example, if the reference model uses custom
-#'   functions that depend on the posterior draws (see [extend_family()]).
+#'   original call and with `called_from_cvrefbuilder = TRUE`.
+#'   Method [brms::get_refmodel.brmsfit()] (\pkg{brms} 2.24.0 or later) has
+#'   this argument, too. Its default also passes `resp` and a fold-wise
+#'   `brms_seed` (see [extend_family()]). A custom `cvrefbuilder` is needed, for example, if the
+#'   reference model uses custom functions that depend on the posterior draws
+#'   (see [extend_family()]).
 #' @param called_from_cvrefbuilder A single logical value indicating whether
 #'   [init_refmodel()] is called from a `cvrefbuilder` function (`TRUE`) or not
 #'   (`FALSE`). Currently, `TRUE` only causes some warnings to be suppressed
