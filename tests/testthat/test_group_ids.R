@@ -232,6 +232,15 @@ test_that(paste(
   }
   fml_id <- y ~ x + (1 | g) + (0 + x | g)
   expect_identical(norm_group_bars(fml_id, grp_fctrs_corr = "g"), fml_id)
+  # With data (brms): a `|` term with a factor has more than one column, so it
+  # does not become a part of a `||` term (brms would code the factor
+  # differently there):
+  dat_f <- data.frame(x = 1:6, f = factor(rep(c("a", "b", "c"), 2)),
+                      g = rep(1:2, 3))
+  fml_f <- y ~ x + (1 | g) + (0 + f | g)
+  expect_identical(norm_group_bars(fml_f, data = dat_f), fml_f)
+  expect_identical(grp_of(norm_group_bars(fml_f)), "f || g")
+  expect_identical(grp_of(norm_group_bars(fml_id, data = dat_f)), "x || g")
 })
 
 test_that(paste(
@@ -601,6 +610,28 @@ test_that(paste(
     refm_s, c("f", "(1 || g)", "f + (0 + f || g)"), FALSE
   ))
   expect_false(full_size_ref_ok(refm_s, c("f", "(1 + f || g)"), FALSE))
+  # A `|` term with a factor stays a `|` term (brms would code `(f || g)` with
+  # other columns), with the warning about correlations:
+  expect_warning(
+    refm_b <- init_refmodel(
+      structure(list(eta = ids_inputs$eta), class = "brmsfit"), data = dat_f,
+      formula = y ~ f + (1 | g) + (0 + f | g), family = gaussian(),
+      ref_predfun = function(fit, newdata = NULL) {
+        stopifnot(is.null(newdata))
+        fit[["eta"]]
+      },
+      dis = rep(0.5, ncol(ids_inputs$eta))
+    ),
+    "more than one group term for the grouping factor(s) `g`", fixed = TRUE
+  )
+  expect_setequal(extract_terms_response(refm_b$formula)$group_terms,
+                  c("1 | g", "0 + f | g"))
+  # The submodel merges these terms, and its formula describes the fit:
+  prj_b <- project(refm_b, predictor_terms = c("f", "(1 | g)", "(0 + f | g)"),
+                   ndraws = 3, verbose = FALSE)
+  expect_identical(extract_terms_response(formula(prj_b))$group_terms, "f | g")
+  expect_identical(unlist(prj_b$outdmin[[1]]@cnms, use.names = FALSE),
+                   c("(Intercept)", "fb"))
   # Other reference models keep the lme4 meaning (the columns of a factor
   # stay one term):
   expect_null(refm_ids(y ~ x + (x || g))$dbl_bar_dummies)

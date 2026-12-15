@@ -531,9 +531,12 @@ bar_terms <- function(formula, dbl = FALSE) {
 # `(1 || g) + (0 + x || g)`. Other terms do not change. Some terms of the
 # grouping factors `grp_fctrs_corr` (element `grp_fctrs_some_id` of
 # rm_group_ids()) are correlated, so these do not change. `dummies` as in
-# dbl_bar_dummies_brms().
+# dbl_bar_dummies_brms(). With `data` (for a brms reference model), a `|` term
+# has one group-level effect only if its model matrix in `data` has one column:
+# in a `||` term, brms would give the columns of a factor uncorrelated
+# group-level effects.
 norm_group_bars <- function(formula, grp_fctrs_corr = character(),
-                            dummies = NULL) {
+                            dummies = NULL, data = NULL) {
   bars <- bar_terms(formula)
   bars_dbl <- bar_terms(formula, dbl = TRUE)
   grp_fctrs <- unique(c(bars$fctr, bars_dbl$fctr))
@@ -543,15 +546,29 @@ norm_group_bars <- function(formula, grp_fctrs_corr = character(),
     if (nrow(bars_g) < 2) {
       next
     }
-    is_single <- vapply(bars_g$lhs, function(lhs) {
+    is_dbl <- is_dbl_bar(bars_g$label)
+    is_single <- vapply(seq_len(nrow(bars_g)), function(k) {
+      lhs <- bars_g$lhs[k]
+      if (is_dbl[k]) {
+        return(TRUE)
+      }
       info <- grp_lhs_info(lhs)
-      length(info$labels) + info$intercept == 1
+      if (length(info$labels) + info$intercept != 1) {
+        return(FALSE)
+      }
+      if (is.null(data)) {
+        return(TRUE)
+      }
+      ncol(stats::model.matrix(
+        stats::as.formula(paste("~", lhs), env = environment(formula)),
+        data = data
+      )) == 1
     }, logical(1))
-    if (!all(is_single | is_dbl_bar(bars_g$label))) {
+    if (!all(is_single)) {
       next
     }
     terms_new <- merge_dbl_bar_terms(bars_g$lhs, grp_fctr, dummies = dummies)
-    if (length(terms_new) == nrow(bars_g) && all(is_dbl_bar(bars_g$label))) {
+    if (length(terms_new) == nrow(bars_g) && all(is_dbl)) {
       next
     }
     formula <- update(formula, paste0(

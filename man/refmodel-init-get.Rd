@@ -236,19 +236,23 @@ Group terms with \code{||} (uncorrelated group-level effects), such as
 \code{(1 + x || g)}, give submodels with uncorrelated group-level effects for the
 terms of the left-hand side, and the search can select a group-level slope
 without the group-level intercept. Several group terms of one grouping
-factor, each with \code{||} or with one group-level effect, such as
+factor, each with \code{||} or with one term on the left-hand side, such as
 \code{(1 | g) + (0 + x | g)} or \code{(1 || g) + (0 + x || g)}, are used as one \code{||}
-term (here \code{(1 + x || g)}). In the submodels, the coefficients of one term
-of the left-hand side (for example of a factor)
-stay correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a
-\code{||} term as uncorrelated. For a \pkg{brms} reference model, a factor with
+term (here \code{(1 + x || g)}). For a \pkg{brms} reference model, a \code{|} term
+counts here only if it has one coefficient, so \code{(1 | g) + (0 + f | g)} with
+a factor \code{f} is not used as a \code{||} term. In the submodels, the coefficients
+of one term of the left-hand side (for example of a factor) stay
+correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a \code{||}
+term as uncorrelated. For a \pkg{brms} reference model, a factor with
 treatment contrasts in a \code{||} term therefore gets one uncorrelated
-group-level effect per coefficient in the submodels. These coefficients are
-those of the reference model, also in a submodel with the group-level slope
-of the factor but without the group-level intercept (the first level then
-has no group-level effect). Predictions for new data stop if the new data
-have a value of such a factor that the data of the reference model do not
-have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
+group-level effect per coefficient in the submodels. As in \pkg{brms}, the
+coefficients follow the \code{||} term as written: without the group-level
+intercept, a factor has one coefficient per level. Several \code{||} terms of
+one grouping factor stay apart if a merge would change these coefficients,
+for example \code{(1 || g) + (0 + f || g)}. Predictions for new data stop if the
+new data
+have a value of such a factor that the data of the reference model do
+not have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
 coefficient (for example an ordered factor, \code{factor(x)} or an interaction
 with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
 \code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor,

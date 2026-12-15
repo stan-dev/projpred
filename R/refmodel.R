@@ -165,19 +165,23 @@
 #' `(1 + x || g)`, give submodels with uncorrelated group-level effects for the
 #' terms of the left-hand side, and the search can select a group-level slope
 #' without the group-level intercept. Several group terms of one grouping
-#' factor, each with `||` or with one group-level effect, such as
+#' factor, each with `||` or with one term on the left-hand side, such as
 #' `(1 | g) + (0 + x | g)` or `(1 || g) + (0 + x || g)`, are used as one `||`
-#' term (here `(1 + x || g)`). In the submodels, the coefficients of one term
-#' of the left-hand side (for example of a factor)
-#' stay correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a
-#' `||` term as uncorrelated. For a \pkg{brms} reference model, a factor with
+#' term (here `(1 + x || g)`). For a \pkg{brms} reference model, a `|` term
+#' counts here only if it has one coefficient, so `(1 | g) + (0 + f | g)` with
+#' a factor `f` is not used as a `||` term. In the submodels, the coefficients
+#' of one term of the left-hand side (for example of a factor) stay
+#' correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a `||`
+#' term as uncorrelated. For a \pkg{brms} reference model, a factor with
 #' treatment contrasts in a `||` term therefore gets one uncorrelated
-#' group-level effect per coefficient in the submodels. These coefficients are
-#' those of the reference model, also in a submodel with the group-level slope
-#' of the factor but without the group-level intercept (the first level then
-#' has no group-level effect). Predictions for new data stop if the new data
-#' have a value of such a factor that the data of the reference model do not
-#' have. [init_refmodel()] stops for another term with more than one
+#' group-level effect per coefficient in the submodels. As in \pkg{brms}, the
+#' coefficients follow the `||` term as written: without the group-level
+#' intercept, a factor has one coefficient per level. Several `||` terms of
+#' one grouping factor stay apart if a merge would change these coefficients,
+#' for example `(1 || g) + (0 + f || g)`. Predictions for new data stop if the
+#' new data
+#' have a value of such a factor that the data of the reference model do
+#' not have. [init_refmodel()] stops for another term with more than one
 #' coefficient (for example an ordered factor, `factor(x)` or an interaction
 #' with a factor). [init_refmodel()] also stops for `||` with the
 #' [brms::categorical()] family. Other group terms of one grouping factor,
@@ -1470,13 +1474,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- expand_formula(fml_ids$formula, data)
   # For a brms fit: the factors in `||` group terms whose levels get
   # uncorrelated group-level effects in the submodel fits:
+  is_brms <- inherits(object, "brmsfit")
   dbl_bar_dummies <- NULL
-  if (inherits(object, "brmsfit")) {
+  if (is_brms) {
     dbl_bar_dummies <- dbl_bar_dummies_brms(formula, data)
   }
   # Uncorrelated group terms of one grouping factor as one `||` term:
-  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_some_id,
-                             dummies = dbl_bar_dummies)
+  formula <- norm_group_bars(
+    formula, fml_ids$grp_fctrs_some_id, dummies = dbl_bar_dummies,
+    data = if (is_brms) data else NULL
+  )
   if (!as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
