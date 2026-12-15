@@ -239,8 +239,12 @@ init_refmodel(
   internal default uses the sums of the two columns (the numbers of
   trials) as observation weights. Then a `newdata` in prediction
   functions must contain the variables of the response columns, or the
-  call must supply `weightsnew`. See also section "Argument
-  `extract_model_data`" below.
+  call must supply `weightsnew`. The latent projection uses observation
+  weights of 1 instead and gets the numbers of trials from the response
+  columns (see argument `latent_oscale_vars` of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md));
+  a `newdata` on response scale then needs the variables of the response
+  columns. See also section "Argument `extract_model_data`" below.
 
 - cvfits:
 

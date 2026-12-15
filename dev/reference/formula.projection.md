@@ -87,7 +87,10 @@ side of the reference model fit:
 - For a two-column binomial response (`cbind(successes, failures)`), the
   left-hand side is only the first column. The projection still uses the
   numbers of trials (`successes + failures`): projpred keeps them in the
-  reference model object (element `wobs`), not in the formula.
+  reference model object (element `wobs`), not in the formula. The
+  latent projection takes them from element `latent_oscale_vars` of the
+  family (see
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)).
 
 - For a brms reference model, the left-hand side is only the response
   variable, without addition terms such as `trials()` or
@@ -145,5 +148,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x587547373e88>
+#> <environment: 0x62434ce36d00>
 ```

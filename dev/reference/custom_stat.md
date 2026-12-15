@@ -72,7 +72,13 @@ and each submodel size):
   holds the proportions of successes (the number of successes divided by
   the number of trials). For the latent projection, `y` holds the
   response values on the original response scale if `resp_oscale = TRUE`
-  and the latent response values if `resp_oscale = FALSE`.
+  and the latent response values if `resp_oscale = FALSE`. For the
+  latent projection of the
+  [`binomial()`](https://rdrr.io/r/stats/family.html) family with more
+  than one trial per observation (see argument `latent_oscale_vars` of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)),
+  the response values on the original response scale are the numbers of
+  successes.
 
 - `mu`: the predictive means for the observations in `y`, averaged over
   the parameter draws of the reference model or over the projected draws

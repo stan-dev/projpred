@@ -135,7 +135,10 @@ model and each submodel size):</p><ul><li><p><code>y</code>: the observed respon
 successes divided by the number of trials). For the latent projection,
 <code>y</code> holds the response values on the original response scale if
 <code>resp_oscale = TRUE</code> and the latent response values if
-<code>resp_oscale = FALSE</code>.</p></li>
+<code>resp_oscale = FALSE</code>. For the latent projection of the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code>
+family with more than one trial per observation (see argument
+<code>latent_oscale_vars</code> of <code><a href="extend_family.html">extend_family()</a></code>), the response values on the
+original response scale are the numbers of successes.</p></li>
 <li><p><code>mu</code>: the predictive means for the observations in <code>y</code>, averaged over
 the parameter draws of the reference model or over the projected draws of
 the submodel. For the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> family, these are the predicted

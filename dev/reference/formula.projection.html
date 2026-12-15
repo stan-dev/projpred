@@ -140,7 +140,9 @@ the response variable, so it can differ from the left-hand side of the
 reference model fit:</p><ul><li><p>For a two-column binomial response (<code>cbind(successes, failures)</code>), the
 left-hand side is only the first column. The projection still uses the
 numbers of trials (<code>successes + failures</code>): <span class="pkg">projpred</span> keeps them in
-the reference model object (element <code>wobs</code>), not in the formula.</p></li>
+the reference model object (element <code>wobs</code>), not in the formula. The
+latent projection takes them from element <code>latent_oscale_vars</code> of the
+family (see <code><a href="extend_family.html">extend_family()</a></code>).</p></li>
 <li><p>For a <span class="pkg">brms</span> reference model, the left-hand side is only the
 response variable, without addition terms such as <code>trials()</code> or
 <code><a href="https://rdrr.io/r/stats/weights.html" class="external-link">weights()</a></code>. The projection still uses them: <span class="pkg">projpred</span> keeps the
@@ -188,7 +190,7 @@ package gives other coefficients.</p>
 <span class="r-in"><span>               seed <span class="op">=</span> <span class="fl">9182</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/formula.html" class="external-link">formula</a></span><span class="op">(</span><span class="va">prj</span><span class="op">)</span><span class="op">)</span> <span class="co"># gives `y ~ X1 + X3 + X5`</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> y ~ X1 + X3 + X5</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;environment: 0x587547373e88&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;environment: 0x62434ce36d00&gt;</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

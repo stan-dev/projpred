@@ -119,7 +119,10 @@ extend_family(
   Only relevant for the latent projection. `NULL` (the default) or a
   right-hand side formula (for example `~ ntrials`) of variables that
   the response-scale functions need for each observation, for example
-  the numbers of trials of a beta-binomial model. See also section
+  the numbers of trials of a beta-binomial model. For the
+  [`binomial()`](https://rdrr.io/r/stats/family.html) family with the
+  internal default response-scale functions, the formula needs exactly
+  one variable, which gives the numbers of trials. See also section
   "Latent projection" below.
 
 - latent_lost:
@@ -424,6 +427,25 @@ differ between the observations, for example the numbers of trials of a
 beta-binomial model (the latent projection itself needs observation
 weights of 1, see
 [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)).
+
+For the [`binomial()`](https://rdrr.io/r/stats/family.html) family (and
+[`brms::bernoulli()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)),
+the internal default response-scale functions assume one trial per
+observation if `latent_oscale_vars` is `NULL`. For more than one trial,
+set `latent_oscale_vars` to a formula with one variable that holds the
+numbers of trials (for example `~ ntrials`), and use observation weights
+of 1. The response values are then the numbers of successes. The default
+`latent_ilink` gives the probabilities of success, and the default
+`latent_epred` gives the expected numbers of successes. The latent
+Gaussian submodels do not use the numbers of trials. Log-likelihood
+values (and thus LOO CV) are per observation, not per trial. The
+performance statistics `"acc"`, `"pctcorr"`, and `"auc"` are then not
+available on response scale. For a 2-column response
+(`cbind(successes, failures)`),
+[`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
+and
+[`get_refmodel.stanreg()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
+set `latent_oscale_vars` to the sum of the two columns.
 
 For a submodel with a lost signal (see argument `latent_lost`), projpred
 integrates the response-scale results over the lost signal with

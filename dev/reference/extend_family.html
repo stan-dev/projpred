@@ -175,8 +175,10 @@ See also section "Latent projection" below.</p></dd>
 <dd><p>Only relevant for the latent projection. <code>NULL</code>
 (the default) or a right-hand side formula (for example <code>~ ntrials</code>) of
 variables that the response-scale functions need for each observation,
-for example the numbers of trials of a beta-binomial model. See also
-section "Latent projection" below.</p></dd>
+for example the numbers of trials of a beta-binomial model. For the
+<code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> family with the internal default response-scale functions,
+the formula needs exactly one variable, which gives the numbers of trials.
+See also section "Latent projection" below.</p></dd>
 
 
 <dt id="arg-latent-lost">latent_lost<a class="anchor" aria-label="anchor" href="#arg-latent-lost"></a></dt>
@@ -391,6 +393,20 @@ an argument <code>data_oscale</code> or <code>...</code>. With it, these functio
 that differ between the observations, for example the numbers of trials of a
 beta-binomial model (the latent projection itself needs observation weights
 of 1, see <code><a href="refmodel-init-get.html">init_refmodel()</a></code>).</p>
+<p>For the <code><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial()</a></code> family (and <code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::bernoulli()</a></code>), the internal default
+response-scale functions assume one trial per observation if
+<code>latent_oscale_vars</code> is <code>NULL</code>. For more than one trial, set
+<code>latent_oscale_vars</code> to a formula with one variable that holds the numbers of
+trials (for example <code>~ ntrials</code>), and use observation weights of 1. The
+response values are then the numbers of successes. The default
+<code>latent_ilink</code> gives the probabilities of success, and the default
+<code>latent_epred</code> gives the expected numbers of successes. The latent Gaussian
+submodels do not use the numbers of trials. Log-likelihood values (and thus
+LOO CV) are per observation, not per trial. The performance statistics
+<code>"acc"</code>, <code>"pctcorr"</code>, and <code>"auc"</code> are then not available on response
+scale. For a 2-column response (<code>cbind(successes, failures)</code>),
+<code><a href="refmodel-init-get.html">init_refmodel()</a></code> and <code><a href="refmodel-init-get.html">get_refmodel.stanreg()</a></code> set <code>latent_oscale_vars</code> to
+the sum of the two columns.</p>
 <p>For a submodel with a lost signal (see argument <code>latent_lost</code>),
 <span class="pkg">projpred</span> integrates the response-scale results over the lost signal
 with Gauss-Hermite quadrature (adaptive for <code>latent_ll_oscale</code>). It calls
