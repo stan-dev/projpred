@@ -1110,9 +1110,11 @@ test_that("init_refmodel() and extend_family() check their arguments", {
   expect_err_call(extend_family(gaussian(), latent = TRUE, latent_ilink = 1),
                   "^`latent_ilink` must be a function or `NULL`, not ",
                   as.name("extend_family"))
-  expect_err_call(extend_family(binomial(), augdat_args_link = 1),
-                  "^`augdat_args_link` must be a list, not the number 1",
-                  as.name("extend_family"))
+  expect_err_call(
+    extend_family(binomial(), augdat_args_link = 1),
+    "^`augdat_args_link` must be a list or `NULL`, not the number 1",
+    as.name("extend_family")
+  )
   # Valid values still work (`dis` of `NA`s for a family without dispersion):
   expect_s3_class(init_ref(family = poisson(), dis = rep(NA, S)), "refmodel")
 })

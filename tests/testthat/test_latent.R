@@ -751,7 +751,7 @@ test_that("extend_family() and the predictions check `latent_epred`", {
   )
   expect_error(
     extend_family(poisson(), latent = TRUE, latent_epred = TRUE),
-    "Argument `latent_epred` needs to be a function or `NULL`.", fixed = TRUE
+    "`latent_epred` must be a function or `NULL`, not `TRUE`.", fixed = TRUE
   )
   expect_error(
     extend_family(poisson(), latent = TRUE,

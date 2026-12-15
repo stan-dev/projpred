@@ -392,8 +392,9 @@ extend_family <- function(family,
     augdat_link = augdat_link, augdat_ilink = augdat_ilink
   ))
   for (arg_nm in c("augdat_args_link", "augdat_args_ilink")) {
-    if (!is.list(get(arg_nm))) {
-      rlang::stop_input_type(get(arg_nm), "a list", arg = arg_nm)
+    if (!is.null(get(arg_nm)) && !is.list(get(arg_nm))) {
+      rlang::stop_input_type(get(arg_nm), "a list", allow_null = TRUE,
+                             arg = arg_nm)
     }
   }
   # Unsupported brms families:
@@ -613,11 +614,6 @@ extend_family <- function(family,
             "Argument `latent_epred` cannot be used if `family$cats` is ",
             "not `NULL`."
           ))
-        }
-        if (!is.function(latent_epred)) {
-          rlang::abort(
-            "Argument `latent_epred` needs to be a function or `NULL`."
-          )
         }
         args_epred <- c("dis", "cl_ref", "wdraws_ref")
         args_missing <- setdiff(args_epred,
