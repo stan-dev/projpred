@@ -149,13 +149,31 @@ observations. May also be <code>NULL</code> for using the original dataset. If n
 <dt id="arg-offsetnew">offsetnew<a class="anchor" aria-label="anchor" href="#arg-offsetnew"></a></dt>
 <dd><p>Passed to argument <code>orhs</code> of the reference model's
 <code>extract_model_data</code> function (see <code><a href="refmodel-init-get.html">init_refmodel()</a></code>). Used to get the
-offsets for the new (or old) observations.</p></dd>
+offsets for the new (or old) observations. If <code>newdata</code> is not <code>NULL</code> and
+<code>offsetnew</code> is <code>NULL</code>, an <span class="pkg">rstanarm</span> reference model computes the
+offsets from the columns of <code>newdata</code>: the <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code> terms of the formula
+and the expression of argument <code>offset</code> of the model-fitting function (for
+example <code>offset = log(exposure)</code>). This needs the variables of these terms
+in <code>newdata</code>. Supply <code>offsetnew</code> if argument <code>offset</code> of the model-fitting
+function was a numeric vector, or if the terms use objects that are not
+columns of the data or depend on all rows (for example <code>log(e) - mean(log(e))</code>). A <span class="pkg">brms</span> reference model takes the offsets from the
+columns of <code>newdata</code> and currently ignores <code>offsetnew</code> (with a warning).</p></dd>
 
 
 <dt id="arg-weightsnew">weightsnew<a class="anchor" aria-label="anchor" href="#arg-weightsnew"></a></dt>
 <dd><p>Passed to argument <code>wrhs</code> of the reference model's
 <code>extract_model_data</code> function (see <code><a href="refmodel-init-get.html">init_refmodel()</a></code>). Used to get the
-weights for the new (or old) observations.</p></dd>
+weights for the new (or old) observations. If <code>newdata</code> is not <code>NULL</code> and
+<code>weightsnew</code> is <code>NULL</code>, an <span class="pkg">rstanarm</span> reference model computes the
+weights from the columns of <code>newdata</code>: from the expression of argument
+<code>weights</code> of the model-fitting function (for example <code>weights = w</code>) or, for
+a 2-column binomial response, from the response columns (the numbers of
+trials). This needs the variables of these expressions in <code>newdata</code>. Supply
+<code>weightsnew</code> if argument <code>weights</code> of the model-fitting function was a
+numeric vector, or if the expression uses objects that are not columns of
+the data or depends on all rows (for example <code>w / mean(w)</code>). A <span class="pkg">brms</span>
+reference model takes the weights (and the numbers of trials) from the
+columns of <code>newdata</code> and currently ignores <code>weightsnew</code> (with a warning).</p></dd>
 
 
 <dt id="arg-filter-nterms">filter_nterms<a class="anchor" aria-label="anchor" href="#arg-filter-nterms"></a></dt>

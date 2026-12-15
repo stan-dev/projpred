@@ -16,6 +16,12 @@
 
 ### Minor changes
 
+- For an **rstanarm** reference model, the prediction functions compute
+  the observation weights for `newdata` from its columns if `weightsnew`
+  is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave
+  an error. (GitHub:
+  [\#218](https://github.com/stan-dev/projpred/issues/218),
+  [\#738](https://github.com/stan-dev/projpred/issues/738))
 - In the latent projection with the binomial family and the default
   response-scale functions,
   [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md)
