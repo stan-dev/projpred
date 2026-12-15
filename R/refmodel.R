@@ -125,9 +125,12 @@
 #'   assumption `dis = 0`) if `object` is `NULL`. For [get_refmodel.stanreg()],
 #'   `cvrefbuilder = NULL` uses an internal default that calls [get_refmodel()]
 #'   on the fold-wise fit with the arguments `latent`, `dis`, and `...` of the
-#'   original call and with `called_from_cvrefbuilder = TRUE`. A custom
-#'   `cvrefbuilder` is needed, for example, if the reference model uses custom
-#'   functions that depend on the posterior draws (see [extend_family()]).
+#'   original call and with `called_from_cvrefbuilder = TRUE`.
+#'   Method [brms::get_refmodel.brmsfit()] (\pkg{brms} 2.24.0 or later) has
+#'   this argument, too. Its default also passes `resp` and a fold-wise
+#'   `brms_seed` (see [extend_family()]). A custom `cvrefbuilder` is needed, for example, if the
+#'   reference model uses custom functions that depend on the posterior draws
+#'   (see [extend_family()]).
 #' @param called_from_cvrefbuilder A single logical value indicating whether
 #'   [init_refmodel()] is called from a `cvrefbuilder` function (`TRUE`) or not
 #'   (`FALSE`). Currently, `TRUE` only causes some warnings to be suppressed
@@ -417,7 +420,7 @@
 #' column of `newdata`; if the model was fitted without offsets, a vector of
 #' zeros should be used).
 #' * `extract_y` accepts a single logical value indicating whether output
-#' element `y` (see below) shall be `NULL` (`TRUE`) or not (`FALSE`).
+#' element `y` (see below) shall be `NULL` (`FALSE`) or not (`TRUE`).
 #'
 #' The return value of `extract_model_data` needs to be a `list` with elements
 #' `y`, `weights`, and `offset`, each being a numeric vector containing the data
@@ -427,6 +430,14 @@
 #'
 #' The weights and offsets returned by `extract_model_data` will be assumed to
 #' hold for the reference model as well as for the submodels.
+#'
+#' [init_refmodel()] calls `extract_model_data` once for the training data
+#' (argument `object`, `newdata = NULL` replaced by argument `data`, `wrhs =
+#' NULL`, `orhs = NULL`, and `extract_y = TRUE`). Later calls with these
+#' arguments (for example by the prediction functions without `newdata`,
+#' `weightsnew`, and `offsetnew`) get this result and do not call the function
+#' again (with `extract_y = FALSE`, output element `y` is then `NULL`). So the
+#' result needs to depend only on the arguments.
 #'
 #' Above, arguments `wrhs` and `orhs` were assumed to have defaults of `NULL`.
 #' It should be possible to use defaults other than `NULL`, but we strongly
@@ -1615,8 +1626,29 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
                          resp_form = resp_fml))
     }
   }
-  # Wrap `extract_model_data_usr`:
+  # Wrap `extract_model_data_usr`. The result for the training data (the fit of
+  # the reference model, `newdata = NULL`, no `wrhs` and no `orhs`) comes from
+  # the call in section "Data" below and is used again, without a call of
+  # `extract_model_data_usr`: the prediction functions ask for it once per
+  # projection, and for a brms fit, each call runs brms::standata(). A call
+  # with `extract_y = FALSE` gets it without `y`. (`init_env$object` instead
+  # of a copy of `object`: saveRDS() would write the fit twice.)
+  init_env <- environment()
+  mdat_train <- new.env(parent = emptyenv())
   extract_model_data <- function(object, newdata, ...) {
+    dots <- list(...)
+    is_train <- is.null(newdata) && is.null(dots$wrhs) && is.null(dots$orhs) &&
+      (length(dots) == 0 ||
+         (!is.null(names(dots)) && all(nzchar(names(dots))) &&
+            all(names(dots) %in% c("wrhs", "orhs", "extract_y")))) &&
+      identical(object, init_env$object)
+    if (is_train && !is.null(mdat_train$mdat)) {
+      mdat <- mdat_train$mdat
+      if (isFALSE(dots$extract_y)) {
+        mdat["y"] <- list(NULL)
+      }
+      return(mdat)
+    }
     newdata <- newdata %||% data
     mdat <- extract_model_data_usr(object = object, newdata = newdata, ...)
     if (length(mdat$weights) != nrow(newdata)) {
@@ -1634,6 +1666,9 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       ))
     }
     check_wobs_aug_lat(family, mdat$weights, call = NULL)
+    if (is_train && !isFALSE(dots$extract_y)) {
+      mdat_train$mdat <- mdat
+    }
     return(mdat)
   }
 

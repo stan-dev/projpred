@@ -115,9 +115,12 @@ in that fold) and \code{projpred_k} (containing the integer \eqn{k}) if that
 assumption \code{dis = 0}) if \code{object} is \code{NULL}. For \code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}},
 \code{cvrefbuilder = NULL} uses an internal default that calls \code{\link[=get_refmodel]{get_refmodel()}}
 on the fold-wise fit with the arguments \code{latent}, \code{dis}, and \code{...} of the
-original call and with \code{called_from_cvrefbuilder = TRUE}. A custom
-\code{cvrefbuilder} is needed, for example, if the reference model uses custom
-functions that depend on the posterior draws (see \code{\link[=extend_family]{extend_family()}}).}
+original call and with \code{called_from_cvrefbuilder = TRUE}.
+Method \code{\link[brms:get_refmodel.brmsfit]{brms::get_refmodel.brmsfit()}} (\pkg{brms} 2.24.0 or later) has
+this argument, too. Its default also passes \code{resp} and a fold-wise
+\code{brms_seed} (see \code{\link[=extend_family]{extend_family()}}). A custom \code{cvrefbuilder} is needed, for example, if the
+reference model uses custom functions that depend on the posterior draws
+(see \code{\link[=extend_family]{extend_family()}}).}
 
 \item{data}{A \code{data.frame} containing the data to use for the projection
 predictive variable selection. The \code{contrasts} attributes of the factor
@@ -502,7 +505,7 @@ offsets corresponding to \code{newdata} (typically, the offsets are stored in a
 column of \code{newdata}; if the model was fitted without offsets, a vector of
 zeros should be used).
 \item \code{extract_y} accepts a single logical value indicating whether output
-element \code{y} (see below) shall be \code{NULL} (\code{TRUE}) or not (\code{FALSE}).
+element \code{y} (see below) shall be \code{NULL} (\code{FALSE}) or not (\code{TRUE}).
 }
 
 The return value of \code{extract_model_data} needs to be a \code{list} with elements
@@ -513,6 +516,13 @@ a non-numeric vector, or a \code{factor}.
 
 The weights and offsets returned by \code{extract_model_data} will be assumed to
 hold for the reference model as well as for the submodels.
+
+\code{\link[=init_refmodel]{init_refmodel()}} calls \code{extract_model_data} once for the training data
+(argument \code{object}, \code{newdata = NULL} replaced by argument \code{data}, \code{wrhs = NULL}, \code{orhs = NULL}, and \code{extract_y = TRUE}). Later calls with these
+arguments (for example by the prediction functions without \code{newdata},
+\code{weightsnew}, and \code{offsetnew}) get this result and do not call the function
+again (with \code{extract_y = FALSE}, output element \code{y} is then \code{NULL}). So the
+result needs to depend only on the arguments.
 
 Above, arguments \code{wrhs} and \code{orhs} were assumed to have defaults of \code{NULL}.
 It should be possible to use defaults other than \code{NULL}, but we strongly
