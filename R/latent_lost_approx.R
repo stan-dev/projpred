@@ -20,7 +20,8 @@
 #' @param trials `NULL` or a numeric vector with the number of trials of each
 #'   observation (only for `type = "binary"`). If `NULL`, 1.
 #' @param dis_ref `NULL` or a numeric vector with the dispersion parameter of
-#'   the reference model for each projected draw: for `"counts"`, the shape of
+#'   the reference model for each projected draw (not for `"ordinal"` and
+#'   `"cox"`): for `"counts"`, the shape of
 #'   the negative binomial distribution (variance \eqn{\mu + \mu^2 / shape});
 #'   for `"binary"`, the \eqn{\phi} of the beta-binomial distribution
 #'   (correlation \eqn{1 / (1 + \phi)}); for `"weibull"` (required), the
@@ -95,8 +96,8 @@
 #'   \eqn{E \log(y)}. For `"cox"`, they have \eqn{a = 0}, \eqn{b = 1} and
 #'   the `sbhaz` of the reference draw.
 #'   * `reason`: `NULL`, or a character string that says why there is no
-#'   approximation (then `a`, `b`, `dis` and `sbhaz` do not change the draws,
-#'   and `sd` is 0).
+#'   approximation for draws with a lost signal (then `a`, `b`, `dis` and
+#'   `sbhaz` do not change the draws, and `sd` is 0).
 #'
 #' @export
 latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
@@ -145,6 +146,10 @@ latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
       "projected draw of `draw_ids`."
     ))
   }
+  if (!is.null(dis_ref) && type %in% c("ordinal", "cox")) {
+    rlang::abort(paste0("`dis_ref` is not possible with `type = \"", type,
+                        "\"`."))
+  }
   if (type == "weibull" && is.null(dis_ref)) {
     rlang::abort("`type = \"weibull\"` requires `dis_ref` (the shape).")
   }
@@ -161,10 +166,14 @@ latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
       (!is.list(bhaz) || !is.matrix(bhaz$sbhaz) ||
        nrow(bhaz$sbhaz) != nd || !is.function(bhaz$basis) ||
        !is.numeric(bhaz$knots) || length(bhaz$knots) != 2 ||
-       !isTRUE(bhaz$knots[1] < bhaz$knots[2]))) {
+       !isTRUE(bhaz$knots[1] < bhaz$knots[2]) ||
+       !all(is.finite(bhaz$sbhaz) & bhaz$sbhaz >= 0) ||
+       !identical(ncol(bhaz$basis(bhaz$knots, integrate = TRUE)),
+                  ncol(bhaz$sbhaz)))) {
     rlang::abort(paste(
       "`type = \"cox\"` requires `bhaz`: a list with the elements `sbhaz`",
-      "(one row per projected draw of `draw_ids`), `basis` and `knots`."
+      "(one row per projected draw of `draw_ids`, one column per basis",
+      "function), `basis` and `knots`."
     ))
   }
   sd <- as.numeric(object$lost_sd[draw_ids])
@@ -176,19 +185,20 @@ latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
   out <- list(a = rep(0, nd), b = rep(1, nd), dis = NULL, sbhaz = NULL,
               sd = sd, failed = rep(FALSE, nd), reason = NULL)
   link <- family$link_oscale
-  if (type %in% c("weibull", "cox") && !identical(link, "log")) {
-    out$sd[] <- 0
-    out$dis <- dis_ref
-    out$sbhaz <- bhaz$sbhaz
-    out$reason <- paste0("type \"", type, "\" with link '", link, "'")
-    return(out)
-  }
-  if (all(sd == 0)) {
-    # (no lost signal: the draws do not change)
+  no_change <- function(out) {
     out$dis <- if (type == "weibull") dis_ref else
       if (type != "ordinal" && type != "cox") dis_ref %||% rep(1e10, nd)
     out$sbhaz <- bhaz$sbhaz
     return(out)
+  }
+  if (all(sd == 0)) {
+    # (no lost signal: the draws do not change)
+    return(no_change(out))
+  }
+  if (type %in% c("weibull", "cox") && !identical(link, "log")) {
+    out$sd[] <- 0
+    out$reason <- paste0("type \"", type, "\" with link '", link, "'")
+    return(no_change(out))
   }
   if (type == "weibull") {
     wb <- lost_weibull(dis_ref, sd, latent_lost_nodes())

@@ -408,6 +408,11 @@ test_that("latent_lost_approx() fits the shape of Weibull models", {
   prj_id <- prj_lla(refm_lla(poisson("identity")))
   res_id <- latent_lost_approx(prj_id, "weibull", dis_ref = rep(2, 10))
   expect_identical(res_id$reason, "type \"weibull\" with link 'identity'")
+  # (without a lost signal: no reason)
+  prj_id0 <- prj_id
+  prj_id0$lost_sd[] <- 0
+  expect_null(latent_lost_approx(prj_id0, "weibull",
+                                 dis_ref = rep(2, 10))$reason)
   expect_equal(res_id$sd, rep(0, 10))
   expect_equal(res_id$dis, rep(2, 10))
   expect_equal(c(res_id$a, res_id$b), rep(c(0, 1), each = 10))
@@ -530,6 +535,13 @@ test_that("latent_lost_approx() checks its arguments", {
   expect_error(latent_lost_approx(prj, "weibull"), "requires `dis_ref`")
   expect_error(latent_lost_approx(prj, "ordinal"), "requires `thres`")
   expect_error(latent_lost_approx(prj, "cox"), "requires `bhaz`")
+  bhaz_bad <- list(sbhaz = matrix(0.2, 10, 5), basis = basis_pc,
+                   knots = c(0, 3))
+  expect_error(latent_lost_approx(prj, "cox", bhaz = bhaz_bad),
+               "one column per basis function")
+  expect_error(latent_lost_approx(prj, "ordinal", dis_ref = rep(1, 10),
+                                  thres = matrix(0, 10, 1)),
+               "not possible with")
   # a reference model of an older projpred version
   prj_old <- prj
   prj_old$refmodel$family$linkinv_oscale <- NULL

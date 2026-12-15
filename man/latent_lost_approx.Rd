@@ -30,7 +30,8 @@ draws of \code{object}. The result has one element (or row) per element of
 observation (only for \code{type = "binary"}). If \code{NULL}, 1.}
 
 \item{dis_ref}{\code{NULL} or a numeric vector with the dispersion parameter of
-the reference model for each projected draw: for \code{"counts"}, the shape of
+the reference model for each projected draw (not for \code{"ordinal"} and
+\code{"cox"}): for \code{"counts"}, the shape of
 the negative binomial distribution (variance \eqn{\mu + \mu^2 / shape});
 for \code{"binary"}, the \eqn{\phi} of the beta-binomial distribution
 (correlation \eqn{1 / (1 + \phi)}); for \code{"weibull"} (required), the
@@ -71,8 +72,8 @@ variance of \eqn{\log(y)} and the shift that keeps
 \eqn{E \log(y)}. For \code{"cox"}, they have \eqn{a = 0}, \eqn{b = 1} and
 the \code{sbhaz} of the reference draw.
 \item \code{reason}: \code{NULL}, or a character string that says why there is no
-approximation (then \code{a}, \code{b}, \code{dis} and \code{sbhaz} do not change the draws,
-and \code{sd} is 0).
+approximation for draws with a lost signal (then \code{a}, \code{b}, \code{dis} and
+\code{sbhaz} do not change the draws, and \code{sd} is 0).
 }
 }
 \description{
