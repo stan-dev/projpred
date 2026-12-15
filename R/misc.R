@@ -1146,6 +1146,50 @@ check_alpha <- function(alpha, call = rlang::caller_env()) {
   return(invisible(NULL))
 }
 
+# Stops if `seed` is not `NA` or a single number that set.seed() accepts (an
+# integer after truncation).
+check_seed <- function(seed, arg = rlang::caller_arg(seed),
+                       call = rlang::caller_env()) {
+  int_max <- as.double(.Machine$integer.max)
+  rlang::check_number_decimal(seed, min = -int_max, max = int_max,
+                              allow_na = TRUE, arg = arg, call = call)
+  return(invisible(NULL))
+}
+
+# Stops if `verbose` is not `TRUE`, `FALSE` or a single whole number larger
+# than or equal to 0.
+check_verbose <- function(verbose, arg = rlang::caller_arg(verbose),
+                          call = rlang::caller_env()) {
+  ok <- rlang::is_bool(verbose) ||
+    (is.numeric(verbose) && length(verbose) == 1 && !is.na(verbose) &&
+       is.finite(verbose) && verbose >= 0 && verbose == round(verbose))
+  if (!ok) {
+    rlang::stop_input_type(
+      verbose,
+      c("`TRUE`", "`FALSE`", "a whole number larger than or equal to 0"),
+      arg = arg, call = call
+    )
+  }
+  return(invisible(NULL))
+}
+
+# Stops if `filter_nterms` of the proj_*() functions is not `NULL` or a vector
+# of whole numbers larger than or equal to 0.
+check_filter_nterms <- function(filter_nterms, call = rlang::caller_env()) {
+  if (is.null(filter_nterms)) {
+    return(invisible(NULL))
+  }
+  if (!is.numeric(filter_nterms) || length(filter_nterms) == 0 ||
+      anyNA(filter_nterms) || any(filter_nterms < 0) ||
+      any(filter_nterms != round(filter_nterms))) {
+    rlang::stop_input_type(
+      filter_nterms, "a vector of whole numbers larger than or equal to 0",
+      allow_null = TRUE, call = call
+    )
+  }
+  return(invisible(NULL))
+}
+
 # combine deparse lines into one string
 deparse_combine <- function(x, max_char = NULL) {
   out <- paste0(deparse(x), collapse = "")

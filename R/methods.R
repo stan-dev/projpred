@@ -254,9 +254,13 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
     extract_y_ind <- TRUE
   } else {
     if (!inherits(newdata, c("matrix", "data.frame"))) {
-      rlang::abort("newdata must be a data.frame or a matrix", call = call)
+      rlang::stop_input_type(newdata, c("a data frame", "a matrix"),
+                             allow_null = TRUE, call = call)
     }
-    newdata <- na.fail(newdata)
+    # (complete.cases() as in na.fail(), which this check replaces)
+    if (!all(stats::complete.cases(newdata))) {
+      rlang::abort("`newdata` must not contain missing values.", call = call)
+    }
     y_nm <- extract_terms_response(projs[[1]]$refmodel$formula)$response
     # Note: At this point, even for the binomial family with > 1 trials, we
     # expect only one response column name (the one for the successes), as
@@ -356,9 +360,17 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
                          return_draws_matrix = FALSE, .seed = NA, ...) {
   warn_unused_dots_pred("proj_linpred()", names(formals(proj_linpred)), object,
                         ...)
+  check_filter_nterms(filter_nterms)
+  rlang::check_bool(transform)
+  rlang::check_bool(integrated)
+  rlang::check_bool(return_draws_matrix)
+  rlang::check_bool(allow_nonconst_wdraws_prj)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `.seed` can be an expression that uses the
+  # PRNG)
+  check_seed(.seed)
   if (!is.na(.seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -603,9 +615,16 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
                          .seed = NA, resp_oscale = TRUE, ...) {
   warn_unused_dots_pred("proj_predict()", names(formals(proj_predict)), object,
                         ...)
+  check_filter_nterms(filter_nterms)
+  rlang::check_number_whole(nresample_clusters, min = 1)
+  rlang::check_bool(return_draws_matrix)
+  rlang::check_bool(resp_oscale)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `.seed` can be an expression that uses the
+  # PRNG)
+  check_seed(.seed)
   if (!is.na(.seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {

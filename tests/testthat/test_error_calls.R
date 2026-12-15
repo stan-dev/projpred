@@ -333,7 +333,8 @@ test_that("the checks of the projection functions name these functions", {
   expect_err_call(proj_linpred(prj, filter_nterms = 5),
                   "^Invalid `filter_nterms`\\.$", as.name("proj_linpred"))
   expect_err_call(proj_linpred(prj, newdata = 1),
-                  "^newdata must be a data.frame or a matrix$",
+                  paste0("^`newdata` must be a data frame, a matrix, or ",
+                         "`NULL`, not the number 1\\.$"),
                   as.name("proj_linpred"))
   expect_err_call(proj_predict(prj, resp_oscale = FALSE),
                   "^`resp_oscale = FALSE` can only be used",
@@ -662,4 +663,112 @@ test_that("suggest_size() checks its arguments", {
   )
   expect_identical(suggest_size(vs, thres_elpd = NA, warnings = FALSE),
                    suggest_size(vs, warnings = FALSE))
+})
+
+# Arguments of project() and the proj_*() functions -------------------------
+
+test_that("project() checks its arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  vs <- varsel(ref, nterms_max = 2)
+  expect_prj_err <- function(regexp, ...) {
+    expect_err_call(project(vs, nterms = 1, ...), regexp, as.name("project"))
+  }
+  expect_prj_err("^`refit_prj` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                 refit_prj = NA)
+  msg_nd <- paste0("must be a whole number larger than or equal to 1 or ",
+                   "`NULL`, not the number 0\\.$")
+  expect_prj_err(paste0("^`ndraws` ", msg_nd), ndraws = 0)
+  expect_prj_err(paste0("^`nclusters` ", msg_nd), nclusters = 0)
+  expect_prj_err("^`ndraws` must be a whole number or `NULL`, not ",
+                 ndraws = c(10, 20))
+  expect_prj_err(
+    "^`nclusters` must be a whole number or `NULL`, not the number 2\\.5\\.$",
+    nclusters = 2.5
+  )
+  expect_prj_err("^`seed` must be a number .*or `NA`, not the string \"a\"",
+                 seed = "a")
+  expect_prj_err("^`seed` must be a number .*or `NA`, not a double vector",
+                 seed = c(1, 2))
+  expect_prj_err("^`seed` must be a number between -2147483647 and ",
+                 seed = 1e10)
+  msg_verbose <- paste0("^`verbose` must be `TRUE`, `FALSE`, or a whole ",
+                        "number larger than or equal to 0, not ")
+  for (verbose in list("a", -1, 1.5, Inf, NA, c(1, 2))) {
+    expect_err_call(project(vs, nterms = 1, verbose = verbose), msg_verbose,
+                    as.name("project"), info = deparse(verbose))
+  }
+  expect_err_call(project(ref, predictor_terms = 1),
+                  paste0("^`predictor_terms` must be a character vector or ",
+                         "`NULL`, not the number 1\\.$"),
+                  as.name("project"))
+  expect_err_call(project(ref, predictor_terms = c("x1", NA)),
+                  "^`predictor_terms` must not contain `NA`\\.$",
+                  as.name("project"))
+  # proj_linpred() calls project():
+  expect_err_call(proj_linpred(vs, nterms = 1, ndraws = -1),
+                  "^`ndraws` must be a whole number", as.name("proj_linpred"))
+  # Values that worked before the checks still work:
+  expect_equal(project(vs, nterms = 1, ndraws = Inf, verbose = FALSE)$nprjdraws,
+               30)
+  expect_equal(project(vs, nterms = 1, nclusters = 1e6)$nprjdraws, 30)
+  expect_s3_class(project(vs, nterms = 1, seed = 1.5, verbose = 0L),
+                  "projection")
+})
+
+test_that("the proj_*() functions check their arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  prj <- project(ref, predictor_terms = c("x1", "x3"))
+  for (fun_nm in c("proj_linpred", "proj_epred", "proj_predict")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) do.call(fun_nm, list(...))
+    expect_err_call(fun(prj, filter_nterms = "a"),
+                    paste0("^`filter_nterms` must be a vector of whole ",
+                           "numbers larger than or equal to 0 or `NULL`, not "),
+                    as.name(fun_nm), info = fun_nm)
+    for (fnt in list(1.5, -1, c(1, NA))) {
+      expect_err_call(fun(prj, filter_nterms = fnt),
+                      "^`filter_nterms` must be a vector of whole numbers",
+                      as.name(fun_nm), info = paste(fun_nm, deparse(fnt)))
+    }
+    expect_err_call(fun(prj, return_draws_matrix = NA),
+                    "^`return_draws_matrix` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, .seed = "a"),
+                    "^`\\.seed` must be a number .*or `NA`, not the string ",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, newdata = list(x1 = 1)),
+                    "^`newdata` must be a data frame, a matrix, or `NULL`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(
+      fun(prj, newdata = data.frame(x1 = c(1, NA), x3 = 1)),
+      "^`newdata` must not contain missing values\\.$",
+      as.name(fun_nm), info = fun_nm
+    )
+  }
+  for (fun_nm in c("proj_linpred", "proj_epred")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) do.call(fun_nm, list(...))
+    expect_err_call(fun(prj, integrated = "a"),
+                    "^`integrated` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, allow_nonconst_wdraws_prj = NA),
+                    "^`allow_nonconst_wdraws_prj` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+  }
+  expect_err_call(proj_linpred(prj, transform = c(TRUE, FALSE)),
+                  "^`transform` must be `TRUE` or `FALSE`, not a logical ",
+                  as.name("proj_linpred"))
+  expect_err_call(proj_predict(prj, nresample_clusters = 0),
+                  paste0("^`nresample_clusters` must be a whole number ",
+                         "larger than or equal to 1, not the number 0\\.$"),
+                  as.name("proj_predict"))
+  expect_err_call(proj_predict(prj, resp_oscale = NA),
+                  "^`resp_oscale` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("proj_predict"))
+  # Valid values still work:
+  expect_type(proj_linpred(prj, filter_nterms = 2, .seed = 1), "list")
+  expect_true(is.matrix(proj_predict(prj, nresample_clusters = 10,
+                                     .seed = 1.5)))
 })
