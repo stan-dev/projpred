@@ -173,7 +173,8 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, mcse = NULL,
     draw_ids <- draw_ids %||% seq_along(prj[["wdraws_prj"]])
     ll <- proj_linpred(prj, transform = TRUE, integrated = FALSE,
                        allow_nonconst_wdraws_prj = TRUE)$lpd
-    if (!identical(dim(ll), c(length(prj[["wdraws_prj"]]), n))) {
+    if (length(dim(ll)) != 2 ||
+        any(dim(ll) != c(length(prj[["wdraws_prj"]]), n))) {
       stop("Internal error: the lpd of `prj` does not have one value per ",
            "projected draw and observation. Please notify the package ",
            "maintainer.")
