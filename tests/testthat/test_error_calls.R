@@ -89,11 +89,15 @@ test_that("suggest_size() checks `type`", {
   vs <- varsel(err_refm(), nterms_max = 2)
   expect_err_call(
     suggest_size(vs, type = "mean"),
-    "^`type` must be one of \"upper\" or \"lower\", not \"mean\"\\.$",
+    "^`type` must be one of \"upper\" or \"lower\", not \"mean\"\\.",
     as.name("suggest_size")
   )
   expect_err_call(suggest_size(vs, type = NA),
-                  "or \"lower\", not NA\\.$", as.name("suggest_size"))
+                  "^`type` must be a single string, not `NA`\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, type = c("upper", "lower")),
+                  "^`type` must be a single string, not ",
+                  as.name("suggest_size"))
   expect_true(suggest_size(vs, type = "lower", warnings = FALSE) %in% 0:2)
 })
 

@@ -2209,10 +2209,8 @@ suggest_size.vsel <- function(
     warnings = TRUE,
     ...
 ) {
-  if (!is.character(type) || length(type) != 1 ||
-      !type %in% c("upper", "lower")) {
-    rlang::abort(msg_not_one_of("type", c("upper", "lower"), type))
-  }
+  rlang::check_string(type)
+  type <- rlang::arg_match(type, c("upper", "lower"))
   rlang::check_number_decimal(pct, allow_infinite = FALSE)
   rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
   rlang::check_bool(warnings)
