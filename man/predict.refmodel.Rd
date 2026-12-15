@@ -33,11 +33,29 @@ arguments \code{augdat_y_unqs} and \code{latent_y_unqs}, respectively).}
 
 \item{offsetnew}{Passed to argument \code{orhs} of the reference model's
 \code{extract_model_data} function (see \code{\link[=init_refmodel]{init_refmodel()}}). Used to get the
-offsets for the new (or old) observations.}
+offsets for the new (or old) observations. If \code{newdata} is not \code{NULL} and
+\code{offsetnew} is \code{NULL}, an \pkg{rstanarm} reference model computes the
+offsets from the columns of \code{newdata}: the \code{offset()} terms of the formula
+and the expression of argument \code{offset} of the model-fitting function (for
+example \code{offset = log(exposure)}). This needs the variables of these terms
+in \code{newdata}. Supply \code{offsetnew} if argument \code{offset} of the model-fitting
+function was a numeric vector, or if the terms use objects that are not
+columns of the data or depend on all rows (for example \code{log(e) - mean(log(e))}). A \pkg{brms} reference model takes the offsets from the
+columns of \code{newdata} and currently ignores \code{offsetnew} (with a warning).}
 
 \item{weightsnew}{Passed to argument \code{wrhs} of the reference model's
 \code{extract_model_data} function (see \code{\link[=init_refmodel]{init_refmodel()}}). Used to get the
-weights for the new (or old) observations.}
+weights for the new (or old) observations. If \code{newdata} is not \code{NULL} and
+\code{weightsnew} is \code{NULL}, an \pkg{rstanarm} reference model computes the
+weights from the columns of \code{newdata}: from the expression of argument
+\code{weights} of the model-fitting function (for example \code{weights = w}) or, for
+a 2-column binomial response, from the response columns (the numbers of
+trials). This needs the variables of these expressions in \code{newdata}. Supply
+\code{weightsnew} if argument \code{weights} of the model-fitting function was a
+numeric vector, or if the expression uses objects that are not columns of
+the data or depends on all rows (for example \code{w / mean(w)}). A \pkg{brms}
+reference model takes the weights (and the numbers of trials) from the
+columns of \code{newdata} and currently ignores \code{weightsnew} (with a warning).}
 
 \item{type}{Usually only relevant if \code{is.null(ynew)}, but for the latent
 projection, this also affects the \code{!is.null(ynew)} case (see below). The
