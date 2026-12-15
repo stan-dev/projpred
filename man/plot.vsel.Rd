@@ -13,8 +13,8 @@
   baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
   thres_elpd = NA,
   resp_oscale = TRUE,
-  point_size = getOption("projpred.plot_vsel_point_size", 3),
-  bar_thickness = getOption("projpred.plot_vsel_bar_thickness", 1),
+  point_size = getOption("projpred.plot_vsel_point_size", NULL),
+  bar_thickness = getOption("projpred.plot_vsel_bar_thickness", NULL),
   ranking_nterms_max = getOption("projpred.plot_vsel_ranking_nterms_max", NULL),
   ranking_abbreviate = getOption("projpred.plot_vsel_ranking_abbreviate", FALSE),
   ranking_abbreviate_args = getOption("projpred.plot_vsel_ranking_abbreviate_args",
@@ -139,12 +139,17 @@ a formalization. Supplying \code{NA} deactivates this.}
 value indicating whether to calculate the performance statistics on the
 original response scale (\code{TRUE}) or on latent scale (\code{FALSE}).}
 
-\item{point_size}{Passed to argument \code{size} of \code{\link[ggplot2:geom_point]{ggplot2::geom_point()}} and
-controls the size of the points.}
+\item{point_size}{\code{NULL} or a single numeric value. If numeric, it is passed
+to argument \code{size} of \code{\link[ggplot2:geom_point]{ggplot2::geom_point()}} and controls the size of the
+points. If \code{NULL} (the default if global option
+\code{projpred.plot_vsel_point_size} is not set), the size is twice the
+\code{pointsize} of the theme (see section "Theming" below).}
 
-\item{bar_thickness}{Passed to argument \code{linewidth} of
-\code{\link[ggplot2:geom_linerange]{ggplot2::geom_linerange()}} and controls the thickness of the uncertainty
-bars.}
+\item{bar_thickness}{\code{NULL} or a single numeric value. If numeric, it is
+passed to argument \code{linewidth} of \code{\link[ggplot2:geom_linerange]{ggplot2::geom_linerange()}} and controls
+the thickness of the uncertainty bars. If \code{NULL} (the default if global
+option \code{projpred.plot_vsel_bar_thickness} is not set), the thickness is
+twice the \code{linewidth} of the theme (see section "Theming" below).}
 
 \item{ranking_nterms_max}{Maximum submodel size (number of predictor terms)
 for which the predictor names and (with \code{show_cv_proportions = TRUE}) the
@@ -303,10 +308,38 @@ the rest. In the latent projection, the y-axis title also gives the scale
 (see argument \code{resp_oscale}).
 }
 
+\section{Theming}{
+The plot takes its colors and sizes from the \code{geom} element of the
+\pkg{ggplot2} theme (see \code{\link[ggplot2:element_geom]{ggplot2::element_geom()}}), so a theme change also
+changes the plot. For example, \code{theme_grey(ink = "white", paper = "black")}
+gives a dark plot. The theme fields are:
+\itemize{
+\item \code{colour} (or, if it is not set, \code{ink}): the points, the lines, the
+uncertainty bars, the dotted line of the baseline model, and the labels of
+\code{ranking_repel}. With \code{ranking_colored = TRUE}, the color scale of the CV
+ranking proportions gives the color of the points and the uncertainty bars.
+The gray elements (the results along the full-data predictor ranking, the
+line of \code{thres_elpd}, and the submodel sizes above the x-axis) are mixtures
+of this color and \code{paper}.
+\item \code{pointsize} and \code{linewidth}: the size of the points and the thickness of
+the uncertainty bars (twice the theme value), unless \code{point_size} or
+\code{bar_thickness} are given.
+\item \code{fontsize}: the submodel sizes above the x-axis (70\% of the theme value).
+}
+
+The reference model line (dark red) and the line of \code{thres_elpd} for the
+baseline model (dark green) have fixed colors. With more than one statistic,
+the plot sets the theme elements \code{strip.placement}, \code{strip.background.y}, and
+\code{strip.text.y.left}, so the facet strips on the left look like y-axis
+titles. A complete theme added with \code{+} (for example, \code{+ theme_bw()})
+replaces these settings and the angle of the x-axis text (\code{text_angle});
+\code{\link[ggplot2:theme_set]{ggplot2::theme_set()}} does not.
+}
+
 \section{Horizontal lines}{
 As long as the reference model's performance is computable, it is always
 shown in the plot as a dashed red horizontal line. If \code{baseline = "best"},
-the baseline model's performance is shown as a dotted black horizontal line.
+the baseline model's performance is shown as a dotted horizontal line.
 If \code{!is.na(thres_elpd)} and \code{any(stats \%in\% c("elpd", "mlpd", "gmpd"))}, the
 value supplied to \code{thres_elpd} (which is automatically adapted internally in
 case of the MLPD or the GMPD or \code{deltas = "none"} or \code{deltas = "uncertainty"}) is shown as a dot-dashed gray horizontal line for the
@@ -319,7 +352,7 @@ With \code{validate_search = TRUE}, the search is repeated in each LOO CV fold,
 so the results include the selection of the predictor terms. With
 \code{show_fulldata_path = TRUE}, the plot also shows (gray triangles) the
 results of the submodels along the full-data predictor ranking. For a
-submodel size, the gray value minus the black value estimates the search
+submodel size, the gray value minus the main value estimates the search
 overfit: how much better the full-data predictor ranking seems because its
 search used all observations. The subtitle names the source of the gray
 results:
@@ -327,7 +360,7 @@ results:
 \item By default, \code{\link[=cv_varsel]{cv_varsel()}} stores the fast PSIS-LOO CV along the full-data
 search path, as with \code{validate_search = FALSE}. It projects only once
 with all observations and uses PSIS-LOO weights on the projected draws.
-So the gray minus black difference also contains a difference of the
+So the gray minus main difference also contains a difference of the
 two methods, which the submodel of size 0 (no search) shows. Its size
 depends on the projected draws (\code{ndraws_pred}, \code{nclusters_pred}) and on
 \code{refit_prj}.

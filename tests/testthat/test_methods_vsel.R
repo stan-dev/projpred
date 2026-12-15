@@ -1121,6 +1121,74 @@ test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
                fixed = TRUE)
 })
 
+test_that("mix_ink_paper() mixes the colors with the alpha channel", {
+  # the same as "gray60" and "gray50":
+  expect_identical(mix_ink_paper("black", "white", 0.6), "#999999")
+  expect_identical(mix_ink_paper("black", "white", 0.5), "#7F7F7F")
+  expect_identical(mix_ink_paper("white", "black", 0.3), "#B2B2B2")
+  # a transparent `paper` (theme_void()) gives a transparent `ink`:
+  expect_identical(mix_ink_paper("black", "#00000000", 0.6), "#00000066")
+})
+
+test_that("plot.vsel(): the colors and sizes follow the theme", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs))
+  skip_if(length(tstsetups) == 0, "no `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  geom_idx <- function(pp, geom_cls) {
+    which(vapply(pp$layers, function(l) inherits(l$geom, geom_cls),
+                 logical(1)))
+  }
+  thm <- theme_grey(ink = "white", paper = "black") +
+    theme(geom = element_geom(pointsize = 2, linewidth = 1))
+  pp <- plot(vs, size_position = "primary_x_top") + thm
+  ld_pt <- ggplot2::layer_data(pp, geom_idx(pp, "GeomPoint")[1])
+  expect_identical(unique(ld_pt$colour), "white")
+  expect_equal(unique(ld_pt$size), 4)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 2)
+  # the submodel sizes above the x-axis: 30% `paper`
+  txt_idx <- geom_idx(pp, "GeomText")
+  expect_length(txt_idx, 1L)
+  expect_identical(unique(ggplot2::layer_data(pp, txt_idx)$colour), "#B2B2B2")
+  # the horizontal lines: the baseline model in `ink`, its `thres_elpd` line
+  # (dark green) and the reference model line (dark red) fixed
+  pp <- plot(vs, baseline = "best", thres_elpd = 2) + thm
+  hl_cols <- vapply(geom_idx(pp, "GeomHline"), function(i) {
+    unique(ggplot2::layer_data(pp, i)$colour)
+  }, character(1))
+  expect_true("white" %in% hl_cols)
+  expect_true("darkgreen" %in% hl_cols)
+  if (!inherits(vs$refmodel, "datafit")) {
+    expect_true("darkred" %in% hl_cols)
+    # the `thres_elpd` line of the reference model: 50% `paper`
+    expect_true("#7F7F7F" %in% hl_cols)
+  }
+  # arguments `point_size` and `bar_thickness` override the theme:
+  pp <- plot(vs, point_size = 5, bar_thickness = 3) + thm
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomPoint")[1]
+  )$size), 5)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 3)
+  expect_error(plot(vs, point_size = NA),
+               "Argument `point_size` must be `NULL` or a single positive",
+               fixed = TRUE)
+  expect_error(plot(vs, bar_thickness = c(1, 2)),
+               "Argument `bar_thickness` must be `NULL` or a single positive",
+               fixed = TRUE)
+  # theme_grey() (base size 11) gives the earlier sizes:
+  pp <- plot(vs) + theme_grey()
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomPoint")[1]
+  )$size), 3)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 1)
+})
+
 test_that("plot.vsel(): the y-axis titles give the scale (latent)", {
   skip_if_not(run_vs)
   tstsetups <- Filter(function(tstsetup) {
@@ -1157,14 +1225,19 @@ cvvs_valsearch_tst <- function(nloo_pattern, prj_pattern = NULL) {
   }
 }
 # The layers that plot.vsel() adds for `show_fulldata_path = TRUE`:
+# Only the layers of the results along the full-data predictor ranking are
+# moved to the right (geom_text() has a position_nudge() with zero shift by
+# default):
+is_gray_layer <- function(layer) {
+  inherits(layer$position, "PositionNudge") &&
+    !isTRUE(all(layer$position$x == 0))
+}
 gray_layers <- function(pp) {
-  Filter(function(layer) identical(layer$aes_params$colour, "gray60"),
-         pp$layers)
+  Filter(is_gray_layer, pp$layers)
 }
 gray_point_idx <- function(pp) {
   which(vapply(pp$layers, function(layer) {
-    identical(layer$aes_params$colour, "gray60") &&
-      inherits(layer$geom, "GeomPoint")
+    is_gray_layer(layer) && inherits(layer$geom, "GeomPoint")
   }, logical(1)))
 }
 sum_diff <- function(lppd_list, lppd_bs = 0) {
@@ -1398,6 +1471,13 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
                  }, numeric(1)), info = tstsetup)
     pp <- plot(cvvs, deltas = TRUE, show_fulldata_path = TRUE)
     expect_length(gray_layers(pp), 3L)
+    # the gray: 60% `paper`
+    expect_identical(
+      unique(ggplot2::layer_data(
+        pp + theme_grey(ink = "white", paper = "black"), gray_point_idx(pp)
+      )$colour),
+      "#666666", info = tstsetup
+    )
     expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
                  tab_fd$diff[is_sub], info = tstsetup)
     expect_match(pp$labels$subtitle,

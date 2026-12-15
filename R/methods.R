@@ -737,7 +737,8 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
 }
 
 # Needed to avoid a NOTE in `R CMD check`:
-utils::globalVariables("fontsize")
+utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
+                         "paper", "colour"))
 
 #' Plot predictive performance
 #'
@@ -771,11 +772,16 @@ utils::globalVariables("fontsize")
 #'   considered to be close enough to the baseline model's ELPD. An equivalent
 #'   rule is applied in case of the MLPD and the GMPD. See [suggest_size()] for
 #'   a formalization. Supplying `NA` deactivates this.
-#' @param point_size Passed to argument `size` of [ggplot2::geom_point()] and
-#'   controls the size of the points.
-#' @param bar_thickness Passed to argument `linewidth` of
-#'   [ggplot2::geom_linerange()] and controls the thickness of the uncertainty
-#'   bars.
+#' @param point_size `NULL` or a single numeric value. If numeric, it is passed
+#'   to argument `size` of [ggplot2::geom_point()] and controls the size of the
+#'   points. If `NULL` (the default if global option
+#'   `projpred.plot_vsel_point_size` is not set), the size is twice the
+#'   `pointsize` of the theme (see section "Theming" below).
+#' @param bar_thickness `NULL` or a single numeric value. If numeric, it is
+#'   passed to argument `linewidth` of [ggplot2::geom_linerange()] and controls
+#'   the thickness of the uncertainty bars. If `NULL` (the default if global
+#'   option `projpred.plot_vsel_bar_thickness` is not set), the thickness is
+#'   twice the `linewidth` of the theme (see section "Theming" below).
 #' @param ranking_nterms_max Maximum submodel size (number of predictor terms)
 #'   for which the predictor names and (with `show_cv_proportions = TRUE`) the
 #'   corresponding ranking proportions are added on the x-axis. Using `NULL` is
@@ -874,11 +880,38 @@ utils::globalVariables("fontsize")
 #' the rest. In the latent projection, the y-axis title also gives the scale
 #' (see argument `resp_oscale`).
 #'
+#' # Theming
+#'
+#' The plot takes its colors and sizes from the `geom` element of the
+#' \pkg{ggplot2} theme (see [ggplot2::element_geom()]), so a theme change also
+#' changes the plot. For example, `theme_grey(ink = "white", paper = "black")`
+#' gives a dark plot. The theme fields are:
+#'
+#' * `colour` (or, if it is not set, `ink`): the points, the lines, the
+#' uncertainty bars, the dotted line of the baseline model, and the labels of
+#' `ranking_repel`. With `ranking_colored = TRUE`, the color scale of the CV
+#' ranking proportions gives the color of the points and the uncertainty bars.
+#' The gray elements (the results along the full-data predictor ranking, the
+#' line of `thres_elpd`, and the submodel sizes above the x-axis) are mixtures
+#' of this color and `paper`.
+#' * `pointsize` and `linewidth`: the size of the points and the thickness of
+#' the uncertainty bars (twice the theme value), unless `point_size` or
+#' `bar_thickness` are given.
+#' * `fontsize`: the submodel sizes above the x-axis (70% of the theme value).
+#'
+#' The reference model line (dark red) and the line of `thres_elpd` for the
+#' baseline model (dark green) have fixed colors. With more than one statistic,
+#' the plot sets the theme elements `strip.placement`, `strip.background.y`, and
+#' `strip.text.y.left`, so the facet strips on the left look like y-axis
+#' titles. A complete theme added with `+` (for example, `+ theme_bw()`)
+#' replaces these settings and the angle of the x-axis text (`text_angle`);
+#' [ggplot2::theme_set()] does not.
+#'
 #' # Horizontal lines
 #'
 #' As long as the reference model's performance is computable, it is always
 #' shown in the plot as a dashed red horizontal line. If `baseline = "best"`,
-#' the baseline model's performance is shown as a dotted black horizontal line.
+#' the baseline model's performance is shown as a dotted horizontal line.
 #' If `!is.na(thres_elpd)` and `any(stats %in% c("elpd", "mlpd", "gmpd"))`, the
 #' value supplied to `thres_elpd` (which is automatically adapted internally in
 #' case of the MLPD or the GMPD or `deltas = "none"` or `deltas =
@@ -892,7 +925,7 @@ utils::globalVariables("fontsize")
 #' so the results include the selection of the predictor terms. With
 #' `show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
 #' results of the submodels along the full-data predictor ranking. For a
-#' submodel size, the gray value minus the black value estimates the search
+#' submodel size, the gray value minus the main value estimates the search
 #' overfit: how much better the full-data predictor ranking seems because its
 #' search used all observations. The subtitle names the source of the gray
 #' results:
@@ -900,7 +933,7 @@ utils::globalVariables("fontsize")
 #' * By default, [cv_varsel()] stores the fast PSIS-LOO CV along the full-data
 #'   search path, as with `validate_search = FALSE`. It projects only once
 #'   with all observations and uses PSIS-LOO weights on the projected draws.
-#'   So the gray minus black difference also contains a difference of the
+#'   So the gray minus main difference also contains a difference of the
 #'   two methods, which the submodel of size 0 (no search) shows. Its size
 #'   depends on the projected draws (`ndraws_pred`, `nclusters_pred`) and on
 #'   `refit_prj`.
@@ -945,8 +978,8 @@ plot.vsel <- function(
     baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
     thres_elpd = NA,
     resp_oscale = TRUE,
-    point_size = getOption("projpred.plot_vsel_point_size", 3),
-    bar_thickness = getOption("projpred.plot_vsel_bar_thickness", 1),
+    point_size = getOption("projpred.plot_vsel_point_size", NULL),
+    bar_thickness = getOption("projpred.plot_vsel_bar_thickness", NULL),
     ranking_nterms_max = getOption("projpred.plot_vsel_ranking_nterms_max",
                                    NULL),
     ranking_abbreviate = getOption("projpred.plot_vsel_ranking_abbreviate",
@@ -984,6 +1017,15 @@ plot.vsel <- function(
   }
   if (!isTRUE(show_subtitle) && !isFALSE(show_subtitle)) {
     rlang::abort("Argument `show_subtitle` must be `TRUE` or `FALSE`.")
+  }
+  for (arg_nm in c("point_size", "bar_thickness")) {
+    arg_val <- get(arg_nm)
+    if (!is.null(arg_val) &&
+        !(is.numeric(arg_val) && length(arg_val) == 1 &&
+          is.finite(arg_val) && arg_val > 0)) {
+      rlang::abort(paste0("Argument `", arg_nm, "` must be `NULL` or a ",
+                          "single positive number."))
+    }
   }
   stop_fulldata_path_dots("plot.vsel()", ...)
   warn_unused_dots("plot()", names(formals(plot.vsel)), ...,
@@ -1333,18 +1375,18 @@ plot.vsel <- function(
         thres_tab_ref$value[is_gmpd_ref] *
         thres_tab_ref$thres[is_gmpd_ref]
       pp <- pp +
-        geom_hline(aes(yintercept = .data[["thres"]]),
-                   data = thres_tab_ref,
-                   color = "gray50", linetype = "dotdash")
+        geom_hline(aes(yintercept = .data[["thres"]],
+                       colour = from_theme(mix_ink_paper(colour %||% ink,
+                                                         paper, 0.5))),
+                   data = thres_tab_ref, linetype = "dotdash")
     }
   }
   if (baseline != "ref") {
     # In this case, add the predictive performance of the baseline model.
     pp <- pp +
-      # The baseline model's dotted black horizontal line:
+      # The baseline model's dotted horizontal line:
       geom_hline(aes(yintercept = .data[["value"]]),
-                 data = stats_bs,
-                 color = "black", linetype = 3)
+                 data = stats_bs, linetype = 3)
     if (!is.na(thres_elpd)) {
       # The thresholds used in extended suggest_size() heuristics:
       thres_tab_bs <- merge(thres_tab_basic,
@@ -1378,6 +1420,22 @@ plot.vsel <- function(
   } else {
     tick_labs_x <- waiver()
   }
+  # The point size and the bar thickness come from the theme unless the user
+  # gives them:
+  if (is.null(point_size)) {
+    aes_pt <- aes(size = from_theme(pointsize * 2))
+    prm_pt <- list()
+  } else {
+    aes_pt <- NULL
+    prm_pt <- list(size = point_size)
+  }
+  if (is.null(bar_thickness)) {
+    aes_bar <- aes(linewidth = from_theme(linewidth * 2))
+    prm_bar <- list()
+  } else {
+    aes_bar <- NULL
+    prm_bar <- list(linewidth = bar_thickness)
+  }
   # The submodel-specific graphical elements. The point of the size whose
   # results are those of the reference model (see full_ref_size()) is open:
   size_full <- full_ref_size(object)
@@ -1387,35 +1445,36 @@ plot.vsel <- function(
     data_gg_fd <- subset(stats_table_fd, stats_table_fd$size != Inf &
                            stats_table_fd$size <= nterms_max)
     pos_fd <- position_nudge(x = nudge_fd)
+    aes_gray <- aes(colour = from_theme(mix_ink_paper(colour %||% ink, paper,
+                                                      0.6)))
     pp <- pp +
-      geom_linerange(data = data_gg_fd, color = "gray60", alpha = 0.55,
-                     linewidth = bar_thickness, position = pos_fd) +
-      geom_line(data = data_gg_fd, color = "gray60", position = pos_fd) +
-      geom_point(data = data_gg_fd, color = "gray60", size = point_size,
-                 shape = 17, position = pos_fd)
+      vsel_layer(geom_linerange, merge_aes(aes_gray, aes_bar),
+                 c(prm_bar, list(data = data_gg_fd, alpha = 0.55,
+                                 position = pos_fd))) +
+      geom_line(aes_gray, data = data_gg_fd, position = pos_fd) +
+      vsel_layer(geom_point, merge_aes(aes_gray, aes_pt),
+                 c(prm_pt, list(data = data_gg_fd, shape = 17,
+                                position = pos_fd)))
   }
   pp <- pp +
-    geom_linerange(aes_linerg_pt, alpha = alpha_linerg,
-                   linewidth = bar_thickness) +
+    vsel_layer(geom_linerange, merge_aes(aes_linerg_pt, aes_bar),
+               c(prm_bar, list(alpha = alpha_linerg))) +
     geom_line() +
-    geom_point(aes_linerg_pt, data = data_gg[!is_full_pt, , drop = FALSE],
-               size = point_size)
+    vsel_layer(geom_point, merge_aes(aes_linerg_pt, aes_pt),
+               c(prm_pt, list(data = data_gg[!is_full_pt, , drop = FALSE])))
   if (any(is_full_pt)) {
     pp <- pp +
-      geom_point(aes_linerg_pt, data = data_gg[is_full_pt, , drop = FALSE],
-                 size = point_size, shape = 1, stroke = 1)
+      vsel_layer(geom_point, merge_aes(aes_linerg_pt, aes_pt),
+                 c(prm_pt, list(data = data_gg[is_full_pt, , drop = FALSE],
+                                shape = 1, stroke = 1)))
   }
   if (identical(size_position, "primary_x_top")) {
-    x_color_txt <- calc_element("axis.text.x.bottom", theme_get())[["colour"]]
-    if (!is.character(x_color_txt) || length(x_color_txt) != 1) {
-      warning("Could not retrieve the color for the x-axis tick labels. Using ",
-              "`\"black\"` now.")
-      x_color_txt <- "black"
-    }
     pp <- pp +
       geom_text(aes(y = -Inf, label = .data[["size_chr"]],
-                    size = from_theme(fontsize * 0.7)),
-                vjust = -0.5, color = x_color_txt)
+                    size = from_theme(fontsize * 0.7),
+                    colour = from_theme(mix_ink_paper(colour %||% ink,
+                                                      paper, 0.3))),
+                vjust = -0.5)
   }
   # Miscellaneous stuff (axes, theming, faceting, etc.):
   if (!is.na(ranking_nterms_max) && ranking_colored &&
@@ -1523,11 +1582,14 @@ plot.vsel <- function(
     } else if (identical(ranking_repel, "label")) {
       geom_repel_fun <- ggrepel::geom_label_repel
     }
+    # The labels follow the theme (`ranking_repel_args` can override this):
+    aes_repel <- aes(label = .data[["rkfulldt_cvpropdiag"]],
+                     colour = from_theme(colour %||% ink))
+    if (identical(ranking_repel, "label")) {
+      aes_repel <- merge_aes(aes_repel, aes(fill = from_theme(paper)))
+    }
     pp <- pp +
-      do.call(geom_repel_fun, c(
-        list(mapping = aes(label = .data[["rkfulldt_cvpropdiag"]])),
-        ranking_repel_args
-      ))
+      do.call(geom_repel_fun, c(list(mapping = aes_repel), ranking_repel_args))
   }
   if (!is.na(ranking_nterms_max) && ranking_abbreviate) {
     attr(pp, "projpred_ranking_abbreviated") <- rk_fulldata_abbv[
@@ -1535,6 +1597,35 @@ plot.vsel <- function(
     ]
   }
   return(pp)
+}
+
+# For plot.vsel(): a mixture of the colors `ink` and `paper` (`amount` is the
+# proportion of `paper`), for use in from_theme()
+mix_ink_paper <- function(ink, paper, amount) {
+  # with the alpha channel, so that a transparent `paper` (as in theme_void())
+  # gives a transparent `ink`
+  rgba_mix <- (1 - amount) * grDevices::col2rgb(ink, alpha = TRUE) +
+    amount * grDevices::col2rgb(paper, alpha = TRUE)
+  if (all(rgba_mix[4, ] == 255)) {
+    return(grDevices::rgb(rgba_mix[1, ], rgba_mix[2, ], rgba_mix[3, ],
+                          maxColorValue = 255))
+  }
+  grDevices::rgb(rgba_mix[1, ], rgba_mix[2, ], rgba_mix[3, ], rgba_mix[4, ],
+                 maxColorValue = 255)
+}
+
+# For plot.vsel(): merge `aes()` mappings (some may be `NULL`)
+merge_aes <- function(...) {
+  mappings <- Filter(Negate(is.null), list(...))
+  if (length(mappings) == 0) {
+    return(NULL)
+  }
+  Reduce(utils::modifyList, mappings)
+}
+
+# For plot.vsel(): call a geom function with a mapping and a list of parameters
+vsel_layer <- function(geom_fun, mapping, params) {
+  do.call(geom_fun, c(list(mapping = mapping), params))
 }
 
 # plot.vsel()'s `deltas`: `"none"`, `"all"`, and `"uncertainty"` (or the older

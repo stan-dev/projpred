@@ -13,6 +13,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * projpred needs **ggplot2** 4.0.0 or later.
 * In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work.
 * In `plot.vsel()`, the y-axis title names the statistic (for example, "MLPD") instead of "Value". With more than one statistic, the facet strips are on the left and name the statistics. The subtitle has shorter lines, for example "Bars: 68.3% normal-approximation intervals" and "Gray: full-data ranking, PSIS-LOO, one projection".
+* `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming".
 * New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements.
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
