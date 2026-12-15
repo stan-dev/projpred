@@ -954,28 +954,25 @@ plot.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
-  if (!is.null(nterms_max)) {
-    check_number(nterms_max, "nterms_max", min = 1, whole = TRUE)
-  }
+  rlang::check_number_whole(nterms_max, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
   if (!isTRUE(deltas) && !isFALSE(deltas) && !identical(deltas, "mixed")) {
-    rlang::abort(paste0("`deltas` must be `TRUE`, `FALSE` or \"mixed\", not ",
-                        value_txt(deltas), "."))
+    rlang::stop_input_type(deltas, c("`TRUE`", "`FALSE`", "\"mixed\""))
   }
   check_alpha(alpha)
-  check_number(thres_elpd, "thres_elpd", allow_na = TRUE)
-  check_flag(resp_oscale, "resp_oscale")
-  check_number(point_size, "point_size", min = 0, finite = TRUE)
-  check_number(bar_thickness, "bar_thickness", min = 0, finite = TRUE)
-  if (!is.null(ranking_nterms_max)) {
-    check_number(ranking_nterms_max, "ranking_nterms_max", min = 0,
-                 whole = TRUE, allow_na = TRUE)
-  }
-  check_flag(ranking_abbreviate, "ranking_abbreviate")
-  if (!is.null(ranking_repel) &&
-      !(is.character(ranking_repel) && length(ranking_repel) == 1 &&
-        ranking_repel %in% c("text", "label"))) {
-    rlang::abort(paste0("`ranking_repel` must be `NULL`, \"text\" or ",
-                        "\"label\", not ", value_txt(ranking_repel), "."))
+  rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
+  rlang::check_bool(resp_oscale)
+  rlang::check_number_decimal(point_size, min = 0, allow_infinite = FALSE)
+  rlang::check_number_decimal(bar_thickness, min = 0, allow_infinite = FALSE)
+  rlang::check_number_whole(ranking_nterms_max, min = 0,
+                            allow_infinite = TRUE, allow_na = TRUE,
+                            allow_null = TRUE)
+  rlang::check_bool(ranking_abbreviate)
+  # rlang::arg_match() alone accepts a vector with all the choices, so
+  # rlang::check_string() comes first:
+  rlang::check_string(ranking_repel, allow_null = TRUE)
+  if (!is.null(ranking_repel)) {
+    ranking_repel <- rlang::arg_match(ranking_repel, c("text", "label"))
   }
   # The `*_args` lists go to do.call() with c(), so `NULL` and atomic vectors
   # also work:
@@ -984,23 +981,20 @@ plot.vsel <- function(
   for (arg_nm in names(args_lists)) {
     arg_val <- args_lists[[arg_nm]]
     if (!is.null(arg_val) && !is.list(arg_val) && !is.atomic(arg_val)) {
-      rlang::abort(paste0("`", arg_nm, "` must be a list or `NULL`, not ",
-                          value_txt(arg_val), "."))
+      rlang::stop_input_type(arg_val, "a list, an atomic vector, or `NULL`",
+                             arg = arg_nm)
     }
   }
-  check_flag(ranking_colored, "ranking_colored")
-  check_flag(show_cv_proportions, "show_cv_proportions")
-  check_flag(cumulate, "cumulate")
-  if (!is.null(text_angle)) {
-    check_number(text_angle, "text_angle", finite = TRUE)
-  }
-  size_position_ok <- c("primary_x_bottom", "primary_x_top", "secondary_x")
-  if (!is.character(size_position) || length(size_position) != 1 ||
-      !size_position %in% size_position_ok) {
-    rlang::abort(msg_not_one_of("size_position", size_position_ok,
-                                size_position))
-  }
-  check_flag(show_fulldata_path, "show_fulldata_path")
+  rlang::check_bool(ranking_colored)
+  rlang::check_bool(show_cv_proportions)
+  rlang::check_bool(cumulate)
+  rlang::check_number_decimal(text_angle, allow_infinite = FALSE,
+                              allow_null = TRUE)
+  rlang::check_string(size_position)
+  size_position <- rlang::arg_match(size_position, c("primary_x_bottom",
+                                                     "primary_x_top",
+                                                     "secondary_x"))
+  rlang::check_bool(show_fulldata_path)
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
@@ -1753,19 +1747,21 @@ summary.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
-  if (!is.null(nterms_max)) {
-    check_number(nterms_max, "nterms_max", min = 0, whole = TRUE)
+  rlang::check_number_whole(nterms_max, min = 0, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  if (is.character(type) && anyNA(type)) {
+    rlang::abort("`type` must not contain `NA`.")
   }
-  type_ok <- c("mean", "se", "lower", "upper", "diff", "diff.lower",
-               "diff.upper", "diff.se")
-  if (!is.character(type) || length(type) == 0 || anyNA(type) ||
-      !all(type %in% type_ok)) {
-    rlang::abort(msg_not_one_of("type", type_ok, type, several = TRUE))
+  type <- rlang::arg_match(type, c("mean", "se", "lower", "upper", "diff",
+                                   "diff.lower", "diff.upper", "diff.se"),
+                           multiple = TRUE)
+  if (length(type) == 0) {
+    rlang::abort("`type` must contain at least one element.")
   }
-  check_flag(deltas, "deltas")
+  rlang::check_bool(deltas)
   check_alpha(alpha)
-  check_flag(resp_oscale, "resp_oscale")
-  check_flag(cumulate, "cumulate")
+  rlang::check_bool(resp_oscale)
+  rlang::check_bool(cumulate)
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
@@ -2217,9 +2213,9 @@ suggest_size.vsel <- function(
       !type %in% c("upper", "lower")) {
     rlang::abort(msg_not_one_of("type", c("upper", "lower"), type))
   }
-  check_number(pct, "pct", finite = TRUE)
-  check_number(thres_elpd, "thres_elpd", allow_na = TRUE)
-  check_flag(warnings, "warnings")
+  rlang::check_number_decimal(pct, allow_infinite = FALSE)
+  rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
+  rlang::check_bool(warnings)
   # suggest_size() sets these arguments of summary.vsel() itself:
   dots_set <- intersect(...names(), c("stats", "deltas"))
   if (length(dots_set) > 0) {

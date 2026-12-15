@@ -491,8 +491,7 @@ test_that("invalid `nterms_max` fails", {
   for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
       plot(get_vs(tstsetup), nterms_max = 0),
-      paste0("^`nterms_max` must be a single whole number larger than or ",
-             "equal to 1, not 0\\.$"),
+      "^`nterms_max` must be a whole number",
       info = tstsetup
     )
   }

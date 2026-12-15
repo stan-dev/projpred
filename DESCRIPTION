@@ -60,7 +60,7 @@ Imports:
     nnet,
     mclogit,
     reformulas,
-    rlang (>= 1.0.0),
+    rlang (>= 1.2.0),
 Suggests:
     ggrepel,
     ggfortify,
