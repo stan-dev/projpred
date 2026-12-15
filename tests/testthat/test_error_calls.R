@@ -66,15 +66,58 @@ test_that("an invalid `method` names varsel() or cv_varsel()", {
 test_that("an invalid statistic names the function that the user called", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
-  msg <- "^Statistic 'MLPD' not recognized\\.$"
+  allowed <- paste0("must be one of \"elpd\", \"mlpd\", \"gmpd\", \"mse\", ",
+                    "\"rmse\", \"R2\", \"acc\", \"pctcorr\", or \"auc\", ",
+                    "not \"MLPD\"\\. .* Did you mean \"mlpd\"\\?$")
+  msg <- paste0("^`stats` ", allowed)
   expect_err_call(summary(vs, stats = "MLPD"), msg, as.name("summary"))
   expect_err_call(plot(vs, stats = "MLPD"), msg, as.name("plot"))
   # (methods that call summary.vsel() internally)
-  expect_err_call(suggest_size(vs, stat = "MLPD"), msg,
+  expect_err_call(suggest_size(vs, stat = "MLPD"), paste0("^`stat` ", allowed),
                   as.name("suggest_size"))
   expect_err_call(print(vs, stats = "MLPD"), msg, as.name("print"))
   expect_err_call(performances(vs, stats = "MLPD"), msg,
                   as.name("performances"))
+  # The second invalid name of a vector:
+  expect_err_call(summary(vs, stats = c("elpd", "rsme")),
+                  "^`stats` must be one of .*, not \"rsme\"\\.",
+                  as.name("summary"))
+  # The allowed names include the names of the custom statistics:
+  my_stat <- custom_stat(function(y, mu, wobs) mean(mu), name = "my_stat")
+  expect_err_call(summary(vs, stats = list(my_stat, "my_stats")),
+                  paste0("^`stats` must be one of .*\"auc\", or \"my_stat\", ",
+                         "not \"my_stats\"\\."),
+                  as.name("summary"))
+  expect_err_call(summary(vs, stats = NA),
+                  paste0("^`stats` must be a character vector, an object ",
+                         "created by custom_stat\\(\\), or a list, ",
+                         "not `NA`\\.$"),
+                  as.name("summary"))
+  expect_err_call(performances(vs, stats = NA),
+                  "^`stats` must be a character vector, .*, not `NA`\\.$",
+                  as.name("performances"))
+  expect_err_call(summary(vs, stats = NULL),
+                  "^`stats` must be a character vector, .*, not `NULL`\\.$",
+                  as.name("summary"))
+  expect_err_call(summary(vs, stats = c("elpd", NA)),
+                  "^`stats` must not contain `NA`\\.$", as.name("summary"))
+  expect_err_call(summary(vs, stats = list("elpd", NA_character_)),
+                  "^`stats` must not contain `NA`\\.$", as.name("summary"))
+  expect_err_call(summary(vs, stats = character(0)),
+                  "^`stats` must contain at least one statistic\\.$",
+                  as.name("summary"))
+  expect_err_call(plot(vs, stats = list()),
+                  "^`stats` must contain at least one statistic\\.$",
+                  as.name("plot"))
+  expect_err_call(suggest_size(vs, stat = character(0)),
+                  "^`stat` must contain at least one statistic\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, stat = 1),
+                  paste0("^`stat` must be a character vector, .*, ",
+                         "not the number 1\\.$"),
+                  as.name("suggest_size"))
+  # A factor still works:
+  expect_no_error(summary(vs, stats = factor("mlpd")))
 })
 
 test_that("an invalid `baseline` names plot() or summary()", {
@@ -351,7 +394,8 @@ test_that("the checks of the methods for `vsel` objects name the method", {
                   "^`show_fulldata_path` must be `TRUE` or `FALSE`, not `NA`",
                   as.name("plot"))
   expect_err_call(suggest_size(vs, stat = c("elpd", "mlpd")),
-                  "^Only one statistic", as.name("suggest_size"))
+                  "^`stat` must be one statistic, not 2\\.$",
+                  as.name("suggest_size"))
   expect_err_call(project(vs, nterms = -1),
                   "^Argument `nterms` must contain non-negative whole",
                   as.name("project"))

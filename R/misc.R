@@ -314,14 +314,13 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   }
   resp_oscale <- object$refmodel$family$for_latent && resp_oscale
 
-  trad_stats <- builtin_stats()
   trad_stats_binom_only <- c("acc", "pctcorr", "auc")
   logscore_stats <- c("elpd", "mlpd", "gmpd")
   augdat_stats <- c(logscore_stats, "acc", "pctcorr")
   resp_oscale_stats_fac <- augdat_stats
 
   if (is.null(stats)) {
-    rlang::abort("Statistic specified as NULL.", call = call)
+    rlang::abort("`stats` must not be `NULL`.", call = call)
   }
   if (resp_oscale) {
     fam_ch <- object$refmodel$family$family_oscale
@@ -359,12 +358,7 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
         ), call = call)
       }
     } else {
-      if (!stat %in% trad_stats) {
-        rlang::abort(
-          sprintf("Statistic '%s' not recognized.", stat),
-          call = call
-        )
-      }
+      # parse_stats() has checked the names of the statistics.
       if (resp_oscale && identical(fam_ch, "cox") &&
           !stat %in% logscore_stats) {
         rlang::abort(paste0(

@@ -108,16 +108,18 @@ test_that("custom_stat() checks its arguments", {
 test_that("parse_stats() accepts strings, custom_stat objects and lists", {
   expect_identical(parse_stats(c("elpd", "mse")),
                    list(nms = c("elpd", "mse"), custom = list()))
-  # Other atomic input is left for validate_vsel_object_stats():
-  expect_identical(parse_stats(NA)$nms, NA_character_)
-  expect_identical(parse_stats(1)$nms, "1")
+  expect_identical(parse_stats(c(a = "elpd"))$nms, "elpd")
+  expect_identical(parse_stats(factor("elpd"))$nms, "elpd")
+  expect_error(parse_stats(NA), "must be a character vector")
+  expect_error(parse_stats(1), "must be a character vector")
+  expect_error(parse_stats("zzz"), "must be one of")
   ps <- parse_stats(cstat_mse)
   expect_identical(ps$nms, "c_mse")
   expect_identical(ps$custom, list(c_mse = cstat_mse))
   ps <- parse_stats(list("elpd", cstat_acc, "mse"))
   expect_identical(ps$nms, c("elpd", "c_acc", "mse"))
   expect_identical(names(ps$custom), "c_acc")
-  expect_error(parse_stats(NULL), "specified as NULL")
+  expect_error(parse_stats(NULL), "not `NULL`")
   expect_error(parse_stats(list("elpd", 1)), "single character string")
   expect_error(parse_stats(list(cstat_acc, cstat_acc)), "different names")
 })

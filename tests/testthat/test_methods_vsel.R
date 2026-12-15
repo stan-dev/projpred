@@ -45,8 +45,9 @@ test_that("invalid `stats` fails", {
                        1)
   stats_invalid <- nlist(NULL, NA, "zzz", "acc", "auc")
   err_expected <- as.list(c(
-    "specified as NULL",
-    rep("not recognized", 2),
+    "must be a character vector.*, not `NULL`",
+    "must be a character vector.*, not `NA`",
+    "must be one of",
     rep("available only for the binomial family", 2)
   ))
   names(err_expected) <- names(stats_invalid)
@@ -573,7 +574,8 @@ test_that("`stat` of invalid length fails", {
   for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
       suggest_size(get_vs(tstsetup), stat = stats_common),
-      "^Only one statistic can be specified to suggest_size$",
+      paste0("^`stat` must be one statistic, not ", length(stats_common),
+             "\\.$"),
       info = tstsetup
     )
   }

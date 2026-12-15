@@ -2246,9 +2246,10 @@ suggest_size.vsel <- function(
       if ("stats" %in% dots_set) " Use `stat` for the statistic." else ""
     ))
   }
-  stat_parsed <- parse_stats(stat)
+  stat_parsed <- parse_stats(stat, arg = "stat")
   if (length(stat_parsed$nms) > 1) {
-    rlang::abort("Only one statistic can be specified to suggest_size")
+    rlang::abort(paste0("`stat` must be one statistic, not ",
+                        length(stat_parsed$nms), "."))
   }
   stats <- with_error_call(
     summary.vsel(object, stats = stat, type = c("mean", "upper", "lower"),
