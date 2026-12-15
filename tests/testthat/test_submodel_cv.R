@@ -308,6 +308,59 @@ test_that("submodel_cv() uses the response scale of a latent projection", {
                  ss$estimates["elpd_loo", "Estimate"])
 })
 
+test_that("submodel_cv() works with the augmented-data projection", {
+  skip_on_cran()
+  withr::local_seed(3381)
+  n <- 40L
+  ndraws <- 60L
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  thr <- c(-1, 0.3, 1.2)
+  dat$y <- cut(1.2 * dat$x1 + rlogis(n), c(-Inf, thr, Inf),
+               labels = paste0("c", 1:4), ordered_result = TRUE)
+  fit <- list(beta = rbind(rnorm(ndraws, 1.2, 0.2), rnorm(ndraws, 0, 0.2)),
+              thr = t(sapply(thr, function(t) t + rnorm(ndraws, 0, 0.05))),
+              data = dat)
+  # The latent predictors `thr_k - lp` (S x N x C_lat):
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) fit$data else newdata
+    lp <- t(as.matrix(nd[, c("x1", "x2")]) %*% fit$beta)
+    simplify2array(lapply(seq_len(nrow(fit$thr)), function(k) {
+      fit$thr[k, ] - lp
+    }))
+  }
+  extract_model_data <- function(object, newdata, wrhs = NULL, orhs = NULL,
+                                 extract_y = TRUE) {
+    y_wobs_offs(newdata = newdata, wrhs = wrhs, orhs = orhs,
+                resp_form = if (extract_y) ~ y else NULL)
+  }
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  refm <- init_refmodel(
+    fit, data = dat, formula = y ~ x1 + x2,
+    family = structure(list(family = "cumulative_rstanarm", link = "logit"),
+                       class = "family"),
+    ref_predfun = ref_predfun, extract_model_data = extract_model_data,
+    cvfun = NULL, augdat_y_unqs = paste0("c", 1:4),
+    augdat_link = augdat_link_cumul, augdat_ilink = augdat_ilink_cumul,
+    augdat_args_link = list(link = "logit"),
+    augdat_args_ilink = list(link = "logit")
+  )
+  cvvs <- suppressWarnings(cv_varsel(
+    refm, validate_search = TRUE, nterms_max = 1, method = "forward",
+    seed = 5, verbose = 0
+  ))
+  prj <- suppressWarnings(project(cvvs, nterms = 1, ndraws = 20, seed = 7,
+                                  verbose = 0))
+  res <- submodel_cv(cvvs, prj = prj)
+  expect_identical(res$criterion, "loo")
+  lo <- res$cv
+  elpd <- cvvs$summaries$sub[[2]]$lppd
+  expect_equal(unname(lo$pointwise[, "elpd_loo"]), elpd)
+  lpd <- as.vector(proj_linpred(prj, transform = TRUE, integrated = TRUE)$lpd)
+  expect_length(lpd, n)
+  expect_true(all(is.finite(lpd)))
+  expect_equal(unname(lo$pointwise[, "p_loo"]), lpd - elpd)
+})
+
 test_that("submodel_cv() gives the reason if there is no validated elpd", {
   skip_on_cran()
   dat <- dat_scv()
