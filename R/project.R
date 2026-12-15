@@ -121,6 +121,11 @@
 #'     they don't necessarily sum to `1`).}
 #'     \item{`const_wdraws_prj`}{A single logical value indicating whether the
 #'     projected draws have constant weights (`TRUE`) or not (`FALSE`).}
+#'     \item{`clust_used`}{A single logical value indicating whether the
+#'     projected draws come from clustering (`TRUE`) or from thinning
+#'     (`FALSE`) of the reference model draws.}
+#'     \item{`nprjdraws`}{The number of projected draws (clusters or thinned
+#'     draws).}
 #'     \item{`refmodel`}{The reference model object.}
 #'   }
 #'   If the projection is performed onto more than one submodel, the output from
