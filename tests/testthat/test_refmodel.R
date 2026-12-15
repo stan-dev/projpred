@@ -503,7 +503,7 @@ test_that(paste(
 test_that("invalid `type` fails", {
   skip_if_not(length(args_fit) > 0)
   expect_error(predict(get_ref(names(args_ref)[1]), dat, type = "zzz"),
-               "^type should be one of")
+               "^`type` must be one of \"response\" or \"link\"")
 })
 
 test_that("invalid `ynew` fails", {

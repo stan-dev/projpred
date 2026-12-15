@@ -1962,6 +1962,7 @@ mk_colnms_smmry <- function(type, stats, deltas) {
 #' @export
 print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
                               ...) {
+  rlang::check_number_whole(digits, min = 0)
   if (x$family$for_latent) {
     cat("------\nResponse-scale family:\n")
     print(structure(x$family[c("family_oscale", "link_oscale")],
@@ -3025,6 +3026,7 @@ get_subparams.mmblogit <- function(x, ...) {
 as.matrix.projection <- function(x, nm_scheme = NULL,
                                  allow_nonconst_wdraws_prj = FALSE, ...) {
   warn_unused_dots("as.matrix()", names(formals(as.matrix.projection)), ...)
+  rlang::check_bool(allow_nonconst_wdraws_prj)
   if (inherits(x$refmodel, "datafit")) {
     rlang::abort(paste0(
       "as.matrix.projection() does not work for objects based on ",
@@ -3045,6 +3047,10 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     rlang::abort(paste0("`nm_scheme = \"auto\"` is no longer supported. Use ",
                         "`nm_scheme = NULL` instead."))
   }
+  rlang::check_string(nm_scheme, allow_null = TRUE)
+  if (!is.null(nm_scheme)) {
+    nm_scheme <- rlang::arg_match(nm_scheme, c("rstanarm", "brms"))
+  }
   nm_scheme_given <- !is.null(nm_scheme)
   if (is.null(nm_scheme)) {
     if (inherits(x$refmodel$fit, "brmsfit")) {
@@ -3053,7 +3059,6 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
       nm_scheme <- "rstanarm"
     }
   }
-  stopifnot(nm_scheme %in% c("rstanarm", "brms"))
   res <- do.call(rbind, lapply(x$outdmin, get_subparams, nm_scheme = nm_scheme))
   if (all(vapply(x$outdmin, inherits, logical(1), what = "gamm4"))) {
     # The smooth terms of the `gam` parts (see get_subparams.gamm4()).
@@ -3234,6 +3239,7 @@ cv_folds <- function(n, K, seed = NA) {
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -3259,11 +3265,12 @@ cvfolds <- function(n, K, seed = NA) {
 #' @export
 cv_ids <- function(n, K, out = c("foldwise", "indices"), seed = NA) {
   validate_num_folds(K, n)
-  out <- match.arg(out)
+  out <- rlang::arg_match(out)
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -3550,9 +3557,12 @@ ranking.vsel <- function(object, nterms_max = NULL, ...) {
       "corresponding fold-wise predictor rankings cannot be extracted."
     )
   }
+  rlang::check_number_whole(nterms_max, min = 0, allow_infinite = TRUE,
+                            allow_null = TRUE)
   out <- list(fulldata = object[["predictor_ranking"]],
               foldwise = object[["predictor_ranking_cv"]])
   if (!is.null(nterms_max)) {
+    nterms_max <- min(nterms_max, length(out[["fulldata"]]))
     out[["fulldata"]] <- utils::head(out[["fulldata"]], nterms_max)
     if (!is.null(out[["foldwise"]])) {
       out[["foldwise"]] <- out[["foldwise"]][, seq_len(nterms_max),
@@ -3629,6 +3639,7 @@ cv_proportions <- function(object, ...) {
 cv_proportions.ranking <- function(object, cumulate = FALSE, ...) {
   warn_unused_dots("cv_proportions()", names(formals(cv_proportions.ranking)),
                    ...)
+  rlang::check_bool(cumulate)
   cv_paths <- object[["foldwise"]]
   if (is.null(cv_paths)) {
     rlang::abort(paste0(
@@ -3744,6 +3755,8 @@ plot.cv_proportions <- function(
     ...
 ) {
   warn_unused_dots("plot()", names(formals(plot.cv_proportions)), ...)
+  rlang::check_number_decimal(text_angle, allow_infinite = FALSE,
+                              allow_null = TRUE)
   cv_props_long <- data.frame(
     msize = factor(rep(rownames(x), times = ncol(x)), levels = rownames(x)),
     pterm = factor(rep(colnames(x), each = nrow(x)), levels = colnames(x)),

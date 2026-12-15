@@ -284,16 +284,17 @@ is_wholenumber <- function(x) {
   abs(x - round(x)) < .Machine$double.eps^0.5
 }
 
+# Stops if the number of observations `n` or the number of folds `k`
+# (argument `K` of the caller) is invalid.
 validate_num_folds <- function(k, n, call = rlang::caller_env()) {
-  if (!is.numeric(k) || length(k) != 1 || !is_wholenumber(k)) {
-    rlang::abort("Number of folds must be a single integer value.", call = call)
-  }
-  if (k < 2) {
-    rlang::abort("Number of folds must be at least 2.", call = call)
-  }
+  rlang::check_number_whole(n, min = 1, call = call)
+  rlang::check_number_whole(k, min = 2, arg = "K", call = call)
   if (k > n) {
-    rlang::abort("Number of folds cannot exceed n.", call = call)
+    rlang::abort(paste0("The number of folds `K` (", k, ") cannot exceed ",
+                        "the number of observations `n` (", n, ")."),
+                 call = call)
   }
+  return(invisible(NULL))
 }
 
 validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,

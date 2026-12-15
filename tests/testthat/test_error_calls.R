@@ -351,7 +351,8 @@ test_that("the checks of the projection functions name these functions", {
                   "^y cannot be a factor for models other than the binomial",
                   as.name("proj_linpred"))
   expect_err_call(predict(ref, type = "x"),
-                  "^type should be one of", as.name("predict"))
+                  "^`type` must be one of \"response\" or \"link\"",
+                  as.name("predict"))
   prj_full <- suppressWarnings(project(varsel(ref, nterms_max = 3),
                                        nterms = 3))
   msg_full <- "cannot be used for this `projection` object: it holds draws"
@@ -407,9 +408,13 @@ test_that("the checks of other exported functions name these functions", {
   expect_err_call(c(force_search_terms("x1"), force_search_terms("x2")),
                   "^Give all forced terms in one call", as.name("c"))
   expect_err_call(cv_folds(10, K = 1),
-                  "^Number of folds must be at least 2\\.$",
+                  paste0("^`K` must be a whole number larger than or ",
+                         "equal to 2, not the number 1\\.$"),
                   as.name("cv_folds"))
-  expect_err_call(cv_ids(10, K = 20), "^Number of folds cannot exceed n\\.$",
+  expect_err_call(cv_ids(10, K = 20),
+                  paste0("^The number of folds `K` \\(20\\) cannot ",
+                         "exceed the number of observations `n` ",
+                         "\\(10\\)\\.$"),
                   as.name("cv_ids"))
   expect_err_call(y_wobs_offs(NULL, resp_form = NULL),
                   "^y_wobs_offs\\(\\) needs non-NULL `newdata`",
@@ -928,4 +933,119 @@ test_that("cv_varsel() checks its own arguments", {
   cvvs_loo2 <- cv_varsel(ref, cv_method = "loo", nterms_max = 1,
                          validate_search = FALSE)
   expect_equal(cvvs_loo2$nloo, 40)
+})
+
+# Arguments of the other methods and exported functions --------------------
+
+test_that("ranking(), cv_proportions() and their plots check arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  cvvs <- suppressWarnings(cv_varsel(ref, nclusters = 2, nterms_max = 2,
+                                     nloo = 5, seed = 3))
+  expect_err_call(
+    ranking(cvvs, nterms_max = -1),
+    paste0("^`nterms_max` must be a whole number larger than or equal to 0 ",
+           "or `NULL`, not the number -1\\.$"),
+    as.name("ranking")
+  )
+  expect_err_call(ranking(cvvs, nterms_max = 1.5),
+                  "^`nterms_max` must be a whole number or `NULL`, not ",
+                  as.name("ranking"))
+  # A larger `nterms_max` than the length of the ranking:
+  rk_99 <- ranking(cvvs, nterms_max = 99)
+  expect_identical(rk_99, ranking(cvvs))
+  rk <- ranking(cvvs)
+  expect_err_call(cv_proportions(rk, cumulate = NA),
+                  "^`cumulate` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("cv_proportions"))
+  expect_err_call(cv_proportions(cvvs, cumulate = "a"),
+                  "^`cumulate` must be `TRUE` or `FALSE`",
+                  as.name("cv_proportions"))
+  expect_err_call(plot(cv_proportions(rk), text_angle = "a"),
+                  "^`text_angle` must be a number or `NULL`, not the string ",
+                  as.name("plot"))
+  expect_err_call(plot(rk, cumulate = "a"),
+                  "^`cumulate` must be `TRUE` or `FALSE`", as.name("plot"))
+  expect_err_call(print(cvvs, digits = -1),
+                  paste0("^`digits` must be a whole number larger than or ",
+                         "equal to 0, not the number -1\\.$"),
+                  as.name("print"))
+})
+
+test_that("as.matrix() and predict() of a reference model check arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  prj <- project(ref, predictor_terms = c("x1", "x3"))
+  expect_err_call(as.matrix(prj, nm_scheme = "x"),
+                  "^`nm_scheme` must be one of \"rstanarm\" or \"brms\"",
+                  as.name("as.matrix"))
+  expect_err_call(as.matrix(prj, nm_scheme = 1),
+                  "^`nm_scheme` must be a single string or `NULL`, not ",
+                  as.name("as.matrix"))
+  expect_err_call(as.matrix(prj, allow_nonconst_wdraws_prj = NA),
+                  "^`allow_nonconst_wdraws_prj` must be `TRUE` or `FALSE`",
+                  as.name("as.matrix"))
+  expect_err_call(predict(ref, type = c("response", "link")),
+                  "^`type` must be a single string, not ",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = list(x1 = 1)),
+                  "^`newdata` must be a data frame, a matrix, or `NULL`",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = data.frame(x1 = c(1, NA))),
+                  "^`newdata` must not contain missing values\\.$",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = data.frame(x1 = 1:3), ynew = 1:2),
+                  "^`ynew` must have one value per observation \\(3\\), not 2",
+                  as.name("predict"))
+  expect_length(predict(ref, newdata = data.frame(x1 = 1:3), ynew = 1:3), 3)
+})
+
+test_that("cv_folds(), cv_ids() and run_cvfun() check their arguments", {
+  local_err_opts()
+  expect_err_call(
+    cv_folds(-1, K = 2),
+    "^`n` must be a whole number larger than or equal to 1, not the number -1",
+    as.name("cv_folds")
+  )
+  expect_err_call(cv_folds(10, K = 2.5),
+                  "^`K` must be a whole number, not the number 2\\.5\\.$",
+                  as.name("cv_folds"))
+  expect_err_call(cv_folds(10, K = 2, seed = "a"),
+                  "^`seed` must be a number .*or `NA`, not the string ",
+                  as.name("cv_folds"))
+  expect_err_call(cv_ids(10, K = 2, out = "x"),
+                  "^`out` must be one of \"foldwise\" or \"indices\"",
+                  as.name("cv_ids"))
+  ref <- err_refm()
+  expect_err_call(run_cvfun(ref),
+                  "^The reference model has no `cvfun`",
+                  as.name("run_cvfun"))
+  ref_cvf <- err_refm(cvfun = function(folds) list())
+  expect_err_call(run_cvfun(ref_cvf, K = 1),
+                  "^`K` must be a whole number larger than or equal to 2",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, folds = 1:3),
+                  "^`folds` must be `NULL` or a vector of 40 fold indices",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, folds = rep(c(1, 0), 20)),
+                  "^`folds` must be `NULL` or a vector of 40 fold indices",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, seed = c(1, 2)),
+                  "^`seed` must be a number .*or `NA`, not a double vector",
+                  as.name("run_cvfun"))
+})
+
+test_that("force_search_terms() and break_up_matrix_term() check arguments", {
+  expect_err_call(force_search_terms(1),
+                  "^`forced_terms` must be a character vector",
+                  as.name("force_search_terms"))
+  expect_err_call(force_search_terms("x1", optional_terms = 1),
+                  "^`optional_terms` must be `NULL` or a character vector",
+                  as.name("force_search_terms"))
+  expect_err_call(break_up_matrix_term("y ~ x", data.frame(x = 1)),
+                  "^`formula` must be a formula, not the string ",
+                  as.name("break_up_matrix_term"))
+  expect_err_call(break_up_matrix_term(y ~ x, list(x = 1)),
+                  "^`data` must be a data frame, not a list\\.$",
+                  as.name("break_up_matrix_term"))
 })

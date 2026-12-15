@@ -2191,9 +2191,18 @@ run_cvfun.refmodel <- function(object,
                                folds = NULL, seed = NA, ...) {
   warn_unused_dots("run_cvfun()", names(formals(run_cvfun.refmodel)), ...,
                    strict = FALSE, passes = FALSE)
+  if (is.null(object$cvfun)) {
+    rlang::abort(paste0(
+      "The reference model has no `cvfun` (see argument `cvfun` of ",
+      "init_refmodel())."
+    ))
+  }
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -2201,9 +2210,20 @@ run_cvfun.refmodel <- function(object,
     }
     set.seed(seed)
   }
+  # (after set.seed(): `folds` can be an expression that uses the PRNG)
+  if (is.null(folds)) {
+    validate_num_folds(K, object$nobs)
+  } else if (!is.numeric(folds) || length(folds) != object$nobs ||
+             anyNA(folds) || any(folds < 1) ||
+             any(folds != round(folds))) {
+    rlang::abort(paste0(
+      "`folds` must be `NULL` or a vector of ", object$nobs, " fold ",
+      "indices (whole numbers larger than or equal to 1), one per ",
+      "observation."
+    ))
+  }
 
   refmodel <- object
-  stopifnot(!is.null(refmodel$cvfun))
 
   if (is.null(folds)) {
     folds <- cv_folds(refmodel$nobs, K = K)

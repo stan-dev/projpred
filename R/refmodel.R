@@ -647,8 +647,24 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
     rlang::abort("Cannot make predictions for an `object` of class `datafit`.")
   }
   refmodel <- object
-  if (!type %in% c("response", "link")) {
-    rlang::abort("type should be one of ('response', 'link')")
+  rlang::check_string(type)
+  type <- rlang::arg_match(type, c("response", "link"))
+  if (!is.null(newdata)) {
+    if (!inherits(newdata, c("matrix", "data.frame"))) {
+      rlang::stop_input_type(newdata, c("a data frame", "a matrix"),
+                             allow_null = TRUE)
+    }
+    # (complete.cases() as in na.fail(), which this check replaces)
+    if (!all(stats::complete.cases(newdata))) {
+      rlang::abort("`newdata` must not contain missing values.")
+    }
+  }
+  nobs_new <- if (is.null(newdata)) refmodel$nobs else nrow(newdata)
+  if (!is.null(ynew) && NROW(ynew) != nobs_new) {
+    rlang::abort(paste0(
+      "`ynew` must have one value per observation (", nobs_new, "), not ",
+      NROW(ynew), "."
+    ))
   }
   if (!is.null(ynew) && (!is.numeric(ynew) || NCOL(ynew) != 1) &&
       is.null(refmodel$family$cats)) {
@@ -683,9 +699,6 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
     ))
   }
 
-  if (!is.null(newdata)) {
-    newdata <- na.fail(newdata)
-  }
   w_o <- with_error_call(refmodel$extract_model_data(
     refmodel$fit, newdata = newdata, wrhs = weightsnew, orhs = offsetnew,
     extract_y = FALSE
