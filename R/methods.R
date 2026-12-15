@@ -902,9 +902,11 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #' The reference model line (dark red) and the line of `thres_elpd` for the
 #' baseline model (dark green) have fixed colors. The plot sets the theme
 #' elements `strip.placement`, `strip.background.y`, and `strip.text.y.left`,
-#' so the facet strips on the left look like y-axis titles. A complete theme
-#' added with `+` (for example, `+ theme_bw()`) replaces these settings and the
-#' angle of the x-axis text (`text_angle`); [ggplot2::theme_set()] does not.
+#' so the facet strips on the left look like y-axis titles. The strip text gets
+#' the size of the y-axis title of the theme set with [ggplot2::theme_set()]. A
+#' complete theme added with `+` (for example, `+ theme_bw()`) replaces these
+#' settings and the angle of the x-axis text (`text_angle`);
+#' [ggplot2::theme_set()] does not.
 #'
 #' # Horizontal lines
 #'
@@ -1553,11 +1555,22 @@ plot.vsel <- function(
     theme(axis.text.x.bottom = element_text(angle = text_angle,
                                             hjust = hjust_val,
                                             vjust = vjust_val))
-  # The facet strips on the left act as the y-axis titles of the statistics:
+  # The facet strips on the left act as the y-axis titles of the statistics, so
+  # their text gets the size of the y-axis title. The strip text inherits from
+  # `strip.text`, not from `axis.title`, so the factor comes from the theme set
+  # with theme_set():
+  thm_cur <- theme_get()
+  size_title <- calc_element("axis.title.y.left", thm_cur)$size
+  size_strip <- calc_element("strip.text.y", thm_cur)$size
+  rel_strip <- 1
+  if (is.numeric(size_title) && is.numeric(size_strip) && size_strip > 0) {
+    rel_strip <- size_title / size_strip
+  }
   pp <- pp +
     theme(strip.placement = "outside",
           strip.background.y = element_blank(),
-          strip.text.y.left = element_text(angle = 90, size = rel(1.25))) +
+          strip.text.y.left = element_text(angle = 90,
+                                           size = rel(rel_strip))) +
     facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller,
                switch = "y")
   if (!is.na(ranking_nterms_max) && !is.null(ranking_repel)) {

@@ -1191,6 +1191,28 @@ test_that("plot.vsel(): the colors and sizes follow the theme", {
   )$linewidth), 1)
 })
 
+test_that("plot.vsel(): the strip text has the size of the y-axis title", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs))
+  skip_if(length(tstsetups) == 0, "no `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  thms <- list(theme_grey(), theme_grey(base_size = 16))
+  if (requireNamespace("bayesplot", quietly = TRUE)) {
+    thms <- c(thms, list(bayesplot::theme_default()))
+  }
+  old_thm <- theme_get()
+  on.exit(theme_set(old_thm), add = TRUE)
+  for (thm in thms) {
+    theme_set(thm)
+    for (stats in list("elpd", c("elpd", "mlpd"))) {
+      pp <- plot(vs, stats = stats)
+      thm_pp <- theme_get() + pp$theme
+      expect_equal(calc_element("strip.text.y.left", thm_pp)$size,
+                   calc_element("axis.title.y.left", thm_pp)$size)
+    }
+  }
+})
+
 test_that("plot.vsel(): the y-axis titles give the scale (latent)", {
   skip_if_not(run_vs)
   tstsetups <- Filter(function(tstsetup) {

@@ -330,9 +330,11 @@ the uncertainty bars (twice the theme value), unless \code{point_size} or
 The reference model line (dark red) and the line of \code{thres_elpd} for the
 baseline model (dark green) have fixed colors. The plot sets the theme
 elements \code{strip.placement}, \code{strip.background.y}, and \code{strip.text.y.left},
-so the facet strips on the left look like y-axis titles. A complete theme
-added with \code{+} (for example, \code{+ theme_bw()}) replaces these settings and the
-angle of the x-axis text (\code{text_angle}); \code{\link[ggplot2:theme_set]{ggplot2::theme_set()}} does not.
+so the facet strips on the left look like y-axis titles. The strip text gets
+the size of the y-axis title of the theme set with \code{\link[ggplot2:theme_set]{ggplot2::theme_set()}}. A
+complete theme added with \code{+} (for example, \code{+ theme_bw()}) replaces these
+settings and the angle of the x-axis text (\code{text_angle});
+\code{\link[ggplot2:theme_set]{ggplot2::theme_set()}} does not.
 }
 
 \section{Horizontal lines}{
