@@ -871,14 +871,14 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #'
 #' # Y-axis titles
 #'
-#' With one statistic in `stats`, the y-axis title names the statistic (for
-#' example, "MLPD"). With `deltas = "all"`, it also says "difference vs." (or
-#' "ratio vs." for the GMPD) and names the baseline model. With `deltas =
+#' The facet strips on the left name the statistics (for example, "MLPD"), also
+#' for one statistic, so that the names have the same size in all plots. The
+#' y-axis title gives the rest. With `deltas = "all"`, it says "Difference vs."
+#' (or "Ratio vs." for the GMPD) and names the baseline model. With `deltas =
 #' "uncertainty"`, it says that the bars show the difference (ratio for the
-#' GMPD) vs. the baseline model. With more than one statistic,
-#' the facet strips on the left name the statistics, and the y-axis title gives
-#' the rest. In the latent projection, the y-axis title also gives the scale
-#' (see argument `resp_oscale`).
+#' GMPD) vs. the baseline model. In the latent projection, it also gives the
+#' scale (see argument `resp_oscale`). With `deltas = "none"` and without the
+#' latent projection, the plot has no y-axis title.
 #'
 #' # Theming
 #'
@@ -900,12 +900,11 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #' * `fontsize`: the submodel sizes above the x-axis (70% of the theme value).
 #'
 #' The reference model line (dark red) and the line of `thres_elpd` for the
-#' baseline model (dark green) have fixed colors. With more than one statistic,
-#' the plot sets the theme elements `strip.placement`, `strip.background.y`, and
-#' `strip.text.y.left`, so the facet strips on the left look like y-axis
-#' titles. A complete theme added with `+` (for example, `+ theme_bw()`)
-#' replaces these settings and the angle of the x-axis text (`text_angle`);
-#' [ggplot2::theme_set()] does not.
+#' baseline model (dark green) have fixed colors. The plot sets the theme
+#' elements `strip.placement`, `strip.background.y`, and `strip.text.y.left`,
+#' so the facet strips on the left look like y-axis titles. A complete theme
+#' added with `+` (for example, `+ theme_bw()`) replaces these settings and the
+#' angle of the x-axis text (`text_angle`); [ggplot2::theme_set()] does not.
 #'
 #' # Horizontal lines
 #'
@@ -1150,37 +1149,24 @@ plot.vsel <- function(
   if (object$refmodel$family$for_latent) {
     scale_pretty <- if (resp_oscale) "response scale" else "latent scale"
   }
-  if (length(stats) == 1) {
-    # One y-axis title: a line for the statistic, one for the scale, and one
-    # for the bars
-    ylab <- paste(c(
-      paste0(stat_labs, if (isTRUE(deltas)) {
-        paste0(" ", diff_pretty, " vs. ", baseline_pretty)
-      }),
-      if (!is.null(scale_pretty)) paste0("(", scale_pretty, ")"),
-      if (identical(deltas, "mixed")) {
-        paste0("(bars: ", diff_pretty, " vs. ", baseline_pretty, ")")
-      }
-    ), collapse = "\n")
-  } else {
-    # The facet strips on the left name the statistics, and the y-axis title
-    # gives the rest
-    ylab <- NULL
-    if (isTRUE(deltas)) {
-      ylab <- paste0(diff_pretty, " vs. ", baseline_pretty)
-    } else if (identical(deltas, "mixed")) {
-      ylab <- paste0("bars: ", diff_pretty, " vs. ", baseline_pretty)
+  # The facet strips on the left name the statistics (also for one statistic,
+  # so that the names have the same size in all plots), and the y-axis title
+  # gives the rest:
+  ylab <- NULL
+  if (isTRUE(deltas)) {
+    ylab <- paste0(diff_pretty, " vs. ", baseline_pretty)
+  } else if (identical(deltas, "mixed")) {
+    ylab <- paste0("bars: ", diff_pretty, " vs. ", baseline_pretty)
+  }
+  if (!is.null(scale_pretty)) {
+    ylab <- if (is.null(ylab)) {
+      scale_pretty
+    } else {
+      paste0(ylab, " (", scale_pretty, ")")
     }
-    if (!is.null(scale_pretty)) {
-      ylab <- if (is.null(ylab)) {
-        scale_pretty
-      } else {
-        paste0(ylab, " (", scale_pretty, ")")
-      }
-    }
-    if (!is.null(ylab)) {
-      ylab <- paste0(toupper(substr(ylab, 1, 1)), substring(ylab, 2))
-    }
+  }
+  if (!is.null(ylab)) {
+    ylab <- paste0(toupper(substr(ylab, 1, 1)), substring(ylab, 2))
   }
 
   # The following block defines the x-axis breaks (in doing so, we ensure that
@@ -1567,15 +1553,13 @@ plot.vsel <- function(
     theme(axis.text.x.bottom = element_text(angle = text_angle,
                                             hjust = hjust_val,
                                             vjust = vjust_val))
-  if (length(stats) > 1) {
-    # The facet strips on the left act as the y-axis titles of the statistics:
-    pp <- pp +
-      theme(strip.placement = "outside",
-            strip.background.y = element_blank(),
-            strip.text.y.left = element_text(angle = 90, size = rel(1.25))) +
-      facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller,
-                 switch = "y")
-  }
+  # The facet strips on the left act as the y-axis titles of the statistics:
+  pp <- pp +
+    theme(strip.placement = "outside",
+          strip.background.y = element_blank(),
+          strip.text.y.left = element_text(angle = 90, size = rel(1.25))) +
+    facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller,
+               switch = "y")
   if (!is.na(ranking_nterms_max) && !is.null(ranking_repel)) {
     if (identical(ranking_repel, "text")) {
       geom_repel_fun <- ggrepel::geom_text_repel

@@ -299,13 +299,13 @@ options \code{"elpd"}, \code{"mlpd"}, and \code{"gmpd"}, as well as custom perfo
 statistics.
 }
 \section{Y-axis titles}{
-With one statistic in \code{stats}, the y-axis title names the statistic (for
-example, "MLPD"). With \code{deltas = "all"}, it also says "difference vs." (or
-"ratio vs." for the GMPD) and names the baseline model. With \code{deltas = "uncertainty"}, it says that the bars show the difference (ratio for the
-GMPD) vs. the baseline model. With more than one statistic,
-the facet strips on the left name the statistics, and the y-axis title gives
-the rest. In the latent projection, the y-axis title also gives the scale
-(see argument \code{resp_oscale}).
+The facet strips on the left name the statistics (for example, "MLPD"), also
+for one statistic, so that the names have the same size in all plots. The
+y-axis title gives the rest. With \code{deltas = "all"}, it says "Difference vs."
+(or "Ratio vs." for the GMPD) and names the baseline model. With \code{deltas = "uncertainty"}, it says that the bars show the difference (ratio for the
+GMPD) vs. the baseline model. In the latent projection, it also gives the
+scale (see argument \code{resp_oscale}). With \code{deltas = "none"} and without the
+latent projection, the plot has no y-axis title.
 }
 
 \section{Theming}{
@@ -328,12 +328,11 @@ the uncertainty bars (twice the theme value), unless \code{point_size} or
 }
 
 The reference model line (dark red) and the line of \code{thres_elpd} for the
-baseline model (dark green) have fixed colors. With more than one statistic,
-the plot sets the theme elements \code{strip.placement}, \code{strip.background.y}, and
-\code{strip.text.y.left}, so the facet strips on the left look like y-axis
-titles. A complete theme added with \code{+} (for example, \code{+ theme_bw()})
-replaces these settings and the angle of the x-axis text (\code{text_angle});
-\code{\link[ggplot2:theme_set]{ggplot2::theme_set()}} does not.
+baseline model (dark green) have fixed colors. The plot sets the theme
+elements \code{strip.placement}, \code{strip.background.y}, and \code{strip.text.y.left},
+so the facet strips on the left look like y-axis titles. A complete theme
+added with \code{+} (for example, \code{+ theme_bw()}) replaces these settings and the
+angle of the x-axis text (\code{text_angle}); \code{\link[ggplot2:theme_set]{ggplot2::theme_set()}} does not.
 }
 
 \section{Horizontal lines}{
