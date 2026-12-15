@@ -2226,9 +2226,11 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
 # example, a numeric vector in the fit call), if a variable is not a column of
 # the fit data `data`, or if the formula does not give the stored values
 # `target` in `data`. The formula must also give the values of `target` for
-# `data` without its first row and for the first and the last row alone. This
-# gives `NULL` for most expressions that depend on all rows (for example
-# `w / mean(w)` or `w / max(w)`).
+# `data` without its first row, for the first and the last row alone, and for
+# the rows between the first and the last row (if there are any). This gives
+# `NULL` for most expressions that depend on all rows (for example
+# `w / mean(w)` or `w / max(w)`, also with the maximum in the first and the
+# last row).
 stanreg_newdata_rule <- function(exprs, data, target, env) {
   usable <- vapply(exprs, function(expr) {
     (is.symbol(expr) || is.call(expr)) && length(all.vars(expr)) > 0
@@ -2252,8 +2254,10 @@ stanreg_newdata_rule <- function(exprs, data, target, env) {
       isTRUE(all.equal(unname(as.numeric(vals)), target[rows]))
   }
   n_obs <- nrow(data)
+  rows_int <- seq_len(n_obs)[-c(1L, n_obs)]
   if (!gives_target(seq_len(n_obs)) || !gives_target(seq_len(n_obs)[-1L]) ||
-      !gives_target(1L) || !gives_target(n_obs)) {
+      !gives_target(1L) || !gives_target(n_obs) ||
+      (length(rows_int) > 0 && !gives_target(rows_int))) {
     return(NULL)
   }
   return(rule)

@@ -211,10 +211,17 @@ test_that(paste(
     # depend on all rows, cannot be computed for `newdata`:
     # The check of single rows needs a first or last row without the minimum:
     stopifnot(any(dat$wobs_col[c(1, nrow(dat))] != min(dat$wobs_col)))
+    # The check of the rows between the first and the last row needs more than
+    # 3 rows:
+    stopifnot(nrow(dat) > 3)
     wexprs <- list(
       quote(dat$wobs_col),
       bquote(wobs_col * length(wobs_col) / .(nrow(dat))),
-      bquote(wobs_col / min(wobs_col) * .(min(dat$wobs_col)))
+      bquote(wobs_col / min(wobs_col) * .(min(dat$wobs_col))),
+      # Wrong only for `nrow(dat) - 2` rows, so only the check of the rows
+      # between the first and the last row finds it (as `w / max(w)` with the
+      # maximum in the first and the last row):
+      bquote(wobs_col * (length(wobs_col) != .(nrow(dat) - 2)))
     )
     for (wexpr in wexprs) {
       fit$call$weights <- wexpr
