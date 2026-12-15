@@ -6,6 +6,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Major changes
 
+* New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit.
 
 ## Minor changes
 
