@@ -9,12 +9,12 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm.
-* projpred needs **ggplot2** 4.0.0 or later.
-* In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work.
-* In `plot.vsel()`, the facet strips are on the left and name the statistics (for example, "MLPD"), also for one statistic. The y-axis title is no longer "Value"; it says what the plot shows, for example "Difference vs. reference model". The subtitle has shorter lines, for example "Bars: 68.3% normal-approximation intervals" and "Gray: full-data ranking, PSIS-LOO, one projection".
-* `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming".
-* New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements.
+* In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
+* projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
+* In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work. (GitHub: #740)
+* In `plot.vsel()`, the facet strips are on the left and name the statistics (for example, "MLPD"), also for one statistic. The y-axis title is no longer "Value"; it says what the plot shows, for example "Difference vs. reference model". The subtitle has shorter lines, for example "Bars: 68.3% normal-approximation intervals" and "Gray: full-data ranking, PSIS-LOO, one projection". (GitHub: #740)
+* `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming". (GitHub: #740)
+* New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements. (GitHub: #740)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes
