@@ -1116,22 +1116,6 @@ get_refmodel_frame <- function() {
   return(NULL)
 }
 
-# The message of an error for the argument `arg` whose value `x` is not one
-# of the strings `values`.
-msg_not_one_of <- function(arg, values, x) {
-  vals <- paste0("\"", values, "\"")
-  if (length(vals) > 1) {
-    vals <- paste(paste(vals[-length(vals)], collapse = ", "), "or",
-                  vals[length(vals)])
-  }
-  x_txt <- if (is.character(x) && length(x) == 1 && !is.na(x)) {
-    paste0("\"", x, "\"")
-  } else {
-    deparse_combine(x, max_char = 100L)
-  }
-  return(paste0("`", arg, "` must be one of ", vals, ", not ", x_txt, "."))
-}
-
 # Stops if `alpha` (one minus the coverage of the uncertainty intervals) is not
 # a single number larger than 0 and smaller than 1. The bounds of
 # rlang::check_number_decimal() are closed, so the range has its own check.

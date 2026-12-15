@@ -13,7 +13,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* `summary.vsel()`, `plot.vsel()`, `suggest_size()`, `project()`, `proj_linpred()`, `proj_epred()` and `proj_predict()` check their arguments and give an error that names the argument. Before, for example, `alpha` outside of (0, 1) gave wrong uncertainty intervals, and an invalid `type` gave an error from `[.data.frame`. (GitHub: #TODO)
+* `varsel()`, `cv_varsel()`, `summary.vsel()`, `plot.vsel()`, `suggest_size()`, `project()`, `proj_linpred()`, `proj_epred()` and `proj_predict()` check their arguments and give an error that names the argument. Before, for example, `alpha` outside of (0, 1) gave wrong uncertainty intervals, and an invalid `type` gave an error from `[.data.frame`. (GitHub: #TODO)
 
 
 # projpred 3.1.0

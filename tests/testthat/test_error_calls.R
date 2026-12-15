@@ -52,11 +52,12 @@ local_err_opts <- function(.local_envir = parent.frame()) {
 test_that("an invalid `method` names varsel() or cv_varsel()", {
   local_err_opts()
   ref <- err_refm()
-  msg <- "^`method` must be one of \"forward\" or \"L1\", not \"lasso\"\\.$"
+  msg <- "^`method` must be one of \"forward\" or \"L1\", not \"lasso\"\\."
   expect_err_call(varsel(ref, method = "lasso"), msg, as.name("varsel"))
   expect_err_call(cv_varsel(ref, method = "lasso"), msg, as.name("cv_varsel"))
   expect_err_call(varsel(ref, method = c("forward", "L1")),
-                  "not c\\(\"forward\", \"L1\"\\)\\.$", as.name("varsel"))
+                  "^`method` must be a single string, not a character vector",
+                  as.name("varsel"))
   # The lower-case "l1" still works:
   vs <- varsel(ref, method = "l1", nterms_max = 1)
   expect_identical(vs$method, "L1")
@@ -259,7 +260,7 @@ test_that("the checks of varsel() and cv_varsel() name these functions", {
   local_err_opts()
   ref <- err_refm()
   expect_err_call(varsel(ref, search_screen = -1),
-                  "^Argument `search_screen` must be `NULL`",
+                  "^`search_screen` must be a whole number between 1 and ",
                   as.name("varsel"))
   expect_err_call(varsel(ref, search_terms = force_search_terms("x9")),
                   "^The forced term\\(s\\) x9 are not terms",
@@ -267,23 +268,28 @@ test_that("the checks of varsel() and cv_varsel() name these functions", {
   expect_err_call(varsel(ref, method = "L1", nterms_max = 0),
                   "^L1 search cannot be used for an empty",
                   as.name("varsel"))
-  expect_err_call(cv_varsel(ref, cv_method = "foo"),
-                  "^Unknown `cv_method`\\.$", as.name("cv_varsel"))
-  expect_err_call(cv_varsel(ref, cv_method = "kfold", K = 1),
-                  "^`K` must be at least 2\\.$", as.name("cv_varsel"))
+  msg_cvm <- paste0("^`cv_method` must be one of \"LOO\" or \"kfold\", not ",
+                    "\"foo\"\\.")
+  expect_err_call(cv_varsel(ref, cv_method = "foo"), msg_cvm,
+                  as.name("cv_varsel"))
+  expect_err_call(
+    cv_varsel(ref, cv_method = "kfold", K = 1),
+    "^`K` must be a whole number larger than or equal to 2, not the number 1",
+    as.name("cv_varsel")
+  )
   expect_err_call(cv_varsel(ref, cv_method = "kfold", K = 2, nterms_max = 1),
                   "either `cvfits` or `cvfun` needs to be provided",
                   as.name("cv_varsel"))
   expect_err_call(cv_varsel(ref, fulldata_path = NA),
-                  "^Argument `fulldata_path` must be `TRUE` or `FALSE`\\.$",
+                  "^`fulldata_path` must be `TRUE` or `FALSE`, not `NA`\\.$",
                   as.name("cv_varsel"))
   vs <- varsel(ref, nterms_max = 2)
   expect_err_call(varsel(vs, method = "L1"),
                   "^Argument `method` cannot be specified",
                   as.name("varsel"))
   # cv_varsel.vsel() calls cv_varsel() for the reference model:
-  expect_err_call(cv_varsel(vs, cv_method = "foo"),
-                  "^Unknown `cv_method`\\.$", as.name("cv_varsel"))
+  expect_err_call(cv_varsel(vs, cv_method = "foo"), msg_cvm,
+                  as.name("cv_varsel"))
   withr::local_options(projpred.proj_cache_mb = -1)
   expect_err_call(varsel(ref, nterms_max = 1),
                   "^Global option `projpred.proj_cache_mb`",
@@ -798,4 +804,128 @@ test_that("the proj_*() functions check their arguments", {
   expect_type(proj_linpred(prj, filter_nterms = 2, .seed = 1), "list")
   expect_true(is.matrix(proj_predict(prj, nresample_clusters = 10,
                                      .seed = 1.5)))
+})
+
+# Arguments of varsel() and cv_varsel() -------------------------------------
+
+test_that("varsel() and cv_varsel() check their shared arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  msg_nd <- "must be a whole number larger than or equal to 1 or `NULL`, not "
+  for (fun_nm in c("varsel", "cv_varsel")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) {
+      do.call(fun_nm, c(list(ref), list(...),
+                        if (fun_nm == "cv_varsel") list(nloo = 2)))
+    }
+    expect_fun_err <- function(regexp, ...) {
+      expect_err_call(fun(...), regexp, as.name(fun_nm), info = fun_nm)
+    }
+    expect_fun_err(paste0("^`ndraws` ", msg_nd, "the number 0\\.$"),
+                   ndraws = 0, nclusters = NULL)
+    expect_fun_err("^`nclusters` must be a whole number or `NULL`, not ",
+                   nclusters = 2.5)
+    expect_fun_err("^`ndraws_pred` must be a whole number or `NULL`, not ",
+                   ndraws_pred = "a")
+    expect_fun_err(paste0("^`nclusters_pred` ", msg_nd, "the number 0\\.$"),
+                   nclusters_pred = 0)
+    expect_fun_err("^`refit_prj` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                   refit_prj = NA)
+    expect_fun_err(paste0("^`nterms_max` must be a whole number larger than ",
+                          "or equal to 0 or `NULL`, not the number -1\\.$"),
+                   nterms_max = -1)
+    expect_fun_err("^`nterms_max` must be a whole number or `NULL`, not ",
+                   nterms_max = 1.5)
+    expect_fun_err("^`verbose` must be `TRUE`, `FALSE`, or a whole number",
+                   verbose = "a")
+    expect_fun_err("^`seed` must be a number .*or `NA`, not the string ",
+                   seed = "a")
+    expect_fun_err(paste0("^`search_terms` must be a character vector or ",
+                          "`NULL`, not the number 1\\.$"),
+                   search_terms = 1)
+    expect_fun_err("^`search_terms` must not contain `NA`\\.$",
+                   search_terms = c("x1", NA))
+    expect_fun_err("^`search_control` must be a list or `NULL`, not ",
+                   search_control = "a")
+    expect_fun_err("^`penalty` must be a numeric vector or `NULL`, not ",
+                   method = "L1", penalty = "a")
+    expect_fun_err("^`penalty` must not contain `NA` or negative values\\.$",
+                   method = "L1", penalty = c(1, -1, 1))
+    expect_fun_err("^`method` must be a single string, not `NULL`\\.$",
+                   method = NULL)
+  }
+  # Values that worked before the checks still work:
+  vs <- varsel(ref, nterms_max = Inf, nclusters = 1e6, ndraws_pred = Inf)
+  expect_equal(vs$nterms_max, 3)
+  expect_s3_class(varsel(ref, nterms_max = 0), "vsel")
+})
+
+test_that("varsel() checks `d_test`", {
+  local_err_opts()
+  ref <- err_refm()
+  dat_test <- data.frame(x1 = rnorm(5), x2 = rnorm(5), x3 = rnorm(5))
+  d_test <- list(data = dat_test, offset = rep(0, 5), weights = rep(1, 5),
+                 y = rnorm(5))
+  expect_err_call(varsel(ref, d_test = "a"),
+                  "^`d_test` must be a list or `NULL`, not the string ",
+                  as.name("varsel"))
+  expect_err_call(varsel(ref, d_test = d_test[c("data", "y")]),
+                  paste0("^`d_test` lacks the element\\(s\\) `offset`, ",
+                         "`weights`\\. See section"),
+                  as.name("varsel"))
+  expect_err_call(varsel(ref, d_test = c(list(data = 1), d_test[-1])),
+                  "^`d_test\\$data` must be a data frame, not the number 1",
+                  as.name("varsel"))
+  expect_s3_class(varsel(ref, d_test = d_test, nterms_max = 1), "vsel")
+  # The latent projection also needs `y_oscale`:
+  ref_lat <- suppressMessages(err_refm(latent = TRUE))
+  expect_err_call(varsel(ref_lat, d_test = d_test),
+                  "^`d_test` lacks the element\\(s\\) `y_oscale`\\.",
+                  as.name("varsel"))
+})
+
+test_that("cv_varsel() checks its own arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  expect_cv_err <- function(regexp, ...) {
+    expect_err_call(cv_varsel(ref, ...), regexp, as.name("cv_varsel"))
+  }
+  expect_cv_err("^`validate_search` must be `TRUE` or `FALSE`, not `NA`",
+                validate_search = NA)
+  expect_cv_err("^`parallel` must be `TRUE` or `FALSE`, not the string ",
+                parallel = "a")
+  expect_cv_err(paste0("^`loo_perturb_alpha` must be a number larger than 0 ",
+                       "\\(or `Inf`\\), not the number 0\\.$"),
+                loo_perturb_alpha = 0)
+  expect_cv_err("^`loo_perturb_alpha` must be a number, not `NA`\\.$",
+                loo_perturb_alpha = NA)
+  expect_cv_err(paste0("^`nloo` must be a whole number larger than or equal ",
+                       "to 1 or `NULL`, not the number 0\\.$"),
+                nloo = 0)
+  expect_cv_err(
+    "^`nloo` must be a whole number or `NULL`, not the number 2\\.5",
+    nloo = 2.5
+  )
+  expect_cv_err(
+    "^`cv_method` must be a single string, not a character vector",
+    cv_method = c("LOO", "kfold")
+  )
+  expect_cv_err("^`cvfits` must be a list or `NULL`, not the string \"a\"",
+                cv_method = "kfold", cvfits = "a")
+  # cv_varsel.vsel():
+  vs <- varsel(ref, nterms_max = 1)
+  expect_err_call(cv_varsel(vs, validate_search = "a"),
+                  "^`validate_search` must be `TRUE` or `FALSE`",
+                  as.name("cv_varsel"))
+  # Values that worked before the checks still work:
+  cvvs <- cv_varsel(ref, nterms_max = 1, validate_search = FALSE, nloo = NULL)
+  expect_equal(cvvs$nloo, 40)
+  cvvs_loo <- cv_varsel(ref, cv_method = "loo", nterms_max = 1, nloo = Inf,
+                        validate_search = FALSE)
+  expect_identical(cvvs_loo$cv_method, "LOO")
+  expect_equal(cvvs_loo$nloo, 40)
+  # (the default `nloo` with `cv_method = "loo"`)
+  cvvs_loo2 <- cv_varsel(ref, cv_method = "loo", nterms_max = 1,
+                         validate_search = FALSE)
+  expect_equal(cvvs_loo2$nloo, 40)
 })
