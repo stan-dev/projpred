@@ -30,10 +30,10 @@ err_refm <- function(S = 30, n = 40, seed = 4719, mo = FALSE, fml = NULL,
 
 # Expects an error of rlang::abort() with a message that matches `regexp` and
 # with a call of the function `fun` (a name or a call such as
-# `quote(posterior::as_draws_matrix)`).
-expect_err_call <- function(object, regexp, fun) {
-  e <- expect_error(object, regexp, class = "rlang_error")
-  expect_identical(conditionCall(e)[[1]], fun)
+# `quote(posterior::as_draws_matrix)`). `info` goes to the expectations.
+expect_err_call <- function(object, regexp, fun, info = NULL) {
+  e <- expect_error(object, regexp, class = "rlang_error", info = info)
+  expect_identical(conditionCall(e)[[1]], fun, info = info)
   return(invisible(e))
 }
 
@@ -297,7 +297,7 @@ test_that("the checks of the methods for `vsel` objects name the method", {
                   "must return a numeric vector of length 40",
                   as.name("summary"))
   expect_err_call(plot(vs, show_fulldata_path = NA),
-                  "^Argument `show_fulldata_path` must be",
+                  "^`show_fulldata_path` must be `TRUE` or `FALSE`, not NA\\.$",
                   as.name("plot"))
   expect_err_call(suggest_size(vs, stat = c("elpd", "mlpd")),
                   "^Only one statistic", as.name("suggest_size"))
@@ -449,4 +449,205 @@ test_that("the errors for removed arguments and values name the user's call", {
                                      nloo = 5, seed = 3))
   expect_err_call(cv_proportions(cvvs, nterms_max = 0),
                   "Needing `nterms_max >= 1`", as.name("cv_proportions"))
+})
+
+# Arguments of the methods for `vsel` objects -------------------------------
+
+test_that("check_number() handles the special values", {
+  ok <- function(x, ...) {
+    expect_identical(check_number(x, "x", ...), x, info = deparse(x))
+  }
+  err <- function(x, ...) {
+    expect_error(check_number(x, "x", ...), "^`x` must be ",
+                 class = "rlang_error", info = deparse(x))
+  }
+  ok(1L, whole = TRUE)
+  ok(Inf, min = 0, whole = TRUE)
+  ok(NA, allow_na = TRUE)
+  ok(NA_real_, allow_na = TRUE)
+  err(NaN, allow_na = TRUE)
+  err(NA_character_, allow_na = TRUE)
+  err(NA)
+  err(TRUE)
+  err(1.5, whole = TRUE)
+  err(Inf, finite = TRUE)
+  err(-Inf, finite = TRUE, whole = TRUE)
+  expect_error(check_number(-1L, "x", min = 0, whole = TRUE),
+               paste0("^`x` must be a single whole number larger than or ",
+                      "equal to 0, not -1\\.$"))
+  expect_error(check_number("a", "x", finite = TRUE, allow_na = TRUE),
+               "^`x` must be `NA` or a single finite number, not \"a\"\\.$")
+  # A value near a limit is shown with enough digits:
+  expect_error(check_number(1 + 1e-6, "x", whole = TRUE),
+               "not 1\\.000001\\.$")
+  expect_error(check_number(0.99999999, "x", max = 1, max_open = TRUE,
+                            min = 0.99999999, min_open = TRUE),
+               "not 0\\.99999999\\.$")
+})
+
+test_that("an invalid `alpha` stops summary(), plot() and their callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg_alpha <- paste0("^`alpha` must be a single number larger than 0 and ",
+                      "smaller than 1, not ")
+  for (alpha in list(1.5, 0, 1, -0.1, NA, c(0.1, 0.2), "a")) {
+    info <- paste("alpha:", deparse(alpha))
+    expect_err_call(summary(vs, alpha = alpha), msg_alpha, as.name("summary"),
+                    info = info)
+    expect_err_call(plot(vs, alpha = alpha), msg_alpha, as.name("plot"),
+                    info = info)
+  }
+  expect_err_call(suggest_size(vs, alpha = 1.5), paste0(msg_alpha, "1\\.5"),
+                  as.name("suggest_size"))
+  expect_err_call(performances(vs, alpha = 0), paste0(msg_alpha, "0\\.$"),
+                  as.name("performances"))
+  expect_err_call(print(vs, alpha = 0), paste0(msg_alpha, "0\\.$"),
+                  as.name("print"))
+  # (valid input) The interval bounds are in the right order:
+  smmry <- summary(vs, alpha = 0.1, type = c("mean", "lower", "upper"))
+  expect_true(all(smmry$perf_sub$elpd.lower < smmry$perf_sub$elpd))
+  expect_true(all(smmry$perf_sub$elpd < smmry$perf_sub$elpd.upper))
+})
+
+test_that("summary() checks `type`, `nterms_max` and the logical arguments", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg_type <- "^`type` must be one or more of \"mean\", \"se\", .* not "
+  expect_err_call(summary(vs, type = "foo"), paste0(msg_type, "\"foo\"\\.$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = c("mean", "lowr")),
+                  paste0(msg_type, "c\\(\"mean\", \"lowr\"\\)\\.$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = NULL), paste0(msg_type, "`NULL`\\.$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = NA_character_), msg_type,
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = 1), msg_type, as.name("summary"))
+  msg_nt <- paste0("^`nterms_max` must be a single whole number larger ",
+                   "than or equal to 0, not ")
+  expect_err_call(summary(vs, nterms_max = -1), paste0(msg_nt, "-1\\.$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, nterms_max = 1.5), paste0(msg_nt, "1\\.5\\.$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, nterms_max = "a"), msg_nt, as.name("summary"))
+  expect_err_call(summary(vs, nterms_max = c(1, 2)), msg_nt,
+                  as.name("summary"))
+  for (arg in c("deltas", "resp_oscale", "cumulate")) {
+    for (val in list(NA, "a", c(TRUE, FALSE))) {
+      expect_err_call(
+        do.call("summary", stats::setNames(list(vs, val), c("object", arg))),
+        paste0("^`", arg, "` must be `TRUE` or `FALSE`, not "),
+        as.name("summary"), info = paste(arg, deparse(val))
+      )
+    }
+  }
+  # All valid values of `type` work:
+  type_all <- c("mean", "se", "lower", "upper", "diff", "diff.lower",
+                "diff.upper", "diff.se")
+  smmry <- summary(vs, type = type_all)
+  expect_true(all(c("elpd.lower", "elpd.diff.upper") %in%
+                    names(smmry$perf_sub)))
+  expect_identical(nrow(summary(vs, nterms_max = 0)$perf_sub), 1L)
+  expect_identical(nrow(summary(vs, nterms_max = 99)$perf_sub), 3L)
+  expect_identical(nrow(summary(vs, nterms_max = Inf)$perf_sub), 3L)
+})
+
+test_that("plot() checks its arguments", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  expect_plot_err <- function(regexp, ...) {
+    expect_err_call(plot(vs, ...), regexp, as.name("plot"))
+  }
+  expect_plot_err("^`nterms_max` must be a single whole number",
+                  nterms_max = "a")
+  expect_plot_err("^`nterms_max` must be a single whole number",
+                  nterms_max = 1.5)
+  expect_plot_err("^`deltas` must be `TRUE`, `FALSE` or \"mixed\", not NA\\.$",
+                  deltas = NA)
+  expect_plot_err("^`thres_elpd` must be `NA` or a single number, not \"a\"",
+                  thres_elpd = "a")
+  expect_plot_err("^`resp_oscale` must be `TRUE` or `FALSE`",
+                  resp_oscale = "a")
+  expect_plot_err(paste0("^`point_size` must be a single finite number ",
+                         "larger than or equal to 0, not -1\\.$"),
+                  point_size = -1)
+  expect_plot_err("^`point_size` must be a single finite number",
+                  point_size = Inf)
+  expect_plot_err("^`bar_thickness` must be a single finite number",
+                  bar_thickness = "a")
+  expect_plot_err(
+    paste0("^`ranking_nterms_max` must be `NA` or a single whole number ",
+           "larger than or equal to 0, not -1\\.$"),
+    ranking_nterms_max = -1
+  )
+  expect_plot_err("^`ranking_abbreviate` must be `TRUE` or `FALSE`",
+                  ranking_abbreviate = "a")
+  expect_plot_err("^`ranking_abbreviate_args` must be a list or `NULL`, not ",
+                  ranking_abbreviate_args = sum)
+  expect_plot_err("^`ranking_repel` must be `NULL`, \"text\" or \"label\"",
+                  ranking_repel = "x")
+  expect_plot_err("^`ranking_repel_args` must be a list or `NULL`, not ",
+                  ranking_repel_args = sum)
+  expect_plot_err("^`ranking_colored` must be `TRUE` or `FALSE`",
+                  ranking_colored = "a")
+  expect_plot_err("^`show_cv_proportions` must be `TRUE` or `FALSE`",
+                  show_cv_proportions = "a")
+  expect_plot_err("^`cumulate` must be `TRUE` or `FALSE`", cumulate = NA)
+  expect_plot_err("^`text_angle` must be a single finite number, not \"a\"",
+                  text_angle = "a")
+  expect_plot_err("^`size_position` must be one of \"primary_x_bottom\"",
+                  size_position = "x")
+  # The special values that worked before the checks still work:
+  expect_s3_class(plot(vs, nterms_max = NULL, thres_elpd = NA,
+                       ranking_repel = NULL, text_angle = NULL,
+                       ranking_nterms_max = NA,
+                       size_position = "primary_x_bottom"),
+                  "ggplot")
+  expect_s3_class(plot(vs, deltas = "mixed", thres_elpd = 2), "ggplot")
+  expect_s3_class(plot(vs, nterms_max = Inf, ranking_nterms_max = Inf),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_nterms_max = 0), "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = NULL),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = c(minlength = 3)),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = 3),
+                  "ggplot")
+})
+
+test_that("suggest_size() checks its arguments", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  expect_err_call(suggest_size(vs, pct = "a"),
+                  "^`pct` must be a single finite number, not \"a\"\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, pct = NA),
+                  "^`pct` must be a single finite number, not NA\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, pct = Inf),
+                  "^`pct` must be a single finite number, not Inf\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, thres_elpd = c(1, 2)),
+                  "^`thres_elpd` must be `NA` or a single number",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, warnings = "a"),
+                  "^`warnings` must be `TRUE` or `FALSE`",
+                  as.name("suggest_size"))
+  expect_err_call(
+    suggest_size(vs, deltas = FALSE),
+    paste0("^suggest_size\\(\\) sets the summary\\.vsel\\(\\) argument ",
+           "`deltas` itself\\. Remove it from the call\\.$"),
+    as.name("suggest_size")
+  )
+  expect_err_call(
+    suggest_size(vs, stats = "mse", deltas = FALSE),
+    paste0("arguments `stats` and `deltas` itself\\. Remove them from the ",
+           "call\\. Use `stat` for the statistic\\.$"),
+    as.name("suggest_size")
+  )
+  expect_identical(suggest_size(vs, thres_elpd = NA, warnings = FALSE),
+                   suggest_size(vs, warnings = FALSE))
 })

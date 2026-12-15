@@ -114,8 +114,9 @@ submodel statistic minus the baseline model statistic). If set to
 \code{"mixed"}, the \code{deltas = FALSE} point estimates are combined with the
 uncertainty bars from the \code{deltas = TRUE} plot.}
 
-\item{alpha}{A number determining the (nominal) coverage \code{1 - alpha} of the
-uncertainty intervals. For example, in case of a normal-approximation
+\item{alpha}{A single number larger than 0 and smaller than 1, determining
+the (nominal) coverage \code{1 - alpha} of the uncertainty intervals. For
+example, in case of a normal-approximation
 uncertainty interval, \code{alpha = 2 * pnorm(-1)} corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.}

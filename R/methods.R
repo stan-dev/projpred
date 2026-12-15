@@ -954,12 +954,56 @@ plot.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
+  if (!is.null(nterms_max)) {
+    check_number(nterms_max, "nterms_max", min = 1, whole = TRUE)
+  }
+  if (!isTRUE(deltas) && !isFALSE(deltas) && !identical(deltas, "mixed")) {
+    rlang::abort(paste0("`deltas` must be `TRUE`, `FALSE` or \"mixed\", not ",
+                        value_txt(deltas), "."))
+  }
+  check_alpha(alpha)
+  check_number(thres_elpd, "thres_elpd", allow_na = TRUE)
+  check_flag(resp_oscale, "resp_oscale")
+  check_number(point_size, "point_size", min = 0, finite = TRUE)
+  check_number(bar_thickness, "bar_thickness", min = 0, finite = TRUE)
+  if (!is.null(ranking_nterms_max)) {
+    check_number(ranking_nterms_max, "ranking_nterms_max", min = 0,
+                 whole = TRUE, allow_na = TRUE)
+  }
+  check_flag(ranking_abbreviate, "ranking_abbreviate")
+  if (!is.null(ranking_repel) &&
+      !(is.character(ranking_repel) && length(ranking_repel) == 1 &&
+        ranking_repel %in% c("text", "label"))) {
+    rlang::abort(paste0("`ranking_repel` must be `NULL`, \"text\" or ",
+                        "\"label\", not ", value_txt(ranking_repel), "."))
+  }
+  # The `*_args` lists go to do.call() with c(), so `NULL` and atomic vectors
+  # also work:
+  args_lists <- list(ranking_abbreviate_args = ranking_abbreviate_args,
+                     ranking_repel_args = ranking_repel_args)
+  for (arg_nm in names(args_lists)) {
+    arg_val <- args_lists[[arg_nm]]
+    if (!is.null(arg_val) && !is.list(arg_val) && !is.atomic(arg_val)) {
+      rlang::abort(paste0("`", arg_nm, "` must be a list or `NULL`, not ",
+                          value_txt(arg_val), "."))
+    }
+  }
+  check_flag(ranking_colored, "ranking_colored")
+  check_flag(show_cv_proportions, "show_cv_proportions")
+  check_flag(cumulate, "cumulate")
+  if (!is.null(text_angle)) {
+    check_number(text_angle, "text_angle", finite = TRUE)
+  }
+  size_position_ok <- c("primary_x_bottom", "primary_x_top", "secondary_x")
+  if (!is.character(size_position) || length(size_position) != 1 ||
+      !size_position %in% size_position_ok) {
+    rlang::abort(msg_not_one_of("size_position", size_position_ok,
+                                size_position))
+  }
+  check_flag(show_fulldata_path, "show_fulldata_path")
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
-  if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
-    rlang::abort("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
-  }
   stop_fulldata_path_dots("plot.vsel()", ...)
   warn_unused_dots("plot()", names(formals(plot.vsel)), ...,
                    allowed = c("B", "seed", "warn_negvar"))
@@ -982,10 +1026,7 @@ plot.vsel <- function(
             "`ranking_repel`, but could not be found. Setting `ranking_repel` ",
             "to `NULL` now.")
     ranking_repel <- NULL
-  } else if (!is.null(ranking_repel)) {
-    stopifnot(isTRUE(ranking_repel %in% c("text", "label")))
   }
-  stopifnot(isTRUE(deltas) || isFALSE(deltas) || identical(deltas, "mixed"))
 
   # Define `nfeat_baseline` and a slightly modified variant that can be used for
   # .tabulate_stats()'s argument `nfeat_baseline`:
@@ -1052,12 +1093,6 @@ plot.vsel <- function(
     # Don't exceed the maximum submodel size:
     nterms_max <- min(nterms_max, max_size)
   }
-  if (nterms_max < 1) {
-    rlang::abort("nterms_max must be at least 1")
-  }
-  if (!is_wholenumber(nterms_max)) {
-    rlang::abort("`nterms_max` must be a whole number.")
-  }
   nterms_max <- as.integer(nterms_max)
 
   # Define some "pretty" text strings for the plot:
@@ -1105,9 +1140,6 @@ plot.vsel <- function(
     ranking_nterms_max <- nterms_max
   } else if (!is.na(ranking_nterms_max)) {
     ranking_nterms_max <- min(ranking_nterms_max, nterms_max)
-    if (!is_wholenumber(ranking_nterms_max)) {
-      rlang::abort("`ranking_nterms_max` must be a whole number.")
-    }
     ranking_nterms_max <- as.integer(ranking_nterms_max)
   }
   if (!is.na(ranking_nterms_max)) {
@@ -1625,8 +1657,9 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   baseline model statistic). For all other `stats`, "relatively" refers to
 #'   the *difference* from the baseline model (i.e., the submodel statistic
 #'   minus the baseline model statistic).
-#' @param alpha A number determining the (nominal) coverage `1 - alpha` of the
-#'   uncertainty intervals. For example, in case of a normal-approximation
+#' @param alpha A single number larger than 0 and smaller than 1, determining
+#'   the (nominal) coverage `1 - alpha` of the uncertainty intervals. For
+#'   example, in case of a normal-approximation
 #'   uncertainty interval, `alpha = 2 * pnorm(-1)` corresponds to a uncertainty
 #'   interval stretching by one standard error on either side of the point
 #'   estimate.
@@ -1720,6 +1753,19 @@ summary.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
+  if (!is.null(nterms_max)) {
+    check_number(nterms_max, "nterms_max", min = 0, whole = TRUE)
+  }
+  type_ok <- c("mean", "se", "lower", "upper", "diff", "diff.lower",
+               "diff.upper", "diff.se")
+  if (!is.character(type) || length(type) == 0 || anyNA(type) ||
+      !all(type %in% type_ok)) {
+    rlang::abort(msg_not_one_of("type", type_ok, type, several = TRUE))
+  }
+  check_flag(deltas, "deltas")
+  check_alpha(alpha)
+  check_flag(resp_oscale, "resp_oscale")
+  check_flag(cumulate, "cumulate")
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
@@ -2171,6 +2217,20 @@ suggest_size.vsel <- function(
       !type %in% c("upper", "lower")) {
     rlang::abort(msg_not_one_of("type", c("upper", "lower"), type))
   }
+  check_number(pct, "pct", finite = TRUE)
+  check_number(thres_elpd, "thres_elpd", allow_na = TRUE)
+  check_flag(warnings, "warnings")
+  # suggest_size() sets these arguments of summary.vsel() itself:
+  dots_set <- intersect(...names(), c("stats", "deltas"))
+  if (length(dots_set) > 0) {
+    rlang::abort(paste0(
+      "suggest_size() sets the summary.vsel() argument",
+      if (length(dots_set) > 1) "s " else " ",
+      paste0("`", dots_set, "`", collapse = " and "), " itself. Remove ",
+      if (length(dots_set) > 1) "them" else "it", " from the call.",
+      if ("stats" %in% dots_set) " Use `stat` for the statistic." else ""
+    ))
+  }
   stat_parsed <- parse_stats(stat)
   if (length(stat_parsed$nms) > 1) {
     rlang::abort("Only one statistic can be specified to suggest_size")
@@ -2219,7 +2279,7 @@ suggest_size.vsel <- function(
     if (object$nterms_max != object$nterms_all && warnings) {
       warning("Could not suggest submodel size within the searched range. ",
               "Investigate plot.vsel() to identify if the search was ",
-              "terminated too early or the criterion is too strict.",
+              "terminated too early or the criterion is too strict. ",
               "If this is the case, run variable selection with ",
               "larger value for `nterms_max` or use less strict criterion.")
     }

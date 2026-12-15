@@ -1117,19 +1117,89 @@ get_refmodel_frame <- function() {
 }
 
 # The message of an error for the argument `arg` whose value `x` is not one
-# of the strings `values`.
-msg_not_one_of <- function(arg, values, x) {
+# of the strings `values`. With `several = TRUE`, `x` may contain several of
+# the strings.
+msg_not_one_of <- function(arg, values, x, several = FALSE) {
   vals <- paste0("\"", values, "\"")
   if (length(vals) > 1) {
-    vals <- paste(paste(vals[-length(vals)], collapse = ", "), "or",
-                  vals[length(vals)])
+    vals <- paste(paste(vals[-length(vals)], collapse = ", "),
+                  if (several) "and" else "or", vals[length(vals)])
   }
-  x_txt <- if (is.character(x) && length(x) == 1 && !is.na(x)) {
-    paste0("\"", x, "\"")
-  } else {
-    deparse_combine(x, max_char = 100L)
+  return(paste0("`", arg, "` must be ",
+                if (several) "one or more of " else "one of ", vals,
+                ", not ", value_txt(x), "."))
+}
+
+# The text of a value `x` for an error message about user input.
+value_txt <- function(x) {
+  if (is.null(x)) {
+    return("`NULL`")
   }
-  return(paste0("`", arg, "` must be one of ", vals, ", not ", x_txt, "."))
+  if (is.character(x) && length(x) == 1 && !is.na(x)) {
+    return(paste0("\"", x, "\""))
+  }
+  if (is.numeric(x) && length(x) == 1 && is.null(names(x))) {
+    # without the suffix `L` of deparse() for an integer, and with enough
+    # digits to show why a value near a limit is outside of the range
+    return(format(x, digits = 15))
+  }
+  return(deparse_combine(x, max_char = 100L))
+}
+
+# Stops if `x` is not `TRUE` or `FALSE`. `arg` is the name of the argument.
+check_flag <- function(x, arg, call = rlang::caller_env()) {
+  if (!isTRUE(x) && !isFALSE(x)) {
+    rlang::abort(paste0("`", arg, "` must be `TRUE` or `FALSE`, not ",
+                        value_txt(x), "."), call = call)
+  }
+  return(invisible(x))
+}
+
+# Stops if `x` is not a single number in the range from `min` to `max`. With
+# `min_open = TRUE` (`max_open = TRUE`), `min` (`max`) itself is outside the
+# range. With `whole = TRUE`, `x` must be a whole number or infinite. With
+# `finite = TRUE`, `x` must be finite. With `allow_na = TRUE`, `NA` is
+# permitted.
+check_number <- function(x, arg, min = -Inf, max = Inf, min_open = FALSE,
+                         max_open = FALSE, whole = FALSE, finite = FALSE,
+                         allow_na = FALSE, call = rlang::caller_env()) {
+  if (allow_na && length(x) == 1 && (is.logical(x) || is.numeric(x)) &&
+      is.na(x) && !is.nan(x)) {
+    return(invisible(x))
+  }
+  ok <- is.numeric(x) && length(x) == 1 && !is.na(x)
+  if (ok) {
+    ok <- (if (min_open) x > min else x >= min) &&
+      (if (max_open) x < max else x <= max) &&
+      (!finite || is.finite(x)) &&
+      (!whole || is.infinite(x) || is_wholenumber(x))
+  }
+  if (!ok) {
+    range_txt <- c(
+      if (is.finite(min)) {
+        paste(if (min_open) "larger than" else "larger than or equal to", min)
+      },
+      if (is.finite(max)) {
+        paste(if (max_open) "smaller than" else "smaller than or equal to",
+              max)
+      }
+    )
+    range_txt <- paste(range_txt, collapse = " and ")
+    what <- paste0(if (allow_na) "`NA` or " else "",
+                   "a single ", if (finite) "finite " else "",
+                   if (whole) "whole " else "", "number",
+                   if (nzchar(range_txt)) paste0(" ", range_txt) else "")
+    rlang::abort(paste0("`", arg, "` must be ", what, ", not ", value_txt(x),
+                        "."), call = call)
+  }
+  return(invisible(x))
+}
+
+# Stops if `alpha` (one minus the coverage of the uncertainty intervals) is
+# not a single number greater than 0 and less than 1.
+check_alpha <- function(alpha, call = rlang::caller_env()) {
+  check_number(alpha, "alpha", min = 0, max = 1, min_open = TRUE,
+               max_open = TRUE, call = call)
 }
 
 # combine deparse lines into one string

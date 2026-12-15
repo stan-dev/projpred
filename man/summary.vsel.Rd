@@ -112,8 +112,9 @@ baseline model statistic). For all other \code{stats}, "relatively" refers to
 the \emph{difference} from the baseline model (i.e., the submodel statistic
 minus the baseline model statistic).}
 
-\item{alpha}{A number determining the (nominal) coverage \code{1 - alpha} of the
-uncertainty intervals. For example, in case of a normal-approximation
+\item{alpha}{A single number larger than 0 and smaller than 1, determining
+the (nominal) coverage \code{1 - alpha} of the uncertainty intervals. For
+example, in case of a normal-approximation
 uncertainty interval, \code{alpha = 2 * pnorm(-1)} corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.}
