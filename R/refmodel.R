@@ -1692,7 +1692,6 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     # weights of the right length, unless a custom `extract_model_data`
     # ignores `wrhs`; the prediction functions then stop earlier, at their own
     # call of `extract_model_data` for the same `newdata`.)
-    dots <- list(...)
     check_wobs_offs_new(mdat, nobs = nrow(newdata),
                         wobs_given = !is.null(dots[["wrhs"]]),
                         offs_given = !is.null(dots[["orhs"]]))
