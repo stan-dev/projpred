@@ -215,6 +215,44 @@ test_that("errors of the reference model functions name the user's call", {
                   as.name("proj_linpred"))
 })
 
+test_that(paste(
+  "the errors about the numbers of trials of the latent binomial projection",
+  "name extend_family() or init_refmodel()"
+), {
+  withr::local_seed(2742)
+  dat <- data.frame(x1 = rnorm(10), ntr = 3)
+  dat$y <- rbinom(10, 3, 0.5)
+  dat$f <- 3 - dat$y
+  init_lat <- function(fml, dat, ...) {
+    suppressWarnings(init_refmodel(
+      list(beta = matrix(0, 2, 5)), data = dat, formula = fml,
+      family = binomial(), latent = TRUE, dis = rep(1, 5),
+      ref_predfun = function(fit, newdata = NULL) {
+        cbind(1, (newdata %||% dat)$x1) %*% fit$beta
+      }, ...
+    ))
+  }
+  msg_one <- "`latent_oscale_vars`, which then needs exactly one variable"
+  expect_err_call(extend_family(binomial(), latent = TRUE,
+                                latent_oscale_vars = ~ ntr + x1),
+                  msg_one, as.name("extend_family"))
+  expect_err_call(init_lat(y ~ x1, dat, latent_oscale_vars = ~ ntr + x1),
+                  msg_one, as.name("init_refmodel"))
+  expect_err_call(init_lat(cbind(y, f) ~ x1, dat, latent_oscale_vars = ~ ntr),
+                  "Do not supply argument `latent_oscale_vars`",
+                  as.name("init_refmodel"))
+  dat_neg <- dat
+  dat_neg$ntr[2] <- -1
+  expect_err_call(init_lat(y ~ x1, dat_neg, latent_oscale_vars = ~ ntr),
+                  "must be non-negative whole numbers",
+                  as.name("init_refmodel"))
+  dat_big <- dat
+  dat_big$y[2] <- 4
+  expect_err_call(init_lat(y ~ x1, dat_big, latent_oscale_vars = ~ ntr),
+                  "must be numbers of successes between 0 and the numbers",
+                  as.name("init_refmodel"))
+})
+
 # brms builds the reference model with do_call(projpred::init_refmodel, args),
 # so the call of init_refmodel() is `.fun()`, and its K-fold CV calls
 # `projpred::get_refmodel()`. These methods for test classes do the same.
