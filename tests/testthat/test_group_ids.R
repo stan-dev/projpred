@@ -177,15 +177,19 @@ test_that("expand_dbl_bars() gives one `|` term per term of a `||` term", {
   expect_true(grepl("offset(o)",
                     dprs(expand_dbl_bars(y ~ (x || g) + offset(o))),
                     fixed = TRUE))
-  # The indicator columns of a factor (see dbl_bar_dummies_brms()):
+  # The indicator columns of a factor (see dbl_bar_dummies_brms()) follow the
+  # term as written:
+  ind <- paste0('as.numeric(f == "', c("a", "b", "c"), '")')
+  dmms <- list(`f || g` = list(full = ind, contr = ind[-1], ref_full = FALSE))
   expect_identical(
-    dprs(expand_dbl_bars(
-      y ~ x + (f + x || g),
-      dummies = list(`f || g` = c('as.numeric(f == "b")',
-                                  'as.numeric(f == "c")'))
-    )),
+    dprs(expand_dbl_bars(y ~ x + (f + x || g), dummies = dmms)),
     paste('y ~ x + (1 | g) + (0 + as.numeric(f == "b") | g) +',
           '(0 + as.numeric(f == "c") | g) + (0 + x | g)')
+  )
+  expect_identical(
+    dprs(expand_dbl_bars(y ~ x + (0 + x + f || g), dummies = dmms)),
+    paste('y ~ x + (0 + x | g) + (0 + as.numeric(f == "a") | g) +',
+          '(0 + as.numeric(f == "b") | g) + (0 + as.numeric(f == "c") | g)')
   )
   # No `||`: no change.
   fml <- y ~ x + (x | g) + I(a || b)
@@ -242,18 +246,30 @@ test_that(paste(
   expect_identical(dbl_bar_dummies_brms(y ~ x + (1 + x + x:z || g), dat_f),
                    list())
   expect_identical(dbl_bar_dummies_brms(y ~ x + (1 + f | g), dat_f), list())
-  # With the intercept, the first level has no column:
+  ind_f <- paste0('as.numeric(f == "', c("a", "b", "c"), '")')
+  ind_ch <- paste0('as.numeric(ch == "', c("u", "v"), '")')
+  # With the intercept, the first level has no column in the reference model:
   expect_identical(
     dbl_bar_dummies_brms(y ~ x + (1 + f + x || g), dat_f),
-    list(`f || g` = c('as.numeric(f == "b")', 'as.numeric(f == "c")'))
+    list(`f || g` = list(full = ind_f, contr = ind_f[-1], ref_full = FALSE))
   )
   # Without the intercept, all levels of the first factor have a column:
   expect_identical(
     dbl_bar_dummies_brms(y ~ (0 + f + ch || g), dat_f),
-    list(`f || g` = c('as.numeric(f == "a")', 'as.numeric(f == "b")',
-                      'as.numeric(f == "c")'),
-         `ch || g` = 'as.numeric(ch == "v")')
+    list(`f || g` = list(full = ind_f, contr = ind_f[-1], ref_full = TRUE),
+         `ch || g` = list(full = ind_ch, contr = ind_ch[-1],
+                          ref_full = FALSE))
   )
+  # Sum contrasts: no indicator columns for the contrasts, which only a term
+  # with the intercept uses:
+  dat_s <- dat_f
+  contrasts(dat_s$f) <- "contr.sum"
+  expect_identical(
+    dbl_bar_dummies_brms(y ~ (0 + f || g), dat_s),
+    list(`f || g` = list(full = ind_f, contr = NULL, ref_full = TRUE))
+  )
+  expect_error(dbl_bar_dummies_brms(y ~ (1 + f || g), dat_s),
+               "the term `f` has more than one coefficient", fixed = TRUE)
   # Columns that are not indicators of levels, and an interaction:
   expect_error(dbl_bar_dummies_brms(y ~ x + (1 + fo || g), dat_f),
                "the term `fo` has more than one coefficient", fixed = TRUE)
@@ -269,8 +285,12 @@ test_that(paste(
                fixed = TRUE)
   # A logical variable, and a term with one column:
   dat_f$l <- dat_f$x > 0
-  expect_identical(dbl_bar_dummies_brms(y ~ (1 + l + I(x^2) || g), dat_f),
-                   list(`l || g` = 'as.numeric(l == "TRUE")'))
+  expect_identical(
+    dbl_bar_dummies_brms(y ~ (1 + l + I(x^2) || g), dat_f),
+    list(`l || g` = list(full = c('as.numeric(l == "FALSE")',
+                                  'as.numeric(l == "TRUE")'),
+                         contr = 'as.numeric(l == "TRUE")', ref_full = FALSE))
+  )
 
   # The coefficient names of the indicator columns:
   expect_identical(
@@ -279,17 +299,76 @@ test_that(paste(
     c("(Intercept)", "fb", "x", 'fa"b', "as.numeric(x)")
   )
 
-  # Two `||` terms of one grouping factor become one `||` term, which keeps
-  # the indicator columns of all levels from the term without the intercept:
+  # A merge of two `||` terms of one grouping factor would remove the column
+  # of the first level of a factor, so the terms stay apart:
+  grp_of <- function(fml) extract_terms_response(fml)$group_terms
   grp_exp <- function(fml) {
     d <- dbl_bar_dummies_brms(fml, dat_f)
-    extract_terms_response(expand_dbl_bars(norm_group_bars(fml), d))$group_terms
+    fml_n <- norm_group_bars(fml, dummies = d)
+    list(norm = grp_of(fml_n), fit = grp_of(expand_dbl_bars(fml_n, d)))
   }
-  ind_terms <- paste0('0 + as.numeric(f == "', c("a", "b", "c"), '") | g')
-  expect_setequal(grp_exp(y ~ x + (1 || g) + (0 + f || g)),
-                  c("1 | g", ind_terms))
-  expect_setequal(grp_exp(y ~ x + (0 + f || g) + (1 + x || g)),
-                  c("1 | g", ind_terms, "0 + x | g"))
+  ind_terms <- paste0("0 + ", ind_f, " | g")
+  ge <- grp_exp(y ~ x + (1 || g) + (0 + f || g))
+  expect_setequal(ge$norm, c("1 || g", "0 + f || g"))
+  expect_setequal(ge$fit, c("1 | g", ind_terms))
+  ge <- grp_exp(y ~ x + (0 + f || g) + (1 + x || g))
+  expect_setequal(ge$norm, c("0 + f || g", "1 + x || g"))
+  expect_setequal(ge$fit, c("1 | g", ind_terms, "0 + x | g"))
+  # A `|` term with the intercept only becomes a `||` term:
+  expect_setequal(grp_exp(y ~ (1 | g) + (0 + f || g))$norm,
+                  c("1 || g", "0 + f || g"))
+  # A merge that keeps the columns:
+  expect_identical(grp_exp(y ~ (1 + f || g) + (0 + x || g))$norm,
+                   "f + x || g")
+})
+
+test_that(paste(
+  "flatten_group_terms() merges the `||` terms of a submodel only where the",
+  "columns of a factor stay those of its part or of the reference model"
+), {
+  dat_f <- ids_inputs$dat
+  dat_f$f <- factor(rep(c("a", "b", "c"), length.out = 80))
+  dat_f$h <- factor(rep(c("u", "v"), 40))
+  flat <- function(fml_ref, trms) {
+    flatten_group_terms(trms, dummies = dbl_bar_dummies_brms(fml_ref, dat_f))
+  }
+  # The intercept and a factor of the reference term are merged in any order:
+  fml_a <- y ~ (1 + f || g)
+  expect_identical(flat(fml_a, c("1 || g", "0 + f || g")), "(f || g)")
+  expect_identical(flat(fml_a, c("0 + f || g", "1 || g")), "(f || g)")
+  # A factor without the intercept has the columns of all levels:
+  expect_identical(flat(fml_a, "0 + f || g"), "(0 + f || g)")
+  expect_identical(flat(fml_a, c("0 + f || g", "0 + x || g")),
+                   "(0 + f + x || g)")
+  # Separate terms in the reference model:
+  fml_b <- y ~ (1 || g) + (0 + f || g)
+  expect_identical(flat(fml_b, c("1 || g", "0 + f || g")),
+                   c("(1 || g)", "(0 + f || g)"))
+  # A factor with the columns of all levels in the reference model comes
+  # first, in any order of the parts:
+  fml_c <- y ~ (1 + f || g) + (0 + h || g)
+  d_c <- dbl_bar_dummies_brms(fml_c, dat_f)
+  fit_c <- c("1 | g", paste0("0 + ", d_c[["f || g"]]$contr, " | g"),
+             paste0("0 + ", d_c[["h || g"]]$full, " | g"))
+  for (trms in list(c("1 || g", "0 + f || g", "0 + h || g"),
+                    c("0 + h || g", "0 + f || g", "1 || g"))) {
+    fml_s <- make_formula(flat(fml_c, trms), formula = y ~ 1)
+    expect_setequal(
+      extract_terms_response(expand_dbl_bars(fml_s, d_c))$group_terms, fit_c
+    )
+  }
+  fml_d <- y ~ (0 + f + h || g)
+  expect_identical(flat(fml_d, c("0 + h || g", "0 + f || g")),
+                   "(0 + f + h || g)")
+  # The factors have the order of the reference model, so the columns do not
+  # depend on the order of the parts:
+  fml_e <- y ~ (1 + f + h || g)
+  expect_identical(flat(fml_e, c("0 + f || g", "0 + h || g")),
+                   "(0 + f + h || g)")
+  expect_identical(flat(fml_e, c("0 + h || g", "0 + f || g")),
+                   "(0 + f + h || g)")
+  # Without factors of `dummies`, all `||` terms are merged:
+  expect_identical(flat(fml_b, c("1 || g", "0 + x || g")), "(x || g)")
 })
 
 test_that(paste(
@@ -465,8 +544,12 @@ test_that(paste(
     },
     dis = rep(0.5, ncol(ids_inputs$eta))
   )
-  expect_identical(refm$dbl_bar_dummies,
-                   list(`f || g` = 'as.numeric(f == "b")'))
+  expect_identical(
+    refm$dbl_bar_dummies,
+    list(`f || g` = list(full = c('as.numeric(f == "a")',
+                                  'as.numeric(f == "b")'),
+                         contr = 'as.numeric(f == "b")', ref_full = FALSE))
+  )
   expect_identical(extract_terms_response(refm$formula)$group_terms,
                    "1 + f || g")
   prj <- project(refm, predictor_terms = c("f", "(1 || g)", "(0 + f || g)"),
@@ -481,6 +564,43 @@ test_that(paste(
               info = paste(nms_br, collapse = "; "))
   expect_false(any(grepl("as.numeric", nms_br, fixed = TRUE)))
   expect_false(any(grepl("^cor_", nms_br)))
+  # Without the group-level intercept, the factor has the columns of all
+  # levels, as brms codes `formula(prj_f)`:
+  prj_f <- project(refm, predictor_terms = c("f", "(0 + f || g)"),
+                   ndraws = 3, verbose = FALSE)
+  expect_identical(prj_f$outdmin[[1]]@cnms,
+                   list(g = 'as.numeric(f == "a")', g = 'as.numeric(f == "b")'))
+  expect_identical(extract_terms_response(formula(prj_f))$group_terms,
+                   "0 + f || g")
+  expect_true(all(c("sd_g__fa", "sd_g__fb") %in%
+                    colnames(as.matrix(prj_f, nm_scheme = "brms"))))
+  # Separate terms in the reference model stay separate (a merge would remove
+  # the column of the first level):
+  expect_no_warning(refm_s <- init_refmodel(
+    structure(list(eta = ids_inputs$eta), class = "brmsfit"), data = dat_f,
+    formula = y ~ f + (1 || g) + (0 + f || g), family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit[["eta"]]
+    },
+    dis = rep(0.5, ncol(ids_inputs$eta))
+  ))
+  prj_s <- project(refm_s,
+                   predictor_terms = c("f", "(1 || g)", "(0 + f || g)"),
+                   ndraws = 3, verbose = FALSE)
+  expect_setequal(extract_terms_response(formula(prj_s))$group_terms,
+                  c("1 || g", "0 + f || g"))
+  expect_setequal(unlist(prj_s$outdmin[[1]]@cnms),
+                  c("(Intercept)", 'as.numeric(f == "a")',
+                    'as.numeric(f == "b")'))
+  # Search terms with other columns than the reference model do not give the
+  # reference model at the full size:
+  withr::local_options(projpred.full_size_ref = TRUE,
+                       projpred.mlvl_proj_ref_new = FALSE)
+  expect_true(full_size_ref_ok(
+    refm_s, c("f", "(1 || g)", "f + (0 + f || g)"), FALSE
+  ))
+  expect_false(full_size_ref_ok(refm_s, c("f", "(1 + f || g)"), FALSE))
   # Other reference models keep the lme4 meaning (the columns of a factor
   # stay one term):
   expect_null(refm_ids(y ~ x + (x || g))$dbl_bar_dummies)
@@ -514,7 +634,10 @@ test_that(paste(
   "check_dbl_bar_levels() stops only for a new value of a factor whose",
   "indicator columns the submodel fits have"
 ), {
-  dummies <- list(`f || g` = 'as.numeric(f == "b")')
+  dummies <- list(`f || g` = list(
+    full = c('as.numeric(f == "a")', 'as.numeric(f == "b")'),
+    contr = 'as.numeric(f == "b")', ref_full = FALSE
+  ))
   dat <- data.frame(f = c("a", "b"), x = 1:2)
   nd_new <- data.frame(f = c("a", "c"), x = 1:2)
   fit_f <- structure(list(), class = "fit_tst")

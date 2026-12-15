@@ -1475,7 +1475,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     dbl_bar_dummies <- dbl_bar_dummies_brms(formula, data)
   }
   # Uncorrelated group terms of one grouping factor as one `||` term:
-  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_some_id)
+  formula <- norm_group_bars(formula, fml_ids$grp_fctrs_some_id,
+                             dummies = dbl_bar_dummies)
   if (!as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
@@ -1541,9 +1542,10 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
   # Terms of one grouping factor with the same brms ID are one correlated block
   # in brms, so merging them does not add correlations. The other grouping
-  # factors with more than one group term here are those whose terms
-  # norm_group_bars() could not write as one `||` term:
-  grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms),
+  # factors with more than one `|` group term here are those whose terms
+  # norm_group_bars() could not write as `||` terms (`||` terms stay
+  # uncorrelated):
+  grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms[!is_dbl_bar(grp_trms)]),
                             fml_ids$grp_fctrs_shared_id)
   if (length(grp_fctrs_mult) > 0 && !called_from_cvrefbuilder) {
     warning("The reference model formula has more than one group term for ",
@@ -1682,7 +1684,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
         if (is.null(newdata)) newdata <- data
         vnms <- flatten_group_terms(fml_extractions$group_terms)
         vnms <- sub("^.*\\|[[:blank:]]*", "", vnms)
-        vnms <- sub("[[:blank:]]*\\)$", "", vnms)
+        vnms <- unique(sub("[[:blank:]]*\\)$", "", vnms))
         lvls_list <- lapply(setNames(nm = vnms), function(vnm) {
           if (!vnm %in% names(data)) {
             stop("Could not find column `", vnm, "` in `data`.")

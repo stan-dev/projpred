@@ -195,7 +195,8 @@ proj_prepare_general <- function(refmodel, terms_, y, y_unqs = NULL,
   # is dropped (see smooth_covered_terms()). The fitters get `||` group terms
   # as `|` terms (see expand_dbl_bars()):
   fml_divmin <- expand_dbl_bars(
-    flatten_formula(subset$formula, duplicates = FALSE),
+    flatten_formula(subset$formula, duplicates = FALSE,
+                    dummies = refmodel$dbl_bar_dummies),
     dummies = refmodel$dbl_bar_dummies
   )
   prep <- if (use_fast) divmin_prepare(fml_divmin, subset$data) else NULL
@@ -264,7 +265,8 @@ proj_prepare_design <- function(store, refmodel, terms_, y) {
     with_data = FALSE
   )
   fml_divmin <- expand_dbl_bars(
-    flatten_formula(subset$formula, duplicates = FALSE),
+    flatten_formula(subset$formula, duplicates = FALSE,
+                    dummies = refmodel$dbl_bar_dummies),
     dummies = refmodel$dbl_bar_dummies
   )
   trms <- extract_terms_response(fml_divmin)

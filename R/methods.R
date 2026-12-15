@@ -3454,7 +3454,7 @@ predictor_terms.projection <- function(object, ...) {
 #' @export
 formula.projection <- function(x, ...) {
   warn_unused_dots("formula()", names(formals(formula.projection)), ...)
-  return(submodl_formula(predictor_terms(x), x[["refmodel"]][["formula"]]))
+  return(submodl_formula(predictor_terms(x), x[["refmodel"]]))
 }
 
 #' @rdname formula.projection
@@ -3463,16 +3463,17 @@ formula.vsel <- function(x, nterms = NULL, ...) {
   warn_unused_dots("formula()", names(formals(formula.vsel)), ...)
   nterms <- vsel_nterms(x, nterms, single = TRUE)
   return(submodl_formula(x[["predictor_ranking"]][seq_len(nterms)],
-                         x[["refmodel"]][["formula"]]))
+                         x[["refmodel"]]))
 }
 
 # The formula of the submodel with the predictor terms `prd_trms`, in the form
 # of the submodel fits (see formula.projection()), with the left-hand side and
-# the environment of the reference model formula `fml_ref` (without the
+# the environment of the formula of the reference model `refmodel` (without the
 # environment of mo_formula_env()).
-submodl_formula <- function(prd_trms, fml_ref) {
+submodl_formula <- function(prd_trms, refmodel) {
   return(mo_formula_env_drop(flatten_formula(
-    make_formula(prd_trms, formula = fml_ref), duplicates = FALSE
+    make_formula(prd_trms, formula = refmodel$formula), duplicates = FALSE,
+    dummies = refmodel$dbl_bar_dummies
   )))
 }
 

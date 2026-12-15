@@ -524,14 +524,16 @@ bar_terms <- function(formula, dbl = FALSE) {
 
 # Several `|` group terms of one grouping factor are uncorrelated with each
 # other. If each of these terms has one group-level effect (the intercept, or
-# one term without the intercept), `formula` (without `.`) gets one `||` term
-# for them, for example `(x || g)` for `(1 | g) + (0 + x | g)`. The `||` terms
-# of the same grouping factor are merged into it, also without a `|` term, for
-# example `(x || g)` for `(1 || g) + (0 + x || g)`. Other terms do not change.
-# Some terms of the grouping factors `grp_fctrs_corr` (element
-# `grp_fctrs_some_id` of rm_group_ids()) are correlated, so these do not
-# change.
-norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
+# one term without the intercept), `formula` (without `.`) gets `||` terms for
+# them (see merge_dbl_bar_terms()), for example `(x || g)` for
+# `(1 | g) + (0 + x | g)`. The `||` terms of the same grouping factor are
+# merged into these, also without a `|` term, for example `(x || g)` for
+# `(1 || g) + (0 + x || g)`. Other terms do not change. Some terms of the
+# grouping factors `grp_fctrs_corr` (element `grp_fctrs_some_id` of
+# rm_group_ids()) are correlated, so these do not change. `dummies` as in
+# dbl_bar_dummies_brms().
+norm_group_bars <- function(formula, grp_fctrs_corr = character(),
+                            dummies = NULL) {
   bars <- bar_terms(formula)
   bars_dbl <- bar_terms(formula, dbl = TRUE)
   grp_fctrs <- unique(c(bars$fctr, bars_dbl$fctr))
@@ -548,9 +550,13 @@ norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
     if (!all(is_single | is_dbl_bar(bars_g$label))) {
       next
     }
+    terms_new <- merge_dbl_bar_terms(bars_g$lhs, grp_fctr, dummies = dummies)
+    if (length(terms_new) == nrow(bars_g) && all(is_dbl_bar(bars_g$label))) {
+      next
+    }
     formula <- update(formula, paste0(
       ". ~ . - ", paste0("(", bars_g$label, ")", collapse = " - "), " + ",
-      flatten_dbl_bar_term(bars_g$lhs, grp_fctr)
+      paste(terms_new, collapse = " + ")
     ))
   }
   return(formula)
@@ -564,12 +570,14 @@ norm_group_bars <- function(formula, grp_fctrs_corr = character()) {
 # factors (also character and logical variables) of the left-hand sides whose
 # columns in `data` are indicators of their levels (treatment contrasts). The
 # output is a list with one element per such factor, with the name
-# `<term label> || <grouping factor>`: the expressions (as strings) of the
-# indicator columns, for example `as.numeric(f == "b")`. expand_dbl_bars()
-# writes one `|` term per expression. The columns are those of the `||` term
-# of the reference model, also for a submodel with only a part of that term
-# (with a group-level intercept in the reference model, the first level has no
-# column). Another term with more than one column (for example an ordered
+# `<term label> || <grouping factor>`. Each element has the expressions (as
+# strings) of the indicator columns, for example `as.numeric(f == "b")`: `full`
+# for all levels, `contr` for the columns of the contrasts (`NULL` if these are
+# not indicators), and `ref_full`, which is `TRUE` if the `||` term of the
+# reference model has the columns `full`. expand_dbl_bars() writes one `|` term
+# per expression. As in brms, the columns follow the `||` term as written (see
+# dbl_bar_full()): with the group-level intercept, the first level has no
+# column. Another term with more than one column (for example an ordered
 # factor, an expression such as `factor(x)` or an interaction with a factor)
 # stops.
 dbl_bar_dummies_brms <- function(formula, data,
@@ -600,22 +608,66 @@ dbl_bar_dummies_brms <- function(formula, data,
         next
       }
       lvls <- if (is.factor(x)) levels(x) else as.character(unique(x))
-      exprs <- vapply(seq_len(ncol(mm_j)), function(k) {
-        is_lvl <- vapply(lvls, function(lvl) {
-          all(mm_j[, k] == as.numeric(as.character(x) == lvl))
-        }, logical(1))
-        if (sum(is_lvl) != 1) {
-          stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
-        }
-        paste(deparse(
-          call("as.numeric", call("==", lab_expr, lvls[is_lvl])),
-          width.cutoff = 500L, backtick = TRUE
-        ), collapse = " ")
-      }, character(1))
-      dummies[[paste0(labs[j], " || ", bars$fctr[i])]] <- exprs
+      exprs <- lvl_exprs(mm_j, x, lvls, lab_expr)
+      if (is.null(exprs)) {
+        stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
+      }
+      mm_lab <- function(fml_txt) {
+        mm_l <- stats::model.matrix(
+          stats::as.formula(fml_txt, env = environment(formula)), data = data
+        )
+        mm_l[, attr(mm_l, "assign") == 1, drop = FALSE]
+      }
+      full <- lvl_exprs(mm_lab(paste("~ 0 +", labs[j])), x, lvls, lab_expr)
+      ref_full <- length(exprs) == length(full)
+      contr <- if (ref_full) {
+        lvl_exprs(mm_lab(paste("~", labs[j])), x, lvls, lab_expr)
+      } else {
+        exprs
+      }
+      dummies[[paste0(labs[j], " || ", bars$fctr[i])]] <- list(
+        full = full, contr = contr, ref_full = ref_full
+      )
     }
   }
   return(dummies)
+}
+
+# The expressions (as strings) of the indicator columns `mm_cols` of the
+# levels `lvls` of the variable `x` with the expression `lab_expr`, for
+# example `as.numeric(f == "b")`. `NULL` if a column is not the indicator of
+# one level.
+lvl_exprs <- function(mm_cols, x, lvls, lab_expr) {
+  exprs <- lapply(seq_len(ncol(mm_cols)), function(k) {
+    is_lvl <- vapply(lvls, function(lvl) {
+      all(mm_cols[, k] == as.numeric(as.character(x) == lvl))
+    }, logical(1))
+    if (sum(is_lvl) != 1) {
+      return(NULL)
+    }
+    paste(deparse(
+      call("as.numeric", call("==", lab_expr, lvls[is_lvl])),
+      width.cutoff = 500L, backtick = TRUE
+    ), collapse = " ")
+  })
+  if (any(vapply(exprs, is.null, logical(1)))) {
+    return(NULL)
+  }
+  return(unlist(exprs))
+}
+
+# The factors of `dummies` (see dbl_bar_dummies_brms()) in the left-hand side
+# `lhs` (a string or an expression) of a `||` group term of grouping factor
+# `grp_fctr`, as a logical vector with the names of `dummies`. `TRUE` means
+# that the factor has the indicator columns of all levels (element `full`),
+# `FALSE` that it has those of its contrasts (element `contr`). As in
+# stats::model.matrix(), only the first factor of a left-hand side without the
+# intercept has the columns of all levels.
+dbl_bar_full <- function(lhs, grp_fctr, dummies) {
+  info <- grp_lhs_info(lhs)
+  keys <- paste0(info$labels, " || ", grp_fctr)
+  keys <- keys[keys %in% names(dummies)]
+  return(setNames(!info$intercept & seq_along(keys) == 1, keys))
 }
 
 stop_dbl_bar_cols <- function(grp_trm, lab, call) {
@@ -657,7 +709,7 @@ check_dbl_bar_levels <- function(fits, newdata, data, dummies) {
   }
   cnms <- fit_grp_cnms(fits[[1]])
   for (key in names(dummies)) {
-    if (!any(dummies[[key]] %in% cnms)) {
+    if (!any(dummies[[key]]$full %in% cnms)) {
       next
     }
     v <- as.character(str2lang(sub(" \\|\\| .*$", "", key)))
@@ -812,8 +864,9 @@ validate_response_formula <- function(formula) {
 ## @param formula A formula specifying a model.
 ## @param duplicates if FALSE removes linear terms if their corresponding smooth
 ## is included. Default TRUE
+## @param dummies Passed to flatten_group_terms().
 ## @return a formula without duplicated structure.
-flatten_formula <- function(formula, duplicates = TRUE) {
+flatten_formula <- function(formula, duplicates = TRUE, dummies = NULL) {
   terms_ <- extract_terms_response(formula)
   group_terms <- terms_$group_terms
   interaction_terms <- terms_$interaction_terms
@@ -831,7 +884,7 @@ flatten_formula <- function(formula, duplicates = TRUE) {
           flatten_individual_terms(individual_terms),
           flatten_additive_terms(additive_terms),
           flatten_interaction_terms(interaction_terms),
-          flatten_group_terms(group_terms)),
+          flatten_group_terms(group_terms, dummies = dummies)),
         collapse = " + "
       )
     )
@@ -877,14 +930,16 @@ flatten_additive_terms <- function(terms_) {
 
 ## Unifies group terms removing any duplicates.
 ## @param terms A vector of linear group terms as strings.
+## @param dummies Passed to merge_dbl_bar_terms().
 ## @return a vector of unique group terms.
-flatten_group_terms <- function(terms_) {
+flatten_group_terms <- function(terms_, dummies = NULL) {
   if (length(terms_) == 0) {
     return(terms_)
   }
   split_terms_ <- strsplit(terms_, "[ ]*\\|([^\\|]*\\||)[ ]*")
   # The `|` terms of a grouping factor become one term, and its `||` terms
-  # (uncorrelated group-level effects) become one `||` term:
+  # (uncorrelated group-level effects) become one `||` term (more than one if a
+  # merge changes the columns of a factor, see merge_dbl_bar_terms()):
   is_dbl <- is_dbl_bar(terms_)
   grp_of_term <- vapply(split_terms_, function(t) t[2], character(1))
   keys <- unique(data.frame(g = grp_of_term, dbl = is_dbl,
@@ -900,7 +955,7 @@ flatten_group_terms <- function(terms_) {
     g <- group_terms[[i]]
     g_name <- group_names[i]
     if (keys$dbl[i]) {
-      return(flatten_dbl_bar_term(g, g_name))
+      return(merge_dbl_bar_terms(g, g_name, dummies = dummies))
     }
 
     partial_form <- as.formula(paste0(". ~ ", paste(g, collapse = " + ")))
@@ -945,10 +1000,11 @@ grp_lhs_info <- function(lhs) {
 # `||` terms of grouping factor `g_name`. The group-level effects of a `||`
 # term are uncorrelated term by term, so the result has the terms of all parts
 # and an intercept if a part has one: `(1 || g)`, `(x || g)` (with the
-# intercept) or `(0 + x || g)`.
-flatten_dbl_bar_term <- function(lhs_parts, g_name) {
+# intercept) or `(0 + x || g)`. The labels `first` come first.
+flatten_dbl_bar_term <- function(lhs_parts, g_name, first = character()) {
   infos <- lapply(lhs_parts, grp_lhs_info)
   labs <- unique(unlist(lapply(infos, "[[", "labels")))
+  labs <- c(intersect(first, labs), setdiff(labs, first))
   has_int <- any(vapply(infos, "[[", logical(1), "intercept"))
   if (length(labs) == 0) {
     lhs <- if (has_int) "1" else "0"
@@ -958,13 +1014,59 @@ flatten_dbl_bar_term <- function(lhs_parts, g_name) {
   return(paste0("(", lhs, " || ", g_name, ")"))
 }
 
+# The `||` terms (in parentheses) for the left-hand sides `lhs_parts` of the
+# `||` terms of grouping factor `g_name`. Without a factor of `dummies` (see
+# dbl_bar_dummies_brms()), this is one term (see flatten_dbl_bar_term()). A
+# merge can change the indicator columns of a factor (see dbl_bar_full()), for
+# example `(1 || g) + (0 + f || g)` (all levels of `f`) and `(f || g)` (no
+# column for the first level). A part joins a merged term only if each factor
+# of `dummies` then has the columns of its part or those of the reference
+# model; otherwise it starts a new term. In a merged term, the factors come
+# first: those with the columns of all levels in the reference model, then the
+# others in the order of the reference model. So the columns do not depend on
+# the order of the parts.
+merge_dbl_bar_terms <- function(lhs_parts, g_name, dummies = NULL) {
+  lhs_parts <- unique(lhs_parts)
+  keys_g <- names(dummies)
+  keys_g <- keys_g[endsWith(keys_g %||% character(), paste0(" || ", g_name))]
+  if (length(keys_g) == 0) {
+    return(flatten_dbl_bar_term(lhs_parts, g_name))
+  }
+  ref_full <- vapply(dummies[keys_g], "[[", logical(1), "ref_full")
+  labs_g <- sub(" \\|\\| .*$", "", keys_g)
+  first <- c(labs_g[ref_full], labs_g[!ref_full])
+  merge_ok <- function(parts) {
+    term_m <- flatten_dbl_bar_term(parts, g_name, first = first)
+    # (The left-hand side of the `(lhs || g)` call of `term_m`.)
+    full_m <- dbl_bar_full(str2lang(term_m)[[2]][[2]], g_name, dummies)
+    full_p <- unlist(lapply(parts, dbl_bar_full, grp_fctr = g_name,
+                            dummies = dummies))
+    all(vapply(names(full_m), function(key) {
+      full_m[[key]] == ref_full[[key]] ||
+        all(full_p[names(full_p) == key] == full_m[[key]])
+    }, logical(1)))
+  }
+  groups <- list()
+  for (lhs in lhs_parts) {
+    k <- Position(function(grp) merge_ok(c(grp, lhs)), groups)
+    if (is.na(k)) {
+      groups <- c(groups, list(lhs))
+    } else {
+      groups[[k]] <- c(groups[[k]], lhs)
+    }
+  }
+  return(vapply(groups, flatten_dbl_bar_term, character(1), g_name = g_name,
+                first = first))
+}
+
 # The formula for a submodel fit: each `||` group term of `formula` becomes one
 # `|` term per term of its left-hand side, for example `(x + z || g)` becomes
 # `(1 | g) + (0 + x | g) + (0 + z | g)`. So the fitters and the functions that
 # read a fit get only `|` terms. A term with several columns (for example a
 # factor) keeps the correlations between its columns, except if `dummies`
 # (see dbl_bar_dummies_brms()) has its indicator columns: then each of these
-# columns becomes one term, for example `(0 + as.numeric(f == "b") | g)`.
+# columns becomes one term, for example `(0 + as.numeric(f == "b") | g)`. The
+# columns follow the `||` term as written (see dbl_bar_full()).
 expand_dbl_bars <- function(formula, dummies = NULL) {
   dbl <- as.name("||")
   split_bar <- function(e) {
@@ -972,9 +1074,20 @@ expand_dbl_bars <- function(formula, dummies = NULL) {
     info <- grp_lhs_info(e[[2]])
     grp_fctr <- paste(deparse(e[[3]], width.cutoff = 500L, backtick = TRUE),
                       collapse = " ")
+    full <- dbl_bar_full(e[[2]], grp_fctr, dummies)
     lhs_k <- c(if (info$intercept) list(1),
                unlist(lapply(info$labels, function(lab) {
-                 exprs <- dummies[[paste0(lab, " || ", grp_fctr)]] %||% lab
+                 key <- paste0(lab, " || ", grp_fctr)
+                 d <- dummies[[key]]
+                 if (is.null(d)) {
+                   exprs <- lab
+                 } else {
+                   exprs <- if (full[[key]]) d$full else d$contr
+                   if (length(exprs) == 0) {
+                     stop("The contrasts of `", lab, "` in a `||` group ",
+                          "term do not give indicator columns.")
+                   }
+                 }
                  lapply(exprs, function(x) call("+", 0, str2lang(x)))
                }), recursive = FALSE))
     if (length(lhs_k) == 0) {

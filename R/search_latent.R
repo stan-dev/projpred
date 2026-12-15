@@ -293,7 +293,8 @@ search_forward_latent_mlvl <- function(p_ref, refmodel, nterms_max, verbose,
 # terms of each grouping factor combined as for the projection.
 latent_mlvl_formula <- function(terms_, fml_base, dummies = NULL) {
   return(expand_dbl_bars(
-    flatten_formula(make_formula(terms_, formula = fml_base)),
+    flatten_formula(make_formula(terms_, formula = fml_base),
+                    dummies = dummies),
     dummies = dummies
   ))
 }
