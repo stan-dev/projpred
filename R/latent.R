@@ -94,6 +94,12 @@ latent_binom_trials <- function(data_oscale, n_obs) {
   if (is.null(data_oscale)) {
     return(rep(1, n_obs))
   }
+  if (ncol(data_oscale) != 1) {
+    abort_no_call(paste0(
+      "The default binomial response-scale functions take the numbers of ",
+      "trials from exactly one variable of `latent_oscale_vars`."
+    ))
+  }
   ntrials <- data_oscale[[1]]
   if (!is.numeric(ntrials) || !all(is.finite(ntrials)) || any(ntrials < 0) ||
       !all(is_wholenumber(ntrials))) {
