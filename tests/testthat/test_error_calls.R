@@ -767,7 +767,34 @@ test_that("the proj_*() functions check their arguments", {
   expect_err_call(proj_predict(prj, resp_oscale = NA),
                   "^`resp_oscale` must be `TRUE` or `FALSE`, not `NA`\\.$",
                   as.name("proj_predict"))
+  # `offsetnew` and `weightsnew` (checked after extract_model_data()):
+  expect_err_call(proj_linpred(prj, offsetnew = 1:2),
+                  paste0("^`offsetnew` must give one offset per observation ",
+                         "\\(40\\), not 2\\.$"),
+                  as.name("proj_linpred"))
+  expect_err_call(proj_epred(prj, weightsnew = "a"),
+                  paste0("^`weightsnew` must give one weight per observation ",
+                         "\\(40\\), not 1\\.$"),
+                  as.name("proj_epred"))
+  msg_wnew <- paste0("^`weightsnew` must give numeric, finite weights that ",
+                     "are not negative\\.$")
+  for (wnew in list(rep(-1, 40), rep(Inf, 40), rep("a", 40))) {
+    expect_err_call(proj_predict(prj, weightsnew = wnew), msg_wnew,
+                    as.name("proj_predict"), info = deparse(wnew[1]))
+  }
+  msg_onew <- "^`offsetnew` must give numeric offsets without `NA`\\.$"
+  for (onew in list(rep(NA_real_, 40), rep("a", 40))) {
+    expect_err_call(proj_linpred(prj, offsetnew = onew), msg_onew,
+                    as.name("proj_linpred"), info = deparse(onew[1]))
+  }
+  expect_err_call(predict(ref, weightsnew = 1:2),
+                  "^`weightsnew` must give one weight per observation",
+                  as.name("predict"))
   # Valid values still work:
+  expect_type(proj_linpred(prj, offsetnew = ~o, weightsnew = rep(2, 40)),
+              "list")
+  # (an offset of -Inf, from an exposure of 0)
+  expect_type(proj_linpred(prj, offsetnew = c(-Inf, rep(0, 39))), "list")
   expect_type(proj_linpred(prj, filter_nterms = 2, .seed = 1), "list")
   expect_true(is.matrix(proj_predict(prj, nresample_clusters = 10,
                                      .seed = 1.5)))

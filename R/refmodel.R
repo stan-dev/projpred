@@ -1593,20 +1593,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   extract_model_data <- function(object, newdata, ...) {
     newdata <- newdata %||% data
     mdat <- extract_model_data_usr(object = object, newdata = newdata, ...)
-    if (length(mdat$weights) != nrow(newdata)) {
-      abort_no_call(paste0(
-        "The function supplied to argument `extract_model_data` of ",
-        "init_refmodel() needs to return an element `weights` with length ",
-        "equal to the number of observations."
-      ))
-    }
-    if (length(mdat$offset) != nrow(newdata)) {
-      abort_no_call(paste0(
-        "The function supplied to argument `extract_model_data` of ",
-        "init_refmodel() needs to return an element `offset` with length ",
-        "equal to the number of observations."
-      ))
-    }
+    # A non-`NULL` `wrhs` (`orhs`) comes from argument `weightsnew`
+    # (`offsetnew`) of the prediction functions, so the errors name that
+    # argument. (The internal calls with `wrhs = rep(1, nrow(newdata))` give
+    # weights of the right length, unless a custom `extract_model_data`
+    # ignores `wrhs`; the prediction functions then stop earlier, at their own
+    # call of `extract_model_data` for the same `newdata`.)
+    dots <- list(...)
+    check_wobs_offs_new(mdat, nobs = nrow(newdata),
+                        wobs_given = !is.null(dots[["wrhs"]]),
+                        offs_given = !is.null(dots[["orhs"]]))
     check_wobs_aug_lat(family, mdat$weights, call = NULL)
     return(mdat)
   }
@@ -2228,6 +2224,51 @@ binom_trials_hint <- function(family, what) {
   } else {
     paste("As a workaround,", deagg)
   }
+}
+
+# Stops if the output `mdat` of `extract_model_data` does not have one
+# observation weight and one offset per observation (`nobs`). With
+# `wobs_given = TRUE` (`offs_given = TRUE`), the weights (offsets) come from
+# argument `weightsnew` (`offsetnew`) of the prediction functions: then the
+# error names that argument, the weights must be numeric, finite and not
+# negative, and the offsets numeric and not `NA` (an offset of `-Inf`, from an
+# exposure of 0, is permitted).
+check_wobs_offs_new <- function(mdat, nobs, wobs_given, offs_given) {
+  els <- list(
+    weights = list(given = wobs_given, arg = "weightsnew", what = "weight"),
+    offset = list(given = offs_given, arg = "offsetnew", what = "offset")
+  )
+  for (el_nm in names(els)) {
+    el <- els[[el_nm]]
+    val <- mdat[[el_nm]]
+    if (length(val) != nobs) {
+      if (el$given) {
+        abort_no_call(paste0(
+          "`", el$arg, "` must give one ", el$what, " per observation (",
+          nobs, "), not ", length(val), "."
+        ))
+      }
+      abort_no_call(paste0(
+        "The function supplied to argument `extract_model_data` of ",
+        "init_refmodel() needs to return an element `", el_nm, "` with ",
+        "length equal to the number of observations."
+      ))
+    }
+    if (!el$given) {
+      next
+    }
+    if (el_nm == "weights" &&
+        (!is.numeric(val) || !all(is.finite(val)) || any(val < 0))) {
+      abort_no_call(paste0(
+        "`weightsnew` must give numeric, finite weights that are not ",
+        "negative."
+      ))
+    }
+    if (el_nm == "offset" && (!is.numeric(val) || anyNA(val))) {
+      abort_no_call("`offsetnew` must give numeric offsets without `NA`.")
+    }
+  }
+  return(invisible(NULL))
 }
 
 # Stop if the augmented-data or the latent projection gets observation weights
