@@ -416,7 +416,9 @@
 #' sets the default of that argument (`"draws"`, `"mean"` or `"none"`; default
 #' `"draws"`). The reference model object keeps the setting. Global option
 #' `projpred.latent_lost_nodes` (default `10`) sets the number of nodes of the
-#' Gauss-Hermite quadrature.
+#' Gauss-Hermite quadrature. [latent_lost_approx()] gives the changes of the
+#' projected draws with which a model without the lost signal approximates
+#' these results.
 #'
 #' # Memory usage
 #'

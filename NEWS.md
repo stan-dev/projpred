@@ -10,6 +10,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* New function `latent_lost_approx()`. For a latent projection with a lost signal, it returns the changes of the projected draws (latent predictor, dispersion, Weibull shape or Cox baseline hazard) with which a model without the lost signal approximates the integrated predictive distribution. It is meant for **brms**.
 * In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #737)
 * With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #737)
 * The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #736)

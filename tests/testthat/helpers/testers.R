@@ -84,6 +84,13 @@ extfam_tester <- function(extfam,
   } else if (extfam$for_latent) {
     extfam_nms_add <- c(extfam_nms_add, "family_oscale", "link_oscale",
                         "latent_ilink", "latent_ll_oscale", "latent_ppd_oscale")
+    # (for latent_lost_approx())
+    if (is.function(fam_orig$linkinv)) {
+      extfam_nms_add <- c(extfam_nms_add, "linkinv_oscale")
+    }
+    if (is.function(fam_orig$mu.eta)) {
+      extfam_nms_add <- c(extfam_nms_add, "mu.eta_oscale")
+    }
     if (extfam$family_oscale != "binomial") {
       extfam_nms_add <- c(extfam_nms_add, "cats")
     }

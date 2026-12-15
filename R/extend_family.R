@@ -457,10 +457,14 @@ extend_family <- function(family,
     }
     link_oscale_tmp <- family$link
     linkinv_oscale_tmp <- family$linkinv
+    mu_eta_oscale_tmp <- family$mu.eta
     cats_oscale_tmp <- family$cats
     family <- gaussian()
     family$family_oscale <- family_oscale_tmp
     family$link_oscale <- link_oscale_tmp
+    # (for latent_lost_approx())
+    family$linkinv_oscale <- linkinv_oscale_tmp
+    family$mu.eta_oscale <- mu_eta_oscale_tmp
   }
   aug_data <- !is.null(augdat_link) && !is.null(augdat_ilink) && !latent
   if (!aug_data) {

@@ -412,7 +412,9 @@ does not predict, as Gaussian noise on the latent scale (see argument
 sets the default of that argument (\code{"draws"}, \code{"mean"} or \code{"none"}; default
 \code{"draws"}). The reference model object keeps the setting. Global option
 \code{projpred.latent_lost_nodes} (default \code{10}) sets the number of nodes of the
-Gauss-Hermite quadrature.
+Gauss-Hermite quadrature. \code{\link[=latent_lost_approx]{latent_lost_approx()}} gives the changes of the
+projected draws with which a model without the lost signal approximates
+these results.
 }
 
 \section{Memory usage}{
