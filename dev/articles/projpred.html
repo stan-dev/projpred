@@ -95,7 +95,7 @@
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.svg" class="logo" alt=""><h1>projpred: Projection predictive feature selection</h1>
             
-            <h4 data-toc-skip class="date">2026-12-15</h4>
+            <h4 data-toc-skip class="date">2026-12-16</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/stan-dev/projpred/blob/master/vignettes/projpred.Rmd" class="external-link"><code>vignettes/projpred.Rmd</code></a></small>
       <div class="d-none name"><code>projpred.Rmd</code></div>
@@ -353,26 +353,26 @@ their actual scale and the uncertainty bars match this scale, but
 argument <code>deltas</code> of <code><a href="../reference/plot.vsel.html">plot.vsel()</a></code> offers two more
 options:</p>
 <ul>
-<li>With <code>deltas = TRUE</code>, the performance statistics are
+<li>With <code>deltas = "all"</code>, the performance statistics are
 plotted on <em>difference scale</em>, i.e., as differences<a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;For the geometric mean predictive density (GMPD; see
 argument &lt;code&gt;stats&lt;/code&gt; of &lt;code&gt;&lt;a href=&quot;../reference/summary.vsel.html&quot;&gt;summary.vsel()&lt;/a&gt;&lt;/code&gt; and
-&lt;code&gt;&lt;a href=&quot;../reference/plot.vsel.html&quot;&gt;plot.vsel()&lt;/a&gt;&lt;/code&gt;), &lt;code&gt;deltas = TRUE&lt;/code&gt; estimates the GMPD
-&lt;em&gt;ratio&lt;/em&gt; (not difference) vs. the baseline model.&lt;/p&gt;"><sup>5</sup></a> from the baseline
+&lt;code&gt;&lt;a href=&quot;../reference/plot.vsel.html&quot;&gt;plot.vsel()&lt;/a&gt;&lt;/code&gt;), &lt;code&gt;deltas = &quot;all&quot;&lt;/code&gt; estimates the
+GMPD &lt;em&gt;ratio&lt;/em&gt; (not difference) vs. the baseline model.&lt;/p&gt;"><sup>5</sup></a> from the baseline
 model<a class="footnote-ref" tabindex="0" data-bs-toggle="popover" data-bs-content="&lt;p&gt;For the definition of the baseline model, see argument
 &lt;code&gt;baseline&lt;/code&gt; of &lt;code&gt;&lt;a href=&quot;../reference/summary.vsel.html&quot;&gt;summary.vsel()&lt;/a&gt;&lt;/code&gt; and
 &lt;code&gt;&lt;a href=&quot;../reference/plot.vsel.html&quot;&gt;plot.vsel()&lt;/a&gt;&lt;/code&gt;; in the most common cases, the default baseline
 model is the reference model.&lt;/p&gt;"><sup>6</sup></a>
 and the uncertainty bars match this scale,</li>
-<li>With <code>deltas = "mixed"</code>, the performance statistics
+<li>With <code>deltas = "uncertainty"</code>, the performance statistics
 (i.e., their point estimates) are plotted on the actual scale, but the
 uncertainty bars visualize the difference-scale uncertainty.</li>
 </ul>
 <p>Since the difference-scale uncertainty is usually more helpful than
 the actual-scale uncertainty (at least with regard to the decision for a
-final submodel size), we plot with <code>deltas = TRUE</code> here
-(<code>deltas = "mixed"</code> would be another good choice). We also
-set <code>show_cv_proportions = TRUE</code> (via its global option) for
-illustrative purposes, which becomes clearer in section <a href="#rksel">“Predictor ranking(s) from the <code>cv_varsel()</code>
+final submodel size), we plot with <code>deltas = "all"</code> here
+(<code>deltas = "uncertainty"</code> would be another good choice). We
+also set <code>show_cv_proportions = TRUE</code> (via its global option)
+for illustrative purposes, which becomes clearer in section <a href="#rksel">“Predictor ranking(s) from the <code>cv_varsel()</code>
 run and identification of the selected submodel”</a>. The search ran up
 to submodel size 19 (here, the default of argument
 <code>nterms_max</code> of <code><a href="../reference/cv_varsel.html">cv_varsel()</a></code>). To keep the labels
@@ -383,7 +383,7 @@ readable, the plot shows only the sizes up to 12 (argument
 <span><span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">options</a></span><span class="op">(</span>projpred.plot_vsel_size_position <span class="op">=</span> <span class="st">"primary_x_bottom"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">options</a></span><span class="op">(</span>projpred.plot_vsel_text_angle <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">options</a></span><span class="op">(</span>projpred.plot_vsel_show_cv_proportions <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">cvvs</span>, stats <span class="op">=</span> <span class="st">"mlpd"</span>, deltas <span class="op">=</span> <span class="cn">TRUE</span>, nterms_max <span class="op">=</span> <span class="fl">12</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">cvvs</span>, stats <span class="op">=</span> <span class="st">"mlpd"</span>, deltas <span class="op">=</span> <span class="st">"all"</span>, nterms_max <span class="op">=</span> <span class="fl">12</span><span class="op">)</span></span></code></pre></div>
 <p><img src="projpred_files/figure-html/plot_vsel-1.png" class="r-plt" alt="Plot of the MLPD difference between each submodel and the reference model against the submodel size from 0 to 12, with uncertainty bars. Below each size, the x-axis shows the predictor that the full-data search added and the proportion of CV folds that put this predictor at the same position. A dashed horizontal line at zero marks the reference model. The difference reaches zero at size 7 and stays slightly above zero for larger sizes." width="90%" style="display: block; margin: auto;"></p>
 </div>
 <div class="section level4">
@@ -453,7 +453,7 @@ and <code><a href="../reference/print.vselsummary.html">print.vselsummary()</a><
 <code class="sourceCode R"><span><span class="va">smmry</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">cvvs</span>,</span>
 <span>                 stats <span class="op">=</span> <span class="st">"mlpd"</span>,</span>
 <span>                 type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mean"</span>, <span class="st">"lower"</span>, <span class="st">"upper"</span><span class="op">)</span>,</span>
-<span>                 deltas <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>                 deltas <span class="op">=</span> <span class="st">"all"</span>,</span>
 <span>                 nterms_max <span class="op">=</span> <span class="fl">12</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">smmry</span>, digits <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></code></pre></div>
 <pre><code>
@@ -471,7 +471,7 @@ Number of projected draws in the search: 20 (from clustered projection)
 Number of projected draws in the performance evaluation: 400
 Argument `refit_prj`: TRUE
 
-Submodel performance evaluation summary with `deltas = TRUE` and `cumulate = FALSE`:
+Submodel performance evaluation summary with `deltas = "all"` and `cumulate = FALSE`:
  size ranking_fulldata cv_proportions_diag   mlpd mlpd.lower mlpd.upper
     0      (Intercept)                  NA -1.049    -1.1285     -0.969
     1               X1                0.93 -0.920    -1.0069     -0.833
@@ -487,7 +487,7 @@ Submodel performance evaluation summary with `deltas = TRUE` and `cumulate = FAL
    11               X7                0.25  0.016     0.0072      0.024
    12               X4                0.18  0.014     0.0078      0.020
 
-Reference model performance evaluation summary with `deltas = TRUE`:
+Reference model performance evaluation summary with `deltas = "all"`:
       mlpd mlpd.lower mlpd.upper 
          0          0          0 </code></pre>
 <p>The generic function <code><a href="../reference/performances.html">performances()</a></code> (with main method

@@ -307,7 +307,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     37.430   0.079  12.900 
+     31.737   0.051  11.243 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -329,9 +329,10 @@ sense to exponentiate the MLPD to obtain the geometric mean predictive
 density (GMPD; in case of a discrete response, the predictive density
 values are actually predictive *probabilities* and hence the GMPD is
 bounded by 0 and 1). As in the main vignette, we plot with
-`deltas = TRUE` (in case of the GMPD, this means that the *ratio* of the
-submodel GMPD vs. the reference model GMPD is shown). Via global option
-`projpred.plot_vsel_size_position`, we set argument `size_position` of
+`deltas = "all"` (in case of the GMPD, this means that the *ratio* of
+the submodel GMPD vs. the reference model GMPD is shown). Via global
+option `projpred.plot_vsel_size_position`, we set argument
+`size_position` of
 [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)
 to `"secondary_x"` to make the submodel sizes readable in all of the
 plots in this vignette.
@@ -340,7 +341,7 @@ plots in this vignette.
 
 ggplot2::theme_set(bayesplot::theme_default(base_family = "sans"))
 options(projpred.plot_vsel_size_position = "secondary_x")
-( gg_lat <- plot(cvvs_lat, stats = "gmpd", deltas = TRUE) )
+( gg_lat <- plot(cvvs_lat, stats = "gmpd", deltas = "all") )
 ```
 
 ![Plot of the ratio of the geometric mean predictive density (GMPD) of
@@ -428,7 +429,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-         12.900      55.246 
+         11.243      43.579 
 
 ``` r
 
@@ -446,7 +447,7 @@ head(ranking(cvvs_trad)[["fulldata"]], size_decided_lat)
 
 ``` r
 
-( gg_trad <- plot(cvvs_trad, stats = "gmpd", deltas = TRUE) )
+( gg_trad <- plot(cvvs_trad, stats = "gmpd", deltas = "all") )
 ```
 
 ![Plot of the ratio of the geometric mean predictive density (GMPD) of
@@ -573,7 +574,7 @@ decide for a submodel size:
 
 ``` r
 
-( gg_nebin <- plot(cvvs_nebin, stats = "gmpd", deltas = TRUE) )
+( gg_nebin <- plot(cvvs_nebin, stats = "gmpd", deltas = "all") )
 ```
 
 ![The same kind of plot for the latent projection of the negative
@@ -740,7 +741,7 @@ cvvs_student <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (2 / 100) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (3 / 100) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 The functions above use the draws of \\\sigma\\ and \\\nu\\ from the
@@ -753,7 +754,7 @@ We plot the results:
 
 ``` r
 
-plot(cvvs_student, stats = "elpd", deltas = TRUE)
+plot(cvvs_student, stats = "elpd", deltas = "all")
 ```
 
 ![The same kind of plot for the latent projection of the Student-t
@@ -944,7 +945,7 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (2 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -957,7 +958,7 @@ Plot the results:
 
 ``` r
 
-plot(cvvs_weib, stats = "mlpd", deltas = TRUE)
+plot(cvvs_weib, stats = "mlpd", deltas = "all")
 ```
 
 ![Plot of the MLPD difference between each submodel and the reference
@@ -1148,7 +1149,7 @@ cvvs_lnorm <- cv_varsel(
     Warning: Some (2 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
-    Warning: In the recalculation of the latent response values, some (5 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (7 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1161,7 +1162,7 @@ Plot the results:
 
 ``` r
 
-plot(cvvs_lnorm, stats = "mlpd", deltas = TRUE)
+plot(cvvs_lnorm, stats = "mlpd", deltas = "all")
 ```
 
 ![The same kind of plot for the log-normal model with right-censored

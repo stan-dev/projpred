@@ -16,6 +16,56 @@
 
 ### Minor changes
 
+- In
+  [`plot.cv_proportions()`](https://mc-stan.org/projpred/dev/reference/plot.cv_proportions.md)
+  and
+  [`plot.ranking()`](https://mc-stan.org/projpred/dev/reference/plot.cv_proportions.md),
+  the size of the text in the tiles follows the font size of the
+  **ggplot2** theme (70% of it). With the default theme, the text is 2.7
+  mm instead of 3 mm. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- projpred needs **ggplot2** 4.0.0 or later. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- In
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md),
+  argument `deltas` takes the values `"none"` (the new default),
+  `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and
+  `"mixed"` still work. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- In
+  [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md),
+  argument `deltas` takes the values `"none"` (the new default) and
+  `"all"`, as in
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md).
+  The older values `FALSE` and `TRUE` still work. `"uncertainty"` gives
+  an error, because a table has no uncertainty bars.
+  [`print.vselsummary()`](https://mc-stan.org/projpred/dev/reference/print.vselsummary.md)
+  prints `deltas = "none"` or `deltas = "all"`. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- In
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md),
+  the facet strips are on the left and name the statistics (for example,
+  “MLPD”), also for one statistic. The y-axis title is no longer
+  “Value”; it says what the plot shows, for example “Difference
+  vs. reference model”. The subtitle has shorter lines that name the
+  point shapes, for example “Bars: 68.3% normal-approximation
+  intervals”, “Open circle: reference model”, and “Gray triangles:
+  full-data ranking, PSIS-LOO, one projection”. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)
+  takes its colors and sizes from the `geom` element of the **ggplot2**
+  theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it
+  also works with dark themes. The defaults of `point_size` and
+  `bar_thickness` are now `NULL` (twice the theme value; with a theme of
+  base size 11, such as `theme_grey()`, the sizes stay the same). The
+  documentation has a new section “Theming”. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
+- New argument `show_subtitle` of
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)
+  (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes
+  the subtitle, for example when a figure caption explains the plot
+  elements. (GitHub:
+  [\#740](https://github.com/stan-dev/projpred/issues/740))
 - For an **rstanarm** reference model, the prediction functions compute
   the observation weights for `newdata` from its columns if `weightsnew`
   is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave

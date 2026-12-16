@@ -169,7 +169,7 @@ print(summary(vs, stats = list("elpd", net_benefit(0.2))), digits = 2)
 #> Number of projected draws in the performance evaluation: 10 (from clustered projection)
 #> Argument `refit_prj`: TRUE
 #> 
-#> Submodel performance evaluation summary with `deltas = FALSE` and `cumulate = FALSE`:
+#> Submodel performance evaluation summary with `deltas = "none"` and `cumulate = FALSE`:
 #>  size ranking_fulldata cv_proportions_diag elpd elpd.se elpd.diff elpd.diff.se
 #>     0      (Intercept)                  NA  -69     1.2     -20.3          5.1
 #>     1               X4                  NA  -55     4.6      -6.8          3.6
@@ -181,7 +181,7 @@ print(summary(vs, stats = list("elpd", net_benefit(0.2))), digits = 2)
 #>  0.45   0.060   -0.0025        0.012
 #>  0.46   0.059    0.0050        0.012
 #> 
-#> Reference model performance evaluation summary with `deltas = FALSE`:
+#> Reference model performance evaluation summary with `deltas = "none"`:
 #>    elpd elpd.se    nb20 nb20.se 
 #> -48.327   5.162   0.455   0.059 
 ```

@@ -42,7 +42,7 @@ suggest_size(
   Arguments passed to
   [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md),
   except for `object`, `stats` (which is set to `stat`), `type`, and
-  `deltas` (which is set to `TRUE`). See section "Details" below for
+  `deltas` (which is set to `"all"`). See section "Details" below for
   some important arguments which may be passed here.
 
 - stat:

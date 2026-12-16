@@ -93,13 +93,13 @@ the ranking of the predictors (if available; inferred from
 <span>  <span class="va">x</span>,</span>
 <span>  nterms_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  stats <span class="op">=</span> <span class="st">"elpd"</span>,</span>
-<span>  deltas <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  deltas <span class="op">=</span> <span class="st">"none"</span>,</span>
 <span>  alpha <span class="op">=</span> <span class="fl">2</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">pnorm</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span><span class="op">)</span>,</span>
 <span>  baseline <span class="op">=</span> <span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/class.html" class="external-link">inherits</a></span><span class="op">(</span><span class="va">x</span><span class="op">$</span><span class="va">refmodel</span>, <span class="st">"datafit"</span><span class="op">)</span><span class="op">)</span> <span class="st">"ref"</span> <span class="kw">else</span> <span class="st">"best"</span>,</span>
 <span>  thres_elpd <span class="op">=</span> <span class="cn">NA</span>,</span>
 <span>  resp_oscale <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  point_size <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_point_size"</span>, <span class="fl">3</span><span class="op">)</span>,</span>
-<span>  bar_thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_bar_thickness"</span>, <span class="fl">1</span><span class="op">)</span>,</span>
+<span>  point_size <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_point_size"</span>, <span class="cn">NULL</span><span class="op">)</span>,</span>
+<span>  bar_thickness <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_bar_thickness"</span>, <span class="cn">NULL</span><span class="op">)</span>,</span>
 <span>  ranking_nterms_max <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_ranking_nterms_max"</span>, <span class="cn">NULL</span><span class="op">)</span>,</span>
 <span>  ranking_abbreviate <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_ranking_abbreviate"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
 <span>  ranking_abbreviate_args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_ranking_abbreviate_args"</span>,</span>
@@ -112,6 +112,7 @@ the ranking of the predictors (if available; inferred from
 <span>  text_angle <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_text_angle"</span>, <span class="fl">45</span><span class="op">)</span>,</span>
 <span>  size_position <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_size_position"</span>, <span class="st">"primary_x_top"</span><span class="op">)</span>,</span>
 <span>  show_fulldata_path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_show_fulldata_path"</span>, <span class="cn">FALSE</span><span class="op">)</span>,</span>
+<span>  show_subtitle <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"projpred.plot_vsel_show_subtitle"</span>, <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -157,15 +158,15 @@ uncertainty interval bounds are the exponentiated uncertainty interval
 bounds of the MLPD.</p></li>
 <li><p><code>"mse"</code>: mean squared error (only available in the situations mentioned
 in section "Details" below). For the corresponding uncertainty interval, a
-log-normal approximation is used if <code>deltas</code> is <code>FALSE</code> and a normal
-approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case of
+log-normal approximation is used if <code>deltas = "none"</code> and a normal
+approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
 <code>plot.vsel()</code>).</p></li>
 <li><p><code>"rmse"</code>: root mean squared error (only available in the situations
 mentioned in section "Details" below). For the corresponding standard
 error, the delta method is used. For the corresponding uncertainty
-interval, a log-normal approximation is used if <code>deltas</code> is <code>FALSE</code> and a
-normal approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case
-of <code>plot.vsel()</code>).</p></li>
+interval, a log-normal approximation is used if <code>deltas = "none"</code> and a
+normal approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
+<code>plot.vsel()</code>).</p></li>
 <li><p><code>"R2"</code>: R-squared, i.e., coefficient of determination (only available in
 the situations mentioned in section "Details" below). For the corresponding
 standard error, the delta method is used. For the corresponding uncertainty
@@ -176,10 +177,10 @@ available in the situations mentioned in section "Details" below). By
 observations. For this, the response category ("class") with highest
 probability (the probabilities are model-based) is taken as the prediction
 ("classification") for an observation. For the corresponding uncertainty
-interval, a logit-normal approximation is used if <code>deltas</code> is <code>FALSE</code>. The
+interval, a logit-normal approximation is used if <code>deltas = "none"</code>. The
 standard error on the logit scale comes from the delta method. A normal
-approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case of
-<code>plot.vsel()</code>). It is also used if <code>deltas</code> is <code>FALSE</code> and the estimate is
+approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
+<code>plot.vsel()</code>). It is also used if <code>deltas = "none"</code> and the estimate is
 not strictly between 0 and 1 (an estimate outside of [0, 1] is possible
 with subsampled LOO-CV).</p></li>
 <li><p><code>"auc"</code>: area under the ROC curve (only available in the situations
@@ -194,17 +195,19 @@ statistics) and <code><a href="custom_stat.html">custom_stat()</a></code> object
 
 
 <dt id="arg-deltas">deltas<a class="anchor" aria-label="anchor" href="#arg-deltas"></a></dt>
-<dd><p>May be set to <code>FALSE</code>, <code>TRUE</code>, or <code>"mixed"</code>. If <code>FALSE</code>, the
-submodel performance statistics are plotted on their actual scale and the
-uncertainty bars match this scale. If <code>TRUE</code>, the submodel statistics are
-plotted relatively to the baseline model (see argument <code>baseline</code>) and the
-uncertainty bars match this scale. For the GMPD, the term "relatively"
-refers to the <em>ratio</em> vs. the baseline model (i.e., the submodel statistic
-divided by the baseline model statistic). For all other <code>stats</code>,
-"relatively" refers to the <em>difference</em> from the baseline model (i.e., the
-submodel statistic minus the baseline model statistic). If set to
-<code>"mixed"</code>, the <code>deltas = FALSE</code> point estimates are combined with the
-uncertainty bars from the <code>deltas = TRUE</code> plot.</p></dd>
+<dd><p>A single character string: <code>"none"</code>, <code>"all"</code>, or
+<code>"uncertainty"</code>. If <code>"none"</code>, the submodel performance statistics are
+plotted on their actual scale and the uncertainty bars match this scale. If
+<code>"all"</code>, the submodel statistics are plotted relatively to the baseline
+model (see argument <code>baseline</code>) and the uncertainty bars match this scale.
+For the GMPD, the term "relatively" refers to the <em>ratio</em> vs. the baseline
+model (i.e., the submodel statistic divided by the baseline model
+statistic). For all other <code>stats</code>, "relatively" refers to the <em>difference</em>
+from the baseline model (i.e., the submodel statistic minus the baseline
+model statistic). If <code>"uncertainty"</code>, the <code>deltas = "none"</code> point estimates
+are combined with the uncertainty bars from the <code>deltas = "all"</code> plot. The
+older values <code>FALSE</code>, <code>TRUE</code>, and <code>"mixed"</code> are still accepted and
+correspond to <code>"none"</code>, <code>"all"</code>, and <code>"uncertainty"</code>, respectively.</p></dd>
 
 
 <dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
@@ -216,7 +219,7 @@ estimate.</p></dd>
 
 
 <dt id="arg-baseline">baseline<a class="anchor" aria-label="anchor" href="#arg-baseline"></a></dt>
-<dd><p>For <code><a href="summary.vsel.html">summary.vsel()</a></code>: Only relevant if <code>deltas</code> is <code>TRUE</code>.
+<dd><p>For <code><a href="summary.vsel.html">summary.vsel()</a></code>: Only relevant if <code>deltas = "all"</code>.
 For <code>plot.vsel()</code>: Always relevant. Either <code>"ref"</code> or <code>"best"</code>, indicating
 whether the baseline is the reference model or the best submodel found (in
 terms of <code>stats[1]</code>), respectively. In case of subsampled LOO-CV, <code>baseline = "best"</code> is not supported.</p></dd>
@@ -237,14 +240,19 @@ original response scale (<code>TRUE</code>) or on latent scale (<code>FALSE</cod
 
 
 <dt id="arg-point-size">point_size<a class="anchor" aria-label="anchor" href="#arg-point-size"></a></dt>
-<dd><p>Passed to argument <code>size</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">ggplot2::geom_point()</a></code> and
-controls the size of the points.</p></dd>
+<dd><p><code>NULL</code> or a single numeric value. If numeric, it is passed
+to argument <code>size</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">ggplot2::geom_point()</a></code> and controls the size of the
+points. If <code>NULL</code> (the default if global option
+<code>projpred.plot_vsel_point_size</code> is not set), the size is twice the
+<code>pointsize</code> of the theme (see section "Theming" below).</p></dd>
 
 
 <dt id="arg-bar-thickness">bar_thickness<a class="anchor" aria-label="anchor" href="#arg-bar-thickness"></a></dt>
-<dd><p>Passed to argument <code>linewidth</code> of
-<code><a href="https://ggplot2.tidyverse.org/reference/geom_linerange.html" class="external-link">ggplot2::geom_linerange()</a></code> and controls the thickness of the uncertainty
-bars.</p></dd>
+<dd><p><code>NULL</code> or a single numeric value. If numeric, it is
+passed to argument <code>linewidth</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_linerange.html" class="external-link">ggplot2::geom_linerange()</a></code> and controls
+the thickness of the uncertainty bars. If <code>NULL</code> (the default if global
+option <code>projpred.plot_vsel_bar_thickness</code> is not set), the thickness is
+twice the <code>linewidth</code> of the theme (see section "Theming" below).</p></dd>
 
 
 <dt id="arg-ranking-nterms-max">ranking_nterms_max<a class="anchor" aria-label="anchor" href="#arg-ranking-nterms-max"></a></dt>
@@ -344,9 +352,17 @@ works with <code>ranking_nterms_max = NA</code>).</p></dd>
 
 <dt id="arg-show-fulldata-path">show_fulldata_path<a class="anchor" aria-label="anchor" href="#arg-show-fulldata-path"></a></dt>
 <dd><p>A single logical value. If <code>TRUE</code>, the plot
-also shows (in gray, moved slightly to the right) the LOO CV results of
-the submodels along the full-data predictor ranking. Only for
+also shows (as gray triangles, moved slightly to the right) the LOO CV
+results of the submodels along the full-data predictor ranking. Only for
 <code><a href="cv_varsel.html">cv_varsel()</a></code> output with <code>cv_method = "LOO"</code> and <code>validate_search = TRUE</code>. See section "Search overfit" below.</p></dd>
+
+
+<dt id="arg-show-subtitle">show_subtitle<a class="anchor" aria-label="anchor" href="#arg-show-subtitle"></a></dt>
+<dd><p>A single logical value. If <code>TRUE</code> (the default if
+global option <code>projpred.plot_vsel_show_subtitle</code> is not set), the subtitle
+of the plot explains the plot elements: the uncertainty bars, the open
+circle, and the gray triangles. If <code>FALSE</code>, the plot has no subtitle, for
+example when a figure caption explains these elements.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -393,16 +409,50 @@ options <code>"elpd"</code>, <code>"mlpd"</code>, and <code>"gmpd"</code>, as we
 statistics.</p>
     </div>
     <div class="section level2">
+    <h2 id="y-axis-titles">Y-axis titles<a class="anchor" aria-label="anchor" href="#y-axis-titles"></a></h2>
+    <p>The facet strips on the left name the statistics (for example, "MLPD"), also
+for one statistic, so that the names have the same size in all plots. The
+y-axis title gives the rest. With <code>deltas = "all"</code>, it says "Difference vs."
+(or "Ratio vs." for the GMPD) and names the baseline model. With <code>deltas = "uncertainty"</code>, it says that the bars show the difference (ratio for the
+GMPD) vs. the baseline model. In the latent projection, it also gives the
+scale (see argument <code>resp_oscale</code>). With <code>deltas = "none"</code> and without the
+latent projection, the plot has no y-axis title.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="theming">Theming<a class="anchor" aria-label="anchor" href="#theming"></a></h2>
+    <p>The plot takes its colors and sizes from the <code>geom</code> element of the
+<span class="pkg">ggplot2</span> theme (see <code><a href="https://ggplot2.tidyverse.org/reference/element.html" class="external-link">ggplot2::element_geom()</a></code>), so a theme change also
+changes the plot. For example, <code>theme_grey(ink = "white", paper = "black")</code>
+gives a dark plot. The theme fields are:</p><ul><li><p><code>colour</code> (or, if it is not set, <code>ink</code>): the points, the lines, the
+uncertainty bars, the dotted line of the baseline model, and the labels of
+<code>ranking_repel</code>. With <code>ranking_colored = TRUE</code>, the color scale of the CV
+ranking proportions gives the color of the points and the uncertainty bars.
+The gray elements (the results along the full-data predictor ranking, the
+line of <code>thres_elpd</code>, and the submodel sizes above the x-axis) are mixtures
+of this color and <code>paper</code>.</p></li>
+<li><p><code>pointsize</code> and <code>linewidth</code>: the size of the points and the thickness of
+the uncertainty bars (twice the theme value), unless <code>point_size</code> or
+<code>bar_thickness</code> are given.</p></li>
+<li><p><code>fontsize</code>: the submodel sizes above the x-axis (70% of the theme value).</p></li>
+</ul><p>The reference model line (dark red) and the line of <code>thres_elpd</code> for the
+baseline model (dark green) have fixed colors. The plot sets the theme
+elements <code>strip.placement</code>, <code>strip.background.y</code>, and <code>strip.text.y.left</code>,
+so the facet strips on the left look like y-axis titles. The strip text gets
+the size of the y-axis title of the theme set with <code><a href="https://ggplot2.tidyverse.org/reference/get_theme.html" class="external-link">ggplot2::theme_set()</a></code>. A
+complete theme added with <code>+</code> (for example, <code>+ theme_bw()</code>) replaces these
+settings and the angle of the x-axis text (<code>text_angle</code>);
+<code><a href="https://ggplot2.tidyverse.org/reference/get_theme.html" class="external-link">ggplot2::theme_set()</a></code> does not.</p>
+    </div>
+    <div class="section level2">
     <h2 id="horizontal-lines">Horizontal lines<a class="anchor" aria-label="anchor" href="#horizontal-lines"></a></h2>
     <p>As long as the reference model's performance is computable, it is always
 shown in the plot as a dashed red horizontal line. If <code>baseline = "best"</code>,
-the baseline model's performance is shown as a dotted black horizontal line.
+the baseline model's performance is shown as a dotted horizontal line.
 If <code>!is.na(thres_elpd)</code> and <code>any(stats %in% c("elpd", "mlpd", "gmpd"))</code>, the
 value supplied to <code>thres_elpd</code> (which is automatically adapted internally in
-case of the MLPD or the GMPD or <code>deltas = FALSE</code> or <code>deltas = "mixed"</code>) is
-shown as a dot-dashed gray horizontal line for the reference model and, if
-<code>baseline = "best"</code>, as a long-dashed green horizontal line for the baseline
-model.</p>
+case of the MLPD or the GMPD or <code>deltas = "none"</code> or <code>deltas = "uncertainty"</code>) is shown as a dot-dashed gray horizontal line for the
+reference model and, if <code>baseline = "best"</code>, as a long-dashed green
+horizontal line for the baseline model.</p>
     </div>
     <div class="section level2">
     <h2 id="search-overfit">Search overfit<a class="anchor" aria-label="anchor" href="#search-overfit"></a></h2>
@@ -410,13 +460,13 @@ model.</p>
 so the results include the selection of the predictor terms. With
 <code>show_fulldata_path = TRUE</code>, the plot also shows (gray triangles) the
 results of the submodels along the full-data predictor ranking. For a
-submodel size, the gray value minus the black value estimates the search
+submodel size, the gray value minus the main value estimates the search
 overfit: how much better the full-data predictor ranking seems because its
 search used all observations. The subtitle names the source of the gray
 results:</p><ul><li><p>By default, <code><a href="cv_varsel.html">cv_varsel()</a></code> stores the fast PSIS-LOO CV along the full-data
 search path, as with <code>validate_search = FALSE</code>. It projects only once
 with all observations and uses PSIS-LOO weights on the projected draws.
-So the gray minus black difference also contains a difference of the
+So the gray minus main difference also contains a difference of the
 two methods, which the submodel of size 0 (no search) shows. Its size
 depends on the projected draws (<code>ndraws_pred</code>, <code>nclusters_pred</code>) and on
 <code>refit_prj</code>.</p></li>
@@ -427,8 +477,8 @@ where the first terms of both rankings are the same set, both submodels
 are the same, so the difference is zero there.</p></li>
 </ul><p>The searches of the folds can use weight perturbation (see <code><a href="cv_varsel.html">cv_varsel()</a></code>),
 so they are not exactly the full-data search without one observation. For
-<code>deltas = TRUE</code> and <code>deltas = "mixed"</code>, both series use the same baseline
-model (from the results with validated search if <code>baseline = "best"</code>).</p>
+<code>deltas = "all"</code> and <code>deltas = "uncertainty"</code>, both series use the same
+baseline model (from the results with validated search if <code>baseline = "best"</code>).</p>
     </div>
 
     <div class="section level2">

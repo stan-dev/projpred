@@ -8,7 +8,13 @@ returned by
 [`cv_proportions()`](https://mc-stan.org/projpred/dev/reference/cv_proportions.md).
 The proportions printed as text inside of the colored tiles are rounded
 to whole percentage points (the plotted proportions themselves are not
-rounded).
+rounded). The size of this text is 70% of the font size of the `geom`
+element of the ggplot2 theme. To change it, change the theme, for
+example with argument `base_size` of
+[`ggplot2::theme_grey()`](https://ggplot2.tidyverse.org/reference/ggtheme.html)
+or with argument `fontsize` of
+[`ggplot2::element_geom()`](https://ggplot2.tidyverse.org/reference/element.html)
+(see the examples).
 
 ## Usage
 
@@ -100,4 +106,8 @@ print(gg_pr_rk)
 # plotting object, you can modify the plot easily, e.g., to remove the
 # legend:
 print(gg_pr_rk + ggplot2::theme(legend.position = "none"))
+
+
+# A smaller text inside of the tiles (for example, for many submodel sizes):
+print(gg_pr_rk + ggplot2::theme(geom = ggplot2::element_geom(fontsize = 8)))
 ```

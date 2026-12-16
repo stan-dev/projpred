@@ -483,7 +483,7 @@ the projected reference draws with themselves. In
 [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md),
 a line below the table names this size, and in
 [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md),
-its point is open. For this size of a
+it is an open circle. For this size of a
 [`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md) or
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
 output,

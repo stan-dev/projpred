@@ -100,7 +100,7 @@ performance results printed at the bottom of the output created by this
 <span>  nterms_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  stats <span class="op">=</span> <span class="st">"elpd"</span>,</span>
 <span>  type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mean"</span>, <span class="st">"se"</span>, <span class="st">"diff"</span>, <span class="st">"diff.se"</span><span class="op">)</span>,</span>
-<span>  deltas <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  deltas <span class="op">=</span> <span class="st">"none"</span>,</span>
 <span>  alpha <span class="op">=</span> <span class="fl">2</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">pnorm</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span><span class="op">)</span>,</span>
 <span>  baseline <span class="op">=</span> <span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/class.html" class="external-link">inherits</a></span><span class="op">(</span><span class="va">object</span><span class="op">$</span><span class="va">refmodel</span>, <span class="st">"datafit"</span><span class="op">)</span><span class="op">)</span> <span class="st">"ref"</span> <span class="kw">else</span> <span class="st">"best"</span>,</span>
 <span>  resp_oscale <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -151,15 +151,15 @@ uncertainty interval bounds are the exponentiated uncertainty interval
 bounds of the MLPD.</p></li>
 <li><p><code>"mse"</code>: mean squared error (only available in the situations mentioned
 in section "Details" below). For the corresponding uncertainty interval, a
-log-normal approximation is used if <code>deltas</code> is <code>FALSE</code> and a normal
-approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case of
+log-normal approximation is used if <code>deltas = "none"</code> and a normal
+approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
 <code><a href="plot.vsel.html">plot.vsel()</a></code>).</p></li>
 <li><p><code>"rmse"</code>: root mean squared error (only available in the situations
 mentioned in section "Details" below). For the corresponding standard
 error, the delta method is used. For the corresponding uncertainty
-interval, a log-normal approximation is used if <code>deltas</code> is <code>FALSE</code> and a
-normal approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case
-of <code><a href="plot.vsel.html">plot.vsel()</a></code>).</p></li>
+interval, a log-normal approximation is used if <code>deltas = "none"</code> and a
+normal approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
+<code><a href="plot.vsel.html">plot.vsel()</a></code>).</p></li>
 <li><p><code>"R2"</code>: R-squared, i.e., coefficient of determination (only available in
 the situations mentioned in section "Details" below). For the corresponding
 standard error, the delta method is used. For the corresponding uncertainty
@@ -170,10 +170,10 @@ available in the situations mentioned in section "Details" below). By
 observations. For this, the response category ("class") with highest
 probability (the probabilities are model-based) is taken as the prediction
 ("classification") for an observation. For the corresponding uncertainty
-interval, a logit-normal approximation is used if <code>deltas</code> is <code>FALSE</code>. The
+interval, a logit-normal approximation is used if <code>deltas = "none"</code>. The
 standard error on the logit scale comes from the delta method. A normal
-approximation is used if <code>deltas</code> is <code>TRUE</code> (or <code>"mixed"</code>, in case of
-<code><a href="plot.vsel.html">plot.vsel()</a></code>). It is also used if <code>deltas</code> is <code>FALSE</code> and the estimate is
+approximation is used if <code>deltas = "all"</code> (or <code>"uncertainty"</code> in
+<code><a href="plot.vsel.html">plot.vsel()</a></code>). It is also used if <code>deltas = "none"</code> and the estimate is
 not strictly between 0 and 1 (an estimate outside of [0, 1] is possible
 with subsampled LOO-CV).</p></li>
 <li><p><code>"auc"</code>: area under the ROC curve (only available in the situations
@@ -199,18 +199,22 @@ respectively; note that for the GMPD, <code>"diff"</code>, <code>"diff.lower"</c
 reference model, not the difference). The uncertainty interval bounds
 belong to uncertainty intervals with (nominal) coverage <code>1 - alpha</code>. Items
 <code>"diff"</code>, <code>"diff.lower"</code>, <code>"diff.upper"</code>, and <code>"diff.se"</code> are only
-supported if <code>deltas</code> is <code>FALSE</code>.</p></dd>
+supported if <code>deltas = "none"</code>.</p></dd>
 
 
 <dt id="arg-deltas">deltas<a class="anchor" aria-label="anchor" href="#arg-deltas"></a></dt>
-<dd><p>May be set to <code>FALSE</code> or <code>TRUE</code>. If <code>FALSE</code>, the submodel
-performance statistics are estimated on their actual scale. If <code>TRUE</code>, the
-submodel statistics are estimated relatively to the baseline model (see
-argument <code>baseline</code>). For the GMPD, the term "relatively" refers to the
-<em>ratio</em> vs. the baseline model (i.e., the submodel statistic divided by the
-baseline model statistic). For all other <code>stats</code>, "relatively" refers to
-the <em>difference</em> from the baseline model (i.e., the submodel statistic
-minus the baseline model statistic).</p></dd>
+<dd><p>A single character string: <code>"none"</code> or <code>"all"</code>. If <code>"none"</code>,
+the submodel performance statistics are estimated on their actual scale. If
+<code>"all"</code>, the submodel statistics are estimated relatively to the baseline
+model (see argument <code>baseline</code>). For the GMPD, the term "relatively" refers
+to the <em>ratio</em> vs. the baseline model (i.e., the submodel statistic divided
+by the baseline model statistic). For all other <code>stats</code>, "relatively"
+refers to the <em>difference</em> from the baseline model (i.e., the submodel
+statistic minus the baseline model statistic). The older values <code>FALSE</code>
+and <code>TRUE</code> are still accepted and correspond to <code>"none"</code> and <code>"all"</code>,
+respectively. Value <code>"uncertainty"</code> of <code><a href="plot.vsel.html">plot.vsel()</a></code> is not available
+here, because a table has no uncertainty bars to combine with the point
+estimates.</p></dd>
 
 
 <dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
@@ -222,7 +226,7 @@ estimate.</p></dd>
 
 
 <dt id="arg-baseline">baseline<a class="anchor" aria-label="anchor" href="#arg-baseline"></a></dt>
-<dd><p>For <code>summary.vsel()</code>: Only relevant if <code>deltas</code> is <code>TRUE</code>.
+<dd><p>For <code>summary.vsel()</code>: Only relevant if <code>deltas = "all"</code>.
 For <code><a href="plot.vsel.html">plot.vsel()</a></code>: Always relevant. Either <code>"ref"</code> or <code>"best"</code>, indicating
 whether the baseline is the reference model or the best submodel found (in
 terms of <code>stats[1]</code>), respectively. In case of subsampled LOO-CV, <code>baseline = "best"</code> is not supported.</p></dd>
@@ -318,14 +322,14 @@ statistics.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Number of projected draws in the performance evaluation: 10 (from clustered projection)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Argument `refit_prj`: TRUE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Submodel performance evaluation summary with `deltas = FALSE` and `cumulate = FALSE`:</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Submodel performance evaluation summary with `deltas = "none"` and `cumulate = FALSE`:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>  size ranking_fulldata cv_proportions_diag elpd elpd.se elpd.diff elpd.diff.se</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     0      (Intercept)                  NA -249       5     -39.1          5.8</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     1               X1                  NA -231       6     -20.5          4.5</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     2               X5                  NA -220       6      -9.7          3.4</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     3               X3                  NA -211       7      -0.4          0.9</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Reference model performance evaluation summary with `deltas = FALSE`:</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Reference model performance evaluation summary with `deltas = "none"`:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    elpd elpd.se </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    -210       7 </span>
 </code></pre></div>

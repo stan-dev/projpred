@@ -28,7 +28,7 @@ summary(
   nterms_max = NULL,
   stats = "elpd",
   type = c("mean", "se", "diff", "diff.se"),
-  deltas = FALSE,
+  deltas = "none",
   alpha = 2 * pnorm(-1),
   baseline = if (!inherits(object$refmodel, "datafit")) "ref" else "best",
   resp_oscale = TRUE,
@@ -90,17 +90,17 @@ summary(
 
   - `"mse"`: mean squared error (only available in the situations
     mentioned in section "Details" below). For the corresponding
-    uncertainty interval, a log-normal approximation is used if `deltas`
-    is `FALSE` and a normal approximation is used if `deltas` is `TRUE`
-    (or `"mixed"`, in case of
+    uncertainty interval, a log-normal approximation is used if
+    `deltas = "none"` and a normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in
     [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)).
 
   - `"rmse"`: root mean squared error (only available in the situations
     mentioned in section "Details" below). For the corresponding
     standard error, the delta method is used. For the corresponding
-    uncertainty interval, a log-normal approximation is used if `deltas`
-    is `FALSE` and a normal approximation is used if `deltas` is `TRUE`
-    (or `"mixed"`, in case of
+    uncertainty interval, a log-normal approximation is used if
+    `deltas = "none"` and a normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in
     [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)).
 
   - `"R2"`: R-squared, i.e., coefficient of determination (only
@@ -116,11 +116,11 @@ summary(
     with highest probability (the probabilities are model-based) is
     taken as the prediction ("classification") for an observation. For
     the corresponding uncertainty interval, a logit-normal approximation
-    is used if `deltas` is `FALSE`. The standard error on the logit
-    scale comes from the delta method. A normal approximation is used if
-    `deltas` is `TRUE` (or `"mixed"`, in case of
+    is used if `deltas = "none"`. The standard error on the logit scale
+    comes from the delta method. A normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in
     [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)).
-    It is also used if `deltas` is `FALSE` and the estimate is not
+    It is also used if `deltas = "none"` and the estimate is not
     strictly between 0 and 1 (an estimate outside of \[0, 1\] is
     possible with subsampled LOO-CV).
 
@@ -153,18 +153,24 @@ summary(
   ratio vs. the reference model, not the difference). The uncertainty
   interval bounds belong to uncertainty intervals with (nominal)
   coverage `1 - alpha`. Items `"diff"`, `"diff.lower"`, `"diff.upper"`,
-  and `"diff.se"` are only supported if `deltas` is `FALSE`.
+  and `"diff.se"` are only supported if `deltas = "none"`.
 
 - deltas:
 
-  May be set to `FALSE` or `TRUE`. If `FALSE`, the submodel performance
-  statistics are estimated on their actual scale. If `TRUE`, the
-  submodel statistics are estimated relatively to the baseline model
-  (see argument `baseline`). For the GMPD, the term "relatively" refers
-  to the *ratio* vs. the baseline model (i.e., the submodel statistic
-  divided by the baseline model statistic). For all other `stats`,
-  "relatively" refers to the *difference* from the baseline model (i.e.,
-  the submodel statistic minus the baseline model statistic).
+  A single character string: `"none"` or `"all"`. If `"none"`, the
+  submodel performance statistics are estimated on their actual scale.
+  If `"all"`, the submodel statistics are estimated relatively to the
+  baseline model (see argument `baseline`). For the GMPD, the term
+  "relatively" refers to the *ratio* vs. the baseline model (i.e., the
+  submodel statistic divided by the baseline model statistic). For all
+  other `stats`, "relatively" refers to the *difference* from the
+  baseline model (i.e., the submodel statistic minus the baseline model
+  statistic). The older values `FALSE` and `TRUE` are still accepted and
+  correspond to `"none"` and `"all"`, respectively. Value
+  `"uncertainty"` of
+  [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)
+  is not available here, because a table has no uncertainty bars to
+  combine with the point estimates.
 
 - alpha:
 
@@ -176,7 +182,7 @@ summary(
 
 - baseline:
 
-  For `summary.vsel()`: Only relevant if `deltas` is `TRUE`. For
+  For `summary.vsel()`: Only relevant if `deltas = "all"`. For
   [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md):
   Always relevant. Either `"ref"` or `"best"`, indicating whether the
   baseline is the reference model or the best submodel found (in terms
@@ -299,14 +305,14 @@ print(summary(vs), digits = 1)
 #> Number of projected draws in the performance evaluation: 10 (from clustered projection)
 #> Argument `refit_prj`: TRUE
 #> 
-#> Submodel performance evaluation summary with `deltas = FALSE` and `cumulate = FALSE`:
+#> Submodel performance evaluation summary with `deltas = "none"` and `cumulate = FALSE`:
 #>  size ranking_fulldata cv_proportions_diag elpd elpd.se elpd.diff elpd.diff.se
 #>     0      (Intercept)                  NA -249       5     -39.1          5.8
 #>     1               X1                  NA -231       6     -20.5          4.5
 #>     2               X5                  NA -220       6      -9.7          3.4
 #>     3               X3                  NA -211       7      -0.4          0.9
 #> 
-#> Reference model performance evaluation summary with `deltas = FALSE`:
+#> Reference model performance evaluation summary with `deltas = "none"`:
 #>    elpd elpd.se 
 #>    -210       7 
 ```

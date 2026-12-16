@@ -297,17 +297,17 @@ of
 [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)
 offers two more options:
 
-- With `deltas = TRUE`, the performance statistics are plotted on
+- With `deltas = "all"`, the performance statistics are plotted on
   *difference scale*, i.e., as differences[^5] from the baseline
   model[^6] and the uncertainty bars match this scale,
-- With `deltas = "mixed"`, the performance statistics (i.e., their point
-  estimates) are plotted on the actual scale, but the uncertainty bars
-  visualize the difference-scale uncertainty.
+- With `deltas = "uncertainty"`, the performance statistics (i.e., their
+  point estimates) are plotted on the actual scale, but the uncertainty
+  bars visualize the difference-scale uncertainty.
 
 Since the difference-scale uncertainty is usually more helpful than the
 actual-scale uncertainty (at least with regard to the decision for a
-final submodel size), we plot with `deltas = TRUE` here
-(`deltas = "mixed"` would be another good choice). We also set
+final submodel size), we plot with `deltas = "all"` here
+(`deltas = "uncertainty"` would be another good choice). We also set
 `show_cv_proportions = TRUE` (via its global option) for illustrative
 purposes, which becomes clearer in section [“Predictor ranking(s) from
 the `cv_varsel()` run and identification of the selected
@@ -324,7 +324,7 @@ ggplot2::theme_set(bayesplot::theme_default(base_family = "sans"))
 options(projpred.plot_vsel_size_position = "primary_x_bottom")
 options(projpred.plot_vsel_text_angle = 0)
 options(projpred.plot_vsel_show_cv_proportions = TRUE)
-plot(cvvs, stats = "mlpd", deltas = TRUE, nterms_max = 12)
+plot(cvvs, stats = "mlpd", deltas = "all", nterms_max = 12)
 ```
 
 ![Plot of the MLPD difference between each submodel and the reference
@@ -425,7 +425,7 @@ as follows:
 smmry <- summary(cvvs,
                  stats = "mlpd",
                  type = c("mean", "lower", "upper"),
-                 deltas = TRUE,
+                 deltas = "all",
                  nterms_max = 12)
 print(smmry, digits = 2)
 ```
@@ -445,7 +445,7 @@ print(smmry, digits = 2)
     Number of projected draws in the performance evaluation: 400
     Argument `refit_prj`: TRUE
 
-    Submodel performance evaluation summary with `deltas = TRUE` and `cumulate = FALSE`:
+    Submodel performance evaluation summary with `deltas = "all"` and `cumulate = FALSE`:
      size ranking_fulldata cv_proportions_diag   mlpd mlpd.lower mlpd.upper
         0      (Intercept)                  NA -1.049    -1.1285     -0.969
         1               X1                0.93 -0.920    -1.0069     -0.833
@@ -461,7 +461,7 @@ print(smmry, digits = 2)
        11               X7                0.25  0.016     0.0072      0.024
        12               X4                0.18  0.014     0.0078      0.020
 
-    Reference model performance evaluation summary with `deltas = TRUE`:
+    Reference model performance evaluation summary with `deltas = "all"`:
           mlpd mlpd.lower mlpd.upper 
              0          0          0 
 
@@ -1401,7 +1401,7 @@ Variable Selection for Discrete Response Families with Finite Support.”
     [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md)
     and
     [`plot.vsel()`](https://mc-stan.org/projpred/dev/reference/plot.vsel.md)),
-    `deltas = TRUE` estimates the GMPD *ratio* (not difference) vs. the
+    `deltas = "all"` estimates the GMPD *ratio* (not difference) vs. the
     baseline model.
 
 [^6]: For the definition of the baseline model, see argument `baseline`

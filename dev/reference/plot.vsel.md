@@ -24,13 +24,13 @@ plot(
   x,
   nterms_max = NULL,
   stats = "elpd",
-  deltas = FALSE,
+  deltas = "none",
   alpha = 2 * pnorm(-1),
   baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
   thres_elpd = NA,
   resp_oscale = TRUE,
-  point_size = getOption("projpred.plot_vsel_point_size", 3),
-  bar_thickness = getOption("projpred.plot_vsel_bar_thickness", 1),
+  point_size = getOption("projpred.plot_vsel_point_size", NULL),
+  bar_thickness = getOption("projpred.plot_vsel_bar_thickness", NULL),
   ranking_nterms_max = getOption("projpred.plot_vsel_ranking_nterms_max", NULL),
   ranking_abbreviate = getOption("projpred.plot_vsel_ranking_abbreviate", FALSE),
   ranking_abbreviate_args = getOption("projpred.plot_vsel_ranking_abbreviate_args",
@@ -43,6 +43,7 @@ plot(
   text_angle = getOption("projpred.plot_vsel_text_angle", 45),
   size_position = getOption("projpred.plot_vsel_size_position", "primary_x_top"),
   show_fulldata_path = getOption("projpred.plot_vsel_show_fulldata_path", FALSE),
+  show_subtitle = getOption("projpred.plot_vsel_show_subtitle", TRUE),
   ...
 )
 ```
@@ -99,16 +100,16 @@ plot(
 
   - `"mse"`: mean squared error (only available in the situations
     mentioned in section "Details" below). For the corresponding
-    uncertainty interval, a log-normal approximation is used if `deltas`
-    is `FALSE` and a normal approximation is used if `deltas` is `TRUE`
-    (or `"mixed"`, in case of `plot.vsel()`).
+    uncertainty interval, a log-normal approximation is used if
+    `deltas = "none"` and a normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in `plot.vsel()`).
 
   - `"rmse"`: root mean squared error (only available in the situations
     mentioned in section "Details" below). For the corresponding
     standard error, the delta method is used. For the corresponding
-    uncertainty interval, a log-normal approximation is used if `deltas`
-    is `FALSE` and a normal approximation is used if `deltas` is `TRUE`
-    (or `"mixed"`, in case of `plot.vsel()`).
+    uncertainty interval, a log-normal approximation is used if
+    `deltas = "none"` and a normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in `plot.vsel()`).
 
   - `"R2"`: R-squared, i.e., coefficient of determination (only
     available in the situations mentioned in section "Details" below).
@@ -123,12 +124,12 @@ plot(
     with highest probability (the probabilities are model-based) is
     taken as the prediction ("classification") for an observation. For
     the corresponding uncertainty interval, a logit-normal approximation
-    is used if `deltas` is `FALSE`. The standard error on the logit
-    scale comes from the delta method. A normal approximation is used if
-    `deltas` is `TRUE` (or `"mixed"`, in case of `plot.vsel()`). It is
-    also used if `deltas` is `FALSE` and the estimate is not strictly
-    between 0 and 1 (an estimate outside of \[0, 1\] is possible with
-    subsampled LOO-CV).
+    is used if `deltas = "none"`. The standard error on the logit scale
+    comes from the delta method. A normal approximation is used if
+    `deltas = "all"` (or `"uncertainty"` in `plot.vsel()`). It is also
+    used if `deltas = "none"` and the estimate is not strictly between 0
+    and 1 (an estimate outside of \[0, 1\] is possible with subsampled
+    LOO-CV).
 
   - `"auc"`: area under the ROC curve (only available in the situations
     mentioned in section "Details" below). For the corresponding
@@ -148,17 +149,20 @@ plot(
 
 - deltas:
 
-  May be set to `FALSE`, `TRUE`, or `"mixed"`. If `FALSE`, the submodel
-  performance statistics are plotted on their actual scale and the
-  uncertainty bars match this scale. If `TRUE`, the submodel statistics
-  are plotted relatively to the baseline model (see argument `baseline`)
-  and the uncertainty bars match this scale. For the GMPD, the term
-  "relatively" refers to the *ratio* vs. the baseline model (i.e., the
-  submodel statistic divided by the baseline model statistic). For all
-  other `stats`, "relatively" refers to the *difference* from the
-  baseline model (i.e., the submodel statistic minus the baseline model
-  statistic). If set to `"mixed"`, the `deltas = FALSE` point estimates
-  are combined with the uncertainty bars from the `deltas = TRUE` plot.
+  A single character string: `"none"`, `"all"`, or `"uncertainty"`. If
+  `"none"`, the submodel performance statistics are plotted on their
+  actual scale and the uncertainty bars match this scale. If `"all"`,
+  the submodel statistics are plotted relatively to the baseline model
+  (see argument `baseline`) and the uncertainty bars match this scale.
+  For the GMPD, the term "relatively" refers to the *ratio* vs. the
+  baseline model (i.e., the submodel statistic divided by the baseline
+  model statistic). For all other `stats`, "relatively" refers to the
+  *difference* from the baseline model (i.e., the submodel statistic
+  minus the baseline model statistic). If `"uncertainty"`, the
+  `deltas = "none"` point estimates are combined with the uncertainty
+  bars from the `deltas = "all"` plot. The older values `FALSE`, `TRUE`,
+  and `"mixed"` are still accepted and correspond to `"none"`, `"all"`,
+  and `"uncertainty"`, respectively.
 
 - alpha:
 
@@ -172,11 +176,11 @@ plot(
 
   For
   [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md):
-  Only relevant if `deltas` is `TRUE`. For `plot.vsel()`: Always
-  relevant. Either `"ref"` or `"best"`, indicating whether the baseline
-  is the reference model or the best submodel found (in terms of
-  `stats[1]`), respectively. In case of subsampled LOO-CV,
-  `baseline = "best"` is not supported.
+  Only relevant if `deltas = "all"`. For `plot.vsel()`: Always relevant.
+  Either `"ref"` or `"best"`, indicating whether the baseline is the
+  reference model or the best submodel found (in terms of `stats[1]`),
+  respectively. In case of subsampled LOO-CV, `baseline = "best"` is not
+  supported.
 
 - thres_elpd:
 
@@ -196,15 +200,22 @@ plot(
 
 - point_size:
 
-  Passed to argument `size` of
+  `NULL` or a single numeric value. If numeric, it is passed to argument
+  `size` of
   [`ggplot2::geom_point()`](https://ggplot2.tidyverse.org/reference/geom_point.html)
-  and controls the size of the points.
+  and controls the size of the points. If `NULL` (the default if global
+  option `projpred.plot_vsel_point_size` is not set), the size is twice
+  the `pointsize` of the theme (see section "Theming" below).
 
 - bar_thickness:
 
-  Passed to argument `linewidth` of
+  `NULL` or a single numeric value. If numeric, it is passed to argument
+  `linewidth` of
   [`ggplot2::geom_linerange()`](https://ggplot2.tidyverse.org/reference/geom_linerange.html)
-  and controls the thickness of the uncertainty bars.
+  and controls the thickness of the uncertainty bars. If `NULL` (the
+  default if global option `projpred.plot_vsel_bar_thickness` is not
+  set), the thickness is twice the `linewidth` of the theme (see section
+  "Theming" below).
 
 - ranking_nterms_max:
 
@@ -317,12 +328,20 @@ plot(
 
 - show_fulldata_path:
 
-  A single logical value. If `TRUE`, the plot also shows (in gray, moved
-  slightly to the right) the LOO CV results of the submodels along the
-  full-data predictor ranking. Only for
+  A single logical value. If `TRUE`, the plot also shows (as gray
+  triangles, moved slightly to the right) the LOO CV results of the
+  submodels along the full-data predictor ranking. Only for
   [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
   output with `cv_method = "LOO"` and `validate_search = TRUE`. See
   section "Search overfit" below.
+
+- show_subtitle:
+
+  A single logical value. If `TRUE` (the default if global option
+  `projpred.plot_vsel_show_subtitle` is not set), the subtitle of the
+  plot explains the plot elements: the uncertainty bars, the open
+  circle, and the gray triangles. If `FALSE`, the plot has no subtitle,
+  for example when a figure caption explains these elements.
 
 - ...:
 
@@ -390,17 +409,66 @@ latent projection with `resp_oscale = TRUE` allows only the `stats`
 options `"elpd"`, `"mlpd"`, and `"gmpd"`, as well as custom performance
 statistics.
 
+## Y-axis titles
+
+The facet strips on the left name the statistics (for example, "MLPD"),
+also for one statistic, so that the names have the same size in all
+plots. The y-axis title gives the rest. With `deltas = "all"`, it says
+"Difference vs." (or "Ratio vs." for the GMPD) and names the baseline
+model. With `deltas = "uncertainty"`, it says that the bars show the
+difference (ratio for the GMPD) vs. the baseline model. In the latent
+projection, it also gives the scale (see argument `resp_oscale`). With
+`deltas = "none"` and without the latent projection, the plot has no
+y-axis title.
+
+## Theming
+
+The plot takes its colors and sizes from the `geom` element of the
+ggplot2 theme (see
+[`ggplot2::element_geom()`](https://ggplot2.tidyverse.org/reference/element.html)),
+so a theme change also changes the plot. For example,
+`theme_grey(ink = "white", paper = "black")` gives a dark plot. The
+theme fields are:
+
+- `colour` (or, if it is not set, `ink`): the points, the lines, the
+  uncertainty bars, the dotted line of the baseline model, and the
+  labels of `ranking_repel`. With `ranking_colored = TRUE`, the color
+  scale of the CV ranking proportions gives the color of the points and
+  the uncertainty bars. The gray elements (the results along the
+  full-data predictor ranking, the line of `thres_elpd`, and the
+  submodel sizes above the x-axis) are mixtures of this color and
+  `paper`.
+
+- `pointsize` and `linewidth`: the size of the points and the thickness
+  of the uncertainty bars (twice the theme value), unless `point_size`
+  or `bar_thickness` are given.
+
+- `fontsize`: the submodel sizes above the x-axis (70% of the theme
+  value).
+
+The reference model line (dark red) and the line of `thres_elpd` for the
+baseline model (dark green) have fixed colors. The plot sets the theme
+elements `strip.placement`, `strip.background.y`, and
+`strip.text.y.left`, so the facet strips on the left look like y-axis
+titles. The strip text gets the size of the y-axis title of the theme
+set with
+[`ggplot2::theme_set()`](https://ggplot2.tidyverse.org/reference/get_theme.html).
+A complete theme added with `+` (for example, `+ theme_bw()`) replaces
+these settings and the angle of the x-axis text (`text_angle`);
+[`ggplot2::theme_set()`](https://ggplot2.tidyverse.org/reference/get_theme.html)
+does not.
+
 ## Horizontal lines
 
 As long as the reference model's performance is computable, it is always
 shown in the plot as a dashed red horizontal line. If
 `baseline = "best"`, the baseline model's performance is shown as a
-dotted black horizontal line. If `!is.na(thres_elpd)` and
+dotted horizontal line. If `!is.na(thres_elpd)` and
 `any(stats %in% c("elpd", "mlpd", "gmpd"))`, the value supplied to
 `thres_elpd` (which is automatically adapted internally in case of the
-MLPD or the GMPD or `deltas = FALSE` or `deltas = "mixed"`) is shown as
-a dot-dashed gray horizontal line for the reference model and, if
-`baseline = "best"`, as a long-dashed green horizontal line for the
+MLPD or the GMPD or `deltas = "none"` or `deltas = "uncertainty"`) is
+shown as a dot-dashed gray horizontal line for the reference model and,
+if `baseline = "best"`, as a long-dashed green horizontal line for the
 baseline model.
 
 ## Search overfit
@@ -409,7 +477,7 @@ With `validate_search = TRUE`, the search is repeated in each LOO CV
 fold, so the results include the selection of the predictor terms. With
 `show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
 results of the submodels along the full-data predictor ranking. For a
-submodel size, the gray value minus the black value estimates the search
+submodel size, the gray value minus the main value estimates the search
 overfit: how much better the full-data predictor ranking seems because
 its search used all observations. The subtitle names the source of the
 gray results:
@@ -419,7 +487,7 @@ gray results:
   stores the fast PSIS-LOO CV along the full-data search path, as with
   `validate_search = FALSE`. It projects only once with all observations
   and uses PSIS-LOO weights on the projected draws. So the gray minus
-  black difference also contains a difference of the two methods, which
+  main difference also contains a difference of the two methods, which
   the submodel of size 0 (no search) shows. Its size depends on the
   projected draws (`ndraws_pred`, `nclusters_pred`) and on `refit_prj`.
 
@@ -432,8 +500,8 @@ gray results:
 The searches of the folds can use weight perturbation (see
 [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)),
 so they are not exactly the full-data search without one observation.
-For `deltas = TRUE` and `deltas = "mixed"`, both series use the same
-baseline model (from the results with validated search if
+For `deltas = "all"` and `deltas = "uncertainty"`, both series use the
+same baseline model (from the results with validated search if
 `baseline = "best"`).
 
 ## Examples
