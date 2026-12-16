@@ -6,10 +6,10 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Major changes
 
-* New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit.
 
 ## Minor changes
 
+* New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit.
 * The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #736)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
