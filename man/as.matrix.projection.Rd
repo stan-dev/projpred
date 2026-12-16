@@ -87,6 +87,21 @@ of the smooth terms in the \pkg{lme4} part of the \code{gamm4()} fit.
 For the latent projection, column \code{sigma} contains the projected latent
 dispersion. If \verb{<refmodel>$dis} consists of only \code{NA}s (see argument \code{dis}
 of \code{\link[=init_refmodel]{init_refmodel()}}), there is no column \code{sigma}.
+
+For the latent projection with \code{latent_lost = "draws"} or \code{"mean"} (see
+\code{\link[=extend_family]{extend_family()}}), the following response-scale results integrate over
+the lost signal: \code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = TRUE}, \code{\link[=proj_epred]{proj_epred()}},
+\code{\link[=proj_predict]{proj_predict()}} with \code{resp_oscale = TRUE}, and the response-scale
+performance statistics. The columns of the matrix other than \code{sigma} do
+not contain the lost signal. Column \code{sigma} contains it, but response-scale models
+such as the Poisson or the Bernoulli model do not use \code{sigma}. So a
+response-scale model with the parameters of the matrix gives another
+predictive distribution. \code{\link[=latent_lost_approx]{latent_lost_approx()}} gives the changes of the
+projected draws for a model without the lost signal that approximates the
+integrated predictive distribution. With \code{latent_lost = "none"} (the
+default for an original Gaussian, log-normal or Student-t family with the
+identity link), the response-scale results do not integrate over the lost
+signal, and column \code{sigma} holds it.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}
