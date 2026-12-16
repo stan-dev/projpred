@@ -36,7 +36,11 @@ Plots the ranking proportions (see \code{\link[=cv_proportions]{cv_proportions()
 predictor rankings in a cross-validation with fold-wise searches. This is a
 visualization of the \emph{transposed} matrix returned by \code{\link[=cv_proportions]{cv_proportions()}}. The
 proportions printed as text inside of the colored tiles are rounded to whole
-percentage points (the plotted proportions themselves are not rounded).
+percentage points (the plotted proportions themselves are not rounded). The
+size of this text is 70\% of the font size of the \code{geom} element of the
+\pkg{ggplot2} theme. To change it, change the theme, for example with
+argument \code{base_size} of \code{\link[ggplot2:theme_grey]{ggplot2::theme_grey()}} or with argument \code{fontsize}
+of \code{\link[ggplot2:element_geom]{ggplot2::element_geom()}} (see the examples).
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}
@@ -71,6 +75,9 @@ print(gg_pr_rk)
 # plotting object, you can modify the plot easily, e.g., to remove the
 # legend:
 print(gg_pr_rk + ggplot2::theme(legend.position = "none"))
+
+# A smaller text inside of the tiles (for example, for many submodel sizes):
+print(gg_pr_rk + ggplot2::theme(geom = ggplot2::element_geom(fontsize = 8)))
 \dontshow{\}) # examplesIf}
 }
 \author{
