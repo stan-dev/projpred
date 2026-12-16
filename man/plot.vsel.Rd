@@ -139,17 +139,18 @@ a formalization. Supplying \code{NA} deactivates this.}
 value indicating whether to calculate the performance statistics on the
 original response scale (\code{TRUE}) or on latent scale (\code{FALSE}).}
 
-\item{point_size}{\code{NULL} or a single numeric value. If numeric, it is passed
-to argument \code{size} of \code{\link[ggplot2:geom_point]{ggplot2::geom_point()}} and controls the size of the
-points. If \code{NULL} (the default if global option
+\item{point_size}{\code{NULL} or a single number larger than 0. If numeric, it is
+passed to argument \code{size} of \code{\link[ggplot2:geom_point]{ggplot2::geom_point()}} and controls the size
+of the points. If \code{NULL} (the default if global option
 \code{projpred.plot_vsel_point_size} is not set), the size is twice the
 \code{pointsize} of the theme (see section "Theming" below).}
 
-\item{bar_thickness}{\code{NULL} or a single numeric value. If numeric, it is
-passed to argument \code{linewidth} of \code{\link[ggplot2:geom_linerange]{ggplot2::geom_linerange()}} and controls
-the thickness of the uncertainty bars. If \code{NULL} (the default if global
-option \code{projpred.plot_vsel_bar_thickness} is not set), the thickness is
-twice the \code{linewidth} of the theme (see section "Theming" below).}
+\item{bar_thickness}{\code{NULL} or a single number larger than 0. If numeric, it
+is passed to argument \code{linewidth} of \code{\link[ggplot2:geom_linerange]{ggplot2::geom_linerange()}} and
+controls the thickness of the uncertainty bars. If \code{NULL} (the default if
+global option \code{projpred.plot_vsel_bar_thickness} is not set), the
+thickness is twice the \code{linewidth} of the theme (see section "Theming"
+below).}
 
 \item{ranking_nterms_max}{Maximum submodel size (number of predictor terms)
 for which the predictor names and (with \code{show_cv_proportions = TRUE}) the

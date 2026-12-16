@@ -1204,11 +1204,13 @@ test_that("plot.vsel(): the colors and sizes follow the theme", {
   expect_equal(unique(ggplot2::layer_data(
     pp, geom_idx(pp, "GeomLinerange")[1]
   )$linewidth), 3)
-  expect_error(plot(vs, point_size = NA),
-               "Argument `point_size` must be `NULL` or a single positive",
-               fixed = TRUE)
+  for (val in list(NA, 0, -1, Inf, "a")) {
+    expect_error(plot(vs, point_size = val),
+                 "`point_size` must be a number larger than 0 or `NULL`",
+                 fixed = TRUE, info = deparse(val))
+  }
   expect_error(plot(vs, bar_thickness = c(1, 2)),
-               "Argument `bar_thickness` must be `NULL` or a single positive",
+               "`bar_thickness` must be a number larger than 0 or `NULL`",
                fixed = TRUE)
   # theme_grey() (base size 11) gives the earlier sizes:
   pp <- plot(vs) + theme_grey()

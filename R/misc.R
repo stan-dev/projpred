@@ -1137,6 +1137,18 @@ check_alpha <- function(alpha, call = rlang::caller_env()) {
   return(invisible(NULL))
 }
 
+# Stops if `x` is not `NULL` or a single finite number larger than 0 (the
+# bounds of rlang::check_number_decimal() are closed).
+check_positive_or_null <- function(x, arg = rlang::caller_arg(x),
+                                   call = rlang::caller_env()) {
+  if (is.null(x) ||
+      (is.numeric(x) && length(x) == 1 && is.finite(x) && x > 0)) {
+    return(invisible(NULL))
+  }
+  rlang::stop_input_type(x, "a number larger than 0", allow_null = TRUE,
+                         arg = arg, call = call)
+}
+
 # Stops if `seed` is not `NA` or a single number that set.seed() accepts (an
 # integer after truncation).
 check_seed <- function(seed, arg = rlang::caller_arg(seed),

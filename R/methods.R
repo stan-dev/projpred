@@ -791,16 +791,17 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #'   considered to be close enough to the baseline model's ELPD. An equivalent
 #'   rule is applied in case of the MLPD and the GMPD. See [suggest_size()] for
 #'   a formalization. Supplying `NA` deactivates this.
-#' @param point_size `NULL` or a single numeric value. If numeric, it is passed
-#'   to argument `size` of [ggplot2::geom_point()] and controls the size of the
-#'   points. If `NULL` (the default if global option
+#' @param point_size `NULL` or a single number larger than 0. If numeric, it is
+#'   passed to argument `size` of [ggplot2::geom_point()] and controls the size
+#'   of the points. If `NULL` (the default if global option
 #'   `projpred.plot_vsel_point_size` is not set), the size is twice the
 #'   `pointsize` of the theme (see section "Theming" below).
-#' @param bar_thickness `NULL` or a single numeric value. If numeric, it is
-#'   passed to argument `linewidth` of [ggplot2::geom_linerange()] and controls
-#'   the thickness of the uncertainty bars. If `NULL` (the default if global
-#'   option `projpred.plot_vsel_bar_thickness` is not set), the thickness is
-#'   twice the `linewidth` of the theme (see section "Theming" below).
+#' @param bar_thickness `NULL` or a single number larger than 0. If numeric, it
+#'   is passed to argument `linewidth` of [ggplot2::geom_linerange()] and
+#'   controls the thickness of the uncertainty bars. If `NULL` (the default if
+#'   global option `projpred.plot_vsel_bar_thickness` is not set), the
+#'   thickness is twice the `linewidth` of the theme (see section "Theming"
+#'   below).
 #' @param ranking_nterms_max Maximum submodel size (number of predictor terms)
 #'   for which the predictor names and (with `show_cv_proportions = TRUE`) the
 #'   corresponding ranking proportions are added on the x-axis. Using `NULL` is
@@ -1034,10 +1035,8 @@ plot.vsel <- function(
   check_alpha(alpha)
   rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
   rlang::check_bool(resp_oscale)
-  rlang::check_number_decimal(point_size, min = 0, allow_infinite = FALSE,
-                              allow_null = TRUE)
-  rlang::check_number_decimal(bar_thickness, min = 0, allow_infinite = FALSE,
-                              allow_null = TRUE)
+  check_positive_or_null(point_size)
+  check_positive_or_null(bar_thickness)
   rlang::check_number_whole(ranking_nterms_max, min = 0,
                             allow_infinite = TRUE, allow_na = TRUE,
                             allow_null = TRUE)

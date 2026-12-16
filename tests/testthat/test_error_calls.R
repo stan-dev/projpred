@@ -599,7 +599,8 @@ test_that("an invalid `alpha` stops summary(), plot() and their callers", {
   expect_true(all(smmry$perf_sub$elpd < smmry$perf_sub$elpd.upper))
 })
 
-test_that("summary() checks `type`, `nterms_max` and the logical arguments", {
+test_that(paste("summary() checks `type`, `nterms_max`, `deltas` and the",
+                "logical arguments"), {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
   msg_type <- "^`type` must be one of \"mean\", \"se\", .* not "
@@ -676,19 +677,29 @@ test_that("plot() checks its arguments", {
     "^`deltas` must be \"none\", \"all\", or \"uncertainty\", not `NA`\\.$",
     deltas = NA
   )
+  for (val in list("a", c(TRUE, FALSE), c("none", "all"))) {
+    expect_plot_err(
+      "^`deltas` must be \"none\", \"all\", or \"uncertainty\", not ",
+      deltas = val
+    )
+  }
   expect_plot_err(
     "^`thres_elpd` must be a number or `NA`, not the string \"a\"\\.$",
     thres_elpd = "a"
   )
   expect_plot_err("^`resp_oscale` must be `TRUE` or `FALSE`",
                   resp_oscale = "a")
-  expect_plot_err(paste0("^`point_size` must be a number larger than or ",
-                         "equal to 0 or `NULL`, not the number -1\\.$"),
+  msg_pos <- "must be a number larger than 0 or `NULL`, not "
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "the number -1\\.$"),
                   point_size = -1)
-  expect_plot_err("^`point_size` must be a number or `NULL`, not `Inf`\\.$",
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "the number 0\\.$"),
+                  point_size = 0)
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "`Inf`\\.$"),
                   point_size = Inf)
-  expect_plot_err("^`bar_thickness` must be a number",
+  expect_plot_err(paste0("^`bar_thickness` ", msg_pos, "the string \"a\"\\.$"),
                   bar_thickness = "a")
+  expect_plot_err("^`show_subtitle` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  show_subtitle = NA)
   expect_plot_err(
     paste0("^`ranking_nterms_max` must be a whole number larger than or ",
            "equal to 0, `NA`, or `NULL`, not the number -1\\.$"),
@@ -726,6 +737,9 @@ test_that("plot() checks its arguments", {
                        size_position = "primary_x_bottom"),
                   "ggplot")
   expect_s3_class(plot(vs, deltas = "mixed", thres_elpd = 2), "ggplot")
+  expect_s3_class(plot(vs, deltas = "uncertainty", point_size = NULL,
+                       bar_thickness = NULL, show_subtitle = FALSE),
+                  "ggplot")
   expect_s3_class(plot(vs, nterms_max = Inf, ranking_nterms_max = Inf),
                   "ggplot")
   expect_s3_class(plot(vs, ranking_nterms_max = 0), "ggplot")
