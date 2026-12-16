@@ -50,7 +50,10 @@ model and each submodel size):
 successes divided by the number of trials). For the latent projection,
 \code{y} holds the response values on the original response scale if
 \code{resp_oscale = TRUE} and the latent response values if
-\code{resp_oscale = FALSE}.
+\code{resp_oscale = FALSE}. For the latent projection of the \code{\link[=binomial]{binomial()}}
+family with more than one trial per observation (see argument
+\code{latent_oscale_vars} of \code{\link[=extend_family]{extend_family()}}), the response values on the
+original response scale are the numbers of successes.
 \item \code{mu}: the predictive means for the observations in \code{y}, averaged over
 the parameter draws of the reference model or over the projected draws of
 the submodel. For the \code{\link[=binomial]{binomial()}} family, these are the predicted

@@ -6,6 +6,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Major changes
 
+* The latent projection supports the binomial family with more than one trial per observation, with a 2-column response `cbind(successes, failures)` in `init_refmodel()` and `get_refmodel.stanreg()`, or with the numbers of trials in argument `latent_oscale_vars` of `extend_family()`. (GitHub: #737)
 
 ## Minor changes
 
@@ -16,6 +17,10 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * In `plot.vsel()`, the facet strips are on the left and name the statistics (for example, "MLPD"), also for one statistic. The y-axis title is no longer "Value"; it says what the plot shows, for example "Difference vs. reference model". The subtitle has shorter lines that name the point shapes, for example "Bars: 68.3% normal-approximation intervals", "Open circle: reference model", and "Gray triangles: full-data ranking, PSIS-LOO, one projection". (GitHub: #740)
 * `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming". (GitHub: #740)
 * New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements. (GitHub: #740)
+* For an **rstanarm** reference model, the prediction functions compute the observation weights for `newdata` from its columns if `weightsnew` is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave an error. (GitHub: #218, #738)
+* In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #737)
+* With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #737)
+* The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #736)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes

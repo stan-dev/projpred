@@ -384,6 +384,17 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
           "latent Gaussian distribution is used there)."
         ), call = call)
       }
+      # With `latent_oscale_vars` (for example the numbers of trials), the
+      # response values can be counts, and `mu` can be the expected counts:
+      if (resp_oscale && stat %in% trad_stats_binom_only &&
+          !is.null(object$refmodel$family$latent_oscale_vars)) {
+        rlang::abort(paste0(
+          "Currently, the performance statistic `\"", stat, "\"` is not ",
+          "available for the latent projection with `resp_oscale = TRUE` ",
+          "and the binomial family with `latent_oscale_vars` (for example ",
+          "the numbers of trials)."
+        ), call = call)
+      }
     }
     if (object$refmodel$family$for_latent &&
         !is.null(attr(object$refmodel$family$latent_ll_oscale, "cens_var")) &&
