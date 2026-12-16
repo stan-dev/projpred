@@ -25,6 +25,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* The exported functions (for example `varsel()`, `project()`, `summary.vsel()` and `init_refmodel()`) check their arguments and give an error that names the argument. Before, `alpha` of `summary.vsel()` outside of (0, 1) gave wrong uncertainty intervals. An invalid `type` of `summary.vsel()` gave an error from `[.data.frame`. An unknown name in `stats` (or in `stat` of `suggest_size()`) now gives an error that lists the allowed names. (GitHub: #741)
 
 
 # projpred 3.1.0

@@ -128,7 +128,7 @@ test_that("`search_screen` must be `NULL` or a single positive integer", {
   bad <- list(0, -1, 1.5, NA, NA_real_, Inf, "3", c(1, 2), TRUE)
   for (i in seq_along(bad)) {
     expect_error(vs_screen(refm, bad[[i]]),
-                 "`search_screen` must be `NULL` or a single positive",
+                 "`search_screen` must be a whole number",
                  info = paste("bad value", i))
   }
 })

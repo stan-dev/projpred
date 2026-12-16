@@ -591,12 +591,23 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
 #'
 #' @export
 force_search_terms <- function(forced_terms, optional_terms = NULL) {
-  stopifnot(length(forced_terms) > 0)
+  if (!is.character(forced_terms) || length(forced_terms) == 0 ||
+      anyNA(forced_terms)) {
+    rlang::abort(paste0(
+      "`forced_terms` must be a character vector with at least one term and ",
+      "without `NA`."
+    ))
+  }
   if (is.null(optional_terms)) {
-    stopifnot(is.character(forced_terms))
     return(structure(forced_terms, class = "forced_search_terms"))
   }
-  stopifnot(length(optional_terms) > 0)
+  if (!is.character(optional_terms) || length(optional_terms) == 0 ||
+      anyNA(optional_terms)) {
+    rlang::abort(paste0(
+      "`optional_terms` must be `NULL` or a character vector with at least ",
+      "one term and without `NA`."
+    ))
+  }
   forced_terms <- paste(forced_terms, collapse = " + ")
   return(c(forced_terms, paste0(forced_terms, " + ", optional_terms)))
 }
