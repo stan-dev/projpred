@@ -22,7 +22,7 @@ suggest_size(object, ...)
 \code{\link[=cv_varsel]{cv_varsel()}}).}
 
 \item{...}{Arguments passed to \code{\link[=summary.vsel]{summary.vsel()}}, except for \code{object}, \code{stats}
-(which is set to \code{stat}), \code{type}, and \code{deltas} (which is set to \code{TRUE}).
+(which is set to \code{stat}), \code{type}, and \code{deltas} (which is set to \code{"all"}).
 See section "Details" below for some important arguments which may be
 passed here.}
 

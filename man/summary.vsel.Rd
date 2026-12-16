@@ -9,7 +9,7 @@
   nterms_max = NULL,
   stats = "elpd",
   type = c("mean", "se", "diff", "diff.se"),
-  deltas = FALSE,
+  deltas = "none",
   alpha = 2 * pnorm(-1),
   baseline = if (!inherits(object$refmodel, "datafit")) "ref" else "best",
   resp_oscale = TRUE,
@@ -53,15 +53,15 @@ uncertainty interval bounds are the exponentiated uncertainty interval
 bounds of the MLPD.
 \item \code{"mse"}: mean squared error (only available in the situations mentioned
 in section "Details" below). For the corresponding uncertainty interval, a
-log-normal approximation is used if \code{deltas} is \code{FALSE} and a normal
-approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case of
+log-normal approximation is used if \code{deltas = "none"} and a normal
+approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
 \code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"rmse"}: root mean squared error (only available in the situations
 mentioned in section "Details" below). For the corresponding standard
 error, the delta method is used. For the corresponding uncertainty
-interval, a log-normal approximation is used if \code{deltas} is \code{FALSE} and a
-normal approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case
-of \code{\link[=plot.vsel]{plot.vsel()}}).
+interval, a log-normal approximation is used if \code{deltas = "none"} and a
+normal approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
+\code{\link[=plot.vsel]{plot.vsel()}}).
 \item \code{"R2"}: R-squared, i.e., coefficient of determination (only available in
 the situations mentioned in section "Details" below). For the corresponding
 standard error, the delta method is used. For the corresponding uncertainty
@@ -72,10 +72,10 @@ available in the situations mentioned in section "Details" below). By
 observations. For this, the response category ("class") with highest
 probability (the probabilities are model-based) is taken as the prediction
 ("classification") for an observation. For the corresponding uncertainty
-interval, a logit-normal approximation is used if \code{deltas} is \code{FALSE}. The
+interval, a logit-normal approximation is used if \code{deltas = "none"}. The
 standard error on the logit scale comes from the delta method. A normal
-approximation is used if \code{deltas} is \code{TRUE} (or \code{"mixed"}, in case of
-\code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas} is \code{FALSE} and the estimate is
+approximation is used if \code{deltas = "all"} (or \code{"uncertainty"} in
+\code{\link[=plot.vsel]{plot.vsel()}}). It is also used if \code{deltas = "none"} and the estimate is
 not strictly between 0 and 1 (an estimate outside of [0, 1] is possible
 with subsampled LOO-CV).
 \item \code{"auc"}: area under the ROC curve (only available in the situations
@@ -101,16 +101,20 @@ respectively; note that for the GMPD, \code{"diff"}, \code{"diff.lower"},
 reference model, not the difference). The uncertainty interval bounds
 belong to uncertainty intervals with (nominal) coverage \code{1 - alpha}. Items
 \code{"diff"}, \code{"diff.lower"}, \code{"diff.upper"}, and \code{"diff.se"} are only
-supported if \code{deltas} is \code{FALSE}.}
+supported if \code{deltas = "none"}.}
 
-\item{deltas}{May be set to \code{FALSE} or \code{TRUE}. If \code{FALSE}, the submodel
-performance statistics are estimated on their actual scale. If \code{TRUE}, the
-submodel statistics are estimated relatively to the baseline model (see
-argument \code{baseline}). For the GMPD, the term "relatively" refers to the
-\emph{ratio} vs. the baseline model (i.e., the submodel statistic divided by the
-baseline model statistic). For all other \code{stats}, "relatively" refers to
-the \emph{difference} from the baseline model (i.e., the submodel statistic
-minus the baseline model statistic).}
+\item{deltas}{A single character string: \code{"none"} or \code{"all"}. If \code{"none"},
+the submodel performance statistics are estimated on their actual scale. If
+\code{"all"}, the submodel statistics are estimated relatively to the baseline
+model (see argument \code{baseline}). For the GMPD, the term "relatively" refers
+to the \emph{ratio} vs. the baseline model (i.e., the submodel statistic divided
+by the baseline model statistic). For all other \code{stats}, "relatively"
+refers to the \emph{difference} from the baseline model (i.e., the submodel
+statistic minus the baseline model statistic). The older values \code{FALSE}
+and \code{TRUE} are still accepted and correspond to \code{"none"} and \code{"all"},
+respectively. Value \code{"uncertainty"} of \code{\link[=plot.vsel]{plot.vsel()}} is not available
+here, because a table has no uncertainty bars to combine with the point
+estimates.}
 
 \item{alpha}{A single number larger than 0 and smaller than 1, determining
 the (nominal) coverage \code{1 - alpha} of the uncertainty intervals. For
@@ -119,7 +123,7 @@ uncertainty interval, \code{alpha = 2 * pnorm(-1)} corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.}
 
-\item{baseline}{For \code{\link[=summary.vsel]{summary.vsel()}}: Only relevant if \code{deltas} is \code{TRUE}.
+\item{baseline}{For \code{\link[=summary.vsel]{summary.vsel()}}: Only relevant if \code{deltas = "all"}.
 For \code{\link[=plot.vsel]{plot.vsel()}}: Always relevant. Either \code{"ref"} or \code{"best"}, indicating
 whether the baseline is the reference model or the best submodel found (in
 terms of \code{stats[1]}), respectively. In case of subsampled LOO-CV, \code{baseline = "best"} is not supported.}

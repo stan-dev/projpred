@@ -128,6 +128,17 @@ test_that("an invalid `baseline` names plot() or summary()", {
   expect_err_call(summary(vs, baseline = "x"), msg, as.name("summary"))
 })
 
+test_that("`deltas = \"uncertainty\"` names summary() or its callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg <- "^`deltas = \"uncertainty\"` is only available in plot\\.vsel\\(\\)\\."
+  expect_err_call(summary(vs, deltas = "uncertainty"), msg,
+                  as.name("summary"))
+  expect_err_call(print(vs, deltas = "uncertainty"), msg, as.name("print"))
+  expect_err_call(performances(vs, deltas = "uncertainty"), msg,
+                  as.name("performances"))
+})
+
 test_that("suggest_size() checks `type`", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
@@ -622,7 +633,7 @@ test_that("summary() checks `type`, `nterms_max` and the logical arguments", {
                   as.name("summary"))
   expect_err_call(summary(vs, nterms_max = c(1, 2)), "^`nterms_max` must be ",
                   as.name("summary"))
-  for (arg in c("deltas", "resp_oscale", "cumulate")) {
+  for (arg in c("resp_oscale", "cumulate")) {
     for (val in list(NA, "a", c(TRUE, FALSE))) {
       expect_err_call(
         do.call("summary", stats::setNames(list(vs, val), c("object", arg))),
@@ -630,6 +641,11 @@ test_that("summary() checks `type`, `nterms_max` and the logical arguments", {
         as.name("summary"), info = paste(arg, deparse(val))
       )
     }
+  }
+  for (val in list(NA, "a", c(TRUE, FALSE), c("none", "all"))) {
+    expect_err_call(summary(vs, deltas = val),
+                    "^`deltas` must be \"none\" or \"all\", not ",
+                    as.name("summary"), info = deparse(val))
   }
   # All valid values of `type` work:
   type_all <- c("mean", "se", "lower", "upper", "diff", "diff.lower",
@@ -657,7 +673,7 @@ test_that("plot() checks its arguments", {
     nterms_max = 1.5
   )
   expect_plot_err(
-    "^`deltas` must be `TRUE`, `FALSE`, or \"mixed\", not `NA`\\.$",
+    "^`deltas` must be \"none\", \"all\", or \"uncertainty\", not `NA`\\.$",
     deltas = NA
   )
   expect_plot_err(
@@ -667,9 +683,9 @@ test_that("plot() checks its arguments", {
   expect_plot_err("^`resp_oscale` must be `TRUE` or `FALSE`",
                   resp_oscale = "a")
   expect_plot_err(paste0("^`point_size` must be a number larger than or ",
-                         "equal to 0, not the number -1\\.$"),
+                         "equal to 0 or `NULL`, not the number -1\\.$"),
                   point_size = -1)
-  expect_plot_err("^`point_size` must be a number, not `Inf`\\.$",
+  expect_plot_err("^`point_size` must be a number or `NULL`, not `Inf`\\.$",
                   point_size = Inf)
   expect_plot_err("^`bar_thickness` must be a number",
                   bar_thickness = "a")

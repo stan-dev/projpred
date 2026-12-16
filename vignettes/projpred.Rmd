@@ -171,10 +171,10 @@ if (use_parallel) {
 We can now select a submodel size by looking at a predictive performance plot.
 By default, the performance statistics are plotted on their actual scale and the uncertainty bars match this scale, but argument `deltas` of `plot.vsel()` offers two more options:
 
-*   With `deltas = TRUE`, the performance statistics are plotted on *difference scale*, i.e., as differences^[For the geometric mean predictive density (GMPD; see argument `stats` of `summary.vsel()` and `plot.vsel()`), `deltas = TRUE` estimates the GMPD *ratio* (not difference) vs. the baseline model.] from the baseline model^[For the definition of the baseline model, see argument `baseline` of `summary.vsel()` and `plot.vsel()`; in the most common cases, the default baseline model is the reference model.] and the uncertainty bars match this scale,
-*   With `deltas = "mixed"`, the performance statistics (i.e., their point estimates) are plotted on the actual scale, but the uncertainty bars visualize the difference-scale uncertainty.
+*   With `deltas = "all"`, the performance statistics are plotted on *difference scale*, i.e., as differences^[For the geometric mean predictive density (GMPD; see argument `stats` of `summary.vsel()` and `plot.vsel()`), `deltas = "all"` estimates the GMPD *ratio* (not difference) vs. the baseline model.] from the baseline model^[For the definition of the baseline model, see argument `baseline` of `summary.vsel()` and `plot.vsel()`; in the most common cases, the default baseline model is the reference model.] and the uncertainty bars match this scale,
+*   With `deltas = "uncertainty"`, the performance statistics (i.e., their point estimates) are plotted on the actual scale, but the uncertainty bars visualize the difference-scale uncertainty.
 
-Since the difference-scale uncertainty is usually more helpful than the actual-scale uncertainty (at least with regard to the decision for a final submodel size), we plot with `deltas = TRUE` here (`deltas = "mixed"` would be another good choice). We also set `show_cv_proportions = TRUE` (via its global option) for illustrative purposes, which becomes clearer in section ["Predictor ranking(s) from the `cv_varsel()` run and identification of the selected submodel"](#rksel).
+Since the difference-scale uncertainty is usually more helpful than the actual-scale uncertainty (at least with regard to the decision for a final submodel size), we plot with `deltas = "all"` here (`deltas = "uncertainty"` would be another good choice). We also set `show_cv_proportions = TRUE` (via its global option) for illustrative purposes, which becomes clearer in section ["Predictor ranking(s) from the `cv_varsel()` run and identification of the selected submodel"](#rksel).
 The search ran up to submodel size 19 (here, the default of argument `nterms_max` of `cv_varsel()`).
 To keep the labels readable, the plot shows only the sizes up to 12 (argument `nterms_max` of `plot.vsel()`):
 ```{r plot_vsel, fig.alt="Plot of the MLPD difference between each submodel and the reference model against the submodel size from 0 to 12, with uncertainty bars. Below each size, the x-axis shows the predictor that the full-data search added and the proportion of CV folds that put this predictor at the same position. A dashed horizontal line at zero marks the reference model. The difference reaches zero at size 7 and stays slightly above zero for larger sizes."}
@@ -182,7 +182,7 @@ ggplot2::theme_set(bayesplot::theme_default(base_family = "sans"))
 options(projpred.plot_vsel_size_position = "primary_x_bottom")
 options(projpred.plot_vsel_text_angle = 0)
 options(projpred.plot_vsel_show_cv_proportions = TRUE)
-plot(cvvs, stats = "mlpd", deltas = TRUE, nterms_max = 12)
+plot(cvvs, stats = "mlpd", deltas = "all", nterms_max = 12)
 ```
 
 #### Decision for final submodel size {#decision-size}
@@ -217,7 +217,7 @@ Specifically, to create the table matching the predictive performance plot above
 smmry <- summary(cvvs,
                  stats = "mlpd",
                  type = c("mean", "lower", "upper"),
-                 deltas = TRUE,
+                 deltas = "all",
                  nterms_max = 12)
 print(smmry, digits = 2)
 ```

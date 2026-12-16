@@ -416,8 +416,9 @@ validate_baseline <- function(vsel_obj, baseline, deltas,
     # no reference model (or the results missing for some other reason),
     # so cannot compute differences (or ratios) vs. the reference model
     rlang::abort(paste0(
-      "Cannot use `deltas = TRUE` (or `deltas = \"mixed\"`) and ",
-      "`baseline = \"ref\"` when there is no reference model."
+      "Cannot show differences (ratios for the GMPD) vs. the reference model ",
+      "(argument `deltas`) with `baseline = \"ref\"` when there is no ",
+      "reference model."
     ), call = call)
   }
   if (baseline == "best" && vsel_obj$cv_method == "LOO" &&

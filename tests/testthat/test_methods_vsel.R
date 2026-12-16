@@ -112,6 +112,32 @@ test_that("invalid `baseline` fails", {
   }
 })
 
+test_that("summary.vsel(): `deltas` takes \"none\" and \"all\"", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs), 1)
+  skip_if(length(tstsetups) == 0)
+  vs <- get_vs(tstsetups[1])
+  # the new values give the same summary as the older values:
+  for (dlt in list(list("none", FALSE), list("all", TRUE))) {
+    expect_equal(summary(vs, deltas = dlt[[1]]),
+                 summary(vs, deltas = dlt[[2]]), info = dlt[[1]])
+  }
+  smmry <- summary(vs)
+  expect_false(smmry$deltas)
+  expect_output(print(smmry), "with `deltas = \"none\"`", fixed = TRUE)
+  expect_output(print(summary(vs, deltas = "all")),
+                "with `deltas = \"all\"`", fixed = TRUE)
+  # a table has no uncertainty bars:
+  for (dlt in c("uncertainty", "mixed")) {
+    expect_error(summary(vs, deltas = dlt),
+                 "is only available in plot.vsel()", fixed = TRUE,
+                 info = dlt)
+  }
+  expect_error(summary(vs, deltas = "yes"),
+               "`deltas` must be \"none\" or \"all\", not the string \"yes\".",
+               fixed = TRUE)
+})
+
 test_that(paste(
   "`object` of class `vsel` (created by varsel()) and arguments `nterms_max`,",
   "`stats`, and `type` work"
@@ -868,6 +894,18 @@ test_that("the ggplot can be modified", {
   }
 })
 
+test_that("the text size in the tiles follows the theme font size", {
+  # Layer 1 is geom_tile(), layer 2 is geom_text():
+  for (plotpr_i in list(plotpr_dummy, plotprc_dummy)) {
+    ld <- ggplot2::layer_data(plotpr_i + theme_grey(base_size = 20), 2)
+    expect_equal(unique(ld$size), 20 * 0.7 / ggplot2::.pt)
+    ld <- ggplot2::layer_data(
+      plotpr_i + theme(geom = element_geom(fontsize = 8)), 2
+    )
+    expect_equal(unique(ld$size), 8 * 0.7 / ggplot2::.pt)
+  }
+})
+
 # Interval of "acc" ---------------------------------------------------------
 
 test_that("\"acc\" has a logit-normal interval without a baseline", {
@@ -1055,6 +1093,171 @@ test_that("plot.vsel() names the logit-normal interval of \"acc\"", {
   }
 })
 
+test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
+  skip_if_not(run_vs)
+  tstsetups <- Filter(function(tstsetup) {
+    !get_vs(tstsetup)$refmodel$family$for_latent
+  }, kept_tst("vs", names(args_vs)))
+  skip_if(length(tstsetups) == 0, "no non-latent `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  all_layer_data <- function(pp) {
+    lapply(seq_along(pp$layers), ggplot2::layer_data, plot = pp)
+  }
+  # the new values give the same plot as the older values:
+  for (dlt in list(list("none", FALSE), list("all", TRUE),
+                   list("uncertainty", "mixed"))) {
+    pp_new <- plot(vs, deltas = dlt[[1]])
+    pp_old <- plot(vs, deltas = dlt[[2]])
+    expect_equal(all_layer_data(pp_new), all_layer_data(pp_old),
+                 info = dlt[[1]])
+    expect_identical(ggplot2::get_labs(pp_new)$y,
+                     ggplot2::get_labs(pp_old)$y, info = dlt[[1]])
+  }
+  expect_error(plot(vs, deltas = "yes"),
+               "`deltas` must be \"none\", \"all\", or \"uncertainty\"",
+               fixed = TRUE)
+  # one statistic: the strip on the left names it, as for more than one
+  # statistic
+  pp <- plot(vs)
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic, "ELPD")
+  expect_identical(pp$facet$params$switch, "y")
+  expect_null(ggplot2::get_labs(pp)$y)
+  expect_match(pp$labels$subtitle,
+               "^Bars: 68.3% normal-approximation intervals($|\n)")
+  pp <- plot(vs, deltas = "all")
+  expect_identical(ggplot2::get_labs(pp)$y, "Difference vs. reference model")
+  pp <- plot(vs, deltas = "uncertainty")
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "Bars: difference vs. reference model")
+  pp <- plot(vs, deltas = "all", baseline = "best")
+  expect_identical(ggplot2::get_labs(pp)$y, "Difference vs. best submodel")
+  pp <- plot(vs, stats = "gmpd", deltas = "all")
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic, "GMPD")
+  expect_identical(ggplot2::get_labs(pp)$y, "Ratio vs. reference model")
+  # more than one statistic: the strips on the left name them
+  pp <- plot(vs, stats = c("elpd", "mlpd"), deltas = "all")
+  expect_identical(ggplot2::get_strip_labels(pp)$rows$statistic,
+                   c("ELPD", "MLPD"))
+  expect_identical(ggplot2::get_labs(pp)$y, "Difference vs. reference model")
+  expect_identical(pp$facet$params$switch, "y")
+  pp <- plot(vs, stats = c("elpd", "gmpd"), deltas = "uncertainty")
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "Bars: difference (ratio for GMPD) vs. reference model")
+  pp <- plot(vs, stats = c("elpd", "mlpd"))
+  expect_null(ggplot2::get_labs(pp)$y)
+  # `show_subtitle`:
+  expect_null(plot(vs, show_subtitle = FALSE)$labels$subtitle)
+  expect_error(plot(vs, show_subtitle = NA),
+               "`show_subtitle` must be `TRUE` or `FALSE`, not `NA`.",
+               fixed = TRUE)
+})
+
+test_that("mix_ink_paper() mixes the colors with the alpha channel", {
+  # the same as "gray60" and "gray50":
+  expect_identical(mix_ink_paper("black", "white", 0.6), "#999999")
+  expect_identical(mix_ink_paper("black", "white", 0.5), "#7F7F7F")
+  expect_identical(mix_ink_paper("white", "black", 0.3), "#B2B2B2")
+  # a transparent `paper` (theme_void()) gives a transparent `ink`:
+  expect_identical(mix_ink_paper("black", "#00000000", 0.6), "#00000066")
+})
+
+test_that("plot.vsel(): the colors and sizes follow the theme", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs))
+  skip_if(length(tstsetups) == 0, "no `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  geom_idx <- function(pp, geom_cls) {
+    which(vapply(pp$layers, function(l) inherits(l$geom, geom_cls),
+                 logical(1)))
+  }
+  thm <- theme_grey(ink = "white", paper = "black") +
+    theme(geom = element_geom(pointsize = 2, linewidth = 1))
+  pp <- plot(vs, size_position = "primary_x_top") + thm
+  ld_pt <- ggplot2::layer_data(pp, geom_idx(pp, "GeomPoint")[1])
+  expect_identical(unique(ld_pt$colour), "white")
+  expect_equal(unique(ld_pt$size), 4)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 2)
+  # the submodel sizes above the x-axis: 30% `paper`
+  txt_idx <- geom_idx(pp, "GeomText")
+  expect_length(txt_idx, 1L)
+  expect_identical(unique(ggplot2::layer_data(pp, txt_idx)$colour), "#B2B2B2")
+  # the horizontal lines: the baseline model in `ink`, its `thres_elpd` line
+  # (dark green) and the reference model line (dark red) fixed
+  pp <- plot(vs, baseline = "best", thres_elpd = 2) + thm
+  hl_cols <- vapply(geom_idx(pp, "GeomHline"), function(i) {
+    unique(ggplot2::layer_data(pp, i)$colour)
+  }, character(1))
+  expect_true("white" %in% hl_cols)
+  expect_true("darkgreen" %in% hl_cols)
+  if (!inherits(vs$refmodel, "datafit")) {
+    expect_true("darkred" %in% hl_cols)
+    # the `thres_elpd` line of the reference model: 50% `paper`
+    expect_true("#7F7F7F" %in% hl_cols)
+  }
+  # arguments `point_size` and `bar_thickness` override the theme:
+  pp <- plot(vs, point_size = 5, bar_thickness = 3) + thm
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomPoint")[1]
+  )$size), 5)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 3)
+  expect_error(plot(vs, point_size = NA),
+               "Argument `point_size` must be `NULL` or a single positive",
+               fixed = TRUE)
+  expect_error(plot(vs, bar_thickness = c(1, 2)),
+               "Argument `bar_thickness` must be `NULL` or a single positive",
+               fixed = TRUE)
+  # theme_grey() (base size 11) gives the earlier sizes:
+  pp <- plot(vs) + theme_grey()
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomPoint")[1]
+  )$size), 3)
+  expect_equal(unique(ggplot2::layer_data(
+    pp, geom_idx(pp, "GeomLinerange")[1]
+  )$linewidth), 1)
+})
+
+test_that("plot.vsel(): the strip text has the size of the y-axis title", {
+  skip_if_not(run_vs)
+  tstsetups <- kept_tst("vs", names(args_vs))
+  skip_if(length(tstsetups) == 0, "no `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  thms <- list(theme_grey(), theme_grey(base_size = 16))
+  if (requireNamespace("bayesplot", quietly = TRUE)) {
+    thms <- c(thms, list(bayesplot::theme_default()))
+  }
+  old_thm <- theme_get()
+  on.exit(theme_set(old_thm), add = TRUE)
+  for (thm in thms) {
+    theme_set(thm)
+    for (stats in list("elpd", c("elpd", "mlpd"))) {
+      pp <- plot(vs, stats = stats)
+      thm_pp <- theme_get() + pp$theme
+      expect_equal(calc_element("strip.text.y.left", thm_pp)$size,
+                   calc_element("axis.title.y.left", thm_pp)$size)
+    }
+  }
+})
+
+test_that("plot.vsel(): the y-axis titles give the scale (latent)", {
+  skip_if_not(run_vs)
+  tstsetups <- Filter(function(tstsetup) {
+    get_vs(tstsetup)$refmodel$family$for_latent
+  }, kept_tst("vs", names(args_vs)))
+  skip_if(length(tstsetups) == 0, "no latent `vsel` object in the setup")
+  vs <- get_vs(tstsetups[1])
+  pp <- plot(vs, resp_oscale = FALSE)
+  expect_identical(ggplot2::get_labs(pp)$y, "Latent scale")
+  pp <- plot(vs, stats = c("elpd", "mlpd"), resp_oscale = FALSE)
+  expect_identical(ggplot2::get_labs(pp)$y, "Latent scale")
+  pp <- plot(vs, deltas = "uncertainty", resp_oscale = FALSE)
+  expect_identical(ggplot2::get_labs(pp)$y,
+                   "Bars: difference vs. reference model (latent scale)")
+})
+
 ## show_fulldata_path ---------------------------------------------------
 
 # The test setups with a LOO validated search (not K-fold CV, not
@@ -1073,14 +1276,19 @@ cvvs_valsearch_tst <- function(nloo_pattern, prj_pattern = NULL) {
   }
 }
 # The layers that plot.vsel() adds for `show_fulldata_path = TRUE`:
+# Only the layers of the results along the full-data predictor ranking are
+# moved to the right (geom_text() has a position_nudge() with zero shift by
+# default):
+is_gray_layer <- function(layer) {
+  inherits(layer$position, "PositionNudge") &&
+    !isTRUE(all(layer$position$x == 0))
+}
 gray_layers <- function(pp) {
-  Filter(function(layer) identical(layer$aes_params$colour, "gray60"),
-         pp$layers)
+  Filter(is_gray_layer, pp$layers)
 }
 gray_point_idx <- function(pp) {
   which(vapply(pp$layers, function(layer) {
-    identical(layer$aes_params$colour, "gray60") &&
-      inherits(layer$geom, "GeomPoint")
+    is_gray_layer(layer) && inherits(layer$geom, "GeomPoint")
   }, logical(1)))
 }
 sum_diff <- function(lppd_list, lppd_bs = 0) {
@@ -1282,10 +1490,9 @@ test_that(paste("the LOO-CV results along the full-data predictor ranking",
       expect_no_warning(ld <- ggplot2::layer_data(pp, gray_point_idx(pp)))
       expect_equal(ld$x, tab_exp$size + 0.2, info = info_d)
       expect_false(anyNA(ld$y), info = info_d)
-      expect_match(pp$labels$subtitle, paste(
-        "Gray triangles: submodels along the full-data predictor ranking",
-        "(LOO-CV with the projections in the folds)"
-      ), fixed = TRUE)
+      expect_match(pp$labels$subtitle,
+                   "Gray triangles: full-data ranking, LOO-CV in the folds",
+                   fixed = TRUE)
       expect_no_match(pp0$labels$subtitle, "Gray", fixed = TRUE)
     }
   }
@@ -1315,12 +1522,21 @@ test_that(paste("by default, `show_fulldata_path = TRUE` shows the fast",
                  }, numeric(1)), info = tstsetup)
     pp <- plot(cvvs, deltas = TRUE, show_fulldata_path = TRUE)
     expect_length(gray_layers(pp), 3L)
+    # the gray: 60% `paper`
+    expect_identical(
+      unique(ggplot2::layer_data(
+        pp + theme_grey(ink = "white", paper = "black"), gray_point_idx(pp)
+      )$colour),
+      "#666666", info = tstsetup
+    )
     expect_equal(pp$layers[[gray_point_idx(pp)]]$data$value,
                  tab_fd$diff[is_sub], info = tstsetup)
-    expect_match(pp$labels$subtitle, paste(
-      "Gray triangles: submodels along the full-data predictor ranking",
-      "(PSIS-LOO CV with one projection)"
-    ), fixed = TRUE)
+    # the subtitle names the triangles:
+    expect_identical(pp$layers[[gray_point_idx(pp)]]$aes_params$shape, 17,
+                     info = tstsetup)
+    expect_match(pp$labels$subtitle,
+                 "Gray triangles: full-data ranking, PSIS-LOO, one projection",
+                 fixed = TRUE)
   }
   # `fulldata_path` is an argument of cv_varsel(); in plot.vsel() and
   # summary.vsel(), it would replace the results with validated search

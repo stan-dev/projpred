@@ -10,6 +10,13 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
+* projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
+* In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work. (GitHub: #740)
+* In `summary.vsel()`, argument `deltas` takes the values `"none"` (the new default) and `"all"`, as in `plot.vsel()`. The older values `FALSE` and `TRUE` still work. `"uncertainty"` gives an error, because a table has no uncertainty bars. `print.vselsummary()` prints `deltas = "none"` or `deltas = "all"`. (GitHub: #740)
+* In `plot.vsel()`, the facet strips are on the left and name the statistics (for example, "MLPD"), also for one statistic. The y-axis title is no longer "Value"; it says what the plot shows, for example "Difference vs. reference model". The subtitle has shorter lines that name the point shapes, for example "Bars: 68.3% normal-approximation intervals", "Open circle: reference model", and "Gray triangles: full-data ranking, PSIS-LOO, one projection". (GitHub: #740)
+* `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming". (GitHub: #740)
+* New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements. (GitHub: #740)
 * For an **rstanarm** reference model, the prediction functions compute the observation weights for `newdata` from its columns if `weightsnew` is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave an error. (GitHub: #218, #738)
 * In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #737)
 * With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #737)

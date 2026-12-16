@@ -44,7 +44,7 @@ Imports:
     utils,
     parallel,
     Rcpp,
-    ggplot2,
+    ggplot2 (>= 4.0.0),
     scales,
     rstantools (>= 2.0.0),
     loo (>= 2.10.1),
