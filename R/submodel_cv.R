@@ -101,14 +101,13 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, mcse = NULL,
     if (!inherits(prj, "projection")) {
       rlang::abort("`prj` must be `NULL` or of class `projection`.")
     }
-    if (!identical(prj[["refmodel"]][["nobs"]], object[["nobs_train"]])) {
+    if (!isTRUE(prj[["refmodel"]][["nobs"]] == object[["nobs_train"]])) {
       rlang::abort(paste(
         "`prj` and `object` must have the same observations (the same",
         "reference model)."
       ))
     }
-    # (otherwise `p_loo` would mix the lpd of one projection approach with
-    # the elpd of another)
+    # The lpd and the elpd of `p_loo` must come from one projection approach:
     fam_prj <- prj[["refmodel"]][["family"]]
     fam_obj <- object[["refmodel"]][["family"]]
     if (!identical(isTRUE(fam_prj$for_latent), isTRUE(fam_obj$for_latent)) ||
