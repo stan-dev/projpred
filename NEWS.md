@@ -10,6 +10,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* New argument `refmodel` of `project()`: for a `vsel` object, it projects from another reference model with the same observations onto the submodels of the predictor ranking, for example from the reference model of the same fit with another projection approach.
 * In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
 * projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
 * In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work. (GitHub: #740)

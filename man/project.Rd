@@ -13,6 +13,7 @@ project(
   nclusters = NULL,
   seed = NA,
   verbose = getOption("projpred.verbose", as.integer(interactive())),
+  refmodel = NULL,
   ...
 )
 }
@@ -75,6 +76,18 @@ computations. Higher values indicate that more information should be
 printed, \code{0} deactivates the verbose mode. Internally, argument \code{verbose}
 is coerced to integer via \code{as.integer()}, so technically, a single logical
 value or a single numeric value work as well.}
+
+\item{refmodel}{Only for an \code{object} of class \code{vsel}. \code{NULL} or a
+reference model object (of class \code{refmodel}, see \code{\link[=get_refmodel]{get_refmodel()}}) with
+the same observations as \code{object} (\code{\link[=project]{project()}} checks their number), for
+example the reference model of the same fit for another projection
+approach (\code{get_refmodel(fit, latent = TRUE)}). If not \code{NULL}, \code{\link[=project]{project()}}
+projects from this reference model instead of the reference model of
+\code{object}, onto the submodels of the predictor ranking of \code{object} (or
+onto \code{predictor_terms}), with the size from \code{\link[=suggest_size]{suggest_size()}} for \code{object}
+if \code{nterms} is \code{NULL}. The terms of these submodels must be terms of the
+formula of \code{refmodel}, and \code{refit_prj} must be \code{TRUE}. The submodel with
+all terms is projected (see section "Details").}
 
 \item{...}{Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}} (if \code{\link[=get_refmodel]{get_refmodel()}} is
 actually used; see argument \code{object}) as well as to the divergence
@@ -160,7 +173,9 @@ all terms of the reference model" in \link{projpred-package}), \code{\link[=proj
 returns \code{ndraws} thinned draws of the reference model for this submodel
 size, not a projection, and gives a warning. With \code{nclusters}, the number
 of these thinned draws is \code{nclusters}. \code{refit_prj} has no effect for this
-size. To project onto this submodel, use argument \code{predictor_terms}.
+size. To project onto this submodel, use argument \code{predictor_terms}. With
+argument \code{refmodel}, \code{\link[=project]{project()}} projects onto this submodel too, because
+the results of \code{object} belong to its own reference model.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}

@@ -56,6 +56,17 @@
 #'   printed, `0` deactivates the verbose mode. Internally, argument `verbose`
 #'   is coerced to integer via `as.integer()`, so technically, a single logical
 #'   value or a single numeric value work as well.
+#' @param refmodel Only for an `object` of class `vsel`. `NULL` or a
+#'   reference model object (of class `refmodel`, see [get_refmodel()]) with
+#'   the same observations as `object` ([project()] checks their number), for
+#'   example the reference model of the same fit for another projection
+#'   approach (`get_refmodel(fit, latent = TRUE)`). If not `NULL`, [project()]
+#'   projects from this reference model instead of the reference model of
+#'   `object`, onto the submodels of the predictor ranking of `object` (or
+#'   onto `predictor_terms`), with the size from [suggest_size()] for `object`
+#'   if `nterms` is `NULL`. The terms of these submodels must be terms of the
+#'   formula of `refmodel`, and `refit_prj` must be `TRUE`. The submodel with
+#'   all terms is projected (see section "Details").
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
 #'   minimizer (if `refit_prj` is `TRUE`). A name close to an argument of
@@ -82,7 +93,9 @@
 #'   returns `ndraws` thinned draws of the reference model for this submodel
 #'   size, not a projection, and gives a warning. With `nclusters`, the number
 #'   of these thinned draws is `nclusters`. `refit_prj` has no effect for this
-#'   size. To project onto this submodel, use argument `predictor_terms`.
+#'   size. To project onto this submodel, use argument `predictor_terms`. With
+#'   argument `refmodel`, [project()] projects onto this submodel too, because
+#'   the results of `object` belong to its own reference model.
 #'
 #' @return If the projection is performed onto a single submodel (i.e.,
 #'   `length(nterms) == 1 || !is.null(predictor_terms)`), an object of class
@@ -173,6 +186,7 @@ project <- function(
     nclusters = NULL,
     seed = NA,
     verbose = getOption("projpred.verbose", as.integer(interactive())),
+    refmodel = NULL,
     ...
 ) {
   # A new record of the fallbacks of the monotonic projection (see
@@ -204,9 +218,14 @@ project <- function(
     ))
   }
 
-  refmodel <- with_error_call(get_refmodel(object, ...),
-                              from = c("get_refmodel", "init_refmodel"))
-  if (!inherits(object, c("vsel", "refmodel"))) {
+  other_refm <- !is.null(refmodel)
+  if (other_refm) {
+    check_other_refmodel(object, refmodel, refit_prj)
+  } else {
+    refmodel <- with_error_call(get_refmodel(object, ...),
+                                from = c("get_refmodel", "init_refmodel"))
+  }
+  if (!other_refm && !inherits(object, c("vsel", "refmodel"))) {
     dots_prj <- dots_after_refmodel(list(...))
     if (length(dots_prj) < ...length()) {
       # Project from `refmodel`, without the arguments of init_refmodel():
@@ -320,10 +339,15 @@ project <- function(
   # project() gives the reference model draws at that size (see
   # proj_full_ref()):
   is_ref_size <- rep(FALSE, length(nterms))
-  if (!prd_trms_given && inherits(object, "vsel")) {
+  if (!prd_trms_given && !other_refm && inherits(object, "vsel")) {
     is_ref_size <- nterms %in% full_ref_size(object)
   }
   nterms_prj <- nterms[!is_ref_size]
+  if (other_refm && length(nterms_prj) > 0) {
+    check_other_refmodel_terms(
+      utils::head(predictor_terms, max(nterms_prj)), refmodel
+    )
+  }
 
   ## Warnings ---------------------------------------------------------------
 
@@ -358,7 +382,8 @@ project <- function(
          refmodel$family$for_latent) &&
         formula_contains_group_terms(make_formula(prd_trms_max)) &&
         mlvl_uses_lmer(prd_trms_max, refmodel) &&
-        is_full_projection(prd_trms_max, object = object,
+        is_full_projection(prd_trms_max,
+                           object = if (other_refm) NULL else object,
                            refmodel = refmodel)) {
       warning(warn_instable_full_text())
     }
@@ -465,6 +490,52 @@ vsel_nterms <- function(object, nterms, single = FALSE,
     ), call = call)
   }
   return(nterms)
+}
+
+# The checks of argument `refmodel` of project() (with `object` and `refit_prj`
+# as there).
+check_other_refmodel <- function(object, refmodel, refit_prj,
+                                 call = rlang::caller_env()) {
+  if (!inherits(object, "vsel")) {
+    rlang::abort("Argument `refmodel` needs an `object` of class `vsel`.",
+                 call = call)
+  }
+  if (!inherits(refmodel, "refmodel") || inherits(refmodel, "datafit")) {
+    rlang::abort(paste0(
+      "Argument `refmodel` must be `NULL` or a reference model object of ",
+      "class `refmodel` (not `datafit`)."
+    ), call = call)
+  }
+  if (!isTRUE(refit_prj)) {
+    rlang::abort(paste0(
+      "Argument `refmodel` needs `refit_prj = TRUE` (the submodel fits of the ",
+      "search belong to the reference model of `object`)."
+    ), call = call)
+  }
+  if (!identical(refmodel$nobs, object$refmodel$nobs)) {
+    rlang::abort(paste0(
+      "Argument `refmodel` must have the same number of observations as the ",
+      "reference model of `object` (", object$refmodel$nobs, ", not ",
+      refmodel$nobs, ")."
+    ), call = call)
+  }
+  return(invisible(NULL))
+}
+
+# Stops if the predictor terms `prd_trms` of a submodel are not terms of the
+# formula of the reference model `refmodel` (argument `refmodel` of project()).
+check_other_refmodel_terms <- function(prd_trms, refmodel,
+                                       call = rlang::caller_env()) {
+  trms_refm <- split_formula(refmodel$formula, data = refmodel$fetch_data())
+  missing_trms <- setdiff(flat_term_labels(prd_trms),
+                          flat_term_labels(trms_refm))
+  if (length(missing_trms) > 0) {
+    rlang::abort(paste0(
+      "The submodel has terms that are not in the formula of argument ",
+      "`refmodel`: `", paste(missing_trms, collapse = "`, `"), "`."
+    ), call = call)
+  }
+  return(invisible(NULL))
 }
 
 # Whether the submodel with the predictor terms `prd_trms` has all of the search
