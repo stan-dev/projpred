@@ -110,6 +110,15 @@ test_that("project() checks argument `refmodel`", {
   refm_d <- refm_other(dat, fml = fml_d)
   expect_error(project(vs, nterms = 1, refmodel = refm_d),
                "not in the formula of argument `refmodel`")
+  # `predictor_terms` that are not in the predictor ranking are dropped (as
+  # without `refmodel`):
+  trm_out <- setdiff(c("x1", "x2", "x3"), rk)
+  expect_warning(
+    prj_w <- project(vs, predictor_terms = c(rk[1], trm_out),
+                     refmodel = refm_b, ndraws = 10, verbose = FALSE),
+    "could not be found in the table of possible predictor terms"
+  )
+  expect_identical(prj_w$predictor_terms, rk[1])
   # the size 0 has no terms:
   expect_identical(project(vs, nterms = 0, refmodel = refm_d, ndraws = 10,
                            verbose = FALSE)$predictor_terms, character(0))
@@ -132,4 +141,22 @@ test_that(paste(
   expect_true(prj$refmodel$family$for_latent)
   expect_equal(as.matrix(prj), as.matrix(prj_l))
   expect_equal(prj$lost_sd, prj_l$lost_sd)
+})
+
+test_that("the check of the terms of `refmodel` handles their notation", {
+  dat <- dat_other()
+  dat$g <- gl(4, 10)
+  refm_of <- function(fml) {
+    list(formula = fml, fetch_data = function(...) dat)
+  }
+  # an interaction in another order of its variables
+  expect_null(check_other_refmodel_terms(c("x1", "x1:x2"),
+                                         refm_of(y ~ x2 * x1 + x3)))
+  expect_error(check_other_refmodel_terms("x1:x2", refm_of(y ~ x1 + x2)),
+               "not in the formula of argument `refmodel`: `x1:x2`")
+  # a group term
+  expect_null(check_other_refmodel_terms(c("x1", "(1 | g)"),
+                                         refm_of(y ~ x1 + (1 | g))))
+  expect_error(check_other_refmodel_terms("(1 | g)", refm_of(y ~ x1)),
+               "not in the formula of argument `refmodel`")
 })

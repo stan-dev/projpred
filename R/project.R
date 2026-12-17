@@ -512,7 +512,7 @@ check_other_refmodel <- function(object, refmodel, refit_prj,
       "search belong to the reference model of `object`)."
     ), call = call)
   }
-  if (!identical(refmodel$nobs, object$refmodel$nobs)) {
+  if (!isTRUE(refmodel$nobs == object$refmodel$nobs)) {
     rlang::abort(paste0(
       "Argument `refmodel` must have the same number of observations as the ",
       "reference model of `object` (", object$refmodel$nobs, ", not ",
