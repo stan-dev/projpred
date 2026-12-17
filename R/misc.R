@@ -1627,7 +1627,8 @@ refmodel_for_folds <- function(refmodel, formula_env = NULL) {
   # The functions of `family` (e.g., the response-scale functions of the
   # latent projection, or family functions from other packages) and functions
   # of the user (e.g., a custom `proj_predfun`) keep their environments. If
-  # these hold the fit, the workers get it through them. (Without
+  # these hold the fit (e.g., the `latent_ilink` of brms 2.24.0 for the
+  # cumulative family), the workers get it through them. (Without
   # `formula_env`, the environment of the formula also stays as it is.)
   out <- refmodel
   out["fit"] <- list(NULL)

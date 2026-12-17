@@ -1050,9 +1050,15 @@ test_that(paste(
         key <- utils::capture.output(print(x))[1]
         if (exists(key, envir = seen, inherits = FALSE)) return(NULL)
         assign(key, TRUE, envir = seen)
-        for (nm in ls(x, all.names = TRUE)) {
-          p <- walk(get0(nm, envir = x, inherits = FALSE),
-                    paste0(path, " > env$", nm))
+        # (`...` and missing arguments of function frames have no value.
+        # get0() evaluates a promise, and the walk follows its value, not its
+        # environment. So the walk does not find a fit that only an
+        # unevaluated promise reaches; test_extend_family.R checks that case
+        # for the functions of extend_family().)
+        for (nm in setdiff(ls(x, all.names = TRUE), "...")) {
+          val <- tryCatch(get0(nm, envir = x, inherits = FALSE),
+                          error = function(e) NULL)
+          p <- walk(val, paste0(path, " > env$", nm))
           if (!is.null(p)) return(p)
         }
         return(walk(parent.env(x), paste0(path, " > parent.env")))
@@ -1121,12 +1127,17 @@ test_that(paste(
     expect_setequal(ls(env_f, all.names = TRUE),
                     union(used_objs(refm$mu_fun), used_objs(refm$fetch_data)))
     # The original reaches the fit, the copy does not (apart from the
-    # functions of `family`, which keep their environments, see
-    # refmodel_for_folds()):
+    # functions of `family` from other packages, which keep their
+    # environments, see refmodel_for_folds(); for example, the `latent_ilink`
+    # of brms 2.24.0 for the cumulative family holds the fit):
     if (!is.null(refm$fit)) {
       expect_false(is.null(path_to_class(refm, fit_cls)), info = tstsetup)
-      path_f <- path_to_class(refm_f, fit_cls,
-                              skip = Filter(is.function, refm$family))
+      fam_funs_other <- Filter(function(f) {
+        is.function(f) && !identical(
+          topenv(environment(f) %||% baseenv()), asNamespace("projpred")
+        )
+      }, refm$family)
+      path_f <- path_to_class(refm_f, fit_cls, skip = fam_funs_other)
       expect_null(path_f, info = paste(tstsetup, ":", path_f))
       expect_lt(length(serialize(refm_f, NULL)),
                 length(serialize(refm, NULL)), label = tstsetup)
