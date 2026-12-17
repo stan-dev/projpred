@@ -315,6 +315,15 @@ test_that("submodel_cv() uses the response scale of a latent projection", {
   lpd_lat <- as.vector(proj_linpred(prj, integrated = TRUE)$lpd)
   expect_false(isTRUE(all.equal(lpd, lpd_lat)))
   expect_equal(unname(lo$pointwise[, "p_loo"]), lpd - elpd)
+  # a projection of the traditional projection approach
+  refm_t <- init_refmodel(object = list(), data = dat, formula = y ~ x1 + x2,
+                          family = poisson(), ref_predfun = ref_predfun,
+                          extract_model_data = extract_model_data,
+                          cvfun = NULL)
+  prj_t <- suppressWarnings(project(refm_t, predictor_terms = "x1",
+                                    ndraws = 10, verbose = 0))
+  expect_error(submodel_cv(cvvs, prj = prj_t),
+               "must use the same projection approach")
   # the search overfit on the response scale
   src <- attr(lo, "search_overfit_source")
   summ_nv <- switch(src, folds = cvvs$summaries_fulldata_path,

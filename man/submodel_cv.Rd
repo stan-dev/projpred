@@ -22,8 +22,9 @@ submodel_cv(
 submodel and the in-sample lpd for \code{p_loo} (or \code{p_kfold}): the log of the
 weighted mean of the likelihood from \code{\link[=proj_linpred]{proj_linpred()}} over the projected
 draws (all, or those of \code{draw_ids}; for the latent projection on the
-response scale).
-Without \code{prj}, \code{p_loo} (or \code{p_kfold}) is \code{NA}.}
+response scale). \code{prj} must have the observations and the projection
+approach (latent, augmented-data or traditional) of \code{object}. Without
+\code{prj}, \code{p_loo} (or \code{p_kfold}) is \code{NA}.}
 
 \item{nterms}{If \code{prj} is \code{NULL}: the submodel size (the submodel has the
 first \code{nterms} terms of the predictor ranking). If \code{NULL},

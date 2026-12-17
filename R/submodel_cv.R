@@ -13,8 +13,9 @@
 #'   submodel and the in-sample lpd for `p_loo` (or `p_kfold`): the log of the
 #'   weighted mean of the likelihood from [proj_linpred()] over the projected
 #'   draws (all, or those of `draw_ids`; for the latent projection on the
-#'   response scale).
-#'   Without `prj`, `p_loo` (or `p_kfold`) is `NA`.
+#'   response scale). `prj` must have the observations and the projection
+#'   approach (latent, augmented-data or traditional) of `object`. Without
+#'   `prj`, `p_loo` (or `p_kfold`) is `NA`.
 #' @param nterms If `prj` is `NULL`: the submodel size (the submodel has the
 #'   first `nterms` terms of the predictor ranking). If `NULL`,
 #'   [suggest_size()] gives it.
@@ -104,6 +105,17 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, mcse = NULL,
       rlang::abort(paste(
         "`prj` and `object` must have the same observations (the same",
         "reference model)."
+      ))
+    }
+    # (otherwise `p_loo` would mix the lpd of one projection approach with
+    # the elpd of another)
+    fam_prj <- prj[["refmodel"]][["family"]]
+    fam_obj <- object[["refmodel"]][["family"]]
+    if (!identical(isTRUE(fam_prj$for_latent), isTRUE(fam_obj$for_latent)) ||
+        !identical(isTRUE(fam_prj$for_augdat), isTRUE(fam_obj$for_augdat))) {
+      rlang::abort(paste(
+        "`prj` and `object` must use the same projection approach (latent,",
+        "augmented-data or traditional)."
       ))
     }
     prd_trms <- predictor_terms(prj)
