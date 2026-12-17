@@ -99,6 +99,11 @@ test_that("project() checks argument `refmodel`", {
                "must be `NULL` or a reference model object")
   expect_error(project(vs, nterms = 1, refmodel = refm_b, refit_prj = FALSE),
                "needs `refit_prj = TRUE`")
+  # (the number of observations is compared by value, not by type)
+  refm_num <- refm_b
+  refm_num$nobs <- as.numeric(refm_num$nobs)
+  expect_no_error(project(vs, nterms = 1, refmodel = refm_num, ndraws = 10,
+                          verbose = FALSE))
   refm_n <- refm_other(dat[-1, ])
   expect_error(project(vs, nterms = 1, refmodel = refm_n),
                "must have the same number of observations")
