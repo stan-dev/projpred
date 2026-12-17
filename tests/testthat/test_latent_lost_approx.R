@@ -404,6 +404,11 @@ test_that("latent_lost_approx() fits the shape of Weibull models", {
                t(vapply(d, function(x) lost_weibull_kl(2, x, gh),
                         numeric(2))))
   expect_true(all(res$dis < 2))
+  # a subset of the draws
+  res_ids <- latent_lost_approx(prj, "weibull", draw_ids = c(4, 2),
+                                dis_ref = c(2, 2))
+  expect_equal(res_ids[c("a", "b", "dis", "sd")],
+               lapply(res[c("a", "b", "dis", "sd")], `[`, c(4, 2)))
   # another link: no approximation, with the reason
   prj_id <- prj_lla(refm_lla(poisson("identity")))
   res_id <- latent_lost_approx(prj_id, "weibull", dis_ref = rep(2, 10))
@@ -466,6 +471,12 @@ test_that("latent_lost_approx() fits the lost signal of Cox models", {
                  o$par[1] * (u - obj$mean_u) + log(sum(beta)))
     expect_equal(res$sbhaz[1, ], beta / sum(beta))
   }
+  # a subset of the draws
+  res_ids <- latent_lost_approx(prj, "cox", draw_ids = c(4, 3),
+                                bhaz = bhaz_of(2))
+  expect_equal(res_ids[c("a", "b", "sd")],
+               lapply(res[c("a", "b", "sd")], `[`, c(4, 3)))
+  expect_equal(res_ids$sbhaz, res$sbhaz[c(4, 3), ])
   prj_id <- prj_lla(refm_lla(poisson("identity")))
   res_id <- latent_lost_approx(prj_id, "cox", bhaz = bhaz_of(10))
   expect_identical(res_id$reason, "type \"cox\" with link 'identity'")

@@ -2907,16 +2907,17 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   of [init_refmodel()]), there is no column `sigma`.
 #'
 #'   For the latent projection with `latent_lost = "draws"` or `"mean"` (see
-#'   [extend_family()]), the following response-scale results integrate over
-#'   the lost signal: [proj_linpred()] with `transform = TRUE`, [proj_epred()],
-#'   [proj_predict()] with `resp_oscale = TRUE`, and the response-scale
-#'   performance statistics. The columns of the matrix other than `sigma` do
-#'   not contain the lost signal. Column `sigma` contains it, but response-scale models
-#'   such as the Poisson or the Bernoulli model do not use `sigma`. So a
-#'   response-scale model with the parameters of the matrix gives another
-#'   predictive distribution. [latent_lost_approx()] gives the changes of the
-#'   projected draws for a model without the lost signal that approximates the
-#'   integrated predictive distribution. With `latent_lost = "none"` (the
+#'   [extend_family()]), the following response-scale results take the lost
+#'   signal into account: [proj_linpred()] with `transform = TRUE`,
+#'   [proj_epred()] and the response-scale performance statistics integrate
+#'   over it, and [proj_predict()] with `resp_oscale = TRUE` draws it. The
+#'   columns of the matrix other than `sigma` do not contain the lost signal.
+#'   Column `sigma` contains it, but response-scale models such as the
+#'   Poisson or the Bernoulli model do not use `sigma`. So a response-scale
+#'   model with the parameters of the matrix gives another predictive
+#'   distribution. [latent_lost_approx()] gives the changes of the projected
+#'   draws for a response-scale model that approximates the integrated
+#'   predictive distribution. With `latent_lost = "none"` (the
 #'   default for an original Gaussian, log-normal or Student-t family with the
 #'   identity link), the response-scale results do not integrate over the lost
 #'   signal, and column `sigma` holds it.
