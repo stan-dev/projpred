@@ -125,5 +125,7 @@ means, and \code{dis} matches their variance. The integrals use the
 Gauss-Hermite quadrature of option \code{projpred.latent_lost_nodes} (default
 10); \code{"cox"} uses 5 nodes. The derivative of the inverse link is element
 \code{mu.eta} of the family of the reference model, or that of
-\code{\link[stats:make.link]{stats::make.link()}} for the link, or a central difference.
+\code{\link[stats:make.link]{stats::make.link()}} for the link, or a central difference. The link
+\code{probit_approx} counts as \code{probit} (as in the other functions of
+\pkg{projpred}).
 }

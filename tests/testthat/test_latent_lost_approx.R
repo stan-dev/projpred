@@ -112,6 +112,18 @@ test_that("latent_lost_approx() gives the closed forms", {
   expect_equal(res_ids$a, d[c(4, 2)]^2 / 2)
 })
 
+test_that("latent_lost_approx() treats the link probit_approx as probit", {
+  for (offs in list(0, seq(-0.3, 0.3, length.out = 60))) {
+    prj <- prj_lla(refm_lla(binomial("probit"), offs = offs))
+    # (without element mu.eta, the derivative comes from the link)
+    prj$refmodel$family$mu.eta_oscale <- NULL
+    prj_pa <- prj
+    prj_pa$refmodel$family$link_oscale <- "probit_approx"
+    expect_equal(latent_lost_approx(prj_pa, "binary"),
+                 latent_lost_approx(prj, "binary"))
+  }
+})
+
 test_that("latent_lost_approx() fits (a, b) where no closed form holds", {
   # cloglog with offsets: (a, b) is the optimum of the Bernoulli loss, and
   # the means at a + b * u + offs are closer to the Gauss-Hermite means than
@@ -405,10 +417,13 @@ test_that("latent_lost_approx() fits the shape of Weibull models", {
                         numeric(2))))
   expect_true(all(res$dis < 2))
   # a subset of the draws
+  # (a shape per draw, so that a swap of the rows shows)
+  k_ref <- seq(1.5, 2.4, length.out = length(d))
+  res_k <- latent_lost_approx(prj, "weibull", dis_ref = k_ref)
   res_ids <- latent_lost_approx(prj, "weibull", draw_ids = c(4, 2),
-                                dis_ref = c(2, 2))
+                                dis_ref = k_ref[c(4, 2)])
   expect_equal(res_ids[c("a", "b", "dis", "sd")],
-               lapply(res[c("a", "b", "dis", "sd")], `[`, c(4, 2)))
+               lapply(res_k[c("a", "b", "dis", "sd")], `[`, c(4, 2)))
   # another link: no approximation, with the reason
   prj_id <- prj_lla(refm_lla(poisson("identity")))
   res_id <- latent_lost_approx(prj_id, "weibull", dis_ref = rep(2, 10))
@@ -471,12 +486,17 @@ test_that("latent_lost_approx() fits the lost signal of Cox models", {
                  o$par[1] * (u - obj$mean_u) + log(sum(beta)))
     expect_equal(res$sbhaz[1, ], beta / sum(beta))
   }
-  # a subset of the draws
-  res_ids <- latent_lost_approx(prj, "cox", draw_ids = c(4, 3),
-                                bhaz = bhaz_of(2))
+  # a subset of the draws (the projection of the last run of the loop, with
+  # offsets; a baseline hazard per draw, so that a swap of the rows shows)
+  bh <- bhaz_of(10)
+  bh$sbhaz <- prop.table(bh$sbhaz + outer(seq_len(10), 1:4) / 50, 1)
+  res_bh <- latent_lost_approx(prj, "cox", bhaz = bh)
+  bh_ids <- bh
+  bh_ids$sbhaz <- bh$sbhaz[c(4, 3), ]
+  res_ids <- latent_lost_approx(prj, "cox", draw_ids = c(4, 3), bhaz = bh_ids)
   expect_equal(res_ids[c("a", "b", "sd")],
-               lapply(res[c("a", "b", "sd")], `[`, c(4, 3)))
-  expect_equal(res_ids$sbhaz, res$sbhaz[c(4, 3), ])
+               lapply(res_bh[c("a", "b", "sd")], `[`, c(4, 3)))
+  expect_equal(res_ids$sbhaz, res_bh$sbhaz[c(4, 3), ])
   prj_id <- prj_lla(refm_lla(poisson("identity")))
   res_id <- latent_lost_approx(prj_id, "cox", bhaz = bhaz_of(10))
   expect_identical(res_id$reason, "type \"cox\" with link 'identity'")

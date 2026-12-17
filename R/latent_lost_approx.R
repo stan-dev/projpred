@@ -75,7 +75,9 @@
 #'   Gauss-Hermite quadrature of option `projpred.latent_lost_nodes` (default
 #'   10); `"cox"` uses 5 nodes. The derivative of the inverse link is element
 #'   `mu.eta` of the family of the reference model, or that of
-#'   [stats::make.link()] for the link, or a central difference.
+#'   [stats::make.link()] for the link, or a central difference. The link
+#'   `probit_approx` counts as `probit` (as in the other functions of
+#'   \pkg{projpred}).
 #'
 #' @return A `list` with the elements (one element or row per projected draw
 #'   of `draw_ids`):
@@ -184,7 +186,7 @@ latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
   sd[!is.finite(sd)] <- 0
   out <- list(a = rep(0, nd), b = rep(1, nd), dis = NULL, sbhaz = NULL,
               sd = sd, failed = rep(FALSE, nd), reason = NULL)
-  link <- family$link_oscale
+  link <- lost_link(family)
   no_change <- function(out) {
     out$dis <- if (type == "weibull") dis_ref else
       if (type != "ordinal" && type != "cox") dis_ref %||% rep(1e10, nd)
@@ -230,6 +232,17 @@ latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
   return(out)
 }
 
+# The response-scale link of the latent family `family` for
+# latent_lost_approx(): `probit_approx` counts as `probit` (as in
+# init_refmodel() and the augmented-data projection).
+lost_link <- function(family) {
+  link <- family$link_oscale
+  if (identical(link, "probit_approx")) {
+    link <- "probit"
+  }
+  return(link)
+}
+
 # The derivative of the response-scale inverse link of the latent `family`:
 # `family$mu.eta_oscale`, otherwise `mu.eta` of stats::make.link() for the
 # link name, otherwise a central difference of `family$linkinv_oscale` (with
@@ -239,7 +252,7 @@ lost_mu_eta <- function(family) {
   if (is.function(family$mu.eta_oscale)) {
     return(family$mu.eta_oscale)
   }
-  ml <- tryCatch(stats::make.link(family$link_oscale),
+  ml <- tryCatch(stats::make.link(lost_link(family)),
                  error = function(e) NULL)
   if (!is.null(ml)) {
     return(ml$mu.eta)
