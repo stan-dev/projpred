@@ -644,7 +644,10 @@ test_that("cv_varsel() in parallel gives the same results as sequentially", {
   skip_if_not(run_cvvs)
   skip_if(length(par_backends_tst) == 0)
   withr::local_options(list(projpred.parallel_proj_trigger = 0L))
-  tstsetups <- grep("\\.glm\\.", names(args_cvvs), value = TRUE)
+  # (with the latent projection of brms, whose response-scale functions come
+  # from brms)
+  tstsetups <- grep("\\.glm\\.|^brms\\.glmm\\..*\\.latent\\.", names(args_cvvs),
+                    value = TRUE)
   for (backend in par_backends_tst) {
     local({
       local_par_workers(backend)
@@ -1027,17 +1030,18 @@ test_that(paste(
     intersect(c(globs$variables, globs$functions),
               ls(environment(fun), all.names = TRUE))
   }
-  topenv_nm <- function(fun) {
-    env <- environment(fun)
-    if (is.null(env)) "base" else environmentName(topenv(env))
-  }
   # The path from `x` to the first object of a class in `cls` that `x` reaches
   # through list elements, attributes, and environments (except namespaces
-  # and the global environment), or `NULL`:
-  path_to_class <- function(x, cls) {
+  # and the global environment), or `NULL`. The search does not enter the
+  # functions in the list `skip`:
+  path_to_class <- function(x, cls, skip = list()) {
     seen <- new.env(parent = emptyenv())
     walk <- function(x, path) {
       if (inherits(x, cls)) return(path)
+      if (is.function(x) &&
+          any(vapply(skip, identical, logical(1), x))) {
+        return(NULL)
+      }
       if (is.environment(x)) {
         if (isNamespace(x) || identical(x, globalenv()) ||
             identical(x, baseenv()) || identical(x, emptyenv())) {
@@ -1089,16 +1093,8 @@ test_that(paste(
     refm_r <- projpred:::refmodel_restore_draws(refm_f)
     els <- c("mu", "eta", "mu_offs")
     expect_identical(refm_r[els], refm[els], info = tstsetup)
-    # For the latent and the augmented-data projection and for family functions
-    # from other packages, the reference model stays as it is (apart from the
-    # copies of `mu`):
-    fam_pkgs <- vapply(Filter(is.function, refm$family), topenv_nm,
-                       character(1))
-    if (isTRUE(refm$family$for_latent) || isTRUE(refm$family$for_augdat) ||
-        !all(fam_pkgs %in% c("base", "stats", "projpred"))) {
-      expect_identical(refm_r, refm, info = tstsetup)
-      next
-    }
+    # Also for the latent and the augmented-data projection and for family
+    # functions from other packages, the copy has no fit:
     pkgs_copied <- c(pkgs_copied, sub("\\..*", "", tstsetup))
     expect_true("fit" %in% names(refm_f), info = tstsetup)
     expect_null(refm_f$fit, info = tstsetup)
@@ -1124,10 +1120,13 @@ test_that(paste(
     # environment that mu_fun() and fetch_data() use:
     expect_setequal(ls(env_f, all.names = TRUE),
                     union(used_objs(refm$mu_fun), used_objs(refm$fetch_data)))
-    # The original reaches the fit, the copy does not:
+    # The original reaches the fit, the copy does not (apart from the
+    # functions of `family`, which keep their environments, see
+    # refmodel_for_folds()):
     if (!is.null(refm$fit)) {
       expect_false(is.null(path_to_class(refm, fit_cls)), info = tstsetup)
-      path_f <- path_to_class(refm_f, fit_cls)
+      path_f <- path_to_class(refm_f, fit_cls,
+                              skip = Filter(is.function, refm$family))
       expect_null(path_f, info = paste(tstsetup, ":", path_f))
       expect_lt(length(serialize(refm_f, NULL)),
                 length(serialize(refm, NULL)), label = tstsetup)

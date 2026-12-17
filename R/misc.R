@@ -1624,21 +1624,11 @@ refmodel_fun_objs <- c("data", "family", "proj_predfun",
 # they differ from `mu` (see refmodel_drop_dup_draws()); the fold functions
 # restore them.
 refmodel_for_folds <- function(refmodel, formula_env = NULL) {
-  # The family functions of the latent and the augmented-data projection, and
-  # family functions from other packages, can hold the fit in their
-  # environments. The copy cannot remove the fit from there, so the workers get
-  # the reference model as it is, also its formula. (Without `formula_env`,
-  # the environment of the formula stays as it is. Functions of the user, e.g.,
-  # a custom `proj_predfun`, also stay as they are. They can also hold the
-  # fit.)
-  fam_pkgs <- vapply(Filter(is.function, refmodel$family), function(f) {
-    environmentName(topenv(environment(f) %||% baseenv()))
-  }, character(1))
-  if (isTRUE(refmodel$family$for_latent) ||
-      isTRUE(refmodel$family$for_augdat) ||
-      !all(fam_pkgs %in% c("base", "stats", "projpred"))) {
-    return(refmodel_drop_dup_draws(refmodel))
-  }
+  # The functions of `family` (e.g., the response-scale functions of the
+  # latent projection, or family functions from other packages) and functions
+  # of the user (e.g., a custom `proj_predfun`) keep their environments. If
+  # these hold the fit, the workers get it through them. (Without
+  # `formula_env`, the environment of the formula also stays as it is.)
   out <- refmodel
   out["fit"] <- list(NULL)
   out["cvfits"] <- list(NULL)
