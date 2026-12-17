@@ -122,6 +122,10 @@ test_that("latent_lost_approx() treats the link probit_approx as probit", {
     expect_equal(latent_lost_approx(prj_pa, "binary"),
                  latent_lost_approx(prj, "binary"))
   }
+  # (with offsets, the derivative is the only use of the link)
+  eta <- seq(-3, 3, by = 0.5)
+  expect_identical(lost_mu_eta(prj_pa$refmodel$family)(eta),
+                   stats::make.link("probit")$mu.eta(eta))
 })
 
 test_that("latent_lost_approx() fits (a, b) where no closed form holds", {
