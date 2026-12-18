@@ -133,3 +133,64 @@ test_that("varsel() keeps no Pareto k diagnostics", {
   expect_null(vs$psis_eval_diagnostics)
   expect_identical(pareto_k_high(vs), list(ref = NULL, eval = NULL))
 })
+
+# Evaluates `expr` and counts the calls of loo_ref_parts(). Returns the value
+# of `expr` and the count.
+with_loo_ref_parts_count <- function(expr) {
+  calls <- new.env()
+  calls$n <- 0L
+  ns <- asNamespace("projpred")
+  suppressMessages(trace(
+    "loo_ref_parts", where = ns, print = FALSE,
+    tracer = bquote(assign("n", get("n", envir = .(calls)) + 1L,
+                           envir = .(calls)))
+  ))
+  on.exit(suppressMessages(untrace("loo_ref_parts", where = ns)), add = TRUE)
+  value <- expr
+  return(list(value = value, n = calls$n))
+}
+
+# The reference models of the test below: the Gaussian reference model of
+# refm_pk() and a latent reference model of the setup.
+loo_ref_reuse_refms <- function() {
+  refms <- list(gauss = refm_pk(S = 100)$ref)
+  tstsetups_lat <- grep("\\.glm\\.brnll\\..*\\.latent$", names(args_ref),
+                        value = TRUE)
+  tstsetups_lat <- kept_tst("ref", tstsetups_lat, 1)
+  if (length(tstsetups_lat) > 0) {
+    refms$latent <- get_ref(tstsetups_lat)
+  }
+  return(refms)
+}
+
+test_that(paste(
+  "subsampled PSIS-LOO CV with validated search computes the reference-model",
+  "part once and gives the results of two computations"
+), {
+  skip_on_cran()
+  # (the fast pass computes the part again if loo_varsel() gets no parts)
+  loo_varsel_orig <- loo_varsel
+  loo_varsel_noreuse <- function(..., ref_parts = NULL) {
+    loo_varsel_orig(...)
+  }
+  els <- c("summaries", "summaries_fast", "summaries_fulldata_path",
+           "loo_inds", "predictor_ranking_cv", "loo_ref")
+  refms <- loo_ref_reuse_refms()
+  for (refm_nm in names(refms)) {
+    cvvs_args <- list(refms[[refm_nm]], validate_search = TRUE, nloo = 10,
+                      nclusters = 2, nterms_max = 1, seed = 5207,
+                      verbose = 0)
+    reuse <- with_loo_ref_parts_count(suppressWarnings(
+      do.call(cv_varsel, cvvs_args)
+    ))
+    expect_identical(reuse$n, 1L, info = refm_nm)
+    noreuse <- with_loo_ref_parts_count(testthat::with_mocked_bindings(
+      suppressWarnings(do.call(cv_varsel, cvvs_args)),
+      loo_varsel = loo_varsel_noreuse
+    ))
+    expect_identical(noreuse$n, 2L, info = refm_nm)
+    expect_false(is.null(reuse$value$summaries_fast), info = refm_nm)
+    expect_identical(unclass(reuse$value)[els], unclass(noreuse$value)[els],
+                     info = refm_nm)
+  }
+})

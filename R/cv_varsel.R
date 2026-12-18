@@ -558,9 +558,12 @@ cv_varsel.refmodel <- function(
         search_terms_was_null = search_terms_was_null,
         search_out_rks = search_out_rks, parallel = parallel,
         search_screen = search_screen, full_ref = full_ref, warn_psis = FALSE,
-        warn_psis_prj = nloo < refmodel$nobs, ...
+        warn_psis_prj = nloo < refmodel$nobs,
+        ref_parts = sel_cv[["ref_parts"]], ...
       ))
       summaries_fast <- sel_fast[["summaries"]]
+      # (only the two loo_varsel() calls need it)
+      sel_cv["ref_parts"] <- list(NULL)
     }
     # The diagnostics of the reference model's PSIS-LOO weights for the
     # projected draws (or clusters) of the performance evaluation. They exist
@@ -754,35 +757,19 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
 
 # PSIS-LOO CV -------------------------------------------------------------
 
-# Workhorse function for a variable selection with PSIS-LOO CV
-#
-# Argument `validate_search` indicates whether the search is performed
-# separately for each LOO-CV fold (i.e., separately for each observation).
-# Argument `rk_fulldata` (only with `validate_search = TRUE`) is the full-data
-# predictor ranking: each fold then also evaluates the submodels along this
-# ranking, in the same way as the submodels along its own ranking (output
-# element `summaries_fulldata_path`). For all other arguments, see the
-# documentation of cv_varsel().
-loo_varsel <- function(refmodel, method, nterms_max, ndraws,
-                       nclusters, ndraws_pred, nclusters_pred, refit_prj,
-                       penalty, verbose, search_control, nloo, validate_search,
-                       search_path_fulldata, search_terms,
-                       search_terms_was_null, search_out_rks, parallel,
-                       loo_perturb_alpha, search_screen = NULL,
-                       full_ref = FALSE, rk_fulldata = NULL,
-                       warn_psis = TRUE, warn_psis_prj = warn_psis,
-                       ..., call = rlang::caller_env()) {
-  ## Pre-processing ---------------------------------------------------------
-
-  has_grp <- formula_contains_group_terms(refmodel$formula)
-
-  if (inherits(refmodel, "datafit")) {
-    rlang::abort(paste0(
-      "LOO can be performed only if the reference model is a genuine ",
-      "probabilistic model for which the log-likelihood can be evaluated."
-    ), call = call)
-  }
-
+# The part of loo_varsel() that depends only on the reference model: the
+# log-likelihood values of the reference model for the PSIS-LOO CV weights
+# (`loglik_forPSIS`), the PSIS-LOO results (`loo_ref`, without the PSIS
+# object), the log weights `lw`, the number of observations `n`, and for the
+# latent projection, the response-scale data (`data_oscale_all`), the
+# expected values (`mu_offs_oscale`) and the latent response values with the
+# PSIS weights (`y_lat`; `NULL` otherwise). It uses no random numbers. With
+# `warn_psis = TRUE`, it gives the warnings about the Pareto k values.
+loo_ref_parts <- function(refmodel, warn_psis = TRUE,
+                          call = rlang::caller_env()) {
+  data_oscale_all <- NULL
+  mu_offs_oscale <- NULL
+  y_lat <- NULL
   # Log-likelihood values for the reference model (necessary for the PSIS-LOO CV
   # weights, but also for performance statistics like ELPD, MLPD, and GMPD):
   if (refmodel$family$for_latent) {
@@ -902,24 +889,6 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   }
   lw <- weights(psisloo)
 
-  # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
-  # `refit_prj = FALSE`. Re-used fold-wise rankings need no new search.
-  perturb_alpha <- loo_perturb_alpha
-  if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
-    perturb_alpha <- Inf
-  }
-  # one_obs() gets these objects through fun_with_objs(), so they must exist:
-  perturb_seed <- NULL
-  perturb_ll <- NULL
-  perturb_eta_range <- NULL
-  if (is.finite(perturb_alpha)) {
-    perturb_seed <- perturb_base_seed()
-    # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
-    perturb_ll <- loglik_forPSIS
-    # The range of `eta` is the same for all folds (see perturb_refmodel()):
-    perturb_eta_range <- range(refmodel$eta)
-  }
-
   if (refmodel$family$for_latent) {
     # Need to re-calculate the latent response values in `refmodel$y` by
     # incorporating the PSIS weights because `refmodel$y` resulted from applying
@@ -962,7 +931,77 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
         )
       )
     }
-    refmodel$y <- y_lat_E$value
+    y_lat <- y_lat_E$value
+  }
+  return(nlist(loglik_forPSIS, loo_ref, lw, n, data_oscale_all,
+               mu_offs_oscale, y_lat))
+}
+
+# Workhorse function for a variable selection with PSIS-LOO CV
+#
+# Argument `validate_search` indicates whether the search is performed
+# separately for each LOO-CV fold (i.e., separately for each observation).
+# Argument `rk_fulldata` (only with `validate_search = TRUE`) is the full-data
+# predictor ranking: each fold then also evaluates the submodels along this
+# ranking, in the same way as the submodels along its own ranking (output
+# element `summaries_fulldata_path`). Argument `ref_parts` is the output of
+# loo_ref_parts() for `refmodel`, or `NULL` (then loo_varsel() calls it);
+# output element `ref_parts` holds it. For all other arguments, see the
+# documentation of cv_varsel().
+loo_varsel <- function(refmodel, method, nterms_max, ndraws,
+                       nclusters, ndraws_pred, nclusters_pred, refit_prj,
+                       penalty, verbose, search_control, nloo, validate_search,
+                       search_path_fulldata, search_terms,
+                       search_terms_was_null, search_out_rks, parallel,
+                       loo_perturb_alpha, search_screen = NULL,
+                       full_ref = FALSE, rk_fulldata = NULL,
+                       warn_psis = TRUE, warn_psis_prj = warn_psis,
+                       ref_parts = NULL, ...,
+                       call = rlang::caller_env()) {
+  ## Pre-processing ---------------------------------------------------------
+
+  has_grp <- formula_contains_group_terms(refmodel$formula)
+
+  if (inherits(refmodel, "datafit")) {
+    rlang::abort(paste0(
+      "LOO can be performed only if the reference model is a genuine ",
+      "probabilistic model for which the log-likelihood can be evaluated."
+    ), call = call)
+  }
+
+  # The part that depends only on the reference model (see loo_ref_parts()).
+  # cv_varsel() passes the parts of its first loo_varsel() call to the
+  # second one:
+  if (is.null(ref_parts)) {
+    ref_parts <- loo_ref_parts(refmodel, warn_psis = warn_psis, call = call)
+  }
+  loglik_forPSIS <- ref_parts$loglik_forPSIS
+  loo_ref <- ref_parts$loo_ref
+  lw <- ref_parts$lw
+  n <- ref_parts$n
+  data_oscale_all <- ref_parts$data_oscale_all
+  mu_offs_oscale <- ref_parts$mu_offs_oscale
+
+  # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
+  # `refit_prj = FALSE`. Re-used fold-wise rankings need no new search.
+  perturb_alpha <- loo_perturb_alpha
+  if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
+    perturb_alpha <- Inf
+  }
+  # one_obs() gets these objects through fun_with_objs(), so they must exist:
+  perturb_seed <- NULL
+  perturb_ll <- NULL
+  perturb_eta_range <- NULL
+  if (is.finite(perturb_alpha)) {
+    perturb_seed <- perturb_base_seed()
+    # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
+    perturb_ll <- loglik_forPSIS
+    # The range of `eta` is the same for all folds (see perturb_refmodel()):
+    perturb_eta_range <- range(refmodel$eta)
+  }
+
+  if (refmodel$family$for_latent) {
+    refmodel$y <- ref_parts$y_lat
   }
 
   loo_ref_oscale <- unname(loo_ref$pointwise[, "elpd_loo"])
@@ -1718,7 +1757,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
                 nlist(summaries, summaries_fulldata_path,
                       y_wobs_test = as.data.frame(refmodel[nms_y_wobs_test()]),
                       clust_used_eval, nprjdraws_eval, inds, loo_ref,
-                      psis_eval_diagnostics))
+                      psis_eval_diagnostics, ref_parts))
   return(out_list)
 }
 
