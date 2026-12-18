@@ -192,8 +192,13 @@ proj_prepare_general <- function(refmodel, terms_, y, y_unqs = NULL,
   )
   subset$data <- set_contrasts(subset$data, refmodel$contrasts)
   # A linear term next to a smooth term of the same variable (`x` and `s(x)`)
-  # is dropped (see smooth_covered_terms()):
-  fml_divmin <- flatten_formula(subset$formula, duplicates = FALSE)
+  # is dropped (see smooth_covered_terms()). The fitters get `||` group terms
+  # as `|` terms (see expand_dbl_bars()):
+  fml_divmin <- expand_dbl_bars(
+    flatten_formula(subset$formula, duplicates = FALSE,
+                    dummies = refmodel$dbl_bar_dummies),
+    dummies = refmodel$dbl_bar_dummies
+  )
   prep <- if (use_fast) divmin_prepare(fml_divmin, subset$data) else NULL
   return(nlist(subset, fml_divmin, prep))
 }
@@ -259,7 +264,11 @@ proj_prepare_design <- function(store, refmodel, terms_, y) {
     formula = refmodel$formula, terms_ = terms_, data = NULL, y = y,
     with_data = FALSE
   )
-  fml_divmin <- flatten_formula(subset$formula, duplicates = FALSE)
+  fml_divmin <- expand_dbl_bars(
+    flatten_formula(subset$formula, duplicates = FALSE,
+                    dummies = refmodel$dbl_bar_dummies),
+    dummies = refmodel$dbl_bar_dummies
+  )
   trms <- extract_terms_response(fml_divmin)
   if (length(trms$group_terms) > 0 || length(trms$additive_terms) > 0) {
     return(NULL)
