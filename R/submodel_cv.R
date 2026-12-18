@@ -47,6 +47,11 @@
 #'   For the latent projection, the elpd is on the response scale. `p_loo` (or
 #'   `p_kfold`) is the in-sample lpd minus the validated elpd.
 #'
+#'   For a submodel with group-level terms, `submodel_cv()` gives no validated
+#'   elpd if the global option `projpred.mlvl_pred_new` is `TRUE`. The
+#'   `vsel` object does not store the value of this option, so [cv_varsel()]
+#'   must run with the same value, and `submodel_cv()` cannot check this.
+#'
 #'   For LOO CV, the result also has the search overfit: the elpd without
 #'   validated search minus the validated elpd, with its SE (attribute
 #'   `search_overfit`). The elpd without validated search comes from the
@@ -234,6 +239,8 @@ submodel_cv_info <- function(object, prd_trms) {
       "the predictor terms are not the first terms of the predictor ranking"
     )
   }
+  # With this option, the predictions of the validated elpd treat the group
+  # levels as new; `object` does not store the option of the cv_varsel() run:
   if (any(grepl("|", prd_trms, fixed = TRUE)) &&
       isTRUE(getOption("projpred.mlvl_pred_new", FALSE))) {
     return("option projpred.mlvl_pred_new = TRUE with group-level terms")
@@ -241,8 +248,7 @@ submodel_cv_info <- function(object, prd_trms) {
   if (nterms + 1 > length(object$summaries$sub)) {
     return("no cross-validation results for this submodel size")
   }
-  if (isTRUE(object[["full_ref"]]) &&
-      nterms == length(object[["predictor_ranking"]])) {
+  if (nterms %in% full_ref_size(object)) {
     # For this size, the results are those of the reference model, not those
     # of a projection:
     return(paste(

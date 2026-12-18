@@ -430,6 +430,16 @@ test_that("submodel_cv() gives the reason if there is no validated elpd", {
   cvvs_na$summaries$sub[[3]]$lppd[1] <- NA
   expect_reason(cvvs_na, "do not have the validated elpd values of the 40",
                 nterms = 2)
+  # a group-level term with option `projpred.mlvl_pred_new = TRUE`
+  cvvs_grp <- cvvs
+  cvvs_grp$predictor_ranking[1] <- "(1 | g)"
+  withr::with_options(
+    list(projpred.mlvl_pred_new = TRUE),
+    expect_reason(cvvs_grp,
+                  "option projpred.mlvl_pred_new = TRUE with group-level terms",
+                  nterms = 1)
+  )
+  expect_null(submodel_cv(cvvs_grp, nterms = 1)$reason)
   # the latent projection without a response-scale log likelihood
   cvvs_lat <- cvvs
   cvvs_lat$refmodel$family$for_latent <- TRUE

@@ -81,6 +81,11 @@ square root of the sum of their squares.
 For the latent projection, the elpd is on the response scale. \code{p_loo} (or
 \code{p_kfold}) is the in-sample lpd minus the validated elpd.
 
+For a submodel with group-level terms, \code{submodel_cv()} gives no validated
+elpd if the global option \code{projpred.mlvl_pred_new} is \code{TRUE}. The
+\code{vsel} object does not store the value of this option, so \code{\link[=cv_varsel]{cv_varsel()}}
+must run with the same value, and \code{submodel_cv()} cannot check this.
+
 For LOO CV, the result also has the search overfit: the elpd without
 validated search minus the validated elpd, with its SE (attribute
 \code{search_overfit}). The elpd without validated search comes from the
