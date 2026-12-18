@@ -360,11 +360,34 @@ the <code>|</code> character (e.g., <code>(1 | gr(group_variable))</code>, which
 <span class="pkg">brms</span>) are currently not allowed in <span class="pkg">projpred</span>.</p>
 <p>Group terms with a <span class="pkg">brms</span> correlation ID, such as <code>(1 + x |p| g)</code>, are
 used without the ID (here <code>(1 + x | g)</code>), and a message tells about this.
-Group terms with <code>||</code> (uncorrelated group-level effects) are currently not
-supported. If a grouping factor has more than one group term, such as
-<code>(1 | g) + (0 + x | g)</code>, the submodels merge these terms into one term with
-correlations (here <code>(x | g)</code>), and <code>init_refmodel()</code> gives a warning (no
-warning if all these terms have the same <span class="pkg">brms</span> correlation ID).</p>
+Group terms with <code>||</code> (uncorrelated group-level effects), such as
+<code>(1 + x || g)</code>, give submodels with uncorrelated group-level effects for the
+terms of the left-hand side, and the search can select a group-level slope
+without the group-level intercept. Several group terms of one grouping
+factor, each with <code>||</code> or with one term on the left-hand side, such as
+<code>(1 | g) + (0 + x | g)</code> or <code>(1 || g) + (0 + x || g)</code>, are used as one <code>||</code>
+term (here <code>(1 + x || g)</code>). For a <span class="pkg">brms</span> reference model, a <code>|</code> term
+counts here only if it has one coefficient, so <code>(1 | g) + (0 + f | g)</code> with
+a factor <code>f</code> is not used as a <code>||</code> term. In the submodels, the coefficients
+of one term of the left-hand side (for example of a factor) stay
+correlated, as in <span class="pkg">lme4</span>. <span class="pkg">brms</span> models all coefficients of a <code>||</code>
+term as uncorrelated. For a <span class="pkg">brms</span> reference model, a factor with
+treatment contrasts in a <code>||</code> term therefore gets one uncorrelated
+group-level effect per coefficient in the submodels. As in <span class="pkg">brms</span>, the
+coefficients follow the <code>||</code> term as written: without the group-level
+intercept, a factor has one coefficient per level. Several <code>||</code> terms of
+one grouping factor stay apart if a merge would change these coefficients,
+for example <code>(1 || g) + (0 + f || g)</code>. Predictions for new data stop if the
+new data
+have a value of such a factor that the data of the reference model do
+not have. <code>init_refmodel()</code> stops for another term with more than one
+coefficient (for example an ordered factor, <code>factor(x)</code> or an interaction
+with a factor). <code>init_refmodel()</code> also stops for <code>||</code> with the
+<code><a href="https://paulbuerkner.com/brms/reference/brmsfamily.html" class="external-link">brms::categorical()</a></code> family. Other group terms of one grouping factor,
+such as <code>(x | g) + (0 + z | g)</code>, are merged into one term with correlations
+in the submodels (here <code>(x + z | g)</code>), and <code>init_refmodel()</code> gives a
+warning (no warning if all these terms have the same <span class="pkg">brms</span>
+correlation ID).</p>
 <p>For additive models, only <code><a href="https://rdrr.io/pkg/mgcv/man/s.html" class="external-link">mgcv::s()</a></code> and <code><a href="https://rdrr.io/pkg/mgcv/man/t2.html" class="external-link">mgcv::t2()</a></code> are currently
 supported as smooth terms, written without a
 namespace (<code>s(x)</code>, not <code>mgcv::s(x)</code>). Apart from the

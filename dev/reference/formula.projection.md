@@ -65,7 +65,9 @@ submodel (for a `projection` object, see
 with two changes that projpred applies to its submodel fits:
 
 - The group-level terms of one grouping factor are merged into one term.
-  For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
+  For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`, and
+  `(1 || g) + (0 + x1 || g)` (uncorrelated group-level effects) becomes
+  `(x1 || g)`.
 
 - A linear main-effect term is dropped if the submodel also has a smooth
   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`,
@@ -148,5 +150,5 @@ prj <- project(fit, predictor_terms = c("X1", "X3", "X5"), nclusters = 10,
                seed = 9182)
 print(formula(prj)) # gives `y ~ X1 + X3 + X5`
 #> y ~ X1 + X3 + X5
-#> <environment: 0x561fc0503c98>
+#> <environment: 0x55b78e594e30>
 ```

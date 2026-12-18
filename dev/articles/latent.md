@@ -307,7 +307,7 @@ print(time_lat)
 ```
 
        user  system elapsed 
-     31.737   0.051  11.243 
+     29.006   0.066   9.941 
 
 The warnings about high Pareto \\\hat{k}\\ values concern only a few of
 the 100 observations. With the short MCMC run of this vignette (1000
@@ -429,7 +429,7 @@ rbind(latent = time_lat, traditional = time_trad)[, "elapsed"]
 ```
 
          latent traditional 
-         11.243      43.579 
+          9.941      40.696 
 
 ``` r
 
@@ -741,7 +741,7 @@ cvvs_student <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (3 / 100) expectation-specific Pareto k-values are > 0.7.
+    Warning: In the recalculation of the latent response values, some (2 / 100) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 The functions above use the draws of \\\sigma\\ and \\\nu\\ from the
@@ -945,7 +945,10 @@ cvvs_weib <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: In the recalculation of the latent response values, some (2 / 500) expectation-specific Pareto k-values are > 0.7.
+    Warning: Some (1 / 500) Pareto k's for the reference model's PSIS-LOO weights
+    are > 0.7.
+
+    Warning: In the recalculation of the latent response values, some (3 / 500) expectation-specific Pareto k-values are > 0.7.
     In general, we recommend K-fold CV in this case.
 
 As in the Poisson example, warnings about high Pareto \\\hat{k}\\ values
@@ -1146,7 +1149,7 @@ cvvs_lnorm <- cv_varsel(
 
     Cutting off the search at size 19. Use argument `nterms_max` to customize this.
 
-    Warning: Some (2 / 500) Pareto k's for the reference model's PSIS-LOO weights
+    Warning: Some (3 / 500) Pareto k's for the reference model's PSIS-LOO weights
     are > 0.7.
 
     Warning: In the recalculation of the latent response values, some (7 / 500) expectation-specific Pareto k-values are > 0.7.

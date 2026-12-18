@@ -301,12 +301,35 @@ possible in brms) are currently not allowed in projpred.
 
 Group terms with a brms correlation ID, such as `(1 + x |p| g)`, are
 used without the ID (here `(1 + x | g)`), and a message tells about
-this. Group terms with `||` (uncorrelated group-level effects) are
-currently not supported. If a grouping factor has more than one group
-term, such as `(1 | g) + (0 + x | g)`, the submodels merge these terms
-into one term with correlations (here `(x | g)`), and `init_refmodel()`
-gives a warning (no warning if all these terms have the same brms
-correlation ID).
+this. Group terms with `||` (uncorrelated group-level effects), such as
+`(1 + x || g)`, give submodels with uncorrelated group-level effects for
+the terms of the left-hand side, and the search can select a group-level
+slope without the group-level intercept. Several group terms of one
+grouping factor, each with `||` or with one term on the left-hand side,
+such as `(1 | g) + (0 + x | g)` or `(1 || g) + (0 + x || g)`, are used
+as one `||` term (here `(1 + x || g)`). For a brms reference model, a
+`|` term counts here only if it has one coefficient, so
+`(1 | g) + (0 + f | g)` with a factor `f` is not used as a `||` term. In
+the submodels, the coefficients of one term of the left-hand side (for
+example of a factor) stay correlated, as in lme4. brms models all
+coefficients of a `||` term as uncorrelated. For a brms reference model,
+a factor with treatment contrasts in a `||` term therefore gets one
+uncorrelated group-level effect per coefficient in the submodels. As in
+brms, the coefficients follow the `||` term as written: without the
+group-level intercept, a factor has one coefficient per level. Several
+`||` terms of one grouping factor stay apart if a merge would change
+these coefficients, for example `(1 || g) + (0 + f || g)`. Predictions
+for new data stop if the new data have a value of such a factor that the
+data of the reference model do not have. `init_refmodel()` stops for
+another term with more than one coefficient (for example an ordered
+factor, `factor(x)` or an interaction with a factor). `init_refmodel()`
+also stops for `||` with the
+[`brms::categorical()`](https://paulbuerkner.com/brms/reference/brmsfamily.html)
+family. Other group terms of one grouping factor, such as
+`(x | g) + (0 + z | g)`, are merged into one term with correlations in
+the submodels (here `(x + z | g)`), and `init_refmodel()` gives a
+warning (no warning if all these terms have the same brms correlation
+ID).
 
 For additive models, only
 [`mgcv::s()`](https://rdrr.io/pkg/mgcv/man/s.html) and

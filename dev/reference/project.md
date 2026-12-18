@@ -184,6 +184,16 @@ If the projection is performed onto a single submodel (i.e.,
   A single logical value indicating whether the projected draws have
   constant weights (`TRUE`) or not (`FALSE`).
 
+- `clust_used`:
+
+  A single logical value indicating whether the projected draws come
+  from clustering (`TRUE`) or from thinning (`FALSE`) of the reference
+  model draws.
+
+- `nprjdraws`:
+
+  The number of projected draws (clusters or thinned draws).
+
 - `refmodel`:
 
   The reference model object.
