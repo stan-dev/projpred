@@ -535,6 +535,14 @@ cv_varsel.refmodel <- function(
       },
       ...
     ))
+    # The fast pass below gets the reference-model part of this call (see
+    # loo_ref_parts()), except with global option
+    # `projpred.mlvl_proj_ref_new = TRUE`, where the part uses random numbers
+    # and each call computes it. The `vsel` object does not keep the part.
+    ref_parts <- if (!getOption("projpred.mlvl_proj_ref_new", FALSE)) {
+      sel_cv[["ref_parts"]]
+    }
+    sel_cv["ref_parts"] <- list(NULL)
     if (validate_search) {
       # Fast PSIS-LOO CV along the full-data search path (no refits in the
       # folds): the approximation of the subsampled LOO-CV and the cheap
@@ -558,12 +566,9 @@ cv_varsel.refmodel <- function(
         search_terms_was_null = search_terms_was_null,
         search_out_rks = search_out_rks, parallel = parallel,
         search_screen = search_screen, full_ref = full_ref, warn_psis = FALSE,
-        warn_psis_prj = nloo < refmodel$nobs,
-        ref_parts = sel_cv[["ref_parts"]], ...
+        warn_psis_prj = nloo < refmodel$nobs, ref_parts = ref_parts, ...
       ))
       summaries_fast <- sel_fast[["summaries"]]
-      # (only the two loo_varsel() calls need it)
-      sel_cv["ref_parts"] <- list(NULL)
     }
     # The diagnostics of the reference model's PSIS-LOO weights for the
     # projected draws (or clusters) of the performance evaluation. They exist
@@ -763,7 +768,9 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
 # object), the log weights `lw`, the number of observations `n`, and for the
 # latent projection, the response-scale data (`data_oscale_all`), the
 # expected values (`mu_offs_oscale`) and the latent response values with the
-# PSIS weights (`y_lat`; `NULL` otherwise). It uses no random numbers. With
+# PSIS weights (`y_lat`; `NULL` otherwise). It uses random numbers only
+# through ref_predfun() with global option `projpred.mlvl_proj_ref_new = TRUE`
+# (new group-level effects for the latent response values). With
 # `warn_psis = TRUE`, it gives the warnings about the Pareto k values.
 loo_ref_parts <- function(refmodel, warn_psis = TRUE,
                           call = rlang::caller_env()) {
@@ -969,6 +976,21 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     ), call = call)
   }
 
+  # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
+  # `refit_prj = FALSE`. Re-used fold-wise rankings need no new search.
+  perturb_alpha <- loo_perturb_alpha
+  if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
+    perturb_alpha <- Inf
+  }
+  # one_obs() gets these objects through fun_with_objs(), so they must exist:
+  perturb_seed <- NULL
+  perturb_ll <- NULL
+  perturb_eta_range <- NULL
+  # (before loo_ref_parts(), which can use random numbers, see there)
+  if (is.finite(perturb_alpha)) {
+    perturb_seed <- perturb_base_seed()
+  }
+
   # The part that depends only on the reference model (see loo_ref_parts()).
   # cv_varsel() passes the parts of its first loo_varsel() call to the
   # second one:
@@ -982,18 +1004,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   data_oscale_all <- ref_parts$data_oscale_all
   mu_offs_oscale <- ref_parts$mu_offs_oscale
 
-  # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
-  # `refit_prj = FALSE`. Re-used fold-wise rankings need no new search.
-  perturb_alpha <- loo_perturb_alpha
-  if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
-    perturb_alpha <- Inf
-  }
-  # one_obs() gets these objects through fun_with_objs(), so they must exist:
-  perturb_seed <- NULL
-  perturb_ll <- NULL
-  perturb_eta_range <- NULL
   if (is.finite(perturb_alpha)) {
-    perturb_seed <- perturb_base_seed()
     # one_obs() does not hold `loglik_forPSIS`; it gets this copy.
     perturb_ll <- loglik_forPSIS
     # The range of `eta` is the same for all folds (see perturb_refmodel()):
@@ -1938,7 +1949,7 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
       dis = fold$refmodel$dis,
       cl_ref = seq_along(fold$refmodel$wdraws_ref),
       # The linear predictor gives the exact log-likelihood where the inverse
-      # link clamps `mu_test` (as in `loglik_forPSIS` of loo_varsel()):
+      # link clamps `mu_test` (as in `loglik_forPSIS` of loo_ref_parts()):
       eta = if (!fold$refmodel$family$for_latent) fold$eta_test
     )
     summaries_sub <- perf_eval_out[["sub_summaries"]]

@@ -173,24 +173,63 @@ test_that(paste(
   loo_varsel_noreuse <- function(..., ref_parts = NULL) {
     loo_varsel_orig(...)
   }
-  els <- c("summaries", "summaries_fast", "summaries_fulldata_path",
-           "loo_inds", "predictor_ranking_cv", "loo_ref")
   refms <- loo_ref_reuse_refms()
+  expect_true("latent" %in% names(refms))
   for (refm_nm in names(refms)) {
-    cvvs_args <- list(refms[[refm_nm]], validate_search = TRUE, nloo = 10,
-                      nclusters = 2, nterms_max = 1, seed = 5207,
-                      verbose = 0)
-    reuse <- with_loo_ref_parts_count(suppressWarnings(
-      do.call(cv_varsel, cvvs_args)
-    ))
-    expect_identical(reuse$n, 1L, info = refm_nm)
-    noreuse <- with_loo_ref_parts_count(testthat::with_mocked_bindings(
-      suppressWarnings(do.call(cv_varsel, cvvs_args)),
-      loo_varsel = loo_varsel_noreuse
-    ))
-    expect_identical(noreuse$n, 2L, info = refm_nm)
-    expect_false(is.null(reuse$value$summaries_fast), info = refm_nm)
-    expect_identical(unclass(reuse$value)[els], unclass(noreuse$value)[els],
-                     info = refm_nm)
+    # (subsampled LOO CV, and LOO CV with all observations and the
+    # submodels along the full-data ranking)
+    for (nloo in c(10L, refms[[refm_nm]]$nobs)) {
+      info <- paste(refm_nm, nloo)
+      cvvs_args <- list(refms[[refm_nm]], validate_search = TRUE,
+                        nloo = nloo, nclusters = 2, nterms_max = 1,
+                        fulldata_path = nloo > 10L, seed = 5207, verbose = 0)
+      reuse <- with_loo_ref_parts_count(suppressWarnings(
+        do.call(cv_varsel, cvvs_args)
+      ))
+      expect_identical(reuse$n, 1L, info = info)
+      noreuse <- with_loo_ref_parts_count(testthat::with_mocked_bindings(
+        suppressWarnings(do.call(cv_varsel, cvvs_args)),
+        loo_varsel = loo_varsel_noreuse
+      ))
+      expect_identical(noreuse$n, 2L, info = info)
+      expect_false(is.null(reuse$value$summaries_fast), info = info)
+      expect_identical(reuse$value, noreuse$value, info = info)
+    }
+  }
+  # With global option `projpred.mlvl_proj_ref_new = TRUE`, the part can use
+  # random numbers, so each loo_varsel() call computes it:
+  withr::local_options(projpred.mlvl_proj_ref_new = TRUE)
+  optnew <- with_loo_ref_parts_count(suppressWarnings(
+    cv_varsel(refms$gauss, validate_search = TRUE, nloo = 10, nclusters = 2,
+              nterms_max = 1, seed = 5207, verbose = 0)
+  ))
+  expect_identical(optnew$n, 2L)
+})
+
+test_that(paste(
+  "with the reuse of the reference-model part, cv_varsel() gives the Pareto k",
+  "warning for the reference model once"
+), {
+  skip_on_cran()
+  # setup.R turns off the Pareto k warnings:
+  withr::local_options(projpred.warn_psis = TRUE)
+  r <- refm_pk()
+  for (valsearch in c(FALSE, TRUE)) {
+    warns <- character()
+    cvvs_args <- list(r$ref, validate_search = valsearch, nclusters = 2,
+                      nterms_max = 1, seed = 5207, verbose = 0)
+    if (valsearch) cvvs_args$nloo <- 20
+    withCallingHandlers(
+      do.call(cv_varsel, cvvs_args),
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    # (not the warning for the weights of the projected draws, which says
+    # "weights given <S> draws")
+    pattern <- "Pareto k's for the reference model's PSIS-LOO weights are"
+    n_ref <- sum(grepl(pattern, warns, fixed = TRUE))
+    expect_identical(n_ref, 1L, info = paste("validate_search:", valsearch))
   }
 })
