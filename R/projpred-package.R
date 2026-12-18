@@ -388,7 +388,7 @@
 #' predictive performance is that of the reference model, and its value `ce`
 #' is the cross-entropy of the projected reference draws with themselves. In
 #' [summary.vsel()], a line below the table names this size, and in
-#' [plot.vsel()], its point is open. For this size of a [varsel()] or
+#' [plot.vsel()], it is an open circle. For this size of a [varsel()] or
 #' [cv_varsel()] output, [project()] returns thinned draws of the reference
 #' model, not a projection, and gives a warning. [proj_linpred()],
 #' [proj_predict()] and [proj_epred()] then give the predictions of these

@@ -384,7 +384,7 @@ is replaced with the reference model results: Its
 predictive performance is that of the reference model, and its value \code{ce}
 is the cross-entropy of the projected reference draws with themselves. In
 \code{\link[=summary.vsel]{summary.vsel()}}, a line below the table names this size, and in
-\code{\link[=plot.vsel]{plot.vsel()}}, its point is open. For this size of a \code{\link[=varsel]{varsel()}} or
+\code{\link[=plot.vsel]{plot.vsel()}}, it is an open circle. For this size of a \code{\link[=varsel]{varsel()}} or
 \code{\link[=cv_varsel]{cv_varsel()}} output, \code{\link[=project]{project()}} returns thinned draws of the reference
 model, not a projection, and gives a warning. \code{\link[=proj_linpred]{proj_linpred()}},
 \code{\link[=proj_predict]{proj_predict()}} and \code{\link[=proj_epred]{proj_epred()}} then give the predictions of these

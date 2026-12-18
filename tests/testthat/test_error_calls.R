@@ -81,6 +81,17 @@ test_that("an invalid `baseline` names plot() or summary()", {
   expect_err_call(summary(vs, baseline = "x"), msg, as.name("summary"))
 })
 
+test_that("`deltas = \"uncertainty\"` names summary() or its callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg <- "^`deltas = \"uncertainty\"` is only available in plot\\.vsel\\(\\)\\."
+  expect_err_call(summary(vs, deltas = "uncertainty"), msg,
+                  as.name("summary"))
+  expect_err_call(print(vs, deltas = "uncertainty"), msg, as.name("print"))
+  expect_err_call(performances(vs, deltas = "uncertainty"), msg,
+                  as.name("performances"))
+})
+
 test_that("suggest_size() checks `type`", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
@@ -402,8 +413,8 @@ test_that("the formula checks of init_refmodel() name init_refmodel()", {
   expect_err_call(init_fml(y ~ te(x1, x2)),
                   "^te\\(\\) and ti\\(\\) terms are not supported",
                   as.name("init_refmodel"))
-  expect_err_call(init_fml(y ~ x1 + (x1 || g)),
-                  "^projpred does not support group terms with `\\|\\|`",
+  expect_err_call(init_fml(y ~ x1 + (1 + x2 | g) + (0 + x1 || g)),
+                  "^projpred does not support group terms with `\\|` and",
                   as.name("init_refmodel"))
   expect_err_call(init_fml(y ~ s(x1, by = x2)),
                   "must be an unordered factor", as.name("init_refmodel"))

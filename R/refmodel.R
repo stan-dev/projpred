@@ -168,11 +168,34 @@
 #'
 #' Group terms with a \pkg{brms} correlation ID, such as `(1 + x |p| g)`, are
 #' used without the ID (here `(1 + x | g)`), and a message tells about this.
-#' Group terms with `||` (uncorrelated group-level effects) are currently not
-#' supported. If a grouping factor has more than one group term, such as
-#' `(1 | g) + (0 + x | g)`, the submodels merge these terms into one term with
-#' correlations (here `(x | g)`), and [init_refmodel()] gives a warning (no
-#' warning if all these terms have the same \pkg{brms} correlation ID).
+#' Group terms with `||` (uncorrelated group-level effects), such as
+#' `(1 + x || g)`, give submodels with uncorrelated group-level effects for the
+#' terms of the left-hand side, and the search can select a group-level slope
+#' without the group-level intercept. Several group terms of one grouping
+#' factor, each with `||` or with one term on the left-hand side, such as
+#' `(1 | g) + (0 + x | g)` or `(1 || g) + (0 + x || g)`, are used as one `||`
+#' term (here `(1 + x || g)`). For a \pkg{brms} reference model, a `|` term
+#' counts here only if it has one coefficient, so `(1 | g) + (0 + f | g)` with
+#' a factor `f` is not used as a `||` term. In the submodels, the coefficients
+#' of one term of the left-hand side (for example of a factor) stay
+#' correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a `||`
+#' term as uncorrelated. For a \pkg{brms} reference model, a factor with
+#' treatment contrasts in a `||` term therefore gets one uncorrelated
+#' group-level effect per coefficient in the submodels. As in \pkg{brms}, the
+#' coefficients follow the `||` term as written: without the group-level
+#' intercept, a factor has one coefficient per level. Several `||` terms of
+#' one grouping factor stay apart if a merge would change these coefficients,
+#' for example `(1 || g) + (0 + f || g)`. Predictions for new data stop if the
+#' new data
+#' have a value of such a factor that the data of the reference model do
+#' not have. [init_refmodel()] stops for another term with more than one
+#' coefficient (for example an ordered factor, `factor(x)` or an interaction
+#' with a factor). [init_refmodel()] also stops for `||` with the
+#' [brms::categorical()] family. Other group terms of one grouping factor,
+#' such as `(x | g) + (0 + z | g)`, are merged into one term with correlations
+#' in the submodels (here `(x + z | g)`), and [init_refmodel()] gives a
+#' warning (no warning if all these terms have the same \pkg{brms}
+#' correlation ID).
 #'
 #' For additive models, only [mgcv::s()] and [mgcv::t2()] are currently
 #' supported as smooth terms, written without a
@@ -1186,6 +1209,26 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   response_name <- extract_terms_response(formula)$response
   # The numbers of trials of a 2-column response in the latent projection:
   trials_2col <- NULL
+  # Formulas that give the observation weights and the offsets from the columns
+  # of `newdata` (see extract_model_data() below):
+  wobs_rule <- NULL
+  if (!is.null(default_wrhs)) {
+    wobs_rule <- stanreg_newdata_rule(
+      list(object$call[["weights"]]), data = data, target = object$weights,
+      env = environment(formula)
+    )
+  }
+  offs_rule <- NULL
+  if (!is.null(default_orhs)) {
+    tt <- terms(formula)
+    offs_exprs <- as.list(attr(tt, "variables"))[-1][attr(tt, "offset")]
+    if (!is.null(object$call[["offset"]])) {
+      offs_exprs <- c(offs_exprs, list(object$call[["offset"]]))
+    }
+    offs_rule <- stanreg_newdata_rule(offs_exprs, data = data,
+                                      target = object$offset,
+                                      env = environment(formula))
+  }
   if (length(response_name) == 2) {
     if (family$family != "binomial") {
       rlang::abort(
@@ -1226,6 +1269,11 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
         data = data
       )
       default_wrhs <- ~ projpred_internal_wobs_stanreg
+      wobs_rule <- stanreg_newdata_rule(
+        lapply(response_name, str2lang), data = data,
+        target = data$projpred_internal_wobs_stanreg,
+        env = environment(formula)
+      )
     }
     response_name <- response_name[1]
   } else if (length(response_name) > 2) {
@@ -1254,20 +1302,18 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
         if ("projpred_internal_wobs_stanreg" %in% names(newdata)) {
           wrhs <- default_wrhs
         } else {
-          abort_no_call(paste0(
-            "Observation weights for `newdata` must not be `NULL` if the ",
-            "original model was fitted with observation weights."
-          ))
+          wrhs <- stanreg_newdata_rule_check(wobs_rule, newdata,
+                                             what = "observation weights",
+                                             arg = "weightsnew")
         }
       }
       if (!is.null(default_orhs) && is.null(orhs)) {
         if ("projpred_internal_offs_stanreg" %in% names(newdata)) {
           orhs <- default_orhs
         } else {
-          abort_no_call(paste0(
-            "Offsets for `newdata` must not be `NULL` if the original ",
-            "model was fitted with offsets."
-          ))
+          orhs <- stanreg_newdata_rule_check(offs_rule, newdata,
+                                             what = "offsets",
+                                             arg = "offsetnew")
         }
       }
     }
@@ -1484,6 +1530,18 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   formula <- mo_formula_env(formula)
   fml_ids <- rm_group_ids(formula, verbose = !called_from_cvrefbuilder)
   formula <- expand_formula(fml_ids$formula, data)
+  # For a brms fit: the factors in `||` group terms whose levels get
+  # uncorrelated group-level effects in the submodel fits:
+  is_brms <- inherits(object, "brmsfit")
+  dbl_bar_dummies <- NULL
+  if (is_brms) {
+    dbl_bar_dummies <- dbl_bar_dummies_brms(formula, data)
+  }
+  # Uncorrelated group terms of one grouping factor as one `||` term:
+  formula <- norm_group_bars(
+    formula, fml_ids$grp_fctrs_some_id, dummies = dbl_bar_dummies,
+    data = if (is_brms) data else NULL
+  )
   if (!as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
@@ -1546,17 +1604,28 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       ))
     }
   }
+  if (family$family == "categorical" && any(is_dbl_bar(grp_trms))) {
+    rlang::abort(paste0(
+      "projpred does not support group terms with `||` (uncorrelated ",
+      "group-level effects) for the brms::categorical() family."
+    ))
+  }
   # Terms of one grouping factor with the same brms ID are one correlated block
-  # in brms, so merging them does not add correlations:
-  grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms),
+  # in brms, so merging them does not add correlations. The other grouping
+  # factors with more than one `|` group term here are those whose terms
+  # norm_group_bars() could not write as `||` terms (`||` terms stay
+  # uncorrelated):
+  grp_fctrs_mult <- setdiff(grp_fctrs_multi(grp_trms[!is_dbl_bar(grp_trms)]),
                             fml_ids$grp_fctrs_shared_id)
   if (length(grp_fctrs_mult) > 0 && !called_from_cvrefbuilder) {
     warning("The reference model formula has more than one group term for ",
             "the grouping factor(s) ",
-            paste0("`", grp_fctrs_mult, "`", collapse = ", "), ". The ",
-            "submodels merge the group terms of a grouping factor into one ",
-            "term with correlations (for example, `(1 | g) + (0 + x | g)` ",
-            "becomes `(x | g)`), so they can have correlations that the ",
+            paste0("`", grp_fctrs_mult, "`", collapse = ", "), ", and at ",
+            "least one of these terms has more than one group-level effect, ",
+            "or only some of them have the same correlation ID. ",
+            "The submodels merge such group terms of a grouping factor into ",
+            "one term with correlations (for example, `(x | g) + (0 + z | g)` ",
+            "becomes `(x + z | g)`), so they can have correlations that the ",
             "reference model does not have.")
   }
   # The multilevel submodel fitters estimate the group-level SDs by
@@ -1709,7 +1778,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
         if (is.null(newdata)) newdata <- data
         vnms <- flatten_group_terms(fml_extractions$group_terms)
         vnms <- sub("^.*\\|[[:blank:]]*", "", vnms)
-        vnms <- sub("[[:blank:]]*\\)$", "", vnms)
+        vnms <- unique(sub("[[:blank:]]*\\)$", "", vnms))
         lvls_list <- lapply(setNames(nm = vnms), function(vnm) {
           if (!vnm %in% names(data)) {
             stop("Could not find column `", vnm, "` in `data`.")
@@ -1883,6 +1952,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     newdata <- fetch_data(data, obs = obs, newdata = newdata)
     if (!is.null(newdata_usr)) {
       newdata <- strip_contrasts(newdata)
+      check_dbl_bar_levels(fits, newdata = newdata, data = data,
+                           dummies = dbl_bar_dummies)
     }
     if (is.null(offset)) {
       offset <- rep(0, nrow(newdata))
@@ -2260,7 +2331,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     fetch_data = fetch_data_wrapper, wobs = weights, wdraws_ref, offset, cvfun,
     cvfits, extract_model_data, ref_predfun, mu_fun, cvrefbuilder,
     y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs,
-    mo_order
+    mo_order, dbl_bar_dummies
   )
   if (proper_model) {
     class(refmodel) <- "refmodel"
@@ -2276,6 +2347,72 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
 
   return(refmodel)
+}
+
+# A right-hand side formula that gives the sum of the expressions in `exprs`,
+# for the observation weights or the offsets of an rstanarm fit in `newdata`.
+# `NULL` if an element of `exprs` is not a symbol or a call with a variable (for
+# example, a numeric vector in the fit call), if a variable is not a column of
+# the fit data `data`, or if the formula does not give the stored values
+# `target` in `data`. The formula must also give the values of `target` for
+# `data` without its first row, for the first and the last row alone, and for
+# the rows between the first and the last row (if there are any). This gives
+# `NULL` for most expressions that depend on all rows (for example
+# `w / mean(w)` or `w / max(w)`, also with the maximum in the first and the
+# last row).
+stanreg_newdata_rule <- function(exprs, data, target, env) {
+  usable <- vapply(exprs, function(expr) {
+    (is.symbol(expr) || is.call(expr)) && length(all.vars(expr)) > 0
+  }, logical(1))
+  if (length(exprs) == 0 || !all(usable) || nrow(data) < 2 ||
+      length(target) != nrow(data)) {
+    return(NULL)
+  }
+  rule <- eval(call("~", Reduce(function(a, b) call("+", a, b), exprs)))
+  environment(rule) <- env
+  if (!all(all.vars(rule) %in% names(data))) {
+    return(NULL)
+  }
+  target <- unname(as.numeric(target))
+  gives_target <- function(rows) {
+    vals <- tryCatch(
+      suppressWarnings(eval_rhs(rule, data[rows, , drop = FALSE])),
+      error = function(e) NULL
+    )
+    is.numeric(vals) && length(vals) == length(rows) &&
+      isTRUE(all.equal(unname(as.numeric(vals)), target[rows]))
+  }
+  n_obs <- nrow(data)
+  rows_int <- seq_len(n_obs)[-c(1L, n_obs)]
+  if (!gives_target(seq_len(n_obs)) || !gives_target(seq_len(n_obs)[-1L]) ||
+      !gives_target(1L) || !gives_target(n_obs) ||
+      (length(rows_int) > 0 && !gives_target(rows_int))) {
+    return(NULL)
+  }
+  return(rule)
+}
+
+# Returns `rule` (see stanreg_newdata_rule()) if `newdata` has all its
+# variables, otherwise an error. `what` names the values, `arg` the argument of
+# the prediction functions that supplies them.
+stanreg_newdata_rule_check <- function(rule, newdata, what, arg) {
+  if (is.null(rule)) {
+    abort_no_call(paste0(
+      "The original model was fitted with ", what, ", and projpred cannot ",
+      "compute them from the columns of `newdata` for this model. Use ",
+      "argument `", arg, "` to supply the ", what, " for `newdata`."
+    ))
+  }
+  vars_miss <- setdiff(all.vars(rule), names(newdata))
+  if (length(vars_miss) > 0) {
+    abort_no_call(paste0(
+      "`newdata` lacks the variable(s) ",
+      paste0("`", vars_miss, "`", collapse = ", "), " that give the ", what,
+      " of the original model. Add them to `newdata` or use argument `", arg,
+      "`."
+    ))
+  }
+  return(rule)
 }
 
 # The response family on the original scale (for the latent projection, the
