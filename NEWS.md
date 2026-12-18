@@ -21,7 +21,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #737)
 * With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #737)
 * The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #736)
-* `cv_varsel()` with `cv_method = "LOO"` and `validate_search = TRUE` computes the PSIS-LOO results of the reference model once instead of twice. (GitHub: #PR)
+* `cv_varsel()` with `cv_method = "LOO"` and `validate_search = TRUE` computes the PSIS-LOO results of the reference model once instead of twice. (GitHub: #743)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes
