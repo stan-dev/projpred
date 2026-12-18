@@ -169,8 +169,12 @@ default that essentially corresponds to \code{\link[=y_wobs_offs]{y_wobs_offs()}
 binomial response (successes and failures), this internal default uses the
 sums of the two columns (the numbers of trials) as observation weights.
 Then a \code{newdata} in prediction functions must contain the variables of the
-response columns, or the call must supply \code{weightsnew}. See also section
-"Argument \code{extract_model_data}" below.}
+response columns, or the call must supply \code{weightsnew}. The latent
+projection uses observation weights of 1 instead and gets the numbers of
+trials from the response columns (see argument \code{latent_oscale_vars} of
+\code{\link[=extend_family]{extend_family()}}); a \code{newdata} on response scale then needs the variables
+of the response columns. See also section "Argument
+\code{extract_model_data}" below.}
 
 \item{cvfits}{For \eqn{K}-fold CV only. A \code{list} containing the \eqn{K}
 reference model refits from which reference model objects are created. This
@@ -235,11 +239,34 @@ the \code{|} character (e.g., \code{(1 | gr(group_variable))}, which is possible
 
 Group terms with a \pkg{brms} correlation ID, such as \code{(1 + x |p| g)}, are
 used without the ID (here \code{(1 + x | g)}), and a message tells about this.
-Group terms with \code{||} (uncorrelated group-level effects) are currently not
-supported. If a grouping factor has more than one group term, such as
-\code{(1 | g) + (0 + x | g)}, the submodels merge these terms into one term with
-correlations (here \code{(x | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a warning (no
-warning if all these terms have the same \pkg{brms} correlation ID).
+Group terms with \code{||} (uncorrelated group-level effects), such as
+\code{(1 + x || g)}, give submodels with uncorrelated group-level effects for the
+terms of the left-hand side, and the search can select a group-level slope
+without the group-level intercept. Several group terms of one grouping
+factor, each with \code{||} or with one term on the left-hand side, such as
+\code{(1 | g) + (0 + x | g)} or \code{(1 || g) + (0 + x || g)}, are used as one \code{||}
+term (here \code{(1 + x || g)}). For a \pkg{brms} reference model, a \code{|} term
+counts here only if it has one coefficient, so \code{(1 | g) + (0 + f | g)} with
+a factor \code{f} is not used as a \code{||} term. In the submodels, the coefficients
+of one term of the left-hand side (for example of a factor) stay
+correlated, as in \pkg{lme4}. \pkg{brms} models all coefficients of a \code{||}
+term as uncorrelated. For a \pkg{brms} reference model, a factor with
+treatment contrasts in a \code{||} term therefore gets one uncorrelated
+group-level effect per coefficient in the submodels. As in \pkg{brms}, the
+coefficients follow the \code{||} term as written: without the group-level
+intercept, a factor has one coefficient per level. Several \code{||} terms of
+one grouping factor stay apart if a merge would change these coefficients,
+for example \code{(1 || g) + (0 + f || g)}. Predictions for new data stop if the
+new data
+have a value of such a factor that the data of the reference model do
+not have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
+coefficient (for example an ordered factor, \code{factor(x)} or an interaction
+with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
+\code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor,
+such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations
+in the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a
+warning (no warning if all these terms have the same \pkg{brms}
+correlation ID).
 
 For additive models, only \code{\link[mgcv:s]{mgcv::s()}} and \code{\link[mgcv:t2]{mgcv::t2()}} are currently
 supported as smooth terms, written without a

@@ -6,15 +6,28 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Major changes
 
+* Group terms with `||` (uncorrelated group-level effects), such as `(1 + x || g)`, are now supported. The submodels have uncorrelated group-level effects for the terms of such a group term, and the search can select a group-level slope without the group-level intercept. Several group terms of one grouping factor with one group-level effect each, such as `(1 | g) + (0 + x | g)`, are used as one `||` term; before, the submodels merged them into one term with correlations. In a **brms** reference model, each coefficient of a factor in a `||` term gets its own uncorrelated group-level effect in the submodels, as in **brms**; predictions for new data then stop for a value of the factor that the data of the reference model do not have. Not supported: `||` with the `brms::categorical()` family, and `||` in a **brms** reference model with a term that has more than one coefficient and is not a factor variable with treatment contrasts, for example an ordered factor. (GitHub: #435, #739)
+* The latent projection supports the binomial family with more than one trial per observation, with a 2-column response `cbind(successes, failures)` in `init_refmodel()` and `get_refmodel.stanreg()`, or with the numbers of trials in argument `latent_oscale_vars` of `extend_family()`. (GitHub: #737)
 
 ## Minor changes
 
 * New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit.
+* In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
+* projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
+* In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work. (GitHub: #740)
+* In `summary.vsel()`, argument `deltas` takes the values `"none"` (the new default) and `"all"`, as in `plot.vsel()`. The older values `FALSE` and `TRUE` still work. `"uncertainty"` gives an error, because a table has no uncertainty bars. `print.vselsummary()` prints `deltas = "none"` or `deltas = "all"`. (GitHub: #740)
+* In `plot.vsel()`, the facet strips are on the left and name the statistics (for example, "MLPD"), also for one statistic. The y-axis title is no longer "Value"; it says what the plot shows, for example "Difference vs. reference model". The subtitle has shorter lines that name the point shapes, for example "Bars: 68.3% normal-approximation intervals", "Open circle: reference model", and "Gray triangles: full-data ranking, PSIS-LOO, one projection". (GitHub: #740)
+* `plot.vsel()` takes its colors and sizes from the `geom` element of the **ggplot2** theme (`ink`, `paper`, `pointsize`, `linewidth`, `fontsize`), so it also works with dark themes. The defaults of `point_size` and `bar_thickness` are now `NULL` (twice the theme value; with a theme of base size 11, such as `theme_grey()`, the sizes stay the same). The documentation has a new section "Theming". (GitHub: #740)
+* New argument `show_subtitle` of `plot.vsel()` (global option `projpred.plot_vsel_show_subtitle`): `FALSE` removes the subtitle, for example when a figure caption explains the plot elements. (GitHub: #740)
+* For an **rstanarm** reference model, the prediction functions compute the observation weights for `newdata` from its columns if `weightsnew` is `NULL`, and the offsets if `offsetnew` is `NULL`. Before, they gave an error. (GitHub: #218, #738)
+* In the latent projection with the binomial family and the default response-scale functions, `init_refmodel()` gives an error for response values outside 0 to the numbers of trials (1 without `latent_oscale_vars`). (GitHub: #737)
+* With `latent_oscale_vars`, the default `latent_ll_oscale` and `latent_ppd_oscale` use its variable as the numbers of trials, also with a custom `latent_ilink`. The performance statistics `"acc"`, `"pctcorr"` and `"auc"` with `resp_oscale = TRUE` give an error. (GitHub: #737)
 * The prediction functions `proj_linpred()`, `proj_epred()` and `proj_predict()` without `newdata`, `weightsnew` and `offsetnew` do not call the `extract_model_data` function again. They use the result of the call for the training data from `init_refmodel()`. This makes these functions faster for **brms** reference models. A custom `extract_model_data` function must give a result that depends only on its arguments. (GitHub: #736)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
 
 ## Bug fixes
 
+* For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. Merged group terms of one grouping factor, such as `(x | g) + (0 + z | g)`, now keep the group-level intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub: #435, #739)
 
 
 # projpred 3.1.0

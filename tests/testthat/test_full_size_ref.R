@@ -359,7 +359,7 @@ test_that("summary() and plot() mark the size of the reference model", {
     expect_identical(sum(is_open), 1L, info = paste("deltas:", dlt))
     expect_identical(pp$layers[[which(is_open)]]$data$size, 3,
                      info = paste("deltas:", dlt))
-    expect_match(pp$labels$subtitle, "Open point: reference model",
+    expect_match(pp$labels$subtitle, "Open circle: reference model",
                  info = paste("deltas:", dlt))
   }
   pp <- plot(vs, nterms_max = 2)

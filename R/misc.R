@@ -384,6 +384,17 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
           "latent Gaussian distribution is used there)."
         ), call = call)
       }
+      # With `latent_oscale_vars` (for example the numbers of trials), the
+      # response values can be counts, and `mu` can be the expected counts:
+      if (resp_oscale && stat %in% trad_stats_binom_only &&
+          !is.null(object$refmodel$family$latent_oscale_vars)) {
+        rlang::abort(paste0(
+          "Currently, the performance statistic `\"", stat, "\"` is not ",
+          "available for the latent projection with `resp_oscale = TRUE` ",
+          "and the binomial family with `latent_oscale_vars` (for example ",
+          "the numbers of trials)."
+        ), call = call)
+      }
     }
     if (object$refmodel$family$for_latent &&
         !is.null(attr(object$refmodel$family$latent_ll_oscale, "cens_var")) &&
@@ -410,8 +421,9 @@ validate_baseline <- function(vsel_obj, baseline, deltas,
     # no reference model (or the results missing for some other reason),
     # so cannot compute differences (or ratios) vs. the reference model
     rlang::abort(paste0(
-      "Cannot use `deltas = TRUE` (or `deltas = \"mixed\"`) and ",
-      "`baseline = \"ref\"` when there is no reference model."
+      "Cannot show differences (ratios for the GMPD) vs. the reference model ",
+      "(argument `deltas`) with `baseline = \"ref\"` when there is no ",
+      "reference model."
     ), call = call)
   }
   if (baseline == "best" && vsel_obj$cv_method == "LOO" &&
@@ -1592,7 +1604,7 @@ refmodel_restore_draws <- function(refmodel) {
 # The objects of the init_refmodel() environment that mu_fun() and
 # fetch_data() of a reference model use (see refmodel_for_folds()):
 refmodel_fun_objs <- c("data", "family", "proj_predfun",
-                       "proj_predfun_is_subprd")
+                       "proj_predfun_is_subprd", "dbl_bar_dummies")
 
 # A copy of `refmodel` for the parallel CV folds (one_obs() in loo_varsel();
 # one_fold() in kfold_varsel(), for the full-data reference model and for the

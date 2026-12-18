@@ -81,6 +81,17 @@ test_that("an invalid `baseline` names plot() or summary()", {
   expect_err_call(summary(vs, baseline = "x"), msg, as.name("summary"))
 })
 
+test_that("`deltas = \"uncertainty\"` names summary() or its callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg <- "^`deltas = \"uncertainty\"` is only available in plot\\.vsel\\(\\)\\."
+  expect_err_call(summary(vs, deltas = "uncertainty"), msg,
+                  as.name("summary"))
+  expect_err_call(print(vs, deltas = "uncertainty"), msg, as.name("print"))
+  expect_err_call(performances(vs, deltas = "uncertainty"), msg,
+                  as.name("performances"))
+})
+
 test_that("suggest_size() checks `type`", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
@@ -213,6 +224,44 @@ test_that("errors of the reference model functions name the user's call", {
   expect_err_call(proj_linpred(prj_b, newdata = data.frame(x1 = 1, x3 = 1)),
                   "^For a reference model with a 2-column response",
                   as.name("proj_linpred"))
+})
+
+test_that(paste(
+  "the errors about the numbers of trials of the latent binomial projection",
+  "name extend_family() or init_refmodel()"
+), {
+  withr::local_seed(2742)
+  dat <- data.frame(x1 = rnorm(10), ntr = 3)
+  dat$y <- rbinom(10, 3, 0.5)
+  dat$f <- 3 - dat$y
+  init_lat <- function(fml, dat, ...) {
+    suppressWarnings(init_refmodel(
+      list(beta = matrix(0, 2, 5)), data = dat, formula = fml,
+      family = binomial(), latent = TRUE, dis = rep(1, 5),
+      ref_predfun = function(fit, newdata = NULL) {
+        cbind(1, (newdata %||% dat)$x1) %*% fit$beta
+      }, ...
+    ))
+  }
+  msg_one <- "`latent_oscale_vars`, which then needs exactly one variable"
+  expect_err_call(extend_family(binomial(), latent = TRUE,
+                                latent_oscale_vars = ~ ntr + x1),
+                  msg_one, as.name("extend_family"))
+  expect_err_call(init_lat(y ~ x1, dat, latent_oscale_vars = ~ ntr + x1),
+                  msg_one, as.name("init_refmodel"))
+  expect_err_call(init_lat(cbind(y, f) ~ x1, dat, latent_oscale_vars = ~ ntr),
+                  "Do not supply argument `latent_oscale_vars`",
+                  as.name("init_refmodel"))
+  dat_neg <- dat
+  dat_neg$ntr[2] <- -1
+  expect_err_call(init_lat(y ~ x1, dat_neg, latent_oscale_vars = ~ ntr),
+                  "must be non-negative whole numbers",
+                  as.name("init_refmodel"))
+  dat_big <- dat
+  dat_big$y[2] <- 4
+  expect_err_call(init_lat(y ~ x1, dat_big, latent_oscale_vars = ~ ntr),
+                  "must be numbers of successes between 0 and the numbers",
+                  as.name("init_refmodel"))
 })
 
 # brms builds the reference model with do_call(projpred::init_refmodel, args),
@@ -364,8 +413,8 @@ test_that("the formula checks of init_refmodel() name init_refmodel()", {
   expect_err_call(init_fml(y ~ te(x1, x2)),
                   "^te\\(\\) and ti\\(\\) terms are not supported",
                   as.name("init_refmodel"))
-  expect_err_call(init_fml(y ~ x1 + (x1 || g)),
-                  "^projpred does not support group terms with `\\|\\|`",
+  expect_err_call(init_fml(y ~ x1 + (1 + x2 | g) + (0 + x1 || g)),
+                  "^projpred does not support group terms with `\\|` and",
                   as.name("init_refmodel"))
   expect_err_call(init_fml(y ~ s(x1, by = x2)),
                   "must be an unordered factor", as.name("init_refmodel"))

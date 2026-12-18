@@ -41,7 +41,9 @@ the submodel (for a \code{projection} object, see \code{\link[=predictor_terms]{
 two changes that \pkg{projpred} applies to its submodel fits:
 \itemize{
 \item The group-level terms of one grouping factor are merged into one term.
-For example, \code{(1 | g) + (x1 | g)} becomes \code{(x1 | g)}.
+For example, \code{(1 | g) + (x1 | g)} becomes \code{(x1 | g)}, and
+\code{(1 || g) + (0 + x1 || g)} (uncorrelated group-level effects) becomes
+\code{(x1 || g)}.
 \item A linear main-effect term is dropped if the submodel also has a smooth
 term of the same variable. For example, \code{x1 + s(x1)} becomes \code{s(x1)},
 and \code{x1 + f + s(x1, by = f)} becomes \code{f + s(x1, by = f)}. A factor smooth
@@ -61,7 +63,9 @@ reference model fit:
 \item For a two-column binomial response (\code{cbind(successes, failures)}), the
 left-hand side is only the first column. The projection still uses the
 numbers of trials (\code{successes + failures}): \pkg{projpred} keeps them in
-the reference model object (element \code{wobs}), not in the formula.
+the reference model object (element \code{wobs}), not in the formula. The
+latent projection takes them from element \code{latent_oscale_vars} of the
+family (see \code{\link[=extend_family]{extend_family()}}).
 \item For a \pkg{brms} reference model, the left-hand side is only the
 response variable, without addition terms such as \code{trials()} or
 \code{weights()}. The projection still uses them: \pkg{projpred} keeps the

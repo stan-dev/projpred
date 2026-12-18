@@ -683,11 +683,11 @@ test_that(paste(
   rec <- local_fold_recorder("search_forward_latent_mlvl")
   rss_orig <- latent_mlvl_rss
   testthat::local_mocked_bindings(
-    latent_mlvl_rss = function(terms_, dat, fml_base) {
+    latent_mlvl_rss = function(terms_, dat, fml_base, ...) {
       cur <- cur_search(rec)
       cur$n_rss <- (cur$n_rss %||% 0L) + 1L
       if (is.null(cur$dat)) cur$dat <- dat
-      rss_orig(terms_, dat, fml_base)
+      rss_orig(terms_, dat, fml_base, ...)
     },
     .package = "projpred"
   )

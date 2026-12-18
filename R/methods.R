@@ -737,7 +737,8 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
 }
 
 # Needed to avoid a NOTE in `R CMD check`:
-utils::globalVariables("fontsize")
+utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
+                         "paper", "colour"))
 
 #' Plot predictive performance
 #'
@@ -752,28 +753,35 @@ utils::globalVariables("fontsize")
 #'
 #' @inheritParams summary.vsel
 #' @param x An object of class `vsel` (returned by [varsel()] or [cv_varsel()]).
-#' @param deltas May be set to `FALSE`, `TRUE`, or `"mixed"`. If `FALSE`, the
-#'   submodel performance statistics are plotted on their actual scale and the
-#'   uncertainty bars match this scale. If `TRUE`, the submodel statistics are
-#'   plotted relatively to the baseline model (see argument `baseline`) and the
-#'   uncertainty bars match this scale. For the GMPD, the term "relatively"
-#'   refers to the *ratio* vs. the baseline model (i.e., the submodel statistic
-#'   divided by the baseline model statistic). For all other `stats`,
-#'   "relatively" refers to the *difference* from the baseline model (i.e., the
-#'   submodel statistic minus the baseline model statistic). If set to
-#'   `"mixed"`, the `deltas = FALSE` point estimates are combined with the
-#'   uncertainty bars from the `deltas = TRUE` plot.
+#' @param deltas A single character string: `"none"`, `"all"`, or
+#'   `"uncertainty"`. If `"none"`, the submodel performance statistics are
+#'   plotted on their actual scale and the uncertainty bars match this scale. If
+#'   `"all"`, the submodel statistics are plotted relatively to the baseline
+#'   model (see argument `baseline`) and the uncertainty bars match this scale.
+#'   For the GMPD, the term "relatively" refers to the *ratio* vs. the baseline
+#'   model (i.e., the submodel statistic divided by the baseline model
+#'   statistic). For all other `stats`, "relatively" refers to the *difference*
+#'   from the baseline model (i.e., the submodel statistic minus the baseline
+#'   model statistic). If `"uncertainty"`, the `deltas = "none"` point estimates
+#'   are combined with the uncertainty bars from the `deltas = "all"` plot. The
+#'   older values `FALSE`, `TRUE`, and `"mixed"` are still accepted and
+#'   correspond to `"none"`, `"all"`, and `"uncertainty"`, respectively.
 #' @param thres_elpd Only relevant if `any(stats %in% c("elpd", "mlpd",
 #'   "gmpd"))`. The threshold for the ELPD difference (taking the submodel's
 #'   ELPD minus the baseline model's ELPD) above which the submodel's ELPD is
 #'   considered to be close enough to the baseline model's ELPD. An equivalent
 #'   rule is applied in case of the MLPD and the GMPD. See [suggest_size()] for
 #'   a formalization. Supplying `NA` deactivates this.
-#' @param point_size Passed to argument `size` of [ggplot2::geom_point()] and
-#'   controls the size of the points.
-#' @param bar_thickness Passed to argument `linewidth` of
-#'   [ggplot2::geom_linerange()] and controls the thickness of the uncertainty
-#'   bars.
+#' @param point_size `NULL` or a single numeric value. If numeric, it is passed
+#'   to argument `size` of [ggplot2::geom_point()] and controls the size of the
+#'   points. If `NULL` (the default if global option
+#'   `projpred.plot_vsel_point_size` is not set), the size is twice the
+#'   `pointsize` of the theme (see section "Theming" below).
+#' @param bar_thickness `NULL` or a single numeric value. If numeric, it is
+#'   passed to argument `linewidth` of [ggplot2::geom_linerange()] and controls
+#'   the thickness of the uncertainty bars. If `NULL` (the default if global
+#'   option `projpred.plot_vsel_bar_thickness` is not set), the thickness is
+#'   twice the `linewidth` of the theme (see section "Theming" below).
 #' @param ranking_nterms_max Maximum submodel size (number of predictor terms)
 #'   for which the predictor names and (with `show_cv_proportions = TRUE`) the
 #'   corresponding ranking proportions are added on the x-axis. Using `NULL` is
@@ -842,10 +850,15 @@ utils::globalVariables("fontsize")
 #'   combined with `ranking_nterms_max = NA` (i.e., only `"primary_x_bottom"`
 #'   works with `ranking_nterms_max = NA`).
 #' @param show_fulldata_path A single logical value. If `TRUE`, the plot
-#'   also shows (in gray, moved slightly to the right) the LOO CV results of
-#'   the submodels along the full-data predictor ranking. Only for
+#'   also shows (as gray triangles, moved slightly to the right) the LOO CV
+#'   results of the submodels along the full-data predictor ranking. Only for
 #'   [cv_varsel()] output with `cv_method = "LOO"` and `validate_search =
 #'   TRUE`. See section "Search overfit" below.
+#' @param show_subtitle A single logical value. If `TRUE` (the default if
+#'   global option `projpred.plot_vsel_show_subtitle` is not set), the subtitle
+#'   of the plot explains the plot elements: the uncertainty bars, the open
+#'   circle, and the gray triangles. If `FALSE`, the plot has no subtitle, for
+#'   example when a figure caption explains these elements.
 #'
 #' @inherit summary.vsel details
 #'
@@ -856,17 +869,56 @@ utils::globalVariables("fontsize")
 #'
 #' @details
 #'
+#' # Y-axis titles
+#'
+#' The facet strips on the left name the statistics (for example, "MLPD"), also
+#' for one statistic, so that the names have the same size in all plots. The
+#' y-axis title gives the rest. With `deltas = "all"`, it says "Difference vs."
+#' (or "Ratio vs." for the GMPD) and names the baseline model. With `deltas =
+#' "uncertainty"`, it says that the bars show the difference (ratio for the
+#' GMPD) vs. the baseline model. In the latent projection, it also gives the
+#' scale (see argument `resp_oscale`). With `deltas = "none"` and without the
+#' latent projection, the plot has no y-axis title.
+#'
+#' # Theming
+#'
+#' The plot takes its colors and sizes from the `geom` element of the
+#' \pkg{ggplot2} theme (see [ggplot2::element_geom()]), so a theme change also
+#' changes the plot. For example, `theme_grey(ink = "white", paper = "black")`
+#' gives a dark plot. The theme fields are:
+#'
+#' * `colour` (or, if it is not set, `ink`): the points, the lines, the
+#' uncertainty bars, the dotted line of the baseline model, and the labels of
+#' `ranking_repel`. With `ranking_colored = TRUE`, the color scale of the CV
+#' ranking proportions gives the color of the points and the uncertainty bars.
+#' The gray elements (the results along the full-data predictor ranking, the
+#' line of `thres_elpd`, and the submodel sizes above the x-axis) are mixtures
+#' of this color and `paper`.
+#' * `pointsize` and `linewidth`: the size of the points and the thickness of
+#' the uncertainty bars (twice the theme value), unless `point_size` or
+#' `bar_thickness` are given.
+#' * `fontsize`: the submodel sizes above the x-axis (70% of the theme value).
+#'
+#' The reference model line (dark red) and the line of `thres_elpd` for the
+#' baseline model (dark green) have fixed colors. The plot sets the theme
+#' elements `strip.placement`, `strip.background.y`, and `strip.text.y.left`,
+#' so the facet strips on the left look like y-axis titles. The strip text gets
+#' the size of the y-axis title of the theme set with [ggplot2::theme_set()]. A
+#' complete theme added with `+` (for example, `+ theme_bw()`) replaces these
+#' settings and the angle of the x-axis text (`text_angle`);
+#' [ggplot2::theme_set()] does not.
+#'
 #' # Horizontal lines
 #'
 #' As long as the reference model's performance is computable, it is always
 #' shown in the plot as a dashed red horizontal line. If `baseline = "best"`,
-#' the baseline model's performance is shown as a dotted black horizontal line.
+#' the baseline model's performance is shown as a dotted horizontal line.
 #' If `!is.na(thres_elpd)` and `any(stats %in% c("elpd", "mlpd", "gmpd"))`, the
 #' value supplied to `thres_elpd` (which is automatically adapted internally in
-#' case of the MLPD or the GMPD or `deltas = FALSE` or `deltas = "mixed"`) is
-#' shown as a dot-dashed gray horizontal line for the reference model and, if
-#' `baseline = "best"`, as a long-dashed green horizontal line for the baseline
-#' model.
+#' case of the MLPD or the GMPD or `deltas = "none"` or `deltas =
+#' "uncertainty"`) is shown as a dot-dashed gray horizontal line for the
+#' reference model and, if `baseline = "best"`, as a long-dashed green
+#' horizontal line for the baseline model.
 #'
 #' # Search overfit
 #'
@@ -874,7 +926,7 @@ utils::globalVariables("fontsize")
 #' so the results include the selection of the predictor terms. With
 #' `show_fulldata_path = TRUE`, the plot also shows (gray triangles) the
 #' results of the submodels along the full-data predictor ranking. For a
-#' submodel size, the gray value minus the black value estimates the search
+#' submodel size, the gray value minus the main value estimates the search
 #' overfit: how much better the full-data predictor ranking seems because its
 #' search used all observations. The subtitle names the source of the gray
 #' results:
@@ -882,7 +934,7 @@ utils::globalVariables("fontsize")
 #' * By default, [cv_varsel()] stores the fast PSIS-LOO CV along the full-data
 #'   search path, as with `validate_search = FALSE`. It projects only once
 #'   with all observations and uses PSIS-LOO weights on the projected draws.
-#'   So the gray minus black difference also contains a difference of the
+#'   So the gray minus main difference also contains a difference of the
 #'   two methods, which the submodel of size 0 (no search) shows. Its size
 #'   depends on the projected draws (`ndraws_pred`, `nclusters_pred`) and on
 #'   `refit_prj`.
@@ -894,8 +946,9 @@ utils::globalVariables("fontsize")
 #'
 #' The searches of the folds can use weight perturbation (see [cv_varsel()]),
 #' so they are not exactly the full-data search without one observation. For
-#' `deltas = TRUE` and `deltas = "mixed"`, both series use the same baseline
-#' model (from the results with validated search if `baseline = "best"`).
+#' `deltas = "all"` and `deltas = "uncertainty"`, both series use the same
+#' baseline model (from the results with validated search if `baseline =
+#' "best"`).
 #'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
@@ -921,13 +974,13 @@ plot.vsel <- function(
     x,
     nterms_max = NULL,
     stats = "elpd",
-    deltas = FALSE,
+    deltas = "none",
     alpha = 2 * pnorm(-1),
     baseline = if (!inherits(x$refmodel, "datafit")) "ref" else "best",
     thres_elpd = NA,
     resp_oscale = TRUE,
-    point_size = getOption("projpred.plot_vsel_point_size", 3),
-    bar_thickness = getOption("projpred.plot_vsel_bar_thickness", 1),
+    point_size = getOption("projpred.plot_vsel_point_size", NULL),
+    bar_thickness = getOption("projpred.plot_vsel_bar_thickness", NULL),
     ranking_nterms_max = getOption("projpred.plot_vsel_ranking_nterms_max",
                                    NULL),
     ranking_abbreviate = getOption("projpred.plot_vsel_ranking_abbreviate",
@@ -947,10 +1000,13 @@ plot.vsel <- function(
     show_fulldata_path = getOption(
       "projpred.plot_vsel_show_fulldata_path", FALSE
     ),
+    show_subtitle = getOption("projpred.plot_vsel_show_subtitle", TRUE),
     ...
 ) {
   # Parse input:
   object <- x
+  # internally, `deltas` is `FALSE`, `TRUE`, or `"mixed"`:
+  deltas <- parse_deltas_plot(deltas)
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
@@ -959,6 +1015,18 @@ plot.vsel <- function(
   baseline <- validate_baseline(object, baseline, deltas)
   if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
     rlang::abort("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
+  }
+  if (!isTRUE(show_subtitle) && !isFALSE(show_subtitle)) {
+    rlang::abort("Argument `show_subtitle` must be `TRUE` or `FALSE`.")
+  }
+  for (arg_nm in c("point_size", "bar_thickness")) {
+    arg_val <- get(arg_nm)
+    if (!is.null(arg_val) &&
+        !(is.numeric(arg_val) && length(arg_val) == 1 &&
+          is.finite(arg_val) && arg_val > 0)) {
+      rlang::abort(paste0("Argument `", arg_nm, "` must be `NULL` or a ",
+                          "single positive number."))
+    }
   }
   stop_fulldata_path_dots("plot.vsel()", ...)
   warn_unused_dots("plot()", names(formals(plot.vsel)), ...,
@@ -985,7 +1053,6 @@ plot.vsel <- function(
   } else if (!is.null(ranking_repel)) {
     stopifnot(isTRUE(ranking_repel %in% c("text", "label")))
   }
-  stopifnot(isTRUE(deltas) || isFALSE(deltas) || identical(deltas, "mixed"))
 
   # Define `nfeat_baseline` and a slightly modified variant that can be used for
   # .tabulate_stats()'s argument `nfeat_baseline`:
@@ -1066,23 +1133,42 @@ plot.vsel <- function(
   } else {
     baseline_pretty <- "best submodel"
   }
-  if (isTRUE(deltas)) {
-    if (all(stats != "gmpd")) {
-      ylab <- paste0("Difference vs. ", baseline_pretty)
-    } else if (all(stats == "gmpd")) {
-      ylab <- paste0("Ratio vs. ", baseline_pretty)
-    } else {
-      ylab <- paste0("Difference (ratio for GMPD) vs. ", baseline_pretty)
-    }
+  # The y-axis titles, one per statistic (the facet strips on the left):
+  stats_pretty <- c(elpd = "ELPD", mlpd = "MLPD", gmpd = "GMPD", mse = "MSE",
+                    rmse = "RMSE", R2 = "R2", acc = "Accuracy",
+                    pctcorr = "Accuracy", auc = "AUC")
+  stat_labs <- setNames(unname(stats_pretty[stats]), stats)
+  stat_labs[names(custom_stats)] <- vapply(custom_stats, "[[", character(1),
+                                           "label")
+  if (all(stats != "gmpd")) {
+    diff_pretty <- "difference"
+  } else if (all(stats == "gmpd")) {
+    diff_pretty <- "ratio"
   } else {
-    ylab <- "Value"
+    diff_pretty <- "difference (ratio for GMPD)"
   }
+  scale_pretty <- NULL
   if (object$refmodel$family$for_latent) {
-    if (resp_oscale) {
-      ylab <- paste(ylab, "(response scale)")
+    scale_pretty <- if (resp_oscale) "response scale" else "latent scale"
+  }
+  # The facet strips on the left name the statistics (also for one statistic,
+  # so that the names have the same size in all plots), and the y-axis title
+  # gives the rest:
+  ylab <- NULL
+  if (isTRUE(deltas)) {
+    ylab <- paste0(diff_pretty, " vs. ", baseline_pretty)
+  } else if (identical(deltas, "mixed")) {
+    ylab <- paste0("bars: ", diff_pretty, " vs. ", baseline_pretty)
+  }
+  if (!is.null(scale_pretty)) {
+    ylab <- if (is.null(ylab)) {
+      scale_pretty
     } else {
-      ylab <- paste(ylab, "(latent scale)")
+      paste0(ylab, " (", scale_pretty, ")")
     }
+  }
+  if (!is.null(ylab)) {
+    ylab <- paste0(toupper(substr(ylab, 1, 1)), substring(ylab, 2))
   }
 
   # The following block defines the x-axis breaks (in doing so, we ensure that
@@ -1277,18 +1363,18 @@ plot.vsel <- function(
         thres_tab_ref$value[is_gmpd_ref] *
         thres_tab_ref$thres[is_gmpd_ref]
       pp <- pp +
-        geom_hline(aes(yintercept = .data[["thres"]]),
-                   data = thres_tab_ref,
-                   color = "gray50", linetype = "dotdash")
+        geom_hline(aes(yintercept = .data[["thres"]],
+                       colour = from_theme(mix_ink_paper(colour %||% ink,
+                                                         paper, 0.5))),
+                   data = thres_tab_ref, linetype = "dotdash")
     }
   }
   if (baseline != "ref") {
     # In this case, add the predictive performance of the baseline model.
     pp <- pp +
-      # The baseline model's dotted black horizontal line:
+      # The baseline model's dotted horizontal line:
       geom_hline(aes(yintercept = .data[["value"]]),
-                 data = stats_bs,
-                 color = "black", linetype = 3)
+                 data = stats_bs, linetype = 3)
     if (!is.na(thres_elpd)) {
       # The thresholds used in extended suggest_size() heuristics:
       thres_tab_bs <- merge(thres_tab_basic,
@@ -1322,6 +1408,22 @@ plot.vsel <- function(
   } else {
     tick_labs_x <- waiver()
   }
+  # The point size and the bar thickness come from the theme unless the user
+  # gives them:
+  if (is.null(point_size)) {
+    aes_pt <- aes(size = from_theme(pointsize * 2))
+    prm_pt <- list()
+  } else {
+    aes_pt <- NULL
+    prm_pt <- list(size = point_size)
+  }
+  if (is.null(bar_thickness)) {
+    aes_bar <- aes(linewidth = from_theme(linewidth * 2))
+    prm_bar <- list()
+  } else {
+    aes_bar <- NULL
+    prm_bar <- list(linewidth = bar_thickness)
+  }
   # The submodel-specific graphical elements. The point of the size whose
   # results are those of the reference model (see full_ref_size()) is open:
   size_full <- full_ref_size(object)
@@ -1331,41 +1433,36 @@ plot.vsel <- function(
     data_gg_fd <- subset(stats_table_fd, stats_table_fd$size != Inf &
                            stats_table_fd$size <= nterms_max)
     pos_fd <- position_nudge(x = nudge_fd)
+    aes_gray <- aes(colour = from_theme(mix_ink_paper(colour %||% ink, paper,
+                                                      0.6)))
     pp <- pp +
-      geom_linerange(data = data_gg_fd, color = "gray60", alpha = 0.55,
-                     linewidth = bar_thickness, position = pos_fd) +
-      geom_line(data = data_gg_fd, color = "gray60", position = pos_fd) +
-      geom_point(data = data_gg_fd, color = "gray60", size = point_size,
-                 shape = 17, position = pos_fd)
+      vsel_layer(geom_linerange, merge_aes(aes_gray, aes_bar),
+                 c(prm_bar, list(data = data_gg_fd, alpha = 0.55,
+                                 position = pos_fd))) +
+      geom_line(aes_gray, data = data_gg_fd, position = pos_fd) +
+      vsel_layer(geom_point, merge_aes(aes_gray, aes_pt),
+                 c(prm_pt, list(data = data_gg_fd, shape = 17,
+                                position = pos_fd)))
   }
   pp <- pp +
-    geom_linerange(aes_linerg_pt, alpha = alpha_linerg,
-                   linewidth = bar_thickness) +
+    vsel_layer(geom_linerange, merge_aes(aes_linerg_pt, aes_bar),
+               c(prm_bar, list(alpha = alpha_linerg))) +
     geom_line() +
-    geom_point(aes_linerg_pt, data = data_gg[!is_full_pt, , drop = FALSE],
-               size = point_size)
+    vsel_layer(geom_point, merge_aes(aes_linerg_pt, aes_pt),
+               c(prm_pt, list(data = data_gg[!is_full_pt, , drop = FALSE])))
   if (any(is_full_pt)) {
     pp <- pp +
-      geom_point(aes_linerg_pt, data = data_gg[is_full_pt, , drop = FALSE],
-                 size = point_size, shape = 1, stroke = 1)
+      vsel_layer(geom_point, merge_aes(aes_linerg_pt, aes_pt),
+                 c(prm_pt, list(data = data_gg[is_full_pt, , drop = FALSE],
+                                shape = 1, stroke = 1)))
   }
   if (identical(size_position, "primary_x_top")) {
-    x_color_txt <- calc_element("axis.text.x.bottom", theme_get())[["colour"]]
-    if (!is.character(x_color_txt) || length(x_color_txt) != 1) {
-      warning("Could not retrieve the color for the x-axis tick labels. Using ",
-              "`\"black\"` now.")
-      x_color_txt <- "black"
-    }
     pp <- pp +
-      if (utils::packageVersion("ggplot2") < "4.0.0") {
-        geom_text(aes(y = -Inf, label = .data[["size_chr"]]), vjust = -0.5,
-                  color = x_color_txt)
-      } else {
-        geom_text(aes(y = -Inf, label = .data[["size_chr"]],
-                      size = from_theme(fontsize * 0.7)),
-                  vjust = -0.5, color = x_color_txt)
-
-      }
+      geom_text(aes(y = -Inf, label = .data[["size_chr"]],
+                    size = from_theme(fontsize * 0.7),
+                    colour = from_theme(mix_ink_paper(colour %||% ink,
+                                                      paper, 0.3))),
+                vjust = -0.5)
   }
   # Miscellaneous stuff (axes, theming, faceting, etc.):
   if (!is.na(ranking_nterms_max) && ranking_colored &&
@@ -1403,37 +1500,23 @@ plot.vsel <- function(
   } else {
     ci_type <- ""
   }
-  interval_description <- paste0("Vertical bars indicate ",
-                                 round(100 * (1 - alpha), 1), "% ", ci_type,
-                                 "intervals")
-  if (identical(deltas, "mixed")) {
-    interval_description <- paste0(interval_description,
-                                   ", \nshowing uncertainty for ")
-    if (all(stats != "gmpd")) {
-      diff_pretty <- "difference"
-    } else if (all(stats == "gmpd")) {
-      diff_pretty <- "ratio"
-    } else {
-      diff_pretty <- "difference (ratio for GMPD)"
-    }
-    interval_description <- paste0(interval_description, diff_pretty, " vs. ",
-                                   baseline_pretty)
-  }
+  # The subtitle explains the plot elements in short lines; the y-axis title
+  # says what the bars show (statistic, difference vs. the baseline model):
+  interval_description <- paste0(
+    "Bars: ", round(100 * (1 - alpha), 1), "% ", ci_type, "intervals"
+  )
   if (any(is_full_pt)) {
-    interval_description <- paste0(
-      interval_description, "\nOpen point: reference model (all search terms)"
-    )
+    interval_description <- paste0(interval_description,
+                                   "\nOpen circle: reference model")
   }
   if (show_fulldata_path) {
     interval_description <- paste0(
-      interval_description,
-      "\nGray triangles: submodels along the full-data predictor ranking (",
+      interval_description, "\nGray triangles: full-data ranking, ",
       if (identical(fd_source, "folds")) {
-        "LOO-CV with the projections in the folds"
+        "LOO-CV in the folds"
       } else {
-        "PSIS-LOO CV with one projection"
-      },
-      ")"
+        "PSIS-LOO, one projection"
+      }
     )
   }
   if (identical(size_position, "secondary_x")) {
@@ -1445,14 +1528,7 @@ plot.vsel <- function(
   } else {
     x_axis_sec <- waiver()
   }
-  if (length(custom_stats) > 0) {
-    facet_labs <- setNames(stats, stats)
-    facet_labs[names(custom_stats)] <- vapply(custom_stats, "[[", character(1),
-                                              "label")
-    facet_labeller <- labeller(statistic = facet_labs)
-  } else {
-    facet_labeller <- "label_value"
-  }
+  facet_labeller <- labeller(statistic = stat_labs)
   hjust_val <- 0.5
   vjust_val <- 0.5
   if (!is.null(text_angle)) {
@@ -1475,22 +1551,42 @@ plot.vsel <- function(
                        labels = tick_labs_x,
                        sec.axis = x_axis_sec) +
     labs(x = xlab, y = ylab, title = "Predictive performance",
-         subtitle = interval_description) +
+         subtitle = if (show_subtitle) interval_description else NULL) +
     theme(axis.text.x.bottom = element_text(angle = text_angle,
                                             hjust = hjust_val,
-                                            vjust = vjust_val)) +
-    facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller)
+                                            vjust = vjust_val))
+  # The facet strips on the left act as the y-axis titles of the statistics, so
+  # their text gets the size of the y-axis title. The strip text inherits from
+  # `strip.text`, not from `axis.title`, so the factor comes from the theme set
+  # with theme_set():
+  thm_cur <- theme_get()
+  size_title <- calc_element("axis.title.y.left", thm_cur)$size
+  size_strip <- calc_element("strip.text.y", thm_cur)$size
+  rel_strip <- 1
+  if (is.numeric(size_title) && is.numeric(size_strip) && size_strip > 0) {
+    rel_strip <- size_title / size_strip
+  }
+  pp <- pp +
+    theme(strip.placement = "outside",
+          strip.background.y = element_blank(),
+          strip.text.y.left = element_text(angle = 90,
+                                           size = rel(rel_strip))) +
+    facet_grid(statistic ~ ., scales = "free_y", labeller = facet_labeller,
+               switch = "y")
   if (!is.na(ranking_nterms_max) && !is.null(ranking_repel)) {
     if (identical(ranking_repel, "text")) {
       geom_repel_fun <- ggrepel::geom_text_repel
     } else if (identical(ranking_repel, "label")) {
       geom_repel_fun <- ggrepel::geom_label_repel
     }
+    # The labels follow the theme (`ranking_repel_args` can override this):
+    aes_repel <- aes(label = .data[["rkfulldt_cvpropdiag"]],
+                     colour = from_theme(colour %||% ink))
+    if (identical(ranking_repel, "label")) {
+      aes_repel <- merge_aes(aes_repel, aes(fill = from_theme(paper)))
+    }
     pp <- pp +
-      do.call(geom_repel_fun, c(
-        list(mapping = aes(label = .data[["rkfulldt_cvpropdiag"]])),
-        ranking_repel_args
-      ))
+      do.call(geom_repel_fun, c(list(mapping = aes_repel), ranking_repel_args))
   }
   if (!is.na(ranking_nterms_max) && ranking_abbreviate) {
     attr(pp, "projpred_ranking_abbreviated") <- rk_fulldata_abbv[
@@ -1500,7 +1596,76 @@ plot.vsel <- function(
   return(pp)
 }
 
-# For plot.vsel()'s `deltas = "mixed"`: the uncertainty bounds of the
+# For plot.vsel(): a mixture of the colors `ink` and `paper` (`amount` is the
+# proportion of `paper`), for use in from_theme()
+mix_ink_paper <- function(ink, paper, amount) {
+  # with the alpha channel, so that a transparent `paper` (as in theme_void())
+  # gives a transparent `ink`
+  rgba_mix <- (1 - amount) * grDevices::col2rgb(ink, alpha = TRUE) +
+    amount * grDevices::col2rgb(paper, alpha = TRUE)
+  if (all(rgba_mix[4, ] == 255)) {
+    return(grDevices::rgb(rgba_mix[1, ], rgba_mix[2, ], rgba_mix[3, ],
+                          maxColorValue = 255))
+  }
+  grDevices::rgb(rgba_mix[1, ], rgba_mix[2, ], rgba_mix[3, ], rgba_mix[4, ],
+                 maxColorValue = 255)
+}
+
+# For plot.vsel(): merge `aes()` mappings (some may be `NULL`)
+merge_aes <- function(...) {
+  mappings <- Filter(Negate(is.null), list(...))
+  if (length(mappings) == 0) {
+    return(NULL)
+  }
+  Reduce(utils::modifyList, mappings)
+}
+
+# For plot.vsel(): call a geom function with a mapping and a list of parameters
+vsel_layer <- function(geom_fun, mapping, params) {
+  do.call(geom_fun, c(list(mapping = mapping), params))
+}
+
+# plot.vsel()'s `deltas`: `"none"`, `"all"`, and `"uncertainty"` (or the older
+# values `FALSE`, `TRUE`, and `"mixed"`) give `FALSE`, `TRUE`, and `"mixed"`.
+parse_deltas_plot <- function(deltas, call = rlang::caller_env()) {
+  if (isFALSE(deltas) || identical(deltas, "none")) {
+    return(FALSE)
+  }
+  if (isTRUE(deltas) || identical(deltas, "all")) {
+    return(TRUE)
+  }
+  if (identical(deltas, "uncertainty") || identical(deltas, "mixed")) {
+    return("mixed")
+  }
+  rlang::abort(paste0(
+    "Argument `deltas` must be \"none\", \"all\", or \"uncertainty\" ",
+    "(or one of the older values `FALSE`, `TRUE`, and \"mixed\")."
+  ), call = call)
+}
+
+# summary.vsel()'s `deltas`: `"none"` and `"all"` (or the older values `FALSE`
+# and `TRUE`) give `FALSE` and `TRUE`.
+parse_deltas_summary <- function(deltas, call = rlang::caller_env()) {
+  if (isFALSE(deltas) || identical(deltas, "none")) {
+    return(FALSE)
+  }
+  if (isTRUE(deltas) || identical(deltas, "all")) {
+    return(TRUE)
+  }
+  if (identical(deltas, "uncertainty") || identical(deltas, "mixed")) {
+    rlang::abort(paste0(
+      "`deltas = \"", deltas, "\"` is only available in plot.vsel(). A ",
+      "table has no uncertainty bars to combine with the point estimates. ",
+      "Use \"none\" or \"all\"."
+    ), call = call)
+  }
+  rlang::abort(paste0(
+    "Argument `deltas` must be \"none\" or \"all\" (or one of the older ",
+    "values `FALSE` and `TRUE`)."
+  ), call = call)
+}
+
+# For plot.vsel()'s `deltas = "uncertainty"`: the uncertainty bounds of the
 # difference (ratio for the GMPD) to the baseline model, shifted (multiplied)
 # by the baseline value from `stats_table_bs`
 mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
@@ -1570,15 +1735,15 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   bounds of the MLPD.
 #'   * `"mse"`: mean squared error (only available in the situations mentioned
 #'   in section "Details" below). For the corresponding uncertainty interval, a
-#'   log-normal approximation is used if `deltas` is `FALSE` and a normal
-#'   approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case of
+#'   log-normal approximation is used if `deltas = "none"` and a normal
+#'   approximation is used if `deltas = "all"` (or `"uncertainty"` in
 #'   [plot.vsel()]).
 #'   * `"rmse"`: root mean squared error (only available in the situations
 #'   mentioned in section "Details" below). For the corresponding standard
 #'   error, the delta method is used. For the corresponding uncertainty
-#'   interval, a log-normal approximation is used if `deltas` is `FALSE` and a
-#'   normal approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case
-#'   of [plot.vsel()]).
+#'   interval, a log-normal approximation is used if `deltas = "none"` and a
+#'   normal approximation is used if `deltas = "all"` (or `"uncertainty"` in
+#'   [plot.vsel()]).
 #'   * `"R2"`: R-squared, i.e., coefficient of determination (only available in
 #'   the situations mentioned in section "Details" below). For the corresponding
 #'   standard error, the delta method is used. For the corresponding uncertainty
@@ -1589,10 +1754,10 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   observations. For this, the response category ("class") with highest
 #'   probability (the probabilities are model-based) is taken as the prediction
 #'   ("classification") for an observation. For the corresponding uncertainty
-#'   interval, a logit-normal approximation is used if `deltas` is `FALSE`. The
+#'   interval, a logit-normal approximation is used if `deltas = "none"`. The
 #'   standard error on the logit scale comes from the delta method. A normal
-#'   approximation is used if `deltas` is `TRUE` (or `"mixed"`, in case of
-#'   [plot.vsel()]). It is also used if `deltas` is `FALSE` and the estimate is
+#'   approximation is used if `deltas = "all"` (or `"uncertainty"` in
+#'   [plot.vsel()]). It is also used if `deltas = "none"` and the estimate is
 #'   not strictly between 0 and 1 (an estimate outside of \[0, 1\] is possible
 #'   with subsampled LOO-CV).
 #'   * `"auc"`: area under the ROC curve (only available in the situations
@@ -1616,21 +1781,25 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   reference model, not the difference). The uncertainty interval bounds
 #'   belong to uncertainty intervals with (nominal) coverage `1 - alpha`. Items
 #'   `"diff"`, `"diff.lower"`, `"diff.upper"`, and `"diff.se"` are only
-#'   supported if `deltas` is `FALSE`.
-#' @param deltas May be set to `FALSE` or `TRUE`. If `FALSE`, the submodel
-#'   performance statistics are estimated on their actual scale. If `TRUE`, the
-#'   submodel statistics are estimated relatively to the baseline model (see
-#'   argument `baseline`). For the GMPD, the term "relatively" refers to the
-#'   *ratio* vs. the baseline model (i.e., the submodel statistic divided by the
-#'   baseline model statistic). For all other `stats`, "relatively" refers to
-#'   the *difference* from the baseline model (i.e., the submodel statistic
-#'   minus the baseline model statistic).
+#'   supported if `deltas = "none"`.
+#' @param deltas A single character string: `"none"` or `"all"`. If `"none"`,
+#'   the submodel performance statistics are estimated on their actual scale. If
+#'   `"all"`, the submodel statistics are estimated relatively to the baseline
+#'   model (see argument `baseline`). For the GMPD, the term "relatively" refers
+#'   to the *ratio* vs. the baseline model (i.e., the submodel statistic divided
+#'   by the baseline model statistic). For all other `stats`, "relatively"
+#'   refers to the *difference* from the baseline model (i.e., the submodel
+#'   statistic minus the baseline model statistic). The older values `FALSE`
+#'   and `TRUE` are still accepted and correspond to `"none"` and `"all"`,
+#'   respectively. Value `"uncertainty"` of [plot.vsel()] is not available
+#'   here, because a table has no uncertainty bars to combine with the point
+#'   estimates.
 #' @param alpha A number determining the (nominal) coverage `1 - alpha` of the
 #'   uncertainty intervals. For example, in case of a normal-approximation
 #'   uncertainty interval, `alpha = 2 * pnorm(-1)` corresponds to a uncertainty
 #'   interval stretching by one standard error on either side of the point
 #'   estimate.
-#' @param baseline For [summary.vsel()]: Only relevant if `deltas` is `TRUE`.
+#' @param baseline For [summary.vsel()]: Only relevant if `deltas = "all"`.
 #'   For [plot.vsel()]: Always relevant. Either `"ref"` or `"best"`, indicating
 #'   whether the baseline is the reference model or the best submodel found (in
 #'   terms of `stats[1]`), respectively. In case of subsampled LOO-CV, `baseline
@@ -1710,13 +1879,15 @@ summary.vsel <- function(
     nterms_max = NULL,
     stats = "elpd",
     type = c("mean", "se", "diff", "diff.se"),
-    deltas = FALSE,
+    deltas = "none",
     alpha = 2 * pnorm(-1),
     baseline = if (!inherits(object$refmodel, "datafit")) "ref" else "best",
     resp_oscale = TRUE,
     cumulate = FALSE,
     ...
 ) {
+  # internally, `deltas` is `FALSE` or `TRUE`:
+  deltas <- parse_deltas_summary(deltas)
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
@@ -1984,8 +2155,9 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
   } else {
     scale_string <- ""
   }
+  deltas_string <- if (isTRUE(x$deltas)) "\"all\"" else "\"none\""
   cat("Submodel performance evaluation summary", scale_string, " with ",
-      "`deltas = ", x$deltas, "` and `cumulate = ", x$cumulate, "`:\n",
+      "`deltas = ", deltas_string, "` and `cumulate = ", x$cumulate, "`:\n",
       sep = "")
   print(x$perf_sub, row.names = FALSE, digits = digits, ...)
   if (!is.null(x$full_ref_size)) {
@@ -1995,7 +2167,7 @@ print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
   }
   cat("\n")
   cat("Reference model performance evaluation summary", scale_string, " with ",
-      "`deltas = ", x$deltas, "`:\n", sep = "")
+      "`deltas = ", deltas_string, "`:\n", sep = "")
   print(x$perf_ref, digits = digits, ...)
   return(invisible(x))
 }
@@ -2051,7 +2223,7 @@ print.vsel <- function(x, digits = getOption("projpred.digits", 2), ...) {
 #'   whether to throw warnings if automatic suggestion fails. Usually there is
 #'   no reason to set this to `FALSE`.
 #' @param ... Arguments passed to [summary.vsel()], except for `object`, `stats`
-#'   (which is set to `stat`), `type`, and `deltas` (which is set to `TRUE`).
+#'   (which is set to `stat`), `type`, and `deltas` (which is set to `"all"`).
 #'   See section "Details" below for some important arguments which may be
 #'   passed here.
 #'
@@ -2177,7 +2349,7 @@ suggest_size.vsel <- function(
   }
   stats <- with_error_call(
     summary.vsel(object, stats = stat, type = c("mean", "upper", "lower"),
-                 deltas = TRUE, ..., fun_dots = "suggest_size()"),
+                 deltas = "all", ..., fun_dots = "suggest_size()"),
     from = "summary.vsel"
   )
   stats <- stats$perf_sub
@@ -2629,6 +2801,59 @@ proc_ranef <- function(group_ef_raw, nms_lats = NULL, ncoefs, grps_lvls, VarCov,
   return(group_ef)
 }
 
+# The coefficient names of the indicator columns that expand_dbl_bars() writes
+# for the levels of a factor: `as.numeric(f == "b")` becomes `fb`, the name of
+# the column in stats::model.matrix().
+dummy_coef_nms <- function(nms) {
+  if (is.null(nms)) {
+    return(nms)
+  }
+  vapply(nms, function(nm) {
+    if (!startsWith(nm, "as.numeric(")) {
+      return(nm)
+    }
+    e <- tryCatch(str2lang(nm), error = function(e) NULL)
+    if (is.call(e) && identical(e[[1]], as.name("as.numeric")) &&
+        length(e) == 2 && is.call(e[[2]]) &&
+        identical(e[[2]][[1]], as.name("==")) && is.character(e[[2]][[3]])) {
+      return(paste0(
+        paste(deparse(e[[2]][[2]], width.cutoff = 500L), collapse = " "),
+        e[[2]][[3]]
+      ))
+    }
+    return(nm)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+# The group-level covariance matrices `vc` (one element per group-level term,
+# as from lme4::VarCorr()) with the coefficient names of dummy_coef_nms().
+vc_dummy_nms <- function(vc) {
+  lapply(vc, function(vc_k) {
+    if (!is.null(dimnames(vc_k))) {
+      dimnames(vc_k) <- lapply(dimnames(vc_k), dummy_coef_nms)
+    }
+    if (!is.null(attr(vc_k, "stddev"))) {
+      names(attr(vc_k, "stddev")) <- dummy_coef_nms(names(attr(vc_k,
+                                                               "stddev")))
+    }
+    if (!is.null(attr(vc_k, "correlation"))) {
+      dimnames(attr(vc_k, "correlation")) <- lapply(
+        dimnames(attr(vc_k, "correlation")), dummy_coef_nms
+      )
+    }
+    vc_k
+  })
+}
+
+# The group-level effects `re` (as from lme4::ranef()) with the coefficient
+# names of dummy_coef_nms().
+ranef_dummy_nms <- function(re) {
+  lapply(re, function(re_g) {
+    names(re_g) <- dummy_coef_nms(names(re_g))
+    re_g
+  })
+}
+
 # An (internal) generic for extracting the coefficients and any other parameter
 # estimates from a submodel fit.
 get_subparams <- function(x, ...) {
@@ -2668,14 +2893,19 @@ get_subparams.lmerMod <- function(x, ...) {
   population_effects <- replace_population_names(lme4::fixef(x), ...)
 
   # (The covariance matrices of the fits at one theta, see projpred_varcorr().)
-  group_vc_raw <- projpred_varcorr(x)
+  # One element per group-level term, with the name of its grouping factor
+  # (lme4::VarCorr() makes the names of several terms of one grouping factor
+  # unique, for example `g` and `g.1`):
+  group_vc_raw <- unclass(projpred_varcorr(x))
+  names(group_vc_raw) <- names(x@cnms)
+  group_vc_raw <- vc_dummy_nms(group_vc_raw)
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
   subparams <- c(population_effects, group_vc)
 
   if (!getOption("projpred.mlvl_pred_new", FALSE)) {
-    group_ef <- proc_ranef(lme4::ranef(x, condVar = FALSE),
+    group_ef <- proc_ranef(ranef_dummy_nms(lme4::ranef(x, condVar = FALSE)),
                            coef_nms = lapply(group_vc_raw, rownames), ...)
     subparams <- c(subparams, group_ef)
   }
@@ -2744,6 +2974,10 @@ get_subparams.gamm4 <- function(x, ...) {
   sm_nms <- unlist(lapply(x$gam$smooth, "[[", "lmer.name"))
   is_grp <- !names(group_vc_raw) %in% sm_nms
   group_vc_raw <- unclass(group_vc_raw)[is_grp]
+  # Each term gets the name of its grouping factor (see
+  # get_subparams.lmerMod()):
+  names(group_vc_raw) <- names(x$mer@cnms)[is_grp]
+  group_vc_raw <- vc_dummy_nms(group_vc_raw)
   coef_nms <- lapply(group_vc_raw, rownames)
   group_vc <- proc_VarCorr(group_vc_raw, coef_nms = coef_nms, ...)
 
@@ -2753,7 +2987,8 @@ get_subparams.gamm4 <- function(x, ...) {
     group_ef_raw <- lme4::ranef(x$mer, condVar = FALSE)
     group_ef_raw <- unclass(group_ef_raw)[names(group_ef_raw) %in%
                                             names(group_vc_raw)]
-    group_ef <- proc_ranef(group_ef_raw, coef_nms = coef_nms, ...)
+    group_ef <- proc_ranef(ranef_dummy_nms(group_ef_raw), coef_nms = coef_nms,
+                           ...)
     subparams <- c(subparams, group_ef)
   }
 
@@ -2774,14 +3009,14 @@ get_subparams.clmm <- function(x, ...) {
   thres <- x$alpha
   names(thres) <- mknms_thres(names(thres), ...)
 
-  group_vc_raw <- ordinal::VarCorr(x)
+  group_vc_raw <- vc_dummy_nms(ordinal::VarCorr(x))
   group_vc <- proc_VarCorr(group_vc_raw,
                            coef_nms = lapply(group_vc_raw, rownames), ...)
 
   subparams <- c(thres, replace_population_names(x$beta, ...), group_vc)
 
   if (!getOption("projpred.mlvl_pred_new", FALSE)) {
-    group_ef <- proc_ranef(ordinal::ranef(x),
+    group_ef <- proc_ranef(ranef_dummy_nms(ordinal::ranef(x)),
                            coef_nms = lapply(group_vc_raw, rownames), ...)
     subparams <- c(subparams, group_ef)
   }
@@ -3328,7 +3563,9 @@ predictor_terms.projection <- function(object, ...) {
 #'   the submodel (for a `projection` object, see [predictor_terms()]), with
 #'   two changes that \pkg{projpred} applies to its submodel fits:
 #'   * The group-level terms of one grouping factor are merged into one term.
-#'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`.
+#'   For example, `(1 | g) + (x1 | g)` becomes `(x1 | g)`, and
+#'   `(1 || g) + (0 + x1 || g)` (uncorrelated group-level effects) becomes
+#'   `(x1 || g)`.
 #'   * A linear main-effect term is dropped if the submodel also has a smooth
 #'   term of the same variable. For example, `x1 + s(x1)` becomes `s(x1)`,
 #'   and `x1 + f + s(x1, by = f)` becomes `f + s(x1, by = f)`. A factor smooth
@@ -3346,7 +3583,9 @@ predictor_terms.projection <- function(object, ...) {
 #'   * For a two-column binomial response (`cbind(successes, failures)`), the
 #'   left-hand side is only the first column. The projection still uses the
 #'   numbers of trials (`successes + failures`): \pkg{projpred} keeps them in
-#'   the reference model object (element `wobs`), not in the formula.
+#'   the reference model object (element `wobs`), not in the formula. The
+#'   latent projection takes them from element `latent_oscale_vars` of the
+#'   family (see [extend_family()]).
 #'   * For a \pkg{brms} reference model, the left-hand side is only the
 #'   response variable, without addition terms such as `trials()` or
 #'   `weights()`. The projection still uses them: \pkg{projpred} keeps the
@@ -3401,7 +3640,7 @@ predictor_terms.projection <- function(object, ...) {
 #' @export
 formula.projection <- function(x, ...) {
   warn_unused_dots("formula()", names(formals(formula.projection)), ...)
-  return(submodl_formula(predictor_terms(x), x[["refmodel"]][["formula"]]))
+  return(submodl_formula(predictor_terms(x), x[["refmodel"]]))
 }
 
 #' @rdname formula.projection
@@ -3410,16 +3649,17 @@ formula.vsel <- function(x, nterms = NULL, ...) {
   warn_unused_dots("formula()", names(formals(formula.vsel)), ...)
   nterms <- vsel_nterms(x, nterms, single = TRUE)
   return(submodl_formula(x[["predictor_ranking"]][seq_len(nterms)],
-                         x[["refmodel"]][["formula"]]))
+                         x[["refmodel"]]))
 }
 
 # The formula of the submodel with the predictor terms `prd_trms`, in the form
 # of the submodel fits (see formula.projection()), with the left-hand side and
-# the environment of the reference model formula `fml_ref` (without the
+# the environment of the formula of the reference model `refmodel` (without the
 # environment of mo_formula_env()).
-submodl_formula <- function(prd_trms, fml_ref) {
+submodl_formula <- function(prd_trms, refmodel) {
   return(mo_formula_env_drop(flatten_formula(
-    make_formula(prd_trms, formula = fml_ref), duplicates = FALSE
+    make_formula(prd_trms, formula = refmodel$formula), duplicates = FALSE,
+    dummies = refmodel$dbl_bar_dummies
   )))
 }
 
@@ -3611,7 +3851,11 @@ cv_proportions.vsel <- function(object, ...) {
 #' predictor rankings in a cross-validation with fold-wise searches. This is a
 #' visualization of the *transposed* matrix returned by [cv_proportions()]. The
 #' proportions printed as text inside of the colored tiles are rounded to whole
-#' percentage points (the plotted proportions themselves are not rounded).
+#' percentage points (the plotted proportions themselves are not rounded). The
+#' size of this text is 70% of the font size of the `geom` element of the
+#' \pkg{ggplot2} theme. To change it, change the theme, for example with
+#' argument `base_size` of [ggplot2::theme_grey()] or with argument `fontsize`
+#' of [ggplot2::element_geom()] (see the examples).
 #'
 #' @param x For [plot.cv_proportions()]: an object of class `cv_proportions`
 #'   (returned by [cv_proportions()], possibly with `cumulate = TRUE`). For
@@ -3664,6 +3908,9 @@ cv_proportions.vsel <- function(object, ...) {
 #' # legend:
 #' print(gg_pr_rk + ggplot2::theme(legend.position = "none"))
 #'
+#' # A smaller text inside of the tiles (for example, for many submodel sizes):
+#' print(gg_pr_rk + ggplot2::theme(geom = ggplot2::element_geom(fontsize = 8)))
+#'
 #' @export
 plot.cv_proportions <- function(
     x,
@@ -3685,8 +3932,8 @@ plot.cv_proportions <- function(
     # Note: The original code for this function specified argument `fontface`
     # in the aes() call of geom_text(), but incorrectly (as constantly `1`):
     geom_text(mapping = aes(label = paste(round(100 * .data[["propcv"]]), "%"),
-                            color = I(.data[["txtcolor"]])),
-              size = 3) +
+                            color = I(.data[["txtcolor"]]),
+                            size = from_theme(fontsize * 0.7))) +
     scale_y_discrete(limits = rev(levels(cv_props_long$pterm))) +
     # Filling color:
     ### Option 1:

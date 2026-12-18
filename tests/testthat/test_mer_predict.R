@@ -230,4 +230,65 @@ test_that(paste(
                unname(predict(fit, newdata = nd_old)), tolerance = 1e-12)
 })
 
+test_that(paste(
+  "repair_re() draws the effects of a new level with the covariance matrix of",
+  "each term for a clmm() fit with two terms of one grouping variable"
+), {
+  skip_on_cran()
+  withr::local_options(projpred.mlvl_pred_new = FALSE)
+  dat_cl <- dat_rt
+  dat_cl$yo <- cut(dat_cl$y, breaks = c(-Inf, quantile(dat_cl$y, 1:3 / 4), Inf),
+                   ordered_result = TRUE)
+  # Two rows of a new level of g and one row of an existing level:
+  nd <- data.frame(x = c(0.5, -1, 2), g = c("gNEW", "gNEW", "g1"),
+                   h = c("h1", "h2", "h1"))
+  # With the term of h, the fit can have another order of the terms of g than
+  # new data, so the terms must be matched by their coefficient names:
+  fmls <- list(g = yo ~ x + (1 | g) + (0 + x | g),
+               gh = yo ~ x + (1 | g) + (0 + x | g) + (1 | h))
+  fits <- lapply(fmls, function(fml) {
+    suppressWarnings(ordinal::clmm(fml, data = dat_cl))
+  })
+  for (nm in names(fits)) {
+    fit <- fits[[nm]]
+    vc <- ordinal::VarCorr(fit)
+    cnms_vc <- vapply(vc, rownames, character(1))
+    k_int <- which(names(vc) == "g" & cnms_vc == "(Intercept)")
+    k_x <- which(names(vc) == "g" & cnms_vc == "x")
+    expect_identical(c(length(k_int), length(k_x)), c(1L, 1L), info = nm)
+    # One rmvnorm() call per term of g, in the order of the terms of new data
+    # (the formula order):
+    b_new <- withr::with_seed(3, {
+      c(mvtnorm::rmvnorm(1, sigma = vc[[k_int]][, , drop = FALSE]),
+        mvtnorm::rmvnorm(1, sigma = vc[[k_x]][, , drop = FALSE]))
+    })
+    re_fit <- ordinal::ranef(fit)
+    b_old <- unlist(re_fit$g["g1", c("(Intercept)", "x")])
+    re_exp <- c(b_new[1] + nd$x[1:2] * b_new[2], b_old[1] + nd$x[3] * b_old[2])
+    if (nm == "gh") {
+      re_exp <- re_exp + re_fit$h[nd$h, "(Intercept)"]
+    }
+    re_prd <- withr::with_seed(3, repair_re(fit, newdata = nd))
+    expect_equal(unname(re_prd), -unname(re_exp), tolerance = 1e-12, info = nm)
+  }
+  # Without a match of the terms, two terms of g stop, and one term of g gets
+  # the draws of its covariance matrix:
+  fit_1 <- suppressWarnings(ordinal::clmm(yo ~ x + (1 + x | g), data = dat_cl))
+  b_1 <- withr::with_seed(3, mvtnorm::rmvnorm(
+    1, sigma = ordinal::VarCorr(fit_1)$g[, , drop = FALSE]
+  ))
+  with_mocked_bindings(
+    {
+      expect_error(
+        repair_re(fits$g, newdata = nd),
+        "cannot match the group-level terms of grouping variable `g`"
+      )
+      re_prd_1 <- withr::with_seed(3, repair_re(fit_1, newdata = nd[1:2, ]))
+      expect_equal(unname(re_prd_1), -drop(cbind(1, nd$x[1:2]) %*% t(b_1)),
+                   tolerance = 1e-12)
+    },
+    re_term_rows = function(...) NULL
+  )
+})
+
 if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)

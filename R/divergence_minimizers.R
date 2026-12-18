@@ -1953,6 +1953,20 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
         # Use the workaround(s) from <https://stackoverflow.com/questions/
         # 36643713/how-to-specify-different-random-effects-in-nlme-vs-lme4/
         # 38805602#38805602>:
+        # The workaround gives each term a group-level intercept of its
+        # grouping factor, so it needs one term per grouping factor, with a
+        # group-level intercept:
+        random_grps <- sub("^.*\\|[[:blank:]]*", "", random_trms)
+        random_ints <- vapply(
+          sub("[[:blank:]]*\\|.*$", "", random_trms),
+          function(lhs) grp_lhs_info(lhs)$intercept, logical(1)
+        )
+        if (anyDuplicated(random_grps) > 0 || !all(random_ints)) {
+          stop("With the option `projpred.PQL`, projpred does not support ",
+               "several group terms of one grouping factor (for example from ",
+               "a `||` group term) or, next to another group term, a group ",
+               "term without a group-level intercept.")
+        }
         random_trms_nogrp <- lapply(random_trms, function(random_trm) {
           random_fml_nogrp <- as.formula(
             paste("~", sub("[[:blank:]]*\\|.*$", "", random_trm))
@@ -4298,7 +4312,17 @@ repair_re.clmm <- function(object, newdata) {
   # grouping variable and the level:
   row_grps <- re_row_groups_man(ranefs_prep)
 
+  # One covariance matrix per group-level term of the fit. A grouping variable
+  # can have several terms, so the terms of `newdata` are matched with those of
+  # the fit by the grouping variable and the coefficient names:
   VarCorr_tmp <- ordinal::VarCorr(object)
+  fit_cnms <- lapply(VarCorr_tmp, rownames)
+  term_rows <- re_term_rows(
+    term_vnms = names(ranefs_prep$cnms),
+    term_lvls = unname(ranefs_prep$new_levels[names(ranefs_prep$cnms)]),
+    fit_cnms = fit_cnms, n_rows = length(ranefs_prep$b),
+    term_cnms = ranefs_prep$cnms
+  )
   for (vnm in vnms) {
     lvls_new <- lvls_list[[vnm]]$new
     if (!getOption("projpred.mlvl_pred_new", FALSE)) {
@@ -4306,13 +4330,11 @@ repair_re.clmm <- function(object, newdata) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
-      is_new <- row_grps == vnm & names(ranefs_prep$b) %in% lvls_new
-      ranefs_prep$b[is_new] <- t(mvtnorm::rmvnorm(
-        n = length(lvls_new),
-        # Add `[, , drop = FALSE]` to drop attributes:
-        sigma = VarCorr_tmp[[vnm]][, , drop = FALSE],
-        checkSymmetry = FALSE
-      ))
+      re_check_draw_cnms(fit_cnms, vnm = vnm, term_rows = term_rows)
+      ranefs_prep$b <- re_draw_new(ranefs_prep$b, vnm = vnm,
+                                   lvls_new = lvls_new, vc = VarCorr_tmp,
+                                   term_rows = term_rows,
+                                   rows_vnm = row_grps == vnm)
     }
   }
   return(-drop(as(ranefs_prep$b %*% ranefs_prep$Zt, "matrix")))
@@ -4415,6 +4437,7 @@ gamm4_re_b <- function(object, prep, ranef_tmp) {
       lvls_new <- setdiff(lvls_new, lvls_exist)
     }
     if (length(lvls_new) > 0) {
+      re_check_draw_cnms(object$mer@cnms, vnm = vnm, term_rows = term_rows)
       # Grouping variables can share level names, so the rows are selected by
       # the grouping variable and the level:
       b <- re_draw_new(b, vnm = vnm, lvls_new = lvls_new, vc = VarCorr_tmp,
@@ -4546,11 +4569,28 @@ re_check_draw_terms <- function(fit_cnms, vnm, term_rows, term_k) {
   }
   if (is.null(term_rows) ||
       (is.null(term_k) && length(unique(cnms_v)) > 1)) {
-    stop("projpred cannot match the group-level terms of grouping variable `",
-         vnm, "` in `newdata` with the terms of the submodel fit, so it ",
-         "cannot draw the group-level effects of the new levels of `", vnm,
-         "`. Please report this at <https://github.com/stan-dev/projpred/",
-         "issues/>.")
+    stop_draw_terms(vnm)
+  }
+  return(invisible(NULL))
+}
+
+# The error for group-level terms of grouping variable `vnm` in new data that
+# have no match in the terms of the fit.
+stop_draw_terms <- function(vnm) {
+  stop("projpred cannot match the group-level terms of grouping variable `",
+       vnm, "` in `newdata` with the terms of the submodel fit, so it ",
+       "cannot draw the group-level effects of the new levels of `", vnm,
+       "`. Please report this at <https://github.com/stan-dev/projpred/",
+       "issues/>.")
+}
+
+# Stops if the terms of new data have no match (`term_rows` from
+# re_term_rows() is `NULL`) and grouping variable `vnm` has more than one term
+# in the fit (`fit_cnms`). With one term, the draws for new levels of `vnm` use
+# the covariance matrix of that term and need no match.
+re_check_draw_cnms <- function(fit_cnms, vnm, term_rows) {
+  if (is.null(term_rows) && sum(names(fit_cnms) == vnm) > 1) {
+    stop_draw_terms(vnm)
   }
   return(invisible(NULL))
 }
