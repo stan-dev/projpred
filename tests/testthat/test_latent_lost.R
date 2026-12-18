@@ -426,6 +426,39 @@ test_that("ll_at_stacked() gives the results of one call per matrix", {
 })
 
 test_that(paste(
+  "lost_ll_integrate() gives the same values for an observation in any block",
+  "of observations"
+), {
+  withr::local_seed(2214)
+  nodes <- gh_normal(10)
+  S <- 30L
+  nobs <- 90L
+  # Poisson observations with large and small counts (narrow and wide
+  # likelihoods, so the elements need different numbers of Newton steps):
+  y <- rpois(nobs, exp(rnorm(nobs, 1.5, 1.2)))
+  lpreds <- matrix(log(y + 0.5), S, nobs, byrow = TRUE) +
+    matrix(rnorm(S * nobs, sd = 0.3), S)
+  sds <- runif(S, 0.2, 1.5)
+  ll_at_obs <- function(obs) {
+    function(lp, cols, first = FALSE) {
+      matrix(dpois(rep(y[obs[cols]], each = nrow(lp)), exp(lp), log = TRUE),
+             nrow(lp))
+    }
+  }
+  all_obs <- lost_ll_integrate(ll_at_obs(seq_len(nobs)), lpreds = lpreds,
+                               lost_sd = sds, nodes = nodes)
+  expect_true(all(is.finite(all_obs)))
+  for (n_blocks in c(2L, 7L, nobs)) {
+    blocks <- parallel::splitIndices(nobs, n_blocks)
+    by_block <- do.call(cbind, lapply(blocks, function(obs) {
+      lost_ll_integrate(ll_at_obs(obs), lpreds = lpreds[, obs, drop = FALSE],
+                        lost_sd = sds, nodes = nodes)
+    }))
+    expect_identical(by_block, all_obs, info = paste("blocks:", n_blocks))
+  }
+})
+
+test_that(paste(
   "extend_family() gives the binomial response-scale functions of projpred",
   "for the brms family bernoulli()"
 ), {
