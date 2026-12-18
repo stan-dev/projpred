@@ -459,6 +459,77 @@ test_that(paste(
 })
 
 test_that(paste(
+  "loo_oscale_blocks() gives the same results in several blocks as in one,",
+  "and the results of the PSIS weighting, also for category probabilities"
+), {
+  skip_if_not_installed("future")
+  withr::local_seed(5531)
+  fam_c <- extend_family(binomial(), latent = TRUE,
+                         latent_y_unqs = c("0", "1"))
+  S <- 12L
+  nobs <- 15L
+  y <- factor(sample(c("0", "1"), nobs, replace = TRUE), levels = c("0", "1"))
+  # Size 1 without predictions (as the full-size submodel), size 2 with a lost
+  # signal, size 3 without:
+  perf_eval_out <- list(
+    mu_by_size = list(NULL, matrix(rnorm(nobs * S), nobs, S),
+                      matrix(rnorm(nobs * S, 0.5), nobs, S)),
+    lost_sd_sub = list(NULL, runif(S, 0.2, 1), rep(0, S)),
+    dis_sub = list(NULL, rep(NA_real_, S), rep(NA_real_, S))
+  )
+  lw <- matrix(rnorm(S * nobs), S, nobs)
+  lw <- sweep(lw, 2, apply(lw, 2, log_sum_exp))
+  refm <- list(family = fam_c, y_oscale = y, wobs = rep(1, nobs),
+               fetch_data = function(obs) data.frame(obs = obs))
+  refdist <- list(cl = seq_len(S), wdraws_orig = rep(1, S))
+  oscale_of <- function(parallel) {
+    loo_oscale_blocks(refm, inds = seq_len(nobs), sizes = 1:3,
+                      perf_eval_out = perf_eval_out, lw_sub = lw,
+                      refdist_eval = refdist, data_oscale_inds = NULL,
+                      parallel = parallel)
+  }
+  one <- oscale_of(parallel = FALSE)
+  expect_null(one$loo[[1]])
+  expect_null(one$mu[[1]])
+  # Several blocks (3 with the sequential plan), each block in this R session:
+  n_blocks <- 0L
+  local({
+    local_mocked_bindings(
+      par_has_workers = function() TRUE,
+      par_lapply = function(.X, .FUN, ..., .backend) {
+        n_blocks <<- length(.X)
+        lapply(.X, .FUN, ...)
+      }
+    )
+    withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+    expect_identical(oscale_of(parallel = TRUE), one)
+  })
+  expect_identical(n_blocks, 3L)
+  # The PSIS weighting of the response-scale results:
+  for (k in 2:3) {
+    lpreds <- t(perf_eval_out$mu_by_size[[k]])
+    ilpreds <- fam_c$latent_ilink(lpreds, cl_ref = refdist$cl)
+    oscale_k <- latent_oscale_lost(
+      fam_c, lpreds = lpreds, ilpreds = ilpreds,
+      lost_sd = perf_eval_out$lost_sd_sub[[k]],
+      dis = perf_eval_out$dis_sub[[k]], y_oscale = y, wobs = rep(1, nobs),
+      cens = NULL, cl_ref = refdist$cl
+    )
+    expect_equal(one$loo[[k]], apply(oscale_k$ll + lw, 2, log_sum_exp),
+                 info = k)
+    ep_aug <- arr2augmat(oscale_k$epred, margin_draws = 1)
+    mu_k <- matrix(NA_real_, nobs, 2)
+    for (i in seq_len(nobs)) {
+      for (cat_idx in 1:2) {
+        row_aug <- i + (cat_idx - 1L) * nobs
+        mu_k[i, cat_idx] <- ep_aug[row_aug, , drop = FALSE] %*% exp(lw[, i])
+      }
+    }
+    expect_equal(one$mu[[k]], mu_k, info = k)
+  }
+})
+
+test_that(paste(
   "extend_family() gives the binomial response-scale functions of projpred",
   "for the brms family bernoulli()"
 ), {

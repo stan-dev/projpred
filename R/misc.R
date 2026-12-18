@@ -1727,10 +1727,10 @@ par_state <- new.env(parent = emptyenv())
 # warning comes only once per R session (for the loops over the projected
 # draws, which run many times).
 par_backend <- function(warn_once = FALSE) {
-  has_future <- requireNamespace("future", quietly = TRUE)
-  if (has_future && !inherits(future::plan(), "sequential")) {
+  if (par_has_workers()) {
     return("future")
   }
+  has_future <- requireNamespace("future", quietly = TRUE)
   if (!warn_once || !isTRUE(par_state$warned)) {
     if (warn_once) {
       par_state$warned <- TRUE
@@ -1746,6 +1746,14 @@ par_backend <- function(warn_once = FALSE) {
     )
   }
   return(NULL)
+}
+
+# Whether the plan of the future package has parallel workers (as
+# par_backend(), but without the warning; for loops that can also run in this R
+# session without a change of the results):
+par_has_workers <- function() {
+  requireNamespace("future", quietly = TRUE) &&
+    !inherits(future::plan(), "sequential")
 }
 
 # Applies `.FUN` to the elements of `.X` on the parallel workers and returns
