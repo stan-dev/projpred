@@ -132,6 +132,11 @@ draws. These weights should be treated as not being normalized (i.e.,
 they don't necessarily sum to \code{1}).}
 \item{\code{const_wdraws_prj}}{A single logical value indicating whether the
 projected draws have constant weights (\code{TRUE}) or not (\code{FALSE}).}
+\item{\code{clust_used}}{A single logical value indicating whether the
+projected draws come from clustering (\code{TRUE}) or from thinning
+(\code{FALSE}) of the reference model draws.}
+\item{\code{nprjdraws}}{The number of projected draws (clusters or thinned
+draws).}
 \item{\code{refmodel}}{The reference model object.}
 }
 If the projection is performed onto more than one submodel, the output from

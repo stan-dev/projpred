@@ -1604,7 +1604,7 @@ refmodel_restore_draws <- function(refmodel) {
 # The objects of the init_refmodel() environment that mu_fun() and
 # fetch_data() of a reference model use (see refmodel_for_folds()):
 refmodel_fun_objs <- c("data", "family", "proj_predfun",
-                       "proj_predfun_is_subprd")
+                       "proj_predfun_is_subprd", "dbl_bar_dummies")
 
 # A copy of `refmodel` for the parallel CV folds (one_obs() in loo_varsel();
 # one_fold() in kfold_varsel(), for the full-data reference model and for the

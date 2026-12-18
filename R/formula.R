@@ -398,31 +398,43 @@ extract_response <- function(response) {
 # @return Character vector of parsed group terms, but as extracted by
 #   labels(terms()), i.e., lacking the surrounding parentheses.
 parse_group_terms <- function(group_terms, call = rlang::caller_env()) {
-  if (any(grepl("\\|\\|", group_terms))) {
-    rlang::abort(paste0(
-      "projpred does not support group terms with `||` (uncorrelated ",
-      "group-level effects) yet. You can write `(x || g)` as ",
-      "`(1 | g) + (0 + x | g)`, but then the submodels merge these terms ",
-      "into one term with correlations."
-    ), call = call)
-  }
-  has_call <- sapply(strsplit(group_terms, "\\|"), function(grp_trm_split) {
+  # A term has one `|` or one `||` (uncorrelated group-level effects):
+  is_dbl <- is_dbl_bar(group_terms)
+  parts <- strsplit(sub("||", "|", group_terms, fixed = TRUE), "\\|")
+  has_call <- vapply(parts, function(grp_trm_split) {
     if (length(grp_trm_split) != 2) {
       rlang::abort(paste0(
         "projpred does not support group terms with more than one `|` ",
-        "character (except for `(<terms> |<ID>| <group>)` in the ",
-        "reference model formula) or a `|` inside a function call."
+        "character (except for `||` and for `(<terms> |<ID>| <group>)` in ",
+        "the reference model formula) or a `|` inside a function call."
       ), call = call)
     }
     grepl("\\(", grp_trm_split[2])
-  })
+  }, logical(1))
   if (any(has_call)) {
     rlang::abort(paste0(
       "Function calls on the right-hand side of a group-term `|` ",
       "character are not allowed."
     ), call = call)
   }
+  grp_fctrs <- trimws(vapply(parts, "[", character(1), 2))
+  grp_fctrs_mixed <- intersect(grp_fctrs[is_dbl], grp_fctrs[!is_dbl])
+  if (length(grp_fctrs_mixed) > 0) {
+    rlang::abort(paste0(
+      "projpred does not support group terms with `|` and group terms with ",
+      "`||` for the same grouping factor (",
+      paste0("`", grp_fctrs_mixed, "`", collapse = ", "), "). If the ",
+      "group-level effects of a grouping factor are uncorrelated in the ",
+      "reference model, write all its group terms with `||`."
+    ), call = call)
+  }
   return(group_terms)
+}
+
+# Whether a group term (a term label or a term in parentheses) has `||`
+# (uncorrelated group-level effects).
+is_dbl_bar <- function(group_terms) {
+  grepl("||", group_terms, fixed = TRUE)
 }
 
 # Remove the correlation IDs of brms group terms: `(<terms> |<ID>| <group>)`
@@ -477,8 +489,14 @@ rm_group_ids <- function(formula, verbose = TRUE) {
   shared <- vapply(split(ids, fctrs), function(ids_f) {
     length(ids_f) > 1 && all(nzchar(ids_f)) && length(unique(ids_f)) == 1
   }, logical(1))
+  # The grouping factors with an ID that at least two of their terms have, so
+  # that some of their terms are correlated:
+  some <- vapply(split(ids, fctrs), function(ids_f) {
+    anyDuplicated(ids_f[nzchar(ids_f)]) > 0
+  }, logical(1))
   return(list(formula = formula,
-              grp_fctrs_shared_id = names(shared)[shared]))
+              grp_fctrs_shared_id = names(shared)[shared],
+              grp_fctrs_some_id = names(some)[some]))
 }
 
 # The grouping factors that have more than one group term. `group_terms` as in
@@ -486,6 +504,250 @@ rm_group_ids <- function(formula, verbose = TRUE) {
 grp_fctrs_multi <- function(group_terms) {
   grp_fctrs <- trimws(sub("^.*\\|", "", group_terms))
   return(unique(grp_fctrs[duplicated(grp_fctrs)]))
+}
+
+# The `|` group terms of `formula` (without `.`) as a data frame: the term
+# label, its left-hand side and its grouping factor.
+bar_terms <- function(formula, dbl = FALSE) {
+  labs <- join_lines(attr(terms(formula), "term.labels"))
+  labs <- labs[grepl("|", labs, fixed = TRUE) & is_dbl_bar(labs) == dbl]
+  parts <- strsplit(labs, if (dbl) "||" else "|", fixed = TRUE)
+  is_ok <- lengths(parts) == 2
+  parts <- parts[is_ok]
+  return(data.frame(
+    label = labs[is_ok],
+    lhs = trimws(vapply(parts, "[", character(1), 1)),
+    fctr = trimws(vapply(parts, "[", character(1), 2)),
+    stringsAsFactors = FALSE
+  ))
+}
+
+# Several `|` group terms of one grouping factor are uncorrelated with each
+# other. If each of these terms has one group-level effect (the intercept, or
+# one term without the intercept), `formula` (without `.`) gets `||` terms for
+# them (see merge_dbl_bar_terms()), for example `(x || g)` for
+# `(1 | g) + (0 + x | g)`. The `||` terms of the same grouping factor are
+# merged into these, also without a `|` term, for example `(x || g)` for
+# `(1 || g) + (0 + x || g)`. Other terms do not change. Some terms of the
+# grouping factors `grp_fctrs_corr` (element `grp_fctrs_some_id` of
+# rm_group_ids()) are correlated, so these do not change. `dummies` as in
+# dbl_bar_dummies_brms(). With `data` (for a brms reference model), a `|` term
+# has one group-level effect only if its model matrix in `data` has one column:
+# in a `||` term, brms would give the columns of a factor uncorrelated
+# group-level effects.
+norm_group_bars <- function(formula, grp_fctrs_corr = character(),
+                            dummies = NULL, data = NULL) {
+  bars <- bar_terms(formula)
+  bars_dbl <- bar_terms(formula, dbl = TRUE)
+  grp_fctrs <- unique(c(bars$fctr, bars_dbl$fctr))
+  for (grp_fctr in setdiff(grp_fctrs, grp_fctrs_corr)) {
+    bars_g <- rbind(bars_dbl[bars_dbl$fctr == grp_fctr, , drop = FALSE],
+                    bars[bars$fctr == grp_fctr, , drop = FALSE])
+    if (nrow(bars_g) < 2) {
+      next
+    }
+    is_dbl <- is_dbl_bar(bars_g$label)
+    is_single <- vapply(seq_len(nrow(bars_g)), function(k) {
+      lhs <- bars_g$lhs[k]
+      if (is_dbl[k]) {
+        return(TRUE)
+      }
+      info <- grp_lhs_info(lhs)
+      if (length(info$labels) + info$intercept != 1) {
+        return(FALSE)
+      }
+      if (is.null(data)) {
+        return(TRUE)
+      }
+      ncol(stats::model.matrix(
+        stats::as.formula(paste("~", lhs), env = environment(formula)),
+        data = data
+      )) == 1
+    }, logical(1))
+    if (!all(is_single)) {
+      next
+    }
+    terms_new <- merge_dbl_bar_terms(bars_g$lhs, grp_fctr, dummies = dummies)
+    if (length(terms_new) == nrow(bars_g) && all(is_dbl)) {
+      next
+    }
+    formula <- update(formula, paste0(
+      ". ~ . - ", paste0("(", bars_g$label, ")", collapse = " - "), " + ",
+      paste(terms_new, collapse = " + ")
+    ))
+  }
+  return(formula)
+}
+
+# brms models all coefficients of a `||` group term as uncorrelated: each
+# column of the model matrix of its left-hand side has its own group-level SD.
+# The submodel fits of projpred have one `|` term per term of the left-hand
+# side (see expand_dbl_bars()), so the columns of a factor would be correlated.
+# For the `||` terms of `formula` (without `.`), this function gives the
+# factors (also character and logical variables) of the left-hand sides whose
+# columns in `data` are indicators of their levels (treatment contrasts). The
+# output is a list with one element per such factor, with the name
+# `<term label> || <grouping factor>`. Each element has the expressions (as
+# strings) of the indicator columns, for example `as.numeric(f == "b")`: `full`
+# for all levels, `contr` for the columns of the contrasts (`NULL` if these are
+# not indicators), and `ref_full`, which is `TRUE` if the `||` term of the
+# reference model has the columns `full`. expand_dbl_bars() writes one `|` term
+# per expression. As in brms, the columns follow the `||` term as written (see
+# dbl_bar_full()): with the group-level intercept, the first level has no
+# column. Another term with more than one column (for example an ordered
+# factor, an expression such as `factor(x)` or an interaction with a factor)
+# stops.
+dbl_bar_dummies_brms <- function(formula, data,
+                                 call = rlang::caller_env()) {
+  bars <- bar_terms(formula, dbl = TRUE)
+  dummies <- list()
+  for (i in seq_len(nrow(bars))) {
+    fml_lhs <- stats::as.formula(paste("~", bars$lhs[i]),
+                                 env = environment(formula))
+    mm <- stats::model.matrix(fml_lhs, data = data)
+    labs <- join_lines(attr(terms(fml_lhs), "term.labels"))
+    for (j in seq_along(labs)) {
+      lab_expr <- str2lang(labs[j])
+      mm_j <- mm[, attr(mm, "assign") == j, drop = FALSE]
+      x <- if (is.name(lab_expr)) data[[as.character(lab_expr)]] else NULL
+      if (!(is.factor(x) || is.character(x) || is.logical(x))) {
+        # Not a variable with levels, so the term must have one column. The
+        # check is without the intercept: with it, an expression that gives a
+        # factor with two levels (for example `factor(x)`) has one column.
+        n_cols <- ncol(stats::model.matrix(
+          stats::as.formula(paste("~ 0 +", labs[j]),
+                            env = environment(formula)),
+          data = data
+        ))
+        if (n_cols > 1) {
+          stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
+        }
+        next
+      }
+      lvls <- if (is.factor(x)) levels(x) else as.character(unique(x))
+      exprs <- lvl_exprs(mm_j, x, lvls, lab_expr)
+      if (is.null(exprs)) {
+        stop_dbl_bar_cols(bars$label[i], labs[j], call = call)
+      }
+      mm_lab <- function(fml_txt) {
+        mm_l <- stats::model.matrix(
+          stats::as.formula(fml_txt, env = environment(formula)), data = data
+        )
+        mm_l[, attr(mm_l, "assign") == 1, drop = FALSE]
+      }
+      full <- lvl_exprs(mm_lab(paste("~ 0 +", labs[j])), x, lvls, lab_expr)
+      ref_full <- length(exprs) == length(full)
+      contr <- if (ref_full) {
+        lvl_exprs(mm_lab(paste("~", labs[j])), x, lvls, lab_expr)
+      } else {
+        exprs
+      }
+      dummies[[paste0(labs[j], " || ", bars$fctr[i])]] <- list(
+        full = full, contr = contr, ref_full = ref_full
+      )
+    }
+  }
+  return(dummies)
+}
+
+# The expressions (as strings) of the indicator columns `mm_cols` of the
+# levels `lvls` of the variable `x` with the expression `lab_expr`, for
+# example `as.numeric(f == "b")`. `NULL` if a column is not the indicator of
+# one level.
+lvl_exprs <- function(mm_cols, x, lvls, lab_expr) {
+  exprs <- lapply(seq_len(ncol(mm_cols)), function(k) {
+    is_lvl <- vapply(lvls, function(lvl) {
+      all(mm_cols[, k] == as.numeric(as.character(x) == lvl))
+    }, logical(1))
+    if (sum(is_lvl) != 1) {
+      return(NULL)
+    }
+    paste(deparse(
+      call("as.numeric", call("==", lab_expr, lvls[is_lvl])),
+      width.cutoff = 500L, backtick = TRUE
+    ), collapse = " ")
+  })
+  if (any(vapply(exprs, is.null, logical(1)))) {
+    return(NULL)
+  }
+  return(unlist(exprs))
+}
+
+# The factors of `dummies` (see dbl_bar_dummies_brms()) in the left-hand side
+# `lhs` (a string or an expression) of a `||` group term of grouping factor
+# `grp_fctr`, as a logical vector with the names of `dummies`. `TRUE` means
+# that the factor has the indicator columns of all levels (element `full`),
+# `FALSE` that it has those of its contrasts (element `contr`). As in
+# stats::model.matrix(), only the first factor of a left-hand side without the
+# intercept has the columns of all levels.
+dbl_bar_full <- function(lhs, grp_fctr, dummies) {
+  info <- grp_lhs_info(lhs)
+  keys <- paste0(info$labels, " || ", grp_fctr)
+  keys <- keys[keys %in% names(dummies)]
+  return(setNames(!info$intercept & seq_along(keys) == 1, keys))
+}
+
+stop_dbl_bar_cols <- function(grp_trm, lab, call) {
+  rlang::abort(paste0(
+    "In the group term `(", grp_trm, ")`, the term `", lab, "` has more than ",
+    "one coefficient and is not a factor variable with treatment contrasts. ",
+    "For such ",
+    "a term, projpred does not support `||` in a brms reference model: brms ",
+    "models all coefficients of a `||` group term as uncorrelated, but the ",
+    "submodels of projpred would have correlations between the coefficients ",
+    "of `", lab, "`."
+  ), call = call)
+}
+
+# The coefficient names of the group-level terms of a submodel fit (empty for
+# a fit without such names).
+fit_grp_cnms <- function(fit) {
+  if (inherits(fit, "merMod")) {
+    return(unlist(fit@cnms, use.names = FALSE))
+  }
+  if (inherits(fit, "gamm4")) {
+    return(unlist(fit$mer@cnms, use.names = FALSE))
+  }
+  if (inherits(fit, "clmm")) {
+    return(unlist(lapply(ordinal::VarCorr(fit), rownames), use.names = FALSE))
+  }
+  return(character())
+}
+
+# Stops if `newdata` has a value of a factor of `dummies` (see
+# dbl_bar_dummies_brms()) that the data `data` of the reference model do not
+# have, and the submodel fits `fits` (one fit per projected draw) have an
+# indicator column of that factor. All indicator columns are zero for such a
+# value, so the predictions would use the group-level effects of another
+# level, or none.
+check_dbl_bar_levels <- function(fits, newdata, data, dummies) {
+  if (length(dummies) == 0 || !is.list(fits) || length(fits) == 0) {
+    return(invisible(NULL))
+  }
+  cnms <- fit_grp_cnms(fits[[1]])
+  for (key in names(dummies)) {
+    if (!any(dummies[[key]]$full %in% cnms)) {
+      next
+    }
+    v <- as.character(str2lang(sub(" \\|\\| .*$", "", key)))
+    if (!v %in% names(newdata) || !v %in% names(data)) {
+      next
+    }
+    vals_new <- setdiff(unique(as.character(newdata[[v]])),
+                        unique(as.character(data[[v]])))
+    if (length(vals_new) > 0) {
+      abort_no_call(paste0(
+        "The new data (`newdata` or `d_test$data`) have the value(s) ",
+        paste0("`", utils::head(vals_new, 5), "`", collapse = ", "),
+        if (length(vals_new) > 5) ", ...",
+        " of `", v, "`, which the data of the reference model do not have. ",
+        "The submodel has group-level effects of the levels of `", v, "` ",
+        "(from a `||` group term), so projpred cannot predict for such a ",
+        "value."
+      ))
+    }
+  }
+  return(invisible(NULL))
 }
 
 ## Parse additive terms (smooth terms) from a list of individual terms. See
@@ -619,8 +881,9 @@ validate_response_formula <- function(formula) {
 ## @param formula A formula specifying a model.
 ## @param duplicates if FALSE removes linear terms if their corresponding smooth
 ## is included. Default TRUE
+## @param dummies Passed to flatten_group_terms().
 ## @return a formula without duplicated structure.
-flatten_formula <- function(formula, duplicates = TRUE) {
+flatten_formula <- function(formula, duplicates = TRUE, dummies = NULL) {
   terms_ <- extract_terms_response(formula)
   group_terms <- terms_$group_terms
   interaction_terms <- terms_$interaction_terms
@@ -638,7 +901,7 @@ flatten_formula <- function(formula, duplicates = TRUE) {
           flatten_individual_terms(individual_terms),
           flatten_additive_terms(additive_terms),
           flatten_interaction_terms(interaction_terms),
-          flatten_group_terms(group_terms)),
+          flatten_group_terms(group_terms, dummies = dummies)),
         collapse = " + "
       )
     )
@@ -684,31 +947,41 @@ flatten_additive_terms <- function(terms_) {
 
 ## Unifies group terms removing any duplicates.
 ## @param terms A vector of linear group terms as strings.
+## @param dummies Passed to merge_dbl_bar_terms().
 ## @return a vector of unique group terms.
-flatten_group_terms <- function(terms_) {
+flatten_group_terms <- function(terms_, dummies = NULL) {
   if (length(terms_) == 0) {
     return(terms_)
   }
   split_terms_ <- strsplit(terms_, "[ ]*\\|([^\\|]*\\||)[ ]*")
-  group_names <- unique(unlist(lapply(split_terms_, function(t) t[2])))
+  # The `|` terms of a grouping factor become one term, and its `||` terms
+  # (uncorrelated group-level effects) become one `||` term (more than one if a
+  # merge changes the columns of a factor, see merge_dbl_bar_terms()):
+  is_dbl <- is_dbl_bar(terms_)
+  grp_of_term <- vapply(split_terms_, function(t) t[2], character(1))
+  keys <- unique(data.frame(g = grp_of_term, dbl = is_dbl,
+                            stringsAsFactors = FALSE))
+  group_names <- keys$g
 
-  group_terms <- setNames(
-    lapply(group_names, function(g) {
-      lapply(split_terms_, function(t) if (t[2] == g) t[1] else NA)
-    }),
-    group_names
-  )
-  group_terms <- lapply(group_terms, function(g) unlist(g[!is.na(g)]))
+  group_terms <- lapply(seq_len(nrow(keys)), function(i) {
+    is_i <- grp_of_term == keys$g[i] & is_dbl == keys$dbl[i]
+    vapply(split_terms_[is_i], function(t) t[1], character(1))
+  })
 
   group_terms <- lapply(seq_along(group_terms), function(i) {
     g <- group_terms[[i]]
     g_name <- group_names[i]
+    if (keys$dbl[i]) {
+      return(merge_dbl_bar_terms(g, g_name, dummies = dummies))
+    }
 
     partial_form <- as.formula(paste0(". ~ ", paste(g, collapse = " + ")))
     t <- terms(partial_form)
     t.labels <- attr(terms(partial_form), "term.labels")
 
-    if ("1" %in% g) {
+    # The merged term has an intercept if a part has one (a `0 +` of another
+    # part does not remove it):
+    if (any(vapply(g, function(lhs) grp_lhs_info(lhs)$intercept, logical(1)))) {
       attr(t, "intercept") <- 1
     }
 
@@ -727,6 +1000,144 @@ flatten_group_terms <- function(terms_) {
     }
   })
   return(unlist(group_terms))
+}
+
+# The intercept and the term labels of the left-hand side `lhs` (a string or
+# an expression) of a group term.
+grp_lhs_info <- function(lhs) {
+  if (is.character(lhs)) {
+    lhs <- str2lang(lhs)
+  }
+  tt <- terms(eval(call("~", lhs)))
+  return(list(intercept = attr(tt, "intercept") == 1,
+              labels = join_lines(attr(tt, "term.labels"))))
+}
+
+# One `||` term (in parentheses) for the left-hand sides `lhs_parts` of the
+# `||` terms of grouping factor `g_name`. The group-level effects of a `||`
+# term are uncorrelated term by term, so the result has the terms of all parts
+# and an intercept if a part has one: `(1 || g)`, `(x || g)` (with the
+# intercept) or `(0 + x || g)`. The labels `first` come first.
+flatten_dbl_bar_term <- function(lhs_parts, g_name, first = character()) {
+  infos <- lapply(lhs_parts, grp_lhs_info)
+  labs <- unique(unlist(lapply(infos, "[[", "labels")))
+  labs <- c(intersect(first, labs), setdiff(labs, first))
+  has_int <- any(vapply(infos, "[[", logical(1), "intercept"))
+  if (length(labs) == 0) {
+    lhs <- if (has_int) "1" else "0"
+  } else {
+    lhs <- paste0(if (!has_int) "0 + ", paste(labs, collapse = " + "))
+  }
+  return(paste0("(", lhs, " || ", g_name, ")"))
+}
+
+# The `||` terms (in parentheses) for the left-hand sides `lhs_parts` of the
+# `||` terms of grouping factor `g_name`. Without a factor of `dummies` (see
+# dbl_bar_dummies_brms()), this is one term (see flatten_dbl_bar_term()). A
+# merge can change the indicator columns of a factor (see dbl_bar_full()), for
+# example `(1 || g) + (0 + f || g)` (all levels of `f`) and `(f || g)` (no
+# column for the first level). A part joins a merged term only if each factor
+# of `dummies` then has the columns of its part or those of the reference
+# model; otherwise it starts a new term. In a merged term, the factors come
+# first: those with the columns of all levels in the reference model, then the
+# others in the order of the reference model. So the columns do not depend on
+# the order of the parts.
+merge_dbl_bar_terms <- function(lhs_parts, g_name, dummies = NULL) {
+  lhs_parts <- unique(lhs_parts)
+  keys_g <- names(dummies)
+  keys_g <- keys_g[endsWith(keys_g %||% character(), paste0(" || ", g_name))]
+  if (length(keys_g) == 0) {
+    return(flatten_dbl_bar_term(lhs_parts, g_name))
+  }
+  ref_full <- vapply(dummies[keys_g], "[[", logical(1), "ref_full")
+  labs_g <- sub(" \\|\\| .*$", "", keys_g)
+  first <- c(labs_g[ref_full], labs_g[!ref_full])
+  merge_ok <- function(parts) {
+    term_m <- flatten_dbl_bar_term(parts, g_name, first = first)
+    # (The left-hand side of the `(lhs || g)` call of `term_m`.)
+    full_m <- dbl_bar_full(str2lang(term_m)[[2]][[2]], g_name, dummies)
+    full_p <- unlist(lapply(parts, dbl_bar_full, grp_fctr = g_name,
+                            dummies = dummies))
+    all(vapply(names(full_m), function(key) {
+      full_m[[key]] == ref_full[[key]] ||
+        all(full_p[names(full_p) == key] == full_m[[key]])
+    }, logical(1)))
+  }
+  groups <- list()
+  for (lhs in lhs_parts) {
+    k <- Position(function(grp) merge_ok(c(grp, lhs)), groups)
+    if (is.na(k)) {
+      groups <- c(groups, list(lhs))
+    } else {
+      groups[[k]] <- c(groups[[k]], lhs)
+    }
+  }
+  return(vapply(groups, flatten_dbl_bar_term, character(1), g_name = g_name,
+                first = first))
+}
+
+# The formula for a submodel fit: each `||` group term of `formula` becomes one
+# `|` term per term of its left-hand side, for example `(x + z || g)` becomes
+# `(1 | g) + (0 + x | g) + (0 + z | g)`. So the fitters and the functions that
+# read a fit get only `|` terms. A term with several columns (for example a
+# factor) keeps the correlations between its columns, except if `dummies`
+# (see dbl_bar_dummies_brms()) has its indicator columns: then each of these
+# columns becomes one term, for example `(0 + as.numeric(f == "b") | g)`. The
+# columns follow the `||` term as written (see dbl_bar_full()).
+expand_dbl_bars <- function(formula, dummies = NULL) {
+  dbl <- as.name("||")
+  split_bar <- function(e) {
+    # `e` is a `lhs || g` call:
+    info <- grp_lhs_info(e[[2]])
+    grp_fctr <- paste(deparse(e[[3]], width.cutoff = 500L, backtick = TRUE),
+                      collapse = " ")
+    full <- dbl_bar_full(e[[2]], grp_fctr, dummies)
+    lhs_k <- c(if (info$intercept) list(1),
+               unlist(lapply(info$labels, function(lab) {
+                 key <- paste0(lab, " || ", grp_fctr)
+                 d <- dummies[[key]]
+                 if (is.null(d)) {
+                   exprs <- lab
+                 } else {
+                   exprs <- if (full[[key]]) d$full else d$contr
+                   if (length(exprs) == 0) {
+                     stop("The contrasts of `", lab, "` in a `||` group ",
+                          "term do not give indicator columns.")
+                   }
+                 }
+                 lapply(exprs, function(x) call("+", 0, str2lang(x)))
+               }), recursive = FALSE))
+    if (length(lhs_k) == 0) {
+      stop("A `||` group term needs an intercept or at least one other term.")
+    }
+    bars <- lapply(lhs_k, function(l) call("(", call("|", l, e[[3]])))
+    return(Reduce(function(a, b) call("+", a, b), bars))
+  }
+  expand <- function(e) {
+    if (!is.call(e)) {
+      return(e)
+    }
+    if (identical(e[[1]], as.name("(")) && is.call(e[[2]]) &&
+        identical(e[[2]][[1]], dbl) && length(e[[2]]) == 3) {
+      return(split_bar(e[[2]]))
+    }
+    if (identical(e[[1]], dbl) && length(e) == 3) {
+      return(split_bar(e))
+    }
+    if (as.character(e[[1]])[1] %in% c("+", "-", "(")) {
+      for (i in seq_along(e)[-1]) {
+        e[[i]] <- expand(e[[i]])
+      }
+    }
+    return(e)
+  }
+  rhs <- expand(formula[[length(formula)]])
+  if (identical(rhs, formula[[length(formula)]])) {
+    return(formula)
+  }
+  formula[[length(formula)]] <- rhs
+  # (update() writes the nested sums of the new terms as one sum.)
+  return(update(formula, . ~ .))
 }
 
 ## Simplify and split a formula by breaking it into all possible submodels.
@@ -1014,6 +1425,25 @@ split_group_term <- function(term, add_lower_terms = TRUE) {
 
   group_intercept <- tt$global_intercept
 
+  if (is_dbl_bar(term)) {
+    # Uncorrelated group-level effects: a group-level slope does not need the
+    # group-level intercept, so each slope is a term without it.
+    slope_term <- function(v) {
+      if (add_lower_terms) {
+        return(paste0(v, " + ", "(0 + ", v, " || ", group, ")"))
+      }
+      return(paste0("(0 + ", v, " || ", group, ")"))
+    }
+    group_terms <- c(
+      if (group_intercept) list(paste0("(1 || ", group, ")")),
+      lapply(lin_v, slope_term),
+      lapply(int_v, function(v) {
+        slope_term(split_interaction_term(v, add_lower_terms = add_lower_terms))
+      })
+    )
+    return(group_terms)
+  }
+
   if (group_intercept) {
     group_terms <- list(paste0("(1 | ", group, ")"))
     if (add_lower_terms) {
@@ -1228,13 +1658,10 @@ count_terms_in_group_term <- function(term) {
   tt <- extract_terms_response(lhs)
   terms_ <- c(tt$individual_terms, tt$interaction_terms)
 
-  if ("0" %in% terms_) {
-    terms_ <- setdiff(terms_, "0")
-  } else if (!("1" %in% terms_)) {
-    terms_ <- c(terms_, "1")
-  }
-
-  return(length(terms_))
+  # The group-level intercept counts only if the term has one (`(0 + x | g)`
+  # has none):
+  return(length(setdiff(terms_, c("0", "1"))) +
+           as.integer(isTRUE(tt$global_intercept)))
 }
 
 # Cache for results that depend only on strings (term labels, formula text).
@@ -1413,8 +1840,9 @@ select_possible_terms_size_simple <- function(chosen, terms, size, term_info,
   }
   if (length(chosen) > 0) {
     add_chosen <- paste0(" + ", paste(chosen, collapse = "+"))
-    remove_chosen <- paste0(" - ",
-                            paste(gsub("\\+", "-", chosen), collapse = "-"))
+    # (The parts of the chosen terms at their top level: a `+` inside a term,
+    # for example in `(0 + x | g)`, is not a separator.)
+    remove_chosen <- paste0(" - ", paste(split_plus(chosen), collapse = " - "))
   } else {
     add_chosen <- ""
     remove_chosen <- ""
@@ -1541,8 +1969,9 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   )
   if (length(chosen) > 0) {
     add_chosen <- paste0(" + ", paste(chosen, collapse = "+"))
-    remove_chosen <- paste0(" - ",
-                            paste(gsub("\\+", "-", chosen), collapse = "-"))
+    # (The parts of the chosen terms at their top level: a `+` inside a term,
+    # for example in `(0 + x | g)`, is not a separator.)
+    remove_chosen <- paste0(" - ", paste(split_plus(chosen), collapse = " - "))
   } else {
     add_chosen <- ""
     remove_chosen <- ""
@@ -1806,7 +2235,11 @@ formula.gamm4 <- function(x, ...) {
   # Keep only the terms of the model, as for a model without group-level
   # terms. The search adds the linear terms of the smooth variables as
   # candidates.
-  form <- flatten_formula(update(formula, paste(". ~ . + ", ref)))
+  # (Uncorrelated group terms of one grouping factor become one `||` term
+  # before flatten_formula() merges the terms of a grouping factor.)
+  form <- flatten_formula(norm_group_bars(
+    update(formula, paste(". ~ . + ", ref))
+  ))
   # TODO (GAMMs): Once rstanarm issue #253 has been resolved, we probably need
   # to include offset terms here (in the output of formula.gamm4()) as well.
   return(form)
