@@ -861,6 +861,43 @@ fetch_data <- function(data, obs = NULL, newdata = NULL) {
   return(as.data.frame(data_out))
 }
 
+# The `proj_predfun` of the augmented-data projection: `predfun` (which gives
+# an array) with its output as an augmented-rows matrix. The function is made
+# here, so that its environment holds only `predfun` and not the objects of
+# init_refmodel() (such as the fit).
+augmat_predfun <- function(predfun) {
+  force(predfun)
+  return(function(fits, newdata) {
+    augprd_arr <- predfun(fits, newdata = newdata)
+    return(arr2augmat(augprd_arr))
+  })
+}
+
+# The `latent_ilink` function of an rstanarm::stan_polr() reference model with
+# the threshold draws `thres_draws` (S x C_lat) and the link function name
+# `link`. The function is made here, so that its environment holds only these
+# two objects and not the objects of get_refmodel.stanreg() (such as the fit).
+latent_ilink_polr <- function(thres_draws, link) {
+  force(thres_draws)
+  force(link)
+  return(function(lpreds, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    thres_agg <- cl_agg(thres_draws, cl = cl_ref, wdraws = wdraws_ref)
+    lpreds_thres <- apply(thres_agg, 2, function(thres_agg_c) {
+      # Notes on dimensionalities (with S_agg = `nrow(lpreds)`):
+      # * `thres_agg` is S_agg x C_lat (with C_lat = `ncats - 1L` =
+      #   `nthres`) and thus `thres_agg_c` is a vector of length S_agg,
+      # * `lpreds` is S_agg x N (with N denoting the number of (possibly
+      #   new) observations (not necessarily the original number of
+      #   observations)).
+      thres_agg_c - lpreds
+    }, simplify = FALSE)
+    # Coerce to an S_agg x N x C_lat array:
+    lpreds_thres <- do.call(abind::abind, c(lpreds_thres, rev.along = 0))
+    # Transform to response space, yielding an S_agg x N x C_cat array:
+    return(augdat_ilink_cumul(lpreds_thres, link = link))
+  })
+}
+
 refprd <- function(fit, newdata = NULL) {
   # For safety reasons, keep `transform = FALSE` even though this should
   # be the default in all posterior_linpred() methods (but we cannot be
@@ -1399,25 +1436,9 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
       draws_mat <- as.matrix(object)
       thres_nms <- names(object$zeta)
       thres_draws <- draws_mat[, thres_nms, drop = FALSE]
-      latent_ilink_tmp <- function(lpreds, cl_ref,
-                                   wdraws_ref = rep(1, length(cl_ref))) {
-        thres_agg <- cl_agg(thres_draws, cl = cl_ref,
-                            wdraws = wdraws_ref)
-        lpreds_thres <- apply(thres_agg, 2, function(thres_agg_c) {
-          # Notes on dimensionalities (with S_agg = `nrow(lpreds)`):
-          # * `thres_agg` is S_agg x C_lat (with C_lat = `ncats - 1L` =
-          #   `nthres`) and thus `thres_agg_c` is a vector of length S_agg,
-          # * `lpreds` is S_agg x N (with N denoting the number of (possibly
-          #   new) observations (not necessarily the original number of
-          #   observations)).
-          thres_agg_c - lpreds
-        }, simplify = FALSE)
-        # Coerce to an S_agg x N x C_lat array:
-        lpreds_thres <- do.call(abind::abind, c(lpreds_thres, rev.along = 0))
-        # Transform to response space, yielding an S_agg x N x C_cat array:
-        return(augdat_ilink_cumul(lpreds_thres, link = family$link))
-      }
-      args_latent <- c(args_latent, list(latent_ilink = latent_ilink_tmp))
+      args_latent <- c(args_latent, list(
+        latent_ilink = latent_ilink_polr(thres_draws, link = family$link)
+      ))
       # Free up some memory:
       rm(draws_mat)
     }
@@ -1884,11 +1905,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     }
   }
   if (family$for_augdat) {
-    proj_predfun_usr <- proj_predfun
-    proj_predfun <- function(fits, newdata) {
-      augprd_arr <- proj_predfun_usr(fits, newdata = newdata)
-      return(arr2augmat(augprd_arr))
-    }
+    proj_predfun <- augmat_predfun(proj_predfun)
   }
 
   mu_fun <- function(fits, obs = NULL, newdata = NULL, offset = NULL,

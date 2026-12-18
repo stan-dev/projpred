@@ -199,3 +199,27 @@ test_that(paste(
     info = "lognormal"
   )
 })
+
+test_that(paste(
+  "the functions of extend_family() do not keep the environment of the",
+  "caller through arguments that extend_family() does not use"
+), {
+  # (`augdat_args_link` is not used in the latent projection, and an argument
+  # in `...` is not used at all)
+  fam_from_frame <- function(n_big, dots = FALSE) {
+    big_obj <- numeric(n_big)
+    args_link <- list()
+    suppressMessages(if (dots) {
+      extend_family(binomial(), latent = TRUE, unused_arg = args_link)
+    } else {
+      extend_family(binomial(), latent = TRUE, augdat_args_link = args_link)
+    })
+  }
+  # A large object in the frame of the caller (8 MB) does not make the family
+  # larger:
+  for (dots in c(FALSE, TRUE)) {
+    size_big <- length(serialize(fam_from_frame(1e6, dots), NULL))
+    size_small <- length(serialize(fam_from_frame(1, dots), NULL))
+    expect_lt(size_big - size_small, 1e5, label = paste("dots:", dots))
+  }
+})

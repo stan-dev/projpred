@@ -397,6 +397,13 @@ extend_family <- function(family,
     # If the family was already extended using this function, then return as-is:
     return(family)
   }
+  # The functions of the extended family keep the environment of this call.
+  # An argument that is not evaluated keeps the environment of the caller
+  # (which can hold the reference model fit, for example), so evaluate all
+  # arguments (also those in `...`) now:
+  invisible(mget(setdiff(names(formals(sys.function())), "..."),
+                 envir = environment()))
+  invisible(list(...))
   # Unsupported brms families:
   # * families with `trials()` other than binomial(), in the traditional
   #   projection. projpred cannot use more than one trial per observation for
