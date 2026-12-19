@@ -133,3 +133,103 @@ test_that("varsel() keeps no Pareto k diagnostics", {
   expect_null(vs$psis_eval_diagnostics)
   expect_identical(pareto_k_high(vs), list(ref = NULL, eval = NULL))
 })
+
+# Evaluates `expr` and counts the calls of loo_ref_parts(). Returns the value
+# of `expr` and the count.
+with_loo_ref_parts_count <- function(expr) {
+  calls <- new.env()
+  calls$n <- 0L
+  ns <- asNamespace("projpred")
+  suppressMessages(trace(
+    "loo_ref_parts", where = ns, print = FALSE,
+    tracer = bquote(assign("n", get("n", envir = .(calls)) + 1L,
+                           envir = .(calls)))
+  ))
+  on.exit(suppressMessages(untrace("loo_ref_parts", where = ns)), add = TRUE)
+  value <- expr
+  return(list(value = value, n = calls$n))
+}
+
+# The reference models of the test below: the Gaussian reference model of
+# refm_pk() and a latent reference model of the setup.
+loo_ref_reuse_refms <- function() {
+  refms <- list(gauss = refm_pk(S = 100)$ref)
+  tstsetups_lat <- grep("\\.glm\\.brnll\\..*\\.latent$", names(args_ref),
+                        value = TRUE)
+  tstsetups_lat <- kept_tst("ref", tstsetups_lat, 1)
+  if (length(tstsetups_lat) > 0) {
+    refms$latent <- get_ref(tstsetups_lat)
+  }
+  return(refms)
+}
+
+test_that(paste(
+  "subsampled PSIS-LOO CV with validated search computes the reference-model",
+  "part once and gives the results of two computations"
+), {
+  skip_on_cran()
+  # (the fast pass computes the part again if loo_varsel() gets no parts)
+  loo_varsel_orig <- loo_varsel
+  loo_varsel_noreuse <- function(..., ref_parts = NULL) {
+    loo_varsel_orig(...)
+  }
+  refms <- loo_ref_reuse_refms()
+  expect_true("latent" %in% names(refms))
+  for (refm_nm in names(refms)) {
+    # (subsampled LOO CV, and LOO CV with all observations and the
+    # submodels along the full-data ranking)
+    for (nloo in c(10L, refms[[refm_nm]]$nobs)) {
+      info <- paste(refm_nm, nloo)
+      cvvs_args <- list(refms[[refm_nm]], validate_search = TRUE,
+                        nloo = nloo, nclusters = 2, nterms_max = 1,
+                        fulldata_path = nloo > 10L, seed = 5207, verbose = 0)
+      reuse <- with_loo_ref_parts_count(suppressWarnings(
+        do.call(cv_varsel, cvvs_args)
+      ))
+      expect_identical(reuse$n, 1L, info = info)
+      noreuse <- with_loo_ref_parts_count(testthat::with_mocked_bindings(
+        suppressWarnings(do.call(cv_varsel, cvvs_args)),
+        loo_varsel = loo_varsel_noreuse
+      ))
+      expect_identical(noreuse$n, 2L, info = info)
+      expect_false(is.null(reuse$value$summaries_fast), info = info)
+      expect_identical(reuse$value, noreuse$value, info = info)
+    }
+  }
+  # With global option `projpred.mlvl_proj_ref_new = TRUE`, the part can use
+  # random numbers, so each loo_varsel() call computes it:
+  withr::local_options(projpred.mlvl_proj_ref_new = TRUE)
+  optnew <- with_loo_ref_parts_count(suppressWarnings(
+    cv_varsel(refms$gauss, validate_search = TRUE, nloo = 10, nclusters = 2,
+              nterms_max = 1, seed = 5207, verbose = 0)
+  ))
+  expect_identical(optnew$n, 2L)
+})
+
+test_that(paste(
+  "with the reuse of the reference-model part, cv_varsel() gives the Pareto k",
+  "warning for the reference model once"
+), {
+  skip_on_cran()
+  # setup.R turns off the Pareto k warnings:
+  withr::local_options(projpred.warn_psis = TRUE)
+  r <- refm_pk()
+  for (valsearch in c(FALSE, TRUE)) {
+    warns <- character()
+    cvvs_args <- list(r$ref, validate_search = valsearch, nclusters = 2,
+                      nterms_max = 1, seed = 5207, verbose = 0)
+    if (valsearch) cvvs_args$nloo <- 20
+    withCallingHandlers(
+      do.call(cv_varsel, cvvs_args),
+      warning = function(w) {
+        warns <<- c(warns, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    # (not the warning for the weights of the projected draws, which says
+    # "weights given <S> draws")
+    pattern <- "Pareto k's for the reference model's PSIS-LOO weights are"
+    n_ref <- sum(grepl(pattern, warns, fixed = TRUE))
+    expect_identical(n_ref, 1L, info = paste("validate_search:", valsearch))
+  }
+})

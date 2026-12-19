@@ -1624,21 +1624,12 @@ refmodel_fun_objs <- c("data", "family", "proj_predfun",
 # they differ from `mu` (see refmodel_drop_dup_draws()); the fold functions
 # restore them.
 refmodel_for_folds <- function(refmodel, formula_env = NULL) {
-  # The family functions of the latent and the augmented-data projection, and
-  # family functions from other packages, can hold the fit in their
-  # environments. The copy cannot remove the fit from there, so the workers get
-  # the reference model as it is, also its formula. (Without `formula_env`,
-  # the environment of the formula stays as it is. Functions of the user, e.g.,
-  # a custom `proj_predfun`, also stay as they are. They can also hold the
-  # fit.)
-  fam_pkgs <- vapply(Filter(is.function, refmodel$family), function(f) {
-    environmentName(topenv(environment(f) %||% baseenv()))
-  }, character(1))
-  if (isTRUE(refmodel$family$for_latent) ||
-      isTRUE(refmodel$family$for_augdat) ||
-      !all(fam_pkgs %in% c("base", "stats", "projpred"))) {
-    return(refmodel_drop_dup_draws(refmodel))
-  }
+  # The functions of `family` (e.g., the response-scale functions of the
+  # latent projection, or family functions from other packages) and functions
+  # of the user (e.g., a custom `proj_predfun`) keep their environments. If
+  # these hold the fit (e.g., the `latent_ilink` of brms 2.24.0 for the
+  # cumulative family), the workers get it through them. (Without
+  # `formula_env`, the environment of the formula also stays as it is.)
   out <- refmodel
   out["fit"] <- list(NULL)
   out["cvfits"] <- list(NULL)
@@ -1736,10 +1727,10 @@ par_state <- new.env(parent = emptyenv())
 # warning comes only once per R session (for the loops over the projected
 # draws, which run many times).
 par_backend <- function(warn_once = FALSE) {
-  has_future <- requireNamespace("future", quietly = TRUE)
-  if (has_future && !inherits(future::plan(), "sequential")) {
+  if (par_has_workers()) {
     return("future")
   }
+  has_future <- requireNamespace("future", quietly = TRUE)
   if (!warn_once || !isTRUE(par_state$warned)) {
     if (warn_once) {
       par_state$warned <- TRUE
@@ -1755,6 +1746,14 @@ par_backend <- function(warn_once = FALSE) {
     )
   }
   return(NULL)
+}
+
+# Whether the plan of the future package has parallel workers (as
+# par_backend(), but without the warning; for loops that can also run in this R
+# session without a change of the results):
+par_has_workers <- function() {
+  requireNamespace("future", quietly = TRUE) &&
+    !inherits(future::plan(), "sequential")
 }
 
 # Applies `.FUN` to the elements of `.X` on the parallel workers and returns
