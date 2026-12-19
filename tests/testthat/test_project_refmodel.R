@@ -165,3 +165,48 @@ test_that("the check of the terms of `refmodel` handles their notation", {
   expect_error(check_other_refmodel_terms("(1 | g)", refm_of(y ~ x1)),
                "not in the formula of argument `refmodel`")
 })
+
+test_that(paste(
+  "project() with argument `refmodel` compares the group terms of a submodel",
+  "with those of `refmodel` term by term"
+), {
+  skip_on_cran()
+  dat <- dat_other()
+  dat$g <- gl(5, 8)
+  # A reference model with group terms and simulated draws of the
+  # population-level coefficients:
+  refm_grp <- function(fml, seed = 4127) {
+    fml_fix <- reformulas::nobars(fml)
+    mm <- model.matrix(fml_fix, dat)
+    beta <- c(0.2, 0.8, -0.4)[seq_len(ncol(mm))] + withr::with_seed(seed, {
+      matrix(rnorm(ncol(mm) * 40, sd = 0.05), ncol(mm))
+    })
+    fit <- list(beta = beta, data = dat, fml = fml_fix)
+    ref_predfun <- function(fit, newdata = NULL) {
+      nd <- if (is.null(newdata)) fit$data else newdata
+      unname(model.matrix(delete.response(terms(fit$fml)), nd) %*% fit$beta)
+    }
+    suppressWarnings(init_refmodel(
+      fit, data = dat, formula = fml, family = gaussian(),
+      ref_predfun = ref_predfun, dis = rep(0.7, 40), cvfun = NULL
+    ))
+  }
+  for (bar in c("|", "||")) {
+    fml <- as.formula(paste("y ~ x1 + (x1", bar, "g)"))
+    refm <- refm_grp(fml)
+    expect_no_error(check_other_refmodel_terms(c("x1", "(1 | g)"), refm))
+    expect_error(check_other_refmodel_terms(c("x1", "(x2 | g)"), refm),
+                 "not in the formula of argument `refmodel`: `x2 | g`")
+  }
+  # A size with the group-level intercept only:
+  refm_a <- refm_grp(y ~ x1 + (x1 | g))
+  refm_b <- refm_grp(y ~ x1 + (x1 | g), seed = 911)
+  vs <- suppressWarnings(varsel(refm_a, search_terms = c("(1 | g)", "x1"),
+                                nclusters = 2, nclusters_pred = 5,
+                                verbose = FALSE))
+  sz <- match("(1 | g)", ranking(vs)$fulldata)
+  prj <- suppressWarnings(project(vs, nterms = sz, refmodel = refm_b,
+                                  ndraws = 5, verbose = FALSE))
+  expect_identical(prj$refmodel, refm_b)
+  expect_true("(1 | g)" %in% prj$predictor_terms)
+})
