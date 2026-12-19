@@ -178,7 +178,8 @@ test_that(paste(
   refm_grp <- function(fml, seed = 4127) {
     fml_fix <- reformulas::nobars(fml)
     mm <- model.matrix(fml_fix, dat)
-    beta <- c(0.2, 0.8, -0.4)[seq_len(ncol(mm))] + withr::with_seed(seed, {
+    beta_hat <- c(0.2, 0.8, -0.4, rep(0, ncol(mm)))[seq_len(ncol(mm))]
+    beta <- beta_hat + withr::with_seed(seed, {
       matrix(rnorm(ncol(mm) * 40, sd = 0.05), ncol(mm))
     })
     fit <- list(beta = beta, data = dat, fml = fml_fix)
@@ -198,6 +199,15 @@ test_that(paste(
     expect_error(check_other_refmodel_terms(c("x1", "(x2 | g)"), refm),
                  "not in the formula of argument `refmodel`: `x2 | g`")
   }
+  # A grouping factor with `:` or `/` and an interaction in a group term (no
+  # model fit for these checks):
+  dat$g2 <- gl(2, 20)
+  refm_n <- refm_grp(y ~ x1 * x2 + (x1:x2 | g:g2) + (1 | g2/g))
+  expect_no_error(check_other_refmodel_terms(
+    c("x1", "x2", "(1 | g:g2)", "(x2:x1 | g:g2)", "(1 | g2)"), refm_n
+  ))
+  expect_error(check_other_refmodel_terms(c("x1", "(1 | g)"), refm_n),
+               "not in the formula of argument `refmodel`: `1 | g`")
   # A size with the group-level intercept only:
   refm_a <- refm_grp(y ~ x1 + (x1 | g))
   refm_b <- refm_grp(y ~ x1 + (x1 | g), seed = 911)

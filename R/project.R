@@ -532,8 +532,7 @@ check_other_refmodel <- function(object, refmodel, refit_prj,
 check_other_refmodel_terms <- function(prd_trms, refmodel,
                                        call = rlang::caller_env()) {
   trms_refm <- split_formula(refmodel$formula, data = refmodel$fetch_data())
-  missing_trms <- setdiff(term_parts(flat_term_labels(prd_trms)),
-                          term_parts(flat_term_labels(trms_refm)))
+  missing_trms <- setdiff(term_parts(prd_trms), term_parts(trms_refm))
   if (length(missing_trms) > 0) {
     rlang::abort(paste0(
       "The submodel has terms that are not in the formula of argument ",
@@ -543,21 +542,32 @@ check_other_refmodel_terms <- function(prd_trms, refmodel,
   return(invisible(NULL))
 }
 
-# The parts of the term labels `labs` (from flat_term_labels()): a label
-# without a bar stays as it is; a group term `lhs | g` or `lhs || g` gives one
+# The parts of the terms of the submodel with the predictor terms `trms` (as in
+# flat_term_labels(), see norm_term_labels()): a term without a bar stays as it
+# is; a group term `lhs | g` or `lhs || g` (also `g1/g2` and `g1:g2`) gives one
 # part `t | g` for each term `t` of `lhs`, and `1 | g` for its group-level
 # intercept. So the merged group terms of one grouping factor in a submodel
 # and in a reference model can be compared term by term. The type of the bar
-# (correlated or not) does not count.
-term_parts <- function(labs) {
-  return(unique(unlist(lapply(labs, function(lab) {
+# (correlated or not) does not count. norm_term_labels() normalizes each term
+# and each grouping factor separately, because it splits a label at each `:`.
+term_parts <- function(trms) {
+  fml <- flatten_formula(make_formula(unique(split_plus(trms))),
+                         duplicates = FALSE)
+  return(unique(unlist(lapply(labels(terms(fml)), function(lab) {
     e <- str2lang(lab)
     if (!is.call(e) || !deparse_combine(e[[1]]) %in% c("|", "||")) {
-      return(lab)
+      return(norm_term_labels(lab))
     }
-    tt <- terms(stats::as.formula(call("~", e[[2]])))
-    lhs <- c(if (attr(tt, "intercept") == 1) "1", attr(tt, "term.labels"))
-    return(paste(lhs, "|", deparse_combine(e[[3]])))
+    bars <- reformulas::findbars(stats::as.formula(call("~", call("(", e))))
+    lapply(bars, function(bar) {
+      tt <- terms(stats::as.formula(call("~", bar[[2]])))
+      lhs <- c(if (attr(tt, "intercept") == 1) "1",
+               norm_term_labels(attr(tt, "term.labels")))
+      if (length(lhs) == 0) {
+        return(character(0))
+      }
+      return(paste(lhs, "|", norm_term_labels(deparse_combine(bar[[3]]))))
+    })
   }))))
 }
 
