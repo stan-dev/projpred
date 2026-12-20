@@ -121,6 +121,11 @@
 #'     they don't necessarily sum to `1`).}
 #'     \item{`const_wdraws_prj`}{A single logical value indicating whether the
 #'     projected draws have constant weights (`TRUE`) or not (`FALSE`).}
+#'     \item{`clust_used`}{A single logical value indicating whether the
+#'     projected draws come from clustering (`TRUE`) or from thinning
+#'     (`FALSE`) of the reference model draws.}
+#'     \item{`nprjdraws`}{The number of projected draws (clusters or thinned
+#'     draws).}
 #'     \item{`refmodel`}{The reference model object.}
 #'   }
 #'   If the projection is performed onto more than one submodel, the output from
@@ -496,16 +501,18 @@ is_full_projection <- function(prd_trms, object, refmodel) {
                                       data = refmodel$fetch_data(),
                                       add_lower_terms = FALSE)
   }
-  return(all(flat_term_labels(search_terms_all) %in%
-               flat_term_labels(prd_trms)))
+  dmms <- refmodel$dbl_bar_dummies
+  return(all(flat_term_labels(search_terms_all, dummies = dmms) %in%
+               flat_term_labels(prd_trms, dummies = dmms)))
 }
 
 # The term labels (see norm_term_labels()) of the submodel with the predictor
 # terms `trms`. A linear term next to a smooth term of the same variable does
-# not count, because the projection drops such a linear term.
-flat_term_labels <- function(trms) {
+# not count, because the projection drops such a linear term. `dummies` as in
+# flatten_formula() (needed where the labels must describe the fitted columns).
+flat_term_labels <- function(trms, dummies = NULL) {
   fml <- flatten_formula(make_formula(unique(split_plus(trms))),
-                         duplicates = FALSE)
+                         duplicates = FALSE, dummies = dummies)
   return(norm_term_labels(labels(terms(fml))))
 }
 

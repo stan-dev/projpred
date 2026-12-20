@@ -950,7 +950,9 @@ full_size_ref_ok <- function(refmodel, search_terms, search_terms_was_null) {
     return(TRUE)
   }
   terms_ref <- split_formula(refmodel$formula, data = refmodel$fetch_data())
-  return(setequal(flat_term_labels(search_terms), flat_term_labels(terms_ref)))
+  dmms <- refmodel$dbl_bar_dummies
+  return(setequal(flat_term_labels(search_terms, dummies = dmms),
+                  flat_term_labels(terms_ref, dummies = dmms)))
 }
 
 # Whether the predictor ranking `ranking` gives the submodel with all search

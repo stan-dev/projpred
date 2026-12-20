@@ -472,8 +472,8 @@ test_that("the formula checks of init_refmodel() name init_refmodel()", {
   expect_err_call(init_fml(y ~ te(x1, x2)),
                   "^te\\(\\) and ti\\(\\) terms are not supported",
                   as.name("init_refmodel"))
-  expect_err_call(init_fml(y ~ x1 + (x1 || g)),
-                  "^projpred does not support group terms with `\\|\\|`",
+  expect_err_call(init_fml(y ~ x1 + (1 + x2 | g) + (0 + x1 || g)),
+                  "^projpred does not support group terms with `\\|` and",
                   as.name("init_refmodel"))
   expect_err_call(init_fml(y ~ s(x1, by = x2)),
                   "must be an unordered factor", as.name("init_refmodel"))
