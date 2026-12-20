@@ -99,7 +99,7 @@ test_that("force_search_terms() works", {
       forced_terms = character(),
       optional_terms = paste0("X", 3)
     ),
-    "length\\(forced_terms\\) > 0 is not TRUE",
+    "^`forced_terms` must be a character vector with at least one term",
     info = "zero forced, one optional term"
   )
   expect_error(
@@ -107,7 +107,7 @@ test_that("force_search_terms() works", {
       forced_terms = paste0("X", 1),
       optional_terms = character()
     ),
-    "length\\(optional_terms\\) > 0 is not TRUE",
+    "^`optional_terms` must be `NULL` or a character vector with at least",
     info = "one forced, zero optional terms"
   )
 })
@@ -120,7 +120,8 @@ test_that(paste(
   frc <- force_search_terms(c("x1", "x2"))
   expect_s3_class(frc, "forced_search_terms", exact = TRUE)
   expect_identical(unclass(frc), c("x1", "x2"))
-  expect_error(force_search_terms(character()), "length\\(forced_terms\\)")
+  expect_error(force_search_terms(character()),
+               "^`forced_terms` must be a character vector with at least one")
   expect_error(c(frc, "x3"), "in one call of force_search_terms")
   expect_output(print(frc), "optional terms come from the reference model")
   # the elements of the default search terms without the forced terms; an

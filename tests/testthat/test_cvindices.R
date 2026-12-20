@@ -4,13 +4,13 @@ test_that("k is valid", {
   cvfuns <- c(cv_folds, cv_ids)
   for (cvfun in cvfuns) {
     expect_error(cvfun(n = 10, K = 1000),
-                 "cannot exceed n")
+                 "cannot exceed the number of observations `n`")
     expect_error(cvfun(n = 10, K = 1),
-                 "must be at least 2")
+                 "^`K` must be a whole number larger than or equal to 2")
     expect_error(cvfun(n = 10, K = c(4, 9)),
-                 "a single integer value")
+                 "^`K` must be a whole number, not ")
     expect_error(cvfun(n = 10, K = "a"),
-                 "a single integer value")
+                 "^`K` must be a whole number, not ")
   }
 })
 
@@ -23,11 +23,11 @@ test_that("cv_folds produces sensible results", {
 
 test_that("cv_ids checks the \"out\" argument", {
   expect_error(cv_ids(n = 10, K = 3, out = "zzz"),
-               "'arg' should be one of")
+               "^`out` must be one of \"foldwise\" or \"indices\"")
   expect_error(cv_ids(n = 10, K = 3, out = c("yyy", "zzz")),
-               "must be of length 1")
+               "^`out` must be ")
   expect_error(cv_ids(n = 10, K = 3, out = 12),
-               "must be NULL or a character vector")
+               "^`out` must be a character vector")
 })
 
 test_that("cv_ids produces sensible results with out=\"foldwise\"", {
