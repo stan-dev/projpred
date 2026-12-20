@@ -464,8 +464,10 @@ test_that(paste(
 ), {
   skip_on_cran()
   r <- cre_ref_wp()
-  expect_error(run_cv_wp(r$ref, alpha = -1), "must be a single positive")
-  expect_error(run_cv_wp(r$ref, alpha = "a"), "must be a single positive")
+  expect_error(run_cv_wp(r$ref, alpha = -1),
+               "^`loo_perturb_alpha` must be a number larger than 0")
+  expect_error(run_cv_wp(r$ref, alpha = "a"),
+               "^`loo_perturb_alpha` must be a number")
   cvvs <- run_cv_wp(r$ref, alpha = 4)
   expect_identical(cvvs$loo_perturb_alpha, 4)
   # Without fold-wise searches, no search uses the weights:

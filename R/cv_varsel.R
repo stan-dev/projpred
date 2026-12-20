@@ -276,6 +276,7 @@ cv_varsel.vsel <- function(
     loo_perturb_alpha = NULL,
     ...
 ) {
+  rlang::check_bool(validate_search)
   ## the following arguments should not change
   arg_nms_internal <- c("method", "ndraws", "nclusters", "nterms_max",
                         "search_control", "penalty", "search_terms",
@@ -388,9 +389,6 @@ cv_varsel.refmodel <- function(
     parallel = getOption("projpred.parallel_cv", FALSE),
     ...
 ) {
-  if (!isTRUE(fulldata_path) && !isFALSE(fulldata_path)) {
-    rlang::abort("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
-  }
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
@@ -398,10 +396,28 @@ cv_varsel.refmodel <- function(
   warn_old_options()
   warn_unused_dots("cv_varsel()", names(formals(cv_varsel.refmodel)), ...,
                    strict = FALSE)
+  check_args_vsel(ndraws = ndraws, nclusters = nclusters,
+                  ndraws_pred = ndraws_pred, nclusters_pred = nclusters_pred,
+                  refit_prj = refit_prj, nterms_max = nterms_max,
+                  verbose = verbose, search_terms = search_terms,
+                  search_control = search_control, penalty = penalty)
+  rlang::check_bool(validate_search)
+  rlang::check_bool(fulldata_path)
+  rlang::check_bool(parallel)
+  rlang::check_number_decimal(loo_perturb_alpha)
+  if (!(loo_perturb_alpha > 0)) {
+    rlang::abort(paste0(
+      "`loo_perturb_alpha` must be a number larger than 0 (or `Inf`), not ",
+      "the number ", format(loo_perturb_alpha, digits = 15), "."
+    ))
+  }
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -455,13 +471,6 @@ cv_varsel.refmodel <- function(
     warning("With `method = \"L1\"` and `refit_prj = FALSE`, the submodels ",
             "of the search are not projections, so `fulldata_path = TRUE` ",
             "has no effect.")
-  }
-  if (!is.numeric(loo_perturb_alpha) || length(loo_perturb_alpha) != 1 ||
-      is.na(loo_perturb_alpha) || !(loo_perturb_alpha > 0)) {
-    rlang::abort(paste0(
-      "Argument `loo_perturb_alpha` must be a single positive number ",
-      "(or `Inf`)."
-    ))
   }
   # Only the fold-wise searches of LOO CV with `refit_prj = TRUE` use the weight
   # perturbation. The `vsel` object stores the value that the searches used.
@@ -680,13 +689,12 @@ cv_varsel.refmodel <- function(
 parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
                                  validate_search, refit_prj, search_out,
                                  call = rlang::caller_env()) {
-  stopifnot(!is.null(cv_method))
-  if (cv_method == "loo") {
+  rlang::check_string(cv_method, call = call)
+  if (identical(cv_method, "loo")) {
     cv_method <- toupper(cv_method)
   }
-  if (!cv_method %in% c("kfold", "LOO")) {
-    rlang::abort("Unknown `cv_method`.", call = call)
-  }
+  cv_method <- rlang::arg_match(cv_method, c("LOO", "kfold"),
+                                error_call = call)
   if (cv_method == "LOO" && inherits(refmodel, "datafit")) {
     warning("For an `object` of class `datafit`, `cv_method` is automatically ",
             "set to \"kfold\".")
@@ -695,6 +703,10 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
 
   if (cv_method == "kfold") {
     if (!is.null(cvfits)) {
+      if (!is.list(cvfits)) {
+        rlang::stop_input_type(cvfits, "a list", allow_null = TRUE,
+                               call = call)
+      }
       if (identical(names(cvfits), "fits")) {
         rlang::abort(paste0(
           "`cvfits` with a sub-list called `fits` is no longer supported. ",
@@ -703,13 +715,7 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
       }
       K <- length(cvfits)
     }
-    stopifnot(!is.null(K))
-    if (length(K) > 1 || !is.numeric(K) || !is_wholenumber(K)) {
-      rlang::abort("`K` must be a single integer value.", call = call)
-    }
-    if (K < 2) {
-      rlang::abort("`K` must be at least 2.", call = call)
-    }
+    rlang::check_number_whole(K, min = 2, call = call)
     if (K > NROW(refmodel$y)) {
       rlang::abort("`K` cannot exceed the number of observations.", call = call)
     }
@@ -724,10 +730,9 @@ parse_args_cv_varsel <- function(refmodel, cv_method, nloo, K, cvfits,
     nloo <- NULL
   } else {
     stopifnot(!is.null(refmodel[["nobs"]]))
+    rlang::check_number_whole(nloo, min = 1, allow_infinite = TRUE,
+                              allow_null = TRUE, call = call)
     nloo <- min(nloo, refmodel[["nobs"]])
-    if (nloo < 1) {
-      rlang::abort("nloo must be at least 1", call = call)
-    }
     if (!validate_search && nloo < refmodel[["nobs"]]) {
       rlang::abort(paste0(
         "Subsampled PSIS-LOO CV is not supported for ",
@@ -2186,9 +2191,18 @@ run_cvfun.refmodel <- function(object,
                                folds = NULL, seed = NA, ...) {
   warn_unused_dots("run_cvfun()", names(formals(run_cvfun.refmodel)), ...,
                    strict = FALSE, passes = FALSE)
+  if (is.null(object$cvfun)) {
+    rlang::abort(paste0(
+      "The reference model has no `cvfun` (see argument `cvfun` of ",
+      "init_refmodel())."
+    ))
+  }
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -2196,9 +2210,20 @@ run_cvfun.refmodel <- function(object,
     }
     set.seed(seed)
   }
+  # (after set.seed(): `folds` can be an expression that uses the PRNG)
+  if (is.null(folds)) {
+    validate_num_folds(K, object$nobs)
+  } else if (!is.numeric(folds) || length(folds) != object$nobs ||
+             anyNA(folds) || any(folds < 1) ||
+             any(folds != round(folds))) {
+    rlang::abort(paste0(
+      "`folds` must be `NULL` or a vector of ", object$nobs, " fold ",
+      "indices (whole numbers larger than or equal to 1), one per ",
+      "observation."
+    ))
+  }
 
   refmodel <- object
-  stopifnot(!is.null(refmodel$cvfun))
 
   if (is.null(folds)) {
     folds <- cv_folds(refmodel$nobs, K = K)

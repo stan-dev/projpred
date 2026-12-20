@@ -73,8 +73,7 @@ test_that("cl_agg() gives the results of a loop over the clusters", {
   cl_list <- list(singleton = seq_len(S), perm = perm,
                   perm_dbl = as.numeric(perm), cl = cl_draws,
                   thin = th_draws,
-                  empty = replace(cl_draws, cl_draws == 3L, 4L),
-                  near_int = replace(as.numeric(seq_len(S)), 2, 2 + 1e-14))
+                  empty = replace(cl_draws, cl_draws == 3L, 4L))
   w_list <- list(const = rep(1, S), gamma = w_draws,
                  zero = replace(w_draws, 5, 0),
                  inf = replace(w_draws, 5, Inf), na = replace(w_draws, 5, NA))
@@ -97,17 +96,24 @@ test_that("cl_agg() gives the results of a loop over the clusters", {
   draws_3 <- draws[1:3, ]
   expect_identical(cl_agg(draws_3, cl = c(1, 2, 1e5)),
                    cl_agg_loop(draws_3, cl = c(1, 2, 1e5)))
-  expect_identical(cl_agg(draws_3, cl = c(0, 0, 0)),
-                   cl_agg_loop(draws_3, cl = c(0, 0, 0)))
-  expect_identical(cl_agg(draws_3, cl = c(0.5, 0.5, 0.2)),
-                   cl_agg_loop(draws_3, cl = c(0.5, 0.5, 0.2)))
-  expect_identical(cl_agg(draws_3, eps_wdraws = NA),
-                   cl_agg_loop(draws_3, eps_wdraws = NA))
+  # Invalid arguments:
+  msg_cl <- "^`cl` must be a vector of 3 cluster indices"
+  for (cl in list(c(0, 0, 0), c(0.5, 0.5, 0.2), c(1, 2 + 1e-14, 3),
+                  c(1, 2), c(NA, NA, NA), c("1", "2", "3"))) {
+    expect_error(cl_agg(draws_3, cl = cl), msg_cl, info = deparse(cl))
+  }
+  expect_error(cl_agg(draws_3, eps_wdraws = NA),
+               "^`eps_wdraws` must be a number")
+  expect_error(cl_agg(draws_3, eps_wdraws = 2),
+               "^`eps_wdraws` must be a number between 0 and 1")
   expect_error(cl_agg(matrix(as.character(draws_3), nrow = 3)),
-               "requires numeric/complex matrix/vector arguments")
-  # Without weights (the old loop gives a matrix with zero rows):
-  expect_identical(cl_agg(draws_3, wdraws = NULL),
-                   cl_agg_loop(draws_3, wdraws = NULL))
+               "^`draws` must be a numeric matrix, not a character matrix")
+  expect_error(cl_agg(as.vector(draws_3), cl = 1:3),
+               "^`draws` must be a numeric matrix")
+  expect_error(cl_agg(draws_3, wdraws = NULL),
+               "^`wdraws` must be a numeric vector of 3 weights")
+  expect_error(cl_agg(draws_3, wdraws = c(1, 1)),
+               "^`wdraws` must be a numeric vector of 3 weights")
 })
 
 # Linear predictors -------------------------------------------------------
@@ -738,7 +744,7 @@ test_that("extend_family() and the predictions check `latent_epred`", {
   )
   expect_error(
     extend_family(poisson(), latent = TRUE, latent_epred = TRUE),
-    "Argument `latent_epred` needs to be a function or `NULL`.", fixed = TRUE
+    "`latent_epred` must be a function or `NULL`, not `TRUE`.", fixed = TRUE
   )
   expect_error(
     extend_family(poisson(), latent = TRUE,

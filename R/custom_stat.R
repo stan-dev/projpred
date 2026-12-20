@@ -149,26 +149,31 @@ builtin_stats <- function() {
 }
 
 # Split argument `stats` into the names of the statistics and a named list of
-# the `custom_stat` objects. `stats` is an atomic vector (normally character),
-# one `custom_stat` object, or a list of single strings and `custom_stat`
-# objects.
-parse_stats <- function(stats, call = rlang::caller_env()) {
-  if (is.null(stats)) {
-    rlang::abort("Statistic specified as NULL.", call = call)
-  }
+# the `custom_stat` objects. `stats` is a character vector (or a factor), one
+# `custom_stat` object, or a list of single strings and `custom_stat` objects.
+# `arg` is the name of the argument in the function that the user called.
+parse_stats <- function(stats, arg = "stats", call = rlang::caller_env()) {
   if (inherits(stats, "custom_stat")) {
     stats <- list(stats)
   }
-  if (is.atomic(stats)) {
-    # validate_vsel_object_stats() reports invalid strings and non-character
-    # input such as `NA`:
-    return(list(nms = as.character(stats), custom = list()))
+  if (is.factor(stats)) {
+    stats <- as.character(stats)
   }
-  if (!is.list(stats) || length(stats) == 0) {
-    rlang::abort(paste0(
-      "Argument `stats` must be a character vector, an object created by ",
-      "custom_stat() or a list of these."
-    ), call = call)
+  if (!is.character(stats) && !is.list(stats)) {
+    rlang::stop_input_type(
+      stats,
+      "a character vector, an object created by custom_stat(), or a list",
+      arg = arg, call = call
+    )
+  }
+  if (length(stats) == 0) {
+    rlang::abort(paste0("`", arg, "` must contain at least one statistic."),
+                 call = call)
+  }
+  if (is.character(stats)) {
+    stats <- unname(stats)
+    check_stat_names(stats, list(), arg = arg, call = call)
+    return(list(nms = stats, custom = list()))
   }
   is_custom <- vapply(stats, inherits, logical(1), what = "custom_stat")
   is_chr <- vapply(stats, function(s) {
@@ -176,22 +181,34 @@ parse_stats <- function(stats, call = rlang::caller_env()) {
   }, logical(1))
   if (!all(is_custom | is_chr)) {
     rlang::abort(paste0(
-      "Each element of a list `stats` must be a single character string ",
-      "or an object created by custom_stat()."
+      "Each element of a list `", arg, "` must be a single character ",
+      "string or an object created by custom_stat()."
     ), call = call)
   }
-  nms <- vapply(stats, function(s) {
+  nms <- unname(vapply(stats, function(s) {
     if (inherits(s, "custom_stat")) s$name else s
-  }, character(1))
+  }, character(1)))
   custom <- stats[is_custom]
   names(custom) <- nms[is_custom]
   if (anyDuplicated(names(custom))) {
-    rlang::abort(
-      "The custom statistics in `stats` must have different names.",
-      call = call
-    )
+    rlang::abort(paste0(
+      "The custom statistics in `", arg, "` must have different names."
+    ), call = call)
   }
-  return(list(nms = unname(nms), custom = custom))
+  check_stat_names(nms, custom, arg = arg, call = call)
+  return(list(nms = nms, custom = custom))
+}
+
+# Check that each name in `nms` is a built-in statistic or the name of a
+# custom statistic in `custom`. The error lists the allowed names.
+check_stat_names <- function(nms, custom, arg = "stats",
+                             call = rlang::caller_env()) {
+  if (anyNA(nms)) {
+    rlang::abort(paste0("`", arg, "` must not contain `NA`."), call = call)
+  }
+  rlang::arg_match(nms, c(builtin_stats(), names(custom)), multiple = TRUE,
+                   error_arg = arg, error_call = call)
+  return(invisible(NULL))
 }
 
 # Compute a custom statistic (arguments as for get_stat()). The pointwise type

@@ -686,8 +686,24 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
     rlang::abort("Cannot make predictions for an `object` of class `datafit`.")
   }
   refmodel <- object
-  if (!type %in% c("response", "link")) {
-    rlang::abort("type should be one of ('response', 'link')")
+  rlang::check_string(type)
+  type <- rlang::arg_match(type, c("response", "link"))
+  if (!is.null(newdata)) {
+    if (!inherits(newdata, c("matrix", "data.frame"))) {
+      rlang::stop_input_type(newdata, c("a data frame", "a matrix"),
+                             allow_null = TRUE)
+    }
+    # (complete.cases() as in na.fail(), which this check replaces)
+    if (!all(stats::complete.cases(newdata))) {
+      rlang::abort("`newdata` must not contain missing values.")
+    }
+  }
+  nobs_new <- if (is.null(newdata)) refmodel$nobs else nrow(newdata)
+  if (!is.null(ynew) && NROW(ynew) != nobs_new) {
+    rlang::abort(paste0(
+      "`ynew` must have one value per observation (", nobs_new, "), not ",
+      NROW(ynew), "."
+    ))
   }
   if (!is.null(ynew) && (!is.numeric(ynew) || NCOL(ynew) != 1) &&
       is.null(refmodel$family$cats)) {
@@ -722,9 +738,6 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
     ))
   }
 
-  if (!is.null(newdata)) {
-    newdata <- na.fail(newdata)
-  }
   w_o <- with_error_call(refmodel$extract_model_data(
     refmodel$fit, newdata = newdata, wrhs = weightsnew, orhs = offsetnew,
     extract_y = FALSE
@@ -1074,12 +1087,8 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   if (!requireNamespace("rstanarm", quietly = TRUE)) {
     rlang::abort("Please install the 'rstanarm' package.")
   }
-  if (!is.null(cvfun) && !is.function(cvfun)) {
-    rlang::abort("Argument `cvfun` must be a function or `NULL`.")
-  }
-  if (!is.null(cvrefbuilder) && !is.function(cvrefbuilder)) {
-    rlang::abort("Argument `cvrefbuilder` must be a function or `NULL`.")
-  }
+  check_functions_or_null(list(cvfun = cvfun, cvrefbuilder = cvrefbuilder))
+  rlang::check_bool(latent)
 
   # Family ------------------------------------------------------------------
 
@@ -1103,7 +1112,12 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
   # Data --------------------------------------------------------------------
 
   data <- object$data
-  stopifnot(is.data.frame(data))
+  if (!is.data.frame(data)) {
+    rlang::abort(paste0(
+      "The rstanarm fit has no data frame of the data. Fit the model with ",
+      "argument `data` of the rstanarm modeling function."
+    ))
+  }
   # rstanarm stores the contrasts of the fit in `object$contrasts`, not as
   # attributes of the factor columns (init_refmodel() takes them from these
   # attributes). A matrix for other levels (for example, if the fit dropped an
@@ -1206,7 +1220,12 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
     formula <- formula(object)
   }
 
-  stopifnot(inherits(formula, "formula"))
+  if (!inherits(formula, "formula")) {
+    rlang::abort(paste0(
+      "The formula of the rstanarm fit is not a formula object. Fit the ",
+      "model with a formula, not with a character string."
+    ))
+  }
   # Expand `.` with the columns of the fit data, not with the internal
   # columns for the weights and offsets:
   formula <- expand_formula(formula, object$data)
@@ -1487,6 +1506,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     rlang::local_error_call(get_refmodel_frame())
   }
 
+  check_functions_or_null(list(
+    ref_predfun = ref_predfun, div_minimizer = div_minimizer,
+    proj_predfun = proj_predfun, extract_model_data = extract_model_data,
+    cvfun = cvfun, cvrefbuilder = cvrefbuilder
+  ))
+  if (!is.null(cvfits) && !is.list(cvfits)) {
+    rlang::stop_input_type(cvfits, "a list", allow_null = TRUE)
+  }
+
   # Family ------------------------------------------------------------------
 
   family <- with_error_call(extend_family(family, ...), from = "extend_family")
@@ -1526,9 +1554,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
 
   # Formula -----------------------------------------------------------------
 
-  stopifnot(inherits(formula, "formula"))
-  data <- na.fail(data)
-  stopifnot(is.data.frame(data))
+  if (!inherits(formula, "formula")) {
+    rlang::stop_input_type(formula, "a formula")
+  }
+  if (!is.data.frame(data)) {
+    rlang::stop_input_type(data, "a data frame")
+  }
+  # (complete.cases() as in na.fail(), which this check replaces)
+  if (!all(stats::complete.cases(data))) {
+    rlang::abort("`data` must not contain missing values.")
+  }
   # (Before update() below changes the order of the variables.)
   mo_order <- mo_vars_order(formula)
   formula <- mo_formula_env(formula)
@@ -1737,20 +1772,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     }
     newdata <- newdata %||% data
     mdat <- extract_model_data_usr(object = object, newdata = newdata, ...)
-    if (length(mdat$weights) != nrow(newdata)) {
-      abort_no_call(paste0(
-        "The function supplied to argument `extract_model_data` of ",
-        "init_refmodel() needs to return an element `weights` with length ",
-        "equal to the number of observations."
-      ))
-    }
-    if (length(mdat$offset) != nrow(newdata)) {
-      abort_no_call(paste0(
-        "The function supplied to argument `extract_model_data` of ",
-        "init_refmodel() needs to return an element `offset` with length ",
-        "equal to the number of observations."
-      ))
-    }
+    # A non-`NULL` `wrhs` (`orhs`) comes from argument `weightsnew`
+    # (`offsetnew`) of the prediction functions, so the errors name that
+    # argument. (The internal calls with `wrhs = rep(1, nrow(newdata))` give
+    # weights of the right length, unless a custom `extract_model_data`
+    # ignores `wrhs`; the prediction functions then stop earlier, at their own
+    # call of `extract_model_data` for the same `newdata`.)
+    check_wobs_offs_new(mdat, nobs = nrow(newdata),
+                        wobs_given = !is.null(dots[["wrhs"]]),
+                        offs_given = !is.null(dots[["orhs"]]))
     check_wobs_aug_lat(family, mdat$weights, call = NULL)
     if (is_train && !isFALSE(dots$extract_y)) {
       mdat_train$mdat <- mdat
@@ -2314,7 +2344,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       }
     }
   } else {
-    stopifnot(length(dis) == ndraws)
+    if (!is.numeric(dis) && !all(is.na(dis))) {
+      rlang::stop_input_type(dis, "a numeric vector", allow_null = TRUE)
+    }
+    if (length(dis) != ndraws) {
+      rlang::abort(paste0(
+        "`dis` must have one value per draw of the reference model (",
+        ndraws, "), not ", length(dis), "."
+      ))
+    }
     if (!proper_model) {
       warning(
         "A non-`NULL` argument `dis` was supplied for a `datafit`. The ",
@@ -2465,6 +2503,51 @@ binom_trials_hint <- function(family, what) {
   } else {
     paste("As a workaround,", deagg)
   }
+}
+
+# Stops if the output `mdat` of `extract_model_data` does not have one
+# observation weight and one offset per observation (`nobs`). With
+# `wobs_given = TRUE` (`offs_given = TRUE`), the weights (offsets) come from
+# argument `weightsnew` (`offsetnew`) of the prediction functions: then the
+# error names that argument, the weights must be numeric, finite and not
+# negative, and the offsets numeric and not `NA` (an offset of `-Inf`, from an
+# exposure of 0, is permitted).
+check_wobs_offs_new <- function(mdat, nobs, wobs_given, offs_given) {
+  els <- list(
+    weights = list(given = wobs_given, arg = "weightsnew", what = "weight"),
+    offset = list(given = offs_given, arg = "offsetnew", what = "offset")
+  )
+  for (el_nm in names(els)) {
+    el <- els[[el_nm]]
+    val <- mdat[[el_nm]]
+    if (length(val) != nobs) {
+      if (el$given) {
+        abort_no_call(paste0(
+          "`", el$arg, "` must give one ", el$what, " per observation (",
+          nobs, "), not ", length(val), "."
+        ))
+      }
+      abort_no_call(paste0(
+        "The function supplied to argument `extract_model_data` of ",
+        "init_refmodel() needs to return an element `", el_nm, "` with ",
+        "length equal to the number of observations."
+      ))
+    }
+    if (!el$given) {
+      next
+    }
+    if (el_nm == "weights" &&
+        (!is.numeric(val) || !all(is.finite(val)) || any(val < 0))) {
+      abort_no_call(paste0(
+        "`weightsnew` must give numeric, finite weights that are not ",
+        "negative."
+      ))
+    }
+    if (el_nm == "offset" && (!is.numeric(val) || anyNA(val))) {
+      abort_no_call("`offsetnew` must give numeric offsets without `NA`.")
+    }
+  }
+  return(invisible(NULL))
 }
 
 # Stop if the augmented-data or the latent projection gets observation weights
