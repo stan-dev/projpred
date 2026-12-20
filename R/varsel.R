@@ -365,6 +365,7 @@ varsel.refmodel <- function(
   on.exit(proj_cache_exit(), add = TRUE)
 
   refmodel <- object
+  stop_multi_dpar(refmodel, "varsel()")
 
   # Parse arguments:
   args <- parse_args_varsel(

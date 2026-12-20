@@ -389,6 +389,24 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                              allow_nonconst_wdraws_prj = return_draws_matrix,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
+  if (n_dpars(proj$refmodel) > 1L) {
+    # One result per predicted dpar (see `R/dpars.R`):
+    if (transform) {
+      stop_multi_dpar(proj$refmodel, "`proj_linpred(transform = TRUE)`",
+                      call = call)
+    }
+    outs <- lapply(setNames(nm = proj$refmodel$dpars), function(dpar) {
+      proj_linpred_aux(
+        proj_dpar(proj, dpar), newdata = newdata, offsetnew = offsetnew,
+        weightsnew = weightsnew, transform = FALSE, integrated = integrated,
+        extract_y_ind = extract_y_ind,
+        allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj,
+        return_draws_matrix = return_draws_matrix, ..., call = call
+      )
+    })
+    return(list(pred = lapply(outs, "[[", "pred"),
+                lpd = lapply(outs, "[[", "lpd")))
+  }
   if (!proj[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj &&
       !integrated) {
     rlang::abort(paste0(
@@ -652,6 +670,7 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
                              nresample_clusters = 1000, resp_oscale = TRUE,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
+  stop_multi_dpar(proj$refmodel, "proj_predict()", call = call)
   if (!proj$refmodel$family$for_latent && !resp_oscale) {
     rlang::abort(paste0(
       "`resp_oscale = FALSE` can only be used in case of the latent ",
@@ -3194,6 +3213,7 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     ))
   }
   stop_ref_draws(x, "as.matrix() and as_draws_matrix()")
+  stop_multi_dpar(x$refmodel, "as.matrix() and as_draws_matrix()")
   if (!x[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj) {
     rlang::abort(paste0(
       "The projected draws have different (i.e., nonconstant) weights, so ",

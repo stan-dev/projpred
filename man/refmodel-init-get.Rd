@@ -44,6 +44,7 @@ init_refmodel(
   dis = NULL,
   cvrefbuilder = NULL,
   called_from_cvrefbuilder = FALSE,
+  dpars = NULL,
   ...
 )
 }
@@ -191,6 +192,18 @@ that \code{cvfits} takes precedence over \code{cvfun}, i.e., if both are provide
 model objects because it is sufficient to throw them for the original
 reference model object only). This argument is mainly for internal use, but
 may also be helpful for users with a custom \code{cvrefbuilder} function.}
+
+\item{dpars}{For the latent projection only. A character vector with the
+names of the predicted distributional parameters (for example \code{c("mu", "zi")} for a zero-inflated model with predictors for the zero-inflation
+probability), or \code{NULL} (the same as \code{"mu"}). The first element must be
+\code{"mu"}. With more than one element, \code{ref_predfun} must return a named list
+with one matrix of latent predictors for each element of \code{dpars} (see
+section "Arguments \code{ref_predfun}, \code{proj_predfun}, and \code{div_minimizer}"
+below), and the submodels have the same predictor terms for each
+distributional parameter. Only \code{mu} can have offsets, and argument \code{dis}
+and the response-scale functions of \code{\link[=extend_family]{extend_family()}} belong to \code{mu}.
+Currently, only \code{\link[=project]{project()}} and \code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = FALSE}
+support more than one element.}
 }
 \value{
 An object that can be passed to all the functions that take the
@@ -493,6 +506,9 @@ x N x C_lat} array (the only exception is the augmented-data projection for
 the \code{\link[=binomial]{binomial()}} family in which case \code{ref_predfun} needs to return an \eqn{N
 \times S_{\mathrm{ref}}}{N x S_ref} matrix just like for the traditional
 projection because the array is constructed by an internal wrapper function).
+For the latent projection with more than one element in argument \code{dpars}, a
+named \code{list} with one \eqn{N \times S_{\mathrm{ref}}}{N x S_ref} matrix for
+each element of \code{dpars}.
 \item \code{proj_predfun}: for the traditional or the latent projection, an \eqn{N
 \times S_{\mathrm{prj}}}{N x S_prj} matrix; for the augmented-data
 projection, an \eqn{N \times C_{\mathrm{lat}} \times S_{\mathrm{prj}}}{N x

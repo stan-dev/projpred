@@ -7,6 +7,13 @@
 # called, so the output is of class `submodl`.
 proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
                             search_control = NULL, verbose, ...) {
+  if (n_dpars(refmodel) > 1L) {
+    # One latent projection per predicted dpar (see `R/dpars.R`):
+    return(proj_to_submodl_dpars(predictor_terms, p_ref = p_ref,
+                                 refmodel = refmodel,
+                                 search_control = search_control,
+                                 verbose = verbose, ...))
+  }
   y_unqs_aug <- refmodel$family$cats
   if (refmodel$family$for_latent && !is.null(y_unqs_aug)) {
     y_unqs_aug <- NULL

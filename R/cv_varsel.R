@@ -388,6 +388,7 @@ cv_varsel.refmodel <- function(
     parallel = getOption("projpred.parallel_cv", FALSE),
     ...
 ) {
+  stop_multi_dpar(object, "cv_varsel()")
   if (!isTRUE(fulldata_path) && !isFALSE(fulldata_path)) {
     rlang::abort("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
   }

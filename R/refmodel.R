@@ -138,6 +138,18 @@
 #'   model objects because it is sufficient to throw them for the original
 #'   reference model object only). This argument is mainly for internal use, but
 #'   may also be helpful for users with a custom `cvrefbuilder` function.
+#' @param dpars For the latent projection only. A character vector with the
+#'   names of the predicted distributional parameters (for example `c("mu",
+#'   "zi")` for a zero-inflated model with predictors for the zero-inflation
+#'   probability), or `NULL` (the same as `"mu"`). The first element must be
+#'   `"mu"`. With more than one element, `ref_predfun` must return a named list
+#'   with one matrix of latent predictors for each element of `dpars` (see
+#'   section "Arguments `ref_predfun`, `proj_predfun`, and `div_minimizer`"
+#'   below), and the submodels have the same predictor terms for each
+#'   distributional parameter. Only `mu` can have offsets, and argument `dis`
+#'   and the response-scale functions of [extend_family()] belong to `mu`.
+#'   Currently, only [project()] and [proj_linpred()] with `transform = FALSE`
+#'   support more than one element.
 #' @param dis A vector of posterior draws for the reference model's dispersion
 #'   parameter or---more precisely---the posterior values for the reference
 #'   model's parameter-conditional predictive variance (assuming that this
@@ -411,6 +423,9 @@
 #' the [binomial()] family in which case `ref_predfun` needs to return an \eqn{N
 #' \times S_{\mathrm{ref}}}{N x S_ref} matrix just like for the traditional
 #' projection because the array is constructed by an internal wrapper function).
+#' For the latent projection with more than one element in argument `dpars`, a
+#' named `list` with one \eqn{N \times S_{\mathrm{ref}}}{N x S_ref} matrix for
+#' each element of `dpars`.
 #' * `proj_predfun`: for the traditional or the latent projection, an \eqn{N
 #' \times S_{\mathrm{prj}}}{N x S_prj} matrix; for the augmented-data
 #' projection, an \eqn{N \times C_{\mathrm{lat}} \times S_{\mathrm{prj}}}{N x
@@ -682,6 +697,7 @@ predict.refmodel <- function(object, newdata = NULL, ynew = NULL,
     rlang::abort("Cannot make predictions for an `object` of class `datafit`.")
   }
   refmodel <- object
+  stop_multi_dpar(refmodel, "predict.refmodel()")
   if (!type %in% c("response", "link")) {
     rlang::abort("type should be one of ('response', 'link')")
   }
@@ -1475,7 +1491,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
                           div_minimizer = NULL, proj_predfun = NULL,
                           extract_model_data = NULL, cvfun = NULL,
                           cvfits = NULL, dis = NULL, cvrefbuilder = NULL,
-                          called_from_cvrefbuilder = FALSE, ...) {
+                          called_from_cvrefbuilder = FALSE, dpars = NULL,
+                          ...) {
   # brms calls init_refmodel() through do_call(), so the call of this frame is
   # `.fun()`. Then errors about user input name the innermost get_refmodel()
   # call (or have no call):
@@ -1486,6 +1503,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   # Family ------------------------------------------------------------------
 
   family <- with_error_call(extend_family(family, ...), from = "extend_family")
+  # The names of the predicted distributional parameters (see `R/dpars.R`):
+  dpars <- check_dpars(dpars, family)
 
   if (!called_from_cvrefbuilder) {
     if (family$family == "Student_t") {
@@ -1767,10 +1786,14 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     # also ensures that in the case `mlvl_allrandom = TRUE`, we draw new
     # group-level effects for *all* group levels (existing and new ones) and
     # performs some preparations for the augmented-data projection:
+    # With more than one predicted dpar, argument `dpar` selects the latent
+    # predictor of one dpar (only `mu` has offsets), and `dpar = "all"` gives
+    # the named list of all of them.
     ref_predfun_usr <- ref_predfun
     ref_predfun <- function(fit, newdata = NULL, excl_offs = TRUE,
                             mlvl_allrandom = getOption("projpred.mlvl_pred_new",
-                                                       FALSE)) {
+                                                       FALSE),
+                            dpar = "mu") {
       if (length(fml_extractions$group_terms) > 0 && mlvl_allrandom) {
         # Need to replace existing group levels by dummy ones to ensure that we
         # draw new group-level effects for *all* group levels (existing and new
@@ -1846,6 +1869,15 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
       }
 
       linpred_out <- ref_predfun_usr(fit = fit, newdata = newdata)
+      linpred_dpars <- NULL
+      if (length(dpars) > 1) {
+        stopifnot(length(dpar) == 1, dpar %in% c(dpars, "all"))
+        linpred_dpars <- check_linpred_dpars(linpred_out, dpars)
+        if (!dpar %in% c("mu", "all")) {
+          return(linpred_dpars[[dpar]])
+        }
+        linpred_out <- linpred_dpars[["mu"]]
+      }
       if (length(dim(linpred_out)) == 2) {
         n_obs <- nrow(linpred_out)
       } else if (length(dim(linpred_out)) == 3) {
@@ -1881,6 +1913,10 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
         } else {
           linpred_out <- linpred_out - offs
         }
+      }
+      if (!is.null(linpred_dpars) && dpar == "all") {
+        linpred_dpars[["mu"]] <- linpred_out
+        return(linpred_dpars)
       }
       return(linpred_out)
     }
@@ -2041,11 +2077,18 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   # The linear predictors with offsets of the latent projection (kept for
   # `eta` below, which is the same matrix if there are no offsets):
   eta_lat_offs <- NULL
+  # With more than one predicted dpar, the latent predictors of all dpars:
+  eta_dpars <- NULL
   if (family$for_latent) {
     eta_lat_offs <- ref_predfun(
       object, excl_offs = FALSE,
-      mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)
+      mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE),
+      dpar = if (length(dpars) > 1) "all" else "mu"
     )
+    if (length(dpars) > 1) {
+      eta_dpars <- eta_lat_offs
+      eta_lat_offs <- eta_dpars[["mu"]]
+    }
     y <- rowMeans(eta_lat_offs)
     y_oscale <- model_data$y
     if (is.null(family$cats) &&
@@ -2333,6 +2376,18 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     y_oscale = y_oscale %||% y, nobs = nrow(data), contrasts = ctrs,
     mo_order, dbl_bar_dummies
   )
+  if (length(dpars) > 1) {
+    # The latent predictors of all predicted dpars (see `R/dpars.R`). The other
+    # dpars have no offsets and no `dis`:
+    refmodel$dpars <- dpars
+    refmodel$dpar_preds <- c(
+      list(mu = nlist(eta, mu, mu_offs, dis)),
+      lapply(eta_dpars[dpars[-1]], function(eta_d) {
+        mu_d <- family$linkinv(eta_d)
+        list(eta = eta_d, mu = mu_d, mu_offs = mu_d, dis = rep(NA, ndraws))
+      })
+    )
+  }
   if (proper_model) {
     class(refmodel) <- "refmodel"
   } else {

@@ -563,8 +563,10 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
                            dis = refmodel$dis, wobs = refmodel$wobs,
                            cl = rep(1, S))
     } else {
-      # several clusters
-      p_ref <- get_p_clust(family = refmodel$family, eta = refmodel$eta,
+      # several clusters (with more than one predicted dpar, the clustering
+      # uses the latent predictors of all of them, see eta_cluster())
+      p_ref <- get_p_clust(family = refmodel$family,
+                           eta = eta_cluster(refmodel),
                            mu = refmodel$mu, mu_offs = refmodel$mu_offs,
                            dis = refmodel$dis, wobs = refmodel$wobs,
                            nclusters = nclusters)
@@ -611,7 +613,7 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
     }
   }
 
-  return(mo_add_cache(p_ref, refmodel))
+  return(p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel))
 }
 
 # Returns the draws (columns) of `eta` as an S x r matrix of coordinates in an
