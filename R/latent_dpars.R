@@ -5,7 +5,9 @@
 # `family$latent_ll_oscale` gets the list itself (as `ilpreds`). The lost
 # signal of each dpar has its own SD (`lost_sd` is a named list with one
 # vector of length S per dpar), and the lost signals are independent Gaussian
-# noise terms on the latent scales (see extend_family()).
+# noise terms on the latent scales (see extend_family()). The independence is
+# an approximation: the lost signals of the dpars come from the same draws and
+# can be correlated.
 
 # Is there a lost signal in one of the dpars?
 has_lost_signal_dpars <- function(lost_sd) {
@@ -19,6 +21,9 @@ has_lost_signal_dpars <- function(lost_sd) {
 # the lost signals `lost_sd` (a named list of S x N matrices) times `e` (a list
 # of matrices or numbers, one per dpar):
 shift_lpreds <- function(lpreds, lost_sd, e) {
+  if (!is.null(names(lost_sd))) {
+    lost_sd <- lost_sd[names(lpreds)]
+  }
   out <- lpreds
   for (k in seq_along(lpreds)) {
     out[[k]] <- lpreds[[k]] + lost_sd[[k]] * e[[k]]
@@ -229,10 +234,14 @@ lost_ll_integrate_dpars <- function(ll_at, lpreds, lost_sd, nodes,
     dv <- derivs(e1, e2, h0)
   }
   # The Cholesky factor of the inverse of the negative Hessian (the identity
-  # where the Hessian is not negative definite):
-  c11 <- ifelse(dv$nd, -dv$h22 / dv$dt, 1)
-  c22 <- ifelse(dv$nd, -dv$h11 / dv$dt, 1)
-  c12 <- ifelse(dv$nd, dv$h12 / dv$dt, 0)
+  # where the Hessian is not negative definite), with its eigenvalues capped
+  # at 1 (the prior variance), as the scale of the 1-D integration is capped:
+  cc <- cap_eigen2(ifelse(dv$nd, -dv$h22 / dv$dt, 1),
+                   ifelse(dv$nd, dv$h12 / dv$dt, 0),
+                   ifelse(dv$nd, -dv$h11 / dv$dt, 1))
+  c11 <- cc$a
+  c12 <- cc$b
+  c22 <- cc$c
   l11 <- sqrt(c11)
   l21 <- c12 / l11
   l22 <- sqrt(pmax(c22 - l21^2, 0))
@@ -262,6 +271,30 @@ lost_ll_integrate_dpars <- function(ll_at, lpreds, lost_sd, nodes,
   sub[use_ad] <- ad[use_ad]
   out[, cols] <- sub
   return(out)
+}
+
+# The symmetric 2 x 2 matrices with the elements `a` (1, 1), `b` (1, 2) and
+# `c` (2, 2) (vectors) with their eigenvalues capped at `cap`. Returns a list
+# with the new elements `a`, `b` and `c`.
+cap_eigen2 <- function(a, b, c, cap = 1) {
+  m <- (a + c) / 2
+  r <- sqrt(((a - c) / 2)^2 + b^2)
+  ev1 <- m + r
+  ev2 <- m - r
+  capped <- is.finite(ev1) & ev1 > cap
+  if (!any(capped)) {
+    return(list(a = a, b = b, c = c))
+  }
+  # (The eigenvector of `ev1` is (cos(th), sin(th)).)
+  th <- atan2(2 * b, a - c) / 2
+  cs <- cos(th)
+  sn <- sin(th)
+  ev1 <- pmin(ev1, cap)
+  ev2 <- pmin(ev2, cap)
+  a[capped] <- (ev1 * cs^2 + ev2 * sn^2)[capped]
+  b[capped] <- ((ev1 - ev2) * cs * sn)[capped]
+  c[capped] <- (ev1 * sn^2 + ev2 * cs^2)[capped]
+  return(list(a = a, b = b, c = c))
 }
 
 # The product of the Gauss-Hermite rule `nodes` (see gh_normal()) with itself:

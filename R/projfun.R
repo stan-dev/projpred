@@ -410,6 +410,8 @@ perf_eval <- function(search_path,
         nclusters = nclusters,
         S = length(refmodel$wdraws_ref)
       )[["clust_used"]]
+      # (These draws are those of the `mu` dpar only, see `R/dpars.R`.)
+      stopifnot(n_dpars(refmodel) == 1L)
       p_clust <- function(as_moments = FALSE) {
         p_ref <- get_p_clust(
           family = refmodel$family, eta = refmodel$eta, mu = refmodel$mu,

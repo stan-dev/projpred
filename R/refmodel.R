@@ -151,9 +151,14 @@
 #'   latent predictors of all distributional parameters, and the search of
 #'   [varsel()] needs argument `latent_kl_oscale` of [extend_family()] (see
 #'   section "More than one predicted distributional parameter" in
-#'   [extend_family()]). Currently, [cv_varsel()], [proj_predict()], the L1
-#'   search and argument `d_test` of [varsel()] do not support more than one
-#'   element.
+#'   [extend_family()]). With a lost signal (see argument `latent_lost` of
+#'   [extend_family()]), `dpars` can have at most two elements. Currently,
+#'   [cv_varsel()], [proj_predict()], [as.matrix.projection()],
+#'   [as_draws_matrix.projection()], [mo_effects()], [predict.refmodel()], the
+#'   L1 search, argument `d_test` of [varsel()] and `resp_oscale = FALSE` of
+#'   [summary.vsel()] and [plot.vsel()] do not support more than one element.
+#'   [proj_linpred()] with `transform = FALSE` returns one result for each
+#'   element (see its section "Value").
 #' @param dis A vector of posterior draws for the reference model's dispersion
 #'   parameter or---more precisely---the posterior values for the reference
 #'   model's parameter-conditional predictive variance (assuming that this

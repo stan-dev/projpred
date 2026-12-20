@@ -205,9 +205,14 @@ belongs to \code{mu}. The response-scale functions of \code{\link[=extend_family
 latent predictors of all distributional parameters, and the search of
 \code{\link[=varsel]{varsel()}} needs argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}} (see
 section "More than one predicted distributional parameter" in
-\code{\link[=extend_family]{extend_family()}}). Currently, \code{\link[=cv_varsel]{cv_varsel()}}, \code{\link[=proj_predict]{proj_predict()}}, the L1
-search and argument \code{d_test} of \code{\link[=varsel]{varsel()}} do not support more than one
-element.}
+\code{\link[=extend_family]{extend_family()}}). With a lost signal (see argument \code{latent_lost} of
+\code{\link[=extend_family]{extend_family()}}), \code{dpars} can have at most two elements. Currently,
+\code{\link[=cv_varsel]{cv_varsel()}}, \code{\link[=proj_predict]{proj_predict()}}, \code{\link[=as.matrix.projection]{as.matrix.projection()}},
+\code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}}, \code{\link[=mo_effects]{mo_effects()}}, \code{\link[=predict.refmodel]{predict.refmodel()}}, the
+L1 search, argument \code{d_test} of \code{\link[=varsel]{varsel()}} and \code{resp_oscale = FALSE} of
+\code{\link[=summary.vsel]{summary.vsel()}} and \code{\link[=plot.vsel]{plot.vsel()}} do not support more than one element.
+\code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = FALSE} returns one result for each
+element (see its section "Value").}
 }
 \value{
 An object that can be passed to all the functions that take the

@@ -87,18 +87,21 @@ test_that("init_refmodel() checks argument `dpars` and the output of `ref_predfu
     nd <- if (is.null(newdata)) dat else newdata
     cbind(1, as.matrix(nd[paste0("x", 1:3)])) %*% t(dpars_dat$b_mu)
   }
-  init <- function(dpars, latent = TRUE, ref_predfun = rpf_mat) {
+  init <- function(dpars, latent = TRUE, ref_predfun = rpf_mat,
+                   latent_lost = "none") {
     withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
     init_refmodel(object = list(), data = dat, formula = y ~ x1 + x2 + x3,
                   family = poisson(), ref_predfun = ref_predfun,
                   extract_model_data = emd, cvfun = NULL, latent = latent,
-                  latent_lost = if (latent) "none", dis = if (!latent) NULL,
-                  dpars = dpars)
+                  latent_lost = if (latent) latent_lost,
+                  dis = if (!latent) NULL, dpars = dpars)
   }
   expect_error(init(c("zi", "mu")), "first element of argument `dpars`")
   expect_error(init(c("mu", "mu")), "unique names")
   expect_error(init(1), "character vector")
   expect_error(init(c("mu", "zi"), latent = FALSE), "only for the latent")
+  expect_error(init(c("mu", "zi", "hu"), latent_lost = "draws"),
+               "at most two distributional")
   expect_error(init(c("mu", "zi")), "must return a named list")
   rpf_bad <- function(fit, newdata = NULL) {
     list(mu = rpf_mat(fit, newdata), zi = rpf_mat(fit, newdata)[, 1:3])
@@ -158,6 +161,9 @@ test_that("proj_linpred() gives one result per dpar", {
     pl_zi <- suppressMessages(proj_linpred(prj_zi, newdata = newdata))
     expect_named(pl$pred, c("mu", "zi"))
     expect_identical(pl$pred$mu, pl_mu$pred)
+    # (The latent response belongs to `mu`.)
+    expect_identical(pl$lpd$mu, pl_mu$lpd)
+    expect_null(pl$lpd$zi)
     expect_equal(pl$pred$zi, pl_zi$pred, tolerance = 1e-8)
     expect_identical(dim(pl$pred$zi), c(20L, nrow(newdata %||% dpars_dat$dat)))
   }
@@ -202,6 +208,7 @@ test_that("functions without support for more than one dpar stop", {
   expect_error(varsel(refm), "needs argument `latent_kl_oscale`")
   expect_error(cv_varsel(refm), msg)
   expect_error(proj_predict(prj), msg)
+  expect_error(mo_effects(prj), msg)
   expect_error(as.matrix(prj), msg)
   expect_error(predict(refm, newdata = dpars_dat$dat), msg)
 })
@@ -325,6 +332,30 @@ test_that(paste(
   # a wide posterior keep the first pass with 10 x 10 nodes, which differs
   # from 20 x 20 nodes by up to about 2e-4.)
   expect_equal(ll, ll_ref, tolerance = 1e-4)
+  # A likelihood that couples the two lost signals (a normal likelihood whose
+  # mean is the sum of the two latent predictors), with narrow posteriors, so
+  # that the adaptive pass uses the full 2 x 2 Hessian. The posterior of the
+  # lost signals is Gaussian, so the adaptive pass is exact, and the integral
+  # is N(y | m_mu + m_zi, sigma^2 + sd_mu^2 + sd_zi^2):
+  gl_ll <- function(ilpreds, dis = NULL, y_oscale, wobs = 1, cens = NULL,
+                    cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    y_mat <- matrix(y_oscale, nrow(ilpreds$mu), ncol(ilpreds$mu),
+                    byrow = TRUE)
+    dnorm(y_mat, ilpreds$mu + ilpreds$zi, 0.2, log = TRUE) *
+      matrix(wobs, nrow(y_mat), ncol(y_mat), byrow = TRUE)
+  }
+  fam_gl <- extend_family(poisson(), latent = TRUE, latent_ilink = zip_ilink,
+                          latent_ll_oscale = gl_ll)
+  y_gl <- c(2, -1.5, 0.3)
+  lp_gl <- list(mu = rbind(c(0, 0.5, -1), c(1, 0, 0)),
+                zi = rbind(c(0.5, -1, 0), c(-0.5, 0, 2)))
+  sd_gl <- list(mu = c(1, 0.6), zi = c(0.8, 0.3))
+  ll_gl <- latent_ll_lost(fam_gl, lpreds = lp_gl, ilpreds = zip_ilink(lp_gl),
+                          lost_sd = sd_gl, dis = NULL, y_oscale = y_gl,
+                          wobs = rep(1, 3), cens = NULL, cl_ref = 1:2)
+  ll_gl_ref <- dnorm(matrix(y_gl, 2, 3, byrow = TRUE), lp_gl$mu + lp_gl$zi,
+                     sqrt(0.2^2 + sd_gl$mu^2 + sd_gl$zi^2), log = TRUE)
+  expect_equal(ll_gl, ll_gl_ref, tolerance = 1e-8)
   # Without a lost signal, the output of `latent_ll_oscale`:
   ll0 <- latent_ll_lost(fam, lpreds = lpreds, ilpreds = zip_ilink(lpreds),
                         lost_sd = list(mu = c(0, 0), zi = c(0, 0)),
@@ -385,6 +416,9 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   expect_true(is.finite(vs$ce[4]) && vs$ce[4] >= 0)
   smmry <- summary(vs, stats = "elpd")
   expect_true(all(is.finite(smmry$perf_sub$elpd)))
+  # The latent-scale statistics would use only `mu`:
+  expect_error(summary(vs, resp_oscale = FALSE),
+               "more than one predicted distributional parameter")
   # The L1 search is not supported:
   expect_error(varsel(refm, method = "L1"), "L1 search does not support")
 })

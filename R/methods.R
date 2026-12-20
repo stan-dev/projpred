@@ -187,6 +187,13 @@
 #'   each submodel (the names of this `list` being the numbers of predictor
 #'   terms of the submodels when counting the intercept, too).
 #'
+#'   For a reference model with more than one predicted distributional
+#'   parameter (argument `dpars` of [init_refmodel()]), [proj_linpred()] with
+#'   `transform = FALSE` returns `pred` and `lpd` as named `list`s with one
+#'   element (as described above) for each distributional parameter. The
+#'   element of `lpd` is `NULL` for the parameters other than `mu`. With
+#'   `transform = TRUE`, the structure is the one described above.
+#'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
 #' dat_gauss <- data.frame(y = df_gaussian$y, df_gaussian$x)
@@ -392,10 +399,12 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   if (n_dpars(proj$refmodel) > 1L && !transform) {
     # One latent-scale result per predicted dpar (see `R/dpars.R`):
     outs <- lapply(setNames(nm = proj$refmodel$dpars), function(dpar) {
+      # (The latent response belongs to `mu`, so the other dpars get no
+      # `lpd`.)
       proj_linpred_aux(
         proj_dpar(proj, dpar), newdata = newdata, offsetnew = offsetnew,
         weightsnew = weightsnew, transform = FALSE, integrated = integrated,
-        extract_y_ind = extract_y_ind,
+        extract_y_ind = extract_y_ind && dpar == "mu",
         allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj,
         return_draws_matrix = return_draws_matrix, ..., call = call
       )
@@ -433,8 +442,8 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                            proj = proj)
       lpreds_sub <- c(list(mu = lpreds_sub), lapply(
         projs_dpar[-1], function(proj_d) {
-          t(proj_mu(proj_d, newdata = newdata, offset = 0 * offset,
-                    transform = FALSE))
+          t(proj_mu(proj_d, newdata = newdata,
+                    offset = rep(0, length(offset)), transform = FALSE))
         }
       ))
       proj$lost_sd <- lapply(projs_dpar, "[[", "lost_sd")

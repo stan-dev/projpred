@@ -108,7 +108,7 @@ also section "Latent projection" below.}
 
 \item{latent_kl_oscale}{Only relevant for the latent projection with more
 than one predicted distributional parameter (argument \code{dpars} of
-\code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} need it.
+\code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} needs it.
 \code{NULL} (the default) or the function computing the response-scale
 Kullback-Leibler (KL) divergence from the reference model to a submodel.
 The search uses it as the criterion that compares the submodels. See
@@ -441,10 +441,12 @@ functions get the latent predictors of all of them:
 \item \code{latent_ilink} gets as \code{lpreds} a named \code{list} with one \eqn{S \times
 N}{S x N} matrix of latent predictors for each element of \code{dpars} (the
 matrix of \code{mu} includes the offsets). It must return the \eqn{S \times
-N}{S x N} matrix of the response-scale expected values. \code{latent_epred} is
-not used.
+N}{S x N} matrix of the response-scale expected values, so \code{latent_epred}
+is not used.
 \item \code{latent_ll_oscale} gets as \code{ilpreds} the same \code{list} of latent predictors
 (not the output of \code{latent_ilink}).
+\item \code{latent_ppd_oscale} is not used yet, because \code{\link[=proj_predict]{proj_predict()}} does not
+support more than one predicted distributional parameter yet.
 \item \code{latent_kl_oscale} has the prototype
 }
 
@@ -469,7 +471,12 @@ model draw \eqn{s}, in the reference model and in the submodel.
 The lost signal (see argument \code{latent_lost}) of each distributional
 parameter has its own SD. \pkg{projpred} integrates over the lost signals as
 independent Gaussian noise terms with a product of Gauss-Hermite quadratures
-(adaptive for \code{latent_ll_oscale}). \code{latent_kl_oscale} does not take the lost
-signals into account.
+(adaptive for \code{latent_ll_oscale}). The independence is an approximation,
+because the lost signals come from the same draws. With a lost signal, at
+most two distributional parameters can be predicted. If the likelihood
+gives a posterior of the two lost signals that is far from Gaussian (for
+example with a dispersion parameter that has a latent predictor), more
+nodes (global option \code{projpred.latent_lost_nodes}) give more accurate
+results. \code{latent_kl_oscale} does not take the lost signals into account.
 }
 

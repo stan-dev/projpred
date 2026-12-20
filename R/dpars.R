@@ -32,6 +32,14 @@ check_dpars <- function(dpars, family, call = rlang::caller_env()) {
       "is supported only for the latent projection."
     ), call = call)
   }
+  if (length(dpars) > 2 && latent_lost_mode(family) != "none") {
+    # (see lost_ll_integrate_dpars())
+    rlang::abort(paste0(
+      "With a lost signal (argument `latent_lost` of extend_family()), at ",
+      "most two distributional parameters can be predicted (argument ",
+      "`dpars`)."
+    ), call = call)
+  }
   return(dpars)
 }
 
@@ -102,7 +110,7 @@ refmodel_dpar <- function(refmodel, dpar) {
   refm$extract_model_data <- function(...) {
     out <- extract_model_data_all(...)
     if (!is.null(out$offset)) {
-      out$offset <- out$offset * 0
+      out$offset <- rep(0, length(out$offset))
     }
     return(out)
   }

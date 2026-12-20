@@ -513,16 +513,34 @@ varsel.refmodel <- function(
       ref$oscale <- list(mu = mu_oscale, lppd = ref$lppd)
     }
   } else {
+    # With more than one predicted dpar (only for the training data, see
+    # check_multi_dpar_search()), the latent predictions of all of them:
+    mu_dpars_test <- NULL
     if (d_test$type == "train") {
       if (formula_contains_group_terms(refmodel$formula) &&
           getOption("projpred.mlvl_pred_new", FALSE)) {
         # Need to use `mlvl_allrandom = TRUE` (`refmodel$mu_offs` is based on
-        # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`):
-        eta_test <- refmodel$ref_predfun(refmodel$fit, excl_offs = FALSE)
+        # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`).
+        # Each call draws new group-level effects, so all dpars come from one
+        # call:
+        eta_test <- refmodel$ref_predfun(
+          refmodel$fit, excl_offs = FALSE,
+          dpar = if (n_dpars(refmodel) > 1L) "all" else "mu"
+        )
+        if (is.list(eta_test)) {
+          mu_dpars_test <- eta_test
+          eta_test <- eta_test[["mu"]]
+        }
         mu_test <- refmodel$family$linkinv(eta_test)
       } else {
         mu_test <- refmodel$mu_offs
         eta_test <- ref_eta_offs(refmodel)
+        if (n_dpars(refmodel) > 1L) {
+          mu_dpars_test <- lapply(refmodel$dpar_preds, "[[", "mu_offs")
+        }
+      }
+      if (!is.null(mu_dpars_test)) {
+        mu_dpars_test[["mu"]] <- mu_test
       }
     } else {
       newdata_for_ref <- d_test$data
@@ -540,20 +558,6 @@ varsel.refmodel <- function(
       eta_test <- refmodel$ref_predfun(refmodel$fit, newdata = newdata_for_ref,
                                        excl_offs = FALSE)
       mu_test <- refmodel$family$linkinv(eta_test)
-    }
-    # With more than one predicted dpar (only for the training data, see
-    # check_multi_dpar_search()), the latent predictions of all of them:
-    mu_dpars_test <- NULL
-    if (n_dpars(refmodel) > 1L) {
-      mu_dpars_test <- lapply(refmodel$dpar_preds, "[[", "mu_offs")
-      if (!identical(mu_test, refmodel$mu_offs)) {
-        # (New group-level effects: all dpars from the same call.)
-        mu_dpars_test <- refmodel$ref_predfun(refmodel$fit, excl_offs = FALSE,
-                                              dpar = "all")
-        eta_test <- mu_dpars_test[["mu"]]
-        mu_test <- refmodel$family$linkinv(eta_test)
-      }
-      mu_dpars_test[["mu"]] <- mu_test
     }
     ref <- weighted_summary_means(
       y_wobs_test = y_wobs_test,
@@ -666,7 +670,8 @@ varsel.refmodel <- function(
   } else {
     # Reweight the clusters (or thinned draws) according to the PSIS weights.
     # With `draws_shift` (see perturb_refmodel()), get_p_clust() shifts the
-    # draws:
+    # draws (of the `mu` dpar only, see `R/dpars.R`):
+    stopifnot(n_dpars(refmodel) == 1L)
     p_sel <- get_p_clust(
       family = refmodel$family, eta = refmodel$eta, mu = refmodel$mu,
       mu_offs = refmodel$mu_offs, dis = refmodel$dis,

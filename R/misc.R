@@ -311,6 +311,10 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
       "projection."
     ), call = call)
   }
+  if (!resp_oscale) {
+    # (The latent-scale statistics use only the `mu` dpar.)
+    stop_multi_dpar(object$refmodel, "`resp_oscale = FALSE`", call = call)
+  }
   resp_oscale <- object$refmodel$family$for_latent && resp_oscale
 
   trad_stats <- builtin_stats()

@@ -88,7 +88,7 @@
 #'   also section "Latent projection" below.
 #' @param latent_kl_oscale Only relevant for the latent projection with more
 #'   than one predicted distributional parameter (argument `dpars` of
-#'   [init_refmodel()]), in which case [varsel()] and [cv_varsel()] need it.
+#'   [init_refmodel()]), in which case [varsel()] needs it.
 #'   `NULL` (the default) or the function computing the response-scale
 #'   Kullback-Leibler (KL) divergence from the reference model to a submodel.
 #'   The search uses it as the criterion that compares the submodels. See
@@ -390,10 +390,12 @@
 #' * `latent_ilink` gets as `lpreds` a named `list` with one \eqn{S \times
 #' N}{S x N} matrix of latent predictors for each element of `dpars` (the
 #' matrix of `mu` includes the offsets). It must return the \eqn{S \times
-#' N}{S x N} matrix of the response-scale expected values. `latent_epred` is
-#' not used.
+#' N}{S x N} matrix of the response-scale expected values, so `latent_epred`
+#' is not used.
 #' * `latent_ll_oscale` gets as `ilpreds` the same `list` of latent predictors
 #' (not the output of `latent_ilink`).
+#' * `latent_ppd_oscale` is not used yet, because [proj_predict()] does not
+#' support more than one predicted distributional parameter yet.
 #' * `latent_kl_oscale` has the prototype
 #' ```{r, eval = FALSE}
 #' latent_kl_oscale(lpreds_ref, lpreds_sub, cl_ref, wdraws_ref, data_oscale)
@@ -416,8 +418,13 @@
 #' The lost signal (see argument `latent_lost`) of each distributional
 #' parameter has its own SD. \pkg{projpred} integrates over the lost signals as
 #' independent Gaussian noise terms with a product of Gauss-Hermite quadratures
-#' (adaptive for `latent_ll_oscale`). `latent_kl_oscale` does not take the lost
-#' signals into account.
+#' (adaptive for `latent_ll_oscale`). The independence is an approximation,
+#' because the lost signals come from the same draws. With a lost signal, at
+#' most two distributional parameters can be predicted. If the likelihood
+#' gives a posterior of the two lost signals that is far from Gaussian (for
+#' example with a dispersion parameter that has a latent predictor), more
+#' nodes (global option `projpred.latent_lost_nodes`) give more accurate
+#' results. `latent_kl_oscale` does not take the lost signals into account.
 #'
 #' @return The `family` object extended in the way needed by \pkg{projpred}.
 #'
