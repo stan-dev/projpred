@@ -30,10 +30,13 @@ err_refm <- function(S = 30, n = 40, seed = 4719, mo = FALSE, fml = NULL,
 
 # Expects an error of rlang::abort() with a message that matches `regexp` and
 # with a call of the function `fun` (a name or a call such as
-# `quote(posterior::as_draws_matrix)`).
-expect_err_call <- function(object, regexp, fun) {
-  e <- expect_error(object, regexp, class = "rlang_error")
-  expect_identical(conditionCall(e)[[1]], fun)
+# `quote(posterior::as_draws_matrix)`). `info` goes to the expectations. The
+# message is compared with each run of white space replaced by one space,
+# because rlang (with cli) wraps long messages to the console width.
+expect_err_call <- function(object, regexp, fun, info = NULL) {
+  e <- expect_error(object, class = "rlang_error", info = info)
+  expect_match(gsub("\\s+", " ", conditionMessage(e)), regexp, info = info)
+  expect_identical(conditionCall(e)[[1]], fun, info = info)
   return(invisible(e))
 }
 
@@ -49,11 +52,12 @@ local_err_opts <- function(.local_envir = parent.frame()) {
 test_that("an invalid `method` names varsel() or cv_varsel()", {
   local_err_opts()
   ref <- err_refm()
-  msg <- "^`method` must be one of \"forward\" or \"L1\", not \"lasso\"\\.$"
+  msg <- "^`method` must be one of \"forward\" or \"L1\", not \"lasso\"\\."
   expect_err_call(varsel(ref, method = "lasso"), msg, as.name("varsel"))
   expect_err_call(cv_varsel(ref, method = "lasso"), msg, as.name("cv_varsel"))
   expect_err_call(varsel(ref, method = c("forward", "L1")),
-                  "not c\\(\"forward\", \"L1\"\\)\\.$", as.name("varsel"))
+                  "^`method` must be a single string, not a character vector",
+                  as.name("varsel"))
   # The lower-case "l1" still works:
   vs <- varsel(ref, method = "l1", nterms_max = 1)
   expect_identical(vs$method, "L1")
@@ -62,15 +66,58 @@ test_that("an invalid `method` names varsel() or cv_varsel()", {
 test_that("an invalid statistic names the function that the user called", {
   local_err_opts()
   vs <- varsel(err_refm(), nterms_max = 2)
-  msg <- "^Statistic 'MLPD' not recognized\\.$"
+  allowed <- paste0("must be one of \"elpd\", \"mlpd\", \"gmpd\", \"mse\", ",
+                    "\"rmse\", \"R2\", \"acc\", \"pctcorr\", or \"auc\", ",
+                    "not \"MLPD\"\\. .* Did you mean \"mlpd\"\\?$")
+  msg <- paste0("^`stats` ", allowed)
   expect_err_call(summary(vs, stats = "MLPD"), msg, as.name("summary"))
   expect_err_call(plot(vs, stats = "MLPD"), msg, as.name("plot"))
   # (methods that call summary.vsel() internally)
-  expect_err_call(suggest_size(vs, stat = "MLPD"), msg,
+  expect_err_call(suggest_size(vs, stat = "MLPD"), paste0("^`stat` ", allowed),
                   as.name("suggest_size"))
   expect_err_call(print(vs, stats = "MLPD"), msg, as.name("print"))
   expect_err_call(performances(vs, stats = "MLPD"), msg,
                   as.name("performances"))
+  # The second invalid name of a vector:
+  expect_err_call(summary(vs, stats = c("elpd", "rsme")),
+                  "^`stats` must be one of .*, not \"rsme\"\\.",
+                  as.name("summary"))
+  # The allowed names include the names of the custom statistics:
+  my_stat <- custom_stat(function(y, mu, wobs) mean(mu), name = "my_stat")
+  expect_err_call(summary(vs, stats = list(my_stat, "my_stats")),
+                  paste0("^`stats` must be one of .*\"auc\", or \"my_stat\", ",
+                         "not \"my_stats\"\\."),
+                  as.name("summary"))
+  expect_err_call(summary(vs, stats = NA),
+                  paste0("^`stats` must be a character vector, an object ",
+                         "created by custom_stat\\(\\), or a list, ",
+                         "not `NA`\\.$"),
+                  as.name("summary"))
+  expect_err_call(performances(vs, stats = NA),
+                  "^`stats` must be a character vector, .*, not `NA`\\.$",
+                  as.name("performances"))
+  expect_err_call(summary(vs, stats = NULL),
+                  "^`stats` must be a character vector, .*, not `NULL`\\.$",
+                  as.name("summary"))
+  expect_err_call(summary(vs, stats = c("elpd", NA)),
+                  "^`stats` must not contain `NA`\\.$", as.name("summary"))
+  expect_err_call(summary(vs, stats = list("elpd", NA_character_)),
+                  "^`stats` must not contain `NA`\\.$", as.name("summary"))
+  expect_err_call(summary(vs, stats = character(0)),
+                  "^`stats` must contain at least one statistic\\.$",
+                  as.name("summary"))
+  expect_err_call(plot(vs, stats = list()),
+                  "^`stats` must contain at least one statistic\\.$",
+                  as.name("plot"))
+  expect_err_call(suggest_size(vs, stat = character(0)),
+                  "^`stat` must contain at least one statistic\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, stat = 1),
+                  paste0("^`stat` must be a character vector, .*, ",
+                         "not the number 1\\.$"),
+                  as.name("suggest_size"))
+  # A factor still works:
+  expect_no_error(summary(vs, stats = factor("mlpd")))
 })
 
 test_that("an invalid `baseline` names plot() or summary()", {
@@ -97,11 +144,15 @@ test_that("suggest_size() checks `type`", {
   vs <- varsel(err_refm(), nterms_max = 2)
   expect_err_call(
     suggest_size(vs, type = "mean"),
-    "^`type` must be one of \"upper\" or \"lower\", not \"mean\"\\.$",
+    "^`type` must be one of \"upper\" or \"lower\", not \"mean\"\\.",
     as.name("suggest_size")
   )
   expect_err_call(suggest_size(vs, type = NA),
-                  "or \"lower\", not NA\\.$", as.name("suggest_size"))
+                  "^`type` must be a single string, not `NA`\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, type = c("upper", "lower")),
+                  "^`type` must be a single string, not ",
+                  as.name("suggest_size"))
   expect_true(suggest_size(vs, type = "lower", warnings = FALSE) %in% 0:2)
 })
 
@@ -301,7 +352,7 @@ test_that("the checks of varsel() and cv_varsel() name these functions", {
   local_err_opts()
   ref <- err_refm()
   expect_err_call(varsel(ref, search_screen = -1),
-                  "^Argument `search_screen` must be `NULL`",
+                  "^`search_screen` must be a whole number between 1 and ",
                   as.name("varsel"))
   expect_err_call(varsel(ref, search_terms = force_search_terms("x9")),
                   "^The forced term\\(s\\) x9 are not terms",
@@ -309,23 +360,28 @@ test_that("the checks of varsel() and cv_varsel() name these functions", {
   expect_err_call(varsel(ref, method = "L1", nterms_max = 0),
                   "^L1 search cannot be used for an empty",
                   as.name("varsel"))
-  expect_err_call(cv_varsel(ref, cv_method = "foo"),
-                  "^Unknown `cv_method`\\.$", as.name("cv_varsel"))
-  expect_err_call(cv_varsel(ref, cv_method = "kfold", K = 1),
-                  "^`K` must be at least 2\\.$", as.name("cv_varsel"))
+  msg_cvm <- paste0("^`cv_method` must be one of \"LOO\" or \"kfold\", not ",
+                    "\"foo\"\\.")
+  expect_err_call(cv_varsel(ref, cv_method = "foo"), msg_cvm,
+                  as.name("cv_varsel"))
+  expect_err_call(
+    cv_varsel(ref, cv_method = "kfold", K = 1),
+    "^`K` must be a whole number larger than or equal to 2, not the number 1",
+    as.name("cv_varsel")
+  )
   expect_err_call(cv_varsel(ref, cv_method = "kfold", K = 2, nterms_max = 1),
                   "either `cvfits` or `cvfun` needs to be provided",
                   as.name("cv_varsel"))
   expect_err_call(cv_varsel(ref, fulldata_path = NA),
-                  "^Argument `fulldata_path` must be `TRUE` or `FALSE`\\.$",
+                  "^`fulldata_path` must be `TRUE` or `FALSE`, not `NA`\\.$",
                   as.name("cv_varsel"))
   vs <- varsel(ref, nterms_max = 2)
   expect_err_call(varsel(vs, method = "L1"),
                   "^Argument `method` cannot be specified",
                   as.name("varsel"))
   # cv_varsel.vsel() calls cv_varsel() for the reference model:
-  expect_err_call(cv_varsel(vs, cv_method = "foo"),
-                  "^Unknown `cv_method`\\.$", as.name("cv_varsel"))
+  expect_err_call(cv_varsel(vs, cv_method = "foo"), msg_cvm,
+                  as.name("cv_varsel"))
   withr::local_options(projpred.proj_cache_mb = -1)
   expect_err_call(varsel(ref, nterms_max = 1),
                   "^Global option `projpred.proj_cache_mb`",
@@ -346,10 +402,11 @@ test_that("the checks of the methods for `vsel` objects name the method", {
                   "must return a numeric vector of length 40",
                   as.name("summary"))
   expect_err_call(plot(vs, show_fulldata_path = NA),
-                  "^Argument `show_fulldata_path` must be",
+                  "^`show_fulldata_path` must be `TRUE` or `FALSE`, not `NA`",
                   as.name("plot"))
   expect_err_call(suggest_size(vs, stat = c("elpd", "mlpd")),
-                  "^Only one statistic", as.name("suggest_size"))
+                  "^`stat` must be one statistic, not 2\\.$",
+                  as.name("suggest_size"))
   expect_err_call(project(vs, nterms = -1),
                   "^Argument `nterms` must contain non-negative whole",
                   as.name("project"))
@@ -375,7 +432,8 @@ test_that("the checks of the projection functions name these functions", {
   expect_err_call(proj_linpred(prj, filter_nterms = 5),
                   "^Invalid `filter_nterms`\\.$", as.name("proj_linpred"))
   expect_err_call(proj_linpred(prj, newdata = 1),
-                  "^newdata must be a data.frame or a matrix$",
+                  paste0("^`newdata` must be a data frame, a matrix, or ",
+                         "`NULL`, not the number 1\\.$"),
                   as.name("proj_linpred"))
   expect_err_call(proj_predict(prj, resp_oscale = FALSE),
                   "^`resp_oscale = FALSE` can only be used",
@@ -386,7 +444,8 @@ test_that("the checks of the projection functions name these functions", {
                   "^y cannot be a factor for models other than the binomial",
                   as.name("proj_linpred"))
   expect_err_call(predict(ref, type = "x"),
-                  "^type should be one of", as.name("predict"))
+                  "^`type` must be one of \"response\" or \"link\"",
+                  as.name("predict"))
   prj_full <- suppressWarnings(project(varsel(ref, nterms_max = 3),
                                        nterms = 3))
   msg_full <- "cannot be used for this `projection` object: it holds draws"
@@ -442,9 +501,13 @@ test_that("the checks of other exported functions name these functions", {
   expect_err_call(c(force_search_terms("x1"), force_search_terms("x2")),
                   "^Give all forced terms in one call", as.name("c"))
   expect_err_call(cv_folds(10, K = 1),
-                  "^Number of folds must be at least 2\\.$",
+                  paste0("^`K` must be a whole number larger than or ",
+                         "equal to 2, not the number 1\\.$"),
                   as.name("cv_folds"))
-  expect_err_call(cv_ids(10, K = 20), "^Number of folds cannot exceed n\\.$",
+  expect_err_call(cv_ids(10, K = 20),
+                  paste0("^The number of folds `K` \\(20\\) cannot ",
+                         "exceed the number of observations `n` ",
+                         "\\(10\\)\\.$"),
                   as.name("cv_ids"))
   expect_err_call(y_wobs_offs(NULL, resp_form = NULL),
                   "^y_wobs_offs\\(\\) needs non-NULL `newdata`",
@@ -498,4 +561,672 @@ test_that("the errors for removed arguments and values name the user's call", {
                                      nloo = 5, seed = 3))
   expect_err_call(cv_proportions(cvvs, nterms_max = 0),
                   "Needing `nterms_max >= 1`", as.name("cv_proportions"))
+})
+
+# Arguments of the methods for `vsel` objects -------------------------------
+
+test_that("an invalid `alpha` stops summary(), plot() and their callers", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg_range <- paste0("^`alpha` must be a number larger than 0 and smaller ",
+                      "than 1, not the number ")
+  for (alpha in list(1.5, 0, 1, -0.1, Inf)) {
+    info <- paste("alpha:", deparse(alpha))
+    expect_err_call(summary(vs, alpha = alpha), msg_range, as.name("summary"),
+                    info = info)
+    expect_err_call(plot(vs, alpha = alpha), msg_range, as.name("plot"),
+                    info = info)
+  }
+  for (alpha in list(NA, c(0.1, 0.2), "a")) {
+    info <- paste("alpha:", deparse(alpha))
+    expect_err_call(summary(vs, alpha = alpha), "^`alpha` must be a number, ",
+                    as.name("summary"), info = info)
+    expect_err_call(plot(vs, alpha = alpha), "^`alpha` must be a number, ",
+                    as.name("plot"), info = info)
+  }
+  expect_err_call(suggest_size(vs, alpha = 1.5), paste0(msg_range, "1\\.5"),
+                  as.name("suggest_size"))
+  expect_err_call(performances(vs, alpha = 0), paste0(msg_range, "0\\.$"),
+                  as.name("performances"))
+  expect_err_call(print(vs, alpha = 0), paste0(msg_range, "0\\.$"),
+                  as.name("print"))
+  # A value near a limit is shown with enough digits:
+  expect_err_call(summary(vs, alpha = 1 + 1e-9),
+                  paste0(msg_range, "1\\.000000001\\.$"), as.name("summary"))
+  # (valid input) The interval bounds are in the right order:
+  smmry <- summary(vs, alpha = 0.1, type = c("mean", "lower", "upper"))
+  expect_true(all(smmry$perf_sub$elpd.lower < smmry$perf_sub$elpd))
+  expect_true(all(smmry$perf_sub$elpd < smmry$perf_sub$elpd.upper))
+})
+
+test_that(paste("summary() checks `type`, `nterms_max`, `deltas` and the",
+                "logical arguments"), {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  msg_type <- "^`type` must be one of \"mean\", \"se\", .* not "
+  expect_err_call(summary(vs, type = "foo"), paste0(msg_type, "\"foo\"\\."),
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = c("mean", "lowr")),
+                  paste0(msg_type,
+                         "\"lowr\"\\.( .*Did you mean \"lower\"\\?)?$"),
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = NULL),
+                  "^`type` must be a character vector, not `NULL`\\.$",
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = 1),
+                  "^`type` must be a character vector, not the number 1\\.$",
+                  as.name("summary"))
+  expect_err_call(summary(vs, type = c("mean", NA)),
+                  "^`type` must not contain `NA`\\.$", as.name("summary"))
+  expect_err_call(summary(vs, type = character()),
+                  "^`type` must contain at least one element\\.$",
+                  as.name("summary"))
+  msg_nt <- paste0("^`nterms_max` must be a whole number larger than or ",
+                   "equal to 0 or `NULL`, not ")
+  expect_err_call(summary(vs, nterms_max = -1),
+                  paste0(msg_nt, "the number -1\\.$"), as.name("summary"))
+  expect_err_call(
+    summary(vs, nterms_max = 1.5),
+    "^`nterms_max` must be a whole number or `NULL`, not the number 1\\.5\\.$",
+    as.name("summary")
+  )
+  expect_err_call(summary(vs, nterms_max = "a"), "^`nterms_max` must be a ",
+                  as.name("summary"))
+  expect_err_call(summary(vs, nterms_max = c(1, 2)), "^`nterms_max` must be ",
+                  as.name("summary"))
+  for (arg in c("resp_oscale", "cumulate")) {
+    for (val in list(NA, "a", c(TRUE, FALSE))) {
+      expect_err_call(
+        do.call("summary", stats::setNames(list(vs, val), c("object", arg))),
+        paste0("^`", arg, "` must be `TRUE` or `FALSE`, not "),
+        as.name("summary"), info = paste(arg, deparse(val))
+      )
+    }
+  }
+  for (val in list(NA, "a", c(TRUE, FALSE), c("none", "all"))) {
+    expect_err_call(summary(vs, deltas = val),
+                    "^`deltas` must be \"none\" or \"all\", not ",
+                    as.name("summary"), info = deparse(val))
+  }
+  # All valid values of `type` work:
+  type_all <- c("mean", "se", "lower", "upper", "diff", "diff.lower",
+                "diff.upper", "diff.se")
+  smmry <- summary(vs, type = type_all)
+  expect_true(all(c("elpd.lower", "elpd.diff.upper") %in%
+                    names(smmry$perf_sub)))
+  expect_identical(nrow(summary(vs, nterms_max = 0)$perf_sub), 1L)
+  expect_identical(nrow(summary(vs, nterms_max = 99)$perf_sub), 3L)
+  expect_identical(nrow(summary(vs, nterms_max = Inf)$perf_sub), 3L)
+})
+
+test_that("plot() checks its arguments", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  expect_plot_err <- function(regexp, ...) {
+    expect_err_call(plot(vs, ...), regexp, as.name("plot"))
+  }
+  expect_plot_err("^`nterms_max` must be a whole number", nterms_max = "a")
+  expect_plot_err(paste0("^`nterms_max` must be a whole number larger than ",
+                         "or equal to 1 or `NULL`, not the number 0\\.$"),
+                  nterms_max = 0)
+  expect_plot_err(
+    "^`nterms_max` must be a whole number or `NULL`, not the number 1\\.5\\.$",
+    nterms_max = 1.5
+  )
+  expect_plot_err(
+    "^`deltas` must be \"none\", \"all\", or \"uncertainty\", not `NA`\\.$",
+    deltas = NA
+  )
+  for (val in list("a", c(TRUE, FALSE), c("none", "all"))) {
+    expect_plot_err(
+      "^`deltas` must be \"none\", \"all\", or \"uncertainty\", not ",
+      deltas = val
+    )
+  }
+  expect_plot_err(
+    "^`thres_elpd` must be a number or `NA`, not the string \"a\"\\.$",
+    thres_elpd = "a"
+  )
+  expect_plot_err("^`resp_oscale` must be `TRUE` or `FALSE`",
+                  resp_oscale = "a")
+  msg_pos <- "must be a number larger than 0 or `NULL`, not "
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "the number -1\\.$"),
+                  point_size = -1)
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "the number 0\\.$"),
+                  point_size = 0)
+  expect_plot_err(paste0("^`point_size` ", msg_pos, "`Inf`\\.$"),
+                  point_size = Inf)
+  expect_plot_err(paste0("^`bar_thickness` ", msg_pos, "the string \"a\"\\.$"),
+                  bar_thickness = "a")
+  expect_plot_err("^`show_subtitle` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  show_subtitle = NA)
+  expect_plot_err(
+    paste0("^`ranking_nterms_max` must be a whole number larger than or ",
+           "equal to 0, `NA`, or `NULL`, not the number -1\\.$"),
+    ranking_nterms_max = -1
+  )
+  expect_plot_err("^`ranking_abbreviate` must be `TRUE` or `FALSE`",
+                  ranking_abbreviate = "a")
+  msg_args <- "must be a list, an atomic vector, or `NULL`, not "
+  expect_plot_err(paste0("^`ranking_abbreviate_args` ", msg_args),
+                  ranking_abbreviate_args = sum)
+  expect_plot_err("^`ranking_repel` must be one of \"text\" or \"label\"",
+                  ranking_repel = "x")
+  expect_plot_err("^`ranking_repel` must be a single string or `NULL`, not ",
+                  ranking_repel = c("text", "label"))
+  expect_plot_err(paste0("^`ranking_repel_args` ", msg_args),
+                  ranking_repel_args = sum)
+  expect_plot_err("^`ranking_colored` must be `TRUE` or `FALSE`",
+                  ranking_colored = "a")
+  expect_plot_err("^`show_cv_proportions` must be `TRUE` or `FALSE`",
+                  show_cv_proportions = "a")
+  expect_plot_err("^`cumulate` must be `TRUE` or `FALSE`", cumulate = NA)
+  expect_plot_err(
+    "^`text_angle` must be a number or `NULL`, not the string \"a\"\\.$",
+    text_angle = "a"
+  )
+  expect_plot_err("^`size_position` must be one of \"primary_x_bottom\"",
+                  size_position = "x")
+  expect_plot_err("^`size_position` must be a single string, not ",
+                  size_position = c("primary_x_bottom", "primary_x_top",
+                                    "secondary_x"))
+  # The special values that worked before the checks still work:
+  expect_s3_class(plot(vs, nterms_max = NULL, thres_elpd = NA,
+                       ranking_repel = NULL, text_angle = NULL,
+                       ranking_nterms_max = NA,
+                       size_position = "primary_x_bottom"),
+                  "ggplot")
+  expect_s3_class(plot(vs, deltas = "mixed", thres_elpd = 2), "ggplot")
+  expect_s3_class(plot(vs, deltas = "uncertainty", point_size = NULL,
+                       bar_thickness = NULL, show_subtitle = FALSE),
+                  "ggplot")
+  expect_s3_class(plot(vs, nterms_max = Inf, ranking_nterms_max = Inf),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_nterms_max = 0), "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = NULL),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = c(minlength = 3)),
+                  "ggplot")
+  expect_s3_class(plot(vs, ranking_abbreviate = TRUE,
+                       ranking_abbreviate_args = 3),
+                  "ggplot")
+})
+
+test_that("suggest_size() checks its arguments", {
+  local_err_opts()
+  vs <- varsel(err_refm(), nterms_max = 2)
+  expect_err_call(suggest_size(vs, pct = "a"),
+                  "^`pct` must be a number, not the string \"a\"\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, pct = NA),
+                  "^`pct` must be a number, not `NA`\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, pct = Inf),
+                  "^`pct` must be a number, not `Inf`\\.$",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, thres_elpd = c(1, 2)),
+                  "^`thres_elpd` must be a number or `NA`",
+                  as.name("suggest_size"))
+  expect_err_call(suggest_size(vs, warnings = "a"),
+                  "^`warnings` must be `TRUE` or `FALSE`",
+                  as.name("suggest_size"))
+  expect_err_call(
+    suggest_size(vs, deltas = FALSE),
+    paste0("^suggest_size\\(\\) sets the summary\\.vsel\\(\\) argument ",
+           "`deltas` itself\\. Remove it from the call\\.$"),
+    as.name("suggest_size")
+  )
+  expect_err_call(
+    suggest_size(vs, stats = "mse", deltas = FALSE),
+    paste0("arguments `stats` and `deltas` itself\\. Remove them from the ",
+           "call\\. Use `stat` for the statistic\\.$"),
+    as.name("suggest_size")
+  )
+  expect_identical(suggest_size(vs, thres_elpd = NA, warnings = FALSE),
+                   suggest_size(vs, warnings = FALSE))
+})
+
+# Arguments of project() and the proj_*() functions -------------------------
+
+test_that("project() checks its arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  vs <- varsel(ref, nterms_max = 2)
+  expect_prj_err <- function(regexp, ...) {
+    expect_err_call(project(vs, nterms = 1, ...), regexp, as.name("project"))
+  }
+  expect_prj_err("^`refit_prj` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                 refit_prj = NA)
+  msg_nd <- paste0("must be a whole number larger than or equal to 1 or ",
+                   "`NULL`, not the number 0\\.$")
+  expect_prj_err(paste0("^`ndraws` ", msg_nd), ndraws = 0)
+  expect_prj_err(paste0("^`nclusters` ", msg_nd), nclusters = 0)
+  expect_prj_err("^`ndraws` must be a whole number or `NULL`, not ",
+                 ndraws = c(10, 20))
+  expect_prj_err(
+    "^`nclusters` must be a whole number or `NULL`, not the number 2\\.5\\.$",
+    nclusters = 2.5
+  )
+  expect_prj_err("^`seed` must be a number .*or `NA`, not the string \"a\"",
+                 seed = "a")
+  expect_prj_err("^`seed` must be a number .*or `NA`, not a double vector",
+                 seed = c(1, 2))
+  expect_prj_err("^`seed` must be a number between -2147483647 and ",
+                 seed = 1e10)
+  msg_verbose <- paste0("^`verbose` must be `TRUE`, `FALSE`, or a whole ",
+                        "number larger than or equal to 0, not ")
+  for (verbose in list("a", -1, 1.5, Inf, NA, c(1, 2))) {
+    expect_err_call(project(vs, nterms = 1, verbose = verbose), msg_verbose,
+                    as.name("project"), info = deparse(verbose))
+  }
+  expect_err_call(project(ref, predictor_terms = 1),
+                  paste0("^`predictor_terms` must be a character vector or ",
+                         "`NULL`, not the number 1\\.$"),
+                  as.name("project"))
+  expect_err_call(project(ref, predictor_terms = c("x1", NA)),
+                  "^`predictor_terms` must not contain `NA`\\.$",
+                  as.name("project"))
+  # proj_linpred() calls project():
+  expect_err_call(proj_linpred(vs, nterms = 1, ndraws = -1),
+                  "^`ndraws` must be a whole number", as.name("proj_linpred"))
+  # Values that worked before the checks still work:
+  expect_equal(project(vs, nterms = 1, ndraws = Inf, verbose = FALSE)$nprjdraws,
+               30)
+  expect_equal(project(vs, nterms = 1, nclusters = 1e6)$nprjdraws, 30)
+  expect_s3_class(project(vs, nterms = 1, seed = 1.5, verbose = 0L),
+                  "projection")
+})
+
+test_that("the proj_*() functions check their arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  prj <- project(ref, predictor_terms = c("x1", "x3"))
+  for (fun_nm in c("proj_linpred", "proj_epred", "proj_predict")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) do.call(fun_nm, list(...))
+    expect_err_call(fun(prj, filter_nterms = "a"),
+                    paste0("^`filter_nterms` must be a vector of whole ",
+                           "numbers larger than or equal to 0 or `NULL`, not "),
+                    as.name(fun_nm), info = fun_nm)
+    for (fnt in list(1.5, -1, c(1, NA))) {
+      expect_err_call(fun(prj, filter_nterms = fnt),
+                      "^`filter_nterms` must be a vector of whole numbers",
+                      as.name(fun_nm), info = paste(fun_nm, deparse(fnt)))
+    }
+    expect_err_call(fun(prj, return_draws_matrix = NA),
+                    "^`return_draws_matrix` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, .seed = "a"),
+                    "^`\\.seed` must be a number .*or `NA`, not the string ",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, newdata = list(x1 = 1)),
+                    "^`newdata` must be a data frame, a matrix, or `NULL`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(
+      fun(prj, newdata = data.frame(x1 = c(1, NA), x3 = 1)),
+      "^`newdata` must not contain missing values\\.$",
+      as.name(fun_nm), info = fun_nm
+    )
+  }
+  for (fun_nm in c("proj_linpred", "proj_epred")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) do.call(fun_nm, list(...))
+    expect_err_call(fun(prj, integrated = "a"),
+                    "^`integrated` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+    expect_err_call(fun(prj, allow_nonconst_wdraws_prj = NA),
+                    "^`allow_nonconst_wdraws_prj` must be `TRUE` or `FALSE`",
+                    as.name(fun_nm), info = fun_nm)
+  }
+  expect_err_call(proj_linpred(prj, transform = c(TRUE, FALSE)),
+                  "^`transform` must be `TRUE` or `FALSE`, not a logical ",
+                  as.name("proj_linpred"))
+  expect_err_call(proj_predict(prj, nresample_clusters = 0),
+                  paste0("^`nresample_clusters` must be a whole number ",
+                         "larger than or equal to 1, not the number 0\\.$"),
+                  as.name("proj_predict"))
+  expect_err_call(proj_predict(prj, resp_oscale = NA),
+                  "^`resp_oscale` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("proj_predict"))
+  # `offsetnew` and `weightsnew` (checked after extract_model_data()):
+  expect_err_call(proj_linpred(prj, offsetnew = 1:2),
+                  paste0("^`offsetnew` must give one offset per observation ",
+                         "\\(40\\), not 2\\.$"),
+                  as.name("proj_linpred"))
+  expect_err_call(proj_epred(prj, weightsnew = "a"),
+                  paste0("^`weightsnew` must give one weight per observation ",
+                         "\\(40\\), not 1\\.$"),
+                  as.name("proj_epred"))
+  msg_wnew <- paste0("^`weightsnew` must give numeric, finite weights that ",
+                     "are not negative\\.$")
+  for (wnew in list(rep(-1, 40), rep(Inf, 40), rep("a", 40))) {
+    expect_err_call(proj_predict(prj, weightsnew = wnew), msg_wnew,
+                    as.name("proj_predict"), info = deparse(wnew[1]))
+  }
+  msg_onew <- "^`offsetnew` must give numeric offsets without `NA`\\.$"
+  for (onew in list(rep(NA_real_, 40), rep("a", 40))) {
+    expect_err_call(proj_linpred(prj, offsetnew = onew), msg_onew,
+                    as.name("proj_linpred"), info = deparse(onew[1]))
+  }
+  expect_err_call(predict(ref, weightsnew = 1:2),
+                  "^`weightsnew` must give one weight per observation",
+                  as.name("predict"))
+  # Valid values still work:
+  expect_type(proj_linpred(prj, offsetnew = ~o, weightsnew = rep(2, 40)),
+              "list")
+  # (an offset of -Inf, from an exposure of 0)
+  expect_type(proj_linpred(prj, offsetnew = c(-Inf, rep(0, 39))), "list")
+  expect_type(proj_linpred(prj, filter_nterms = 2, .seed = 1), "list")
+  expect_true(is.matrix(proj_predict(prj, nresample_clusters = 10,
+                                     .seed = 1.5)))
+})
+
+# Arguments of varsel() and cv_varsel() -------------------------------------
+
+test_that("varsel() and cv_varsel() check their shared arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  msg_nd <- "must be a whole number larger than or equal to 1 or `NULL`, not "
+  for (fun_nm in c("varsel", "cv_varsel")) {
+    # (do.call() with the name, so that the call has the name of the function)
+    fun <- function(...) {
+      do.call(fun_nm, c(list(ref), list(...),
+                        if (fun_nm == "cv_varsel") list(nloo = 2)))
+    }
+    expect_fun_err <- function(regexp, ...) {
+      expect_err_call(fun(...), regexp, as.name(fun_nm), info = fun_nm)
+    }
+    expect_fun_err(paste0("^`ndraws` ", msg_nd, "the number 0\\.$"),
+                   ndraws = 0, nclusters = NULL)
+    expect_fun_err("^`nclusters` must be a whole number or `NULL`, not ",
+                   nclusters = 2.5)
+    expect_fun_err("^`ndraws_pred` must be a whole number or `NULL`, not ",
+                   ndraws_pred = "a")
+    expect_fun_err(paste0("^`nclusters_pred` ", msg_nd, "the number 0\\.$"),
+                   nclusters_pred = 0)
+    expect_fun_err("^`refit_prj` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                   refit_prj = NA)
+    expect_fun_err(paste0("^`nterms_max` must be a whole number larger than ",
+                          "or equal to 0 or `NULL`, not the number -1\\.$"),
+                   nterms_max = -1)
+    expect_fun_err("^`nterms_max` must be a whole number or `NULL`, not ",
+                   nterms_max = 1.5)
+    expect_fun_err("^`verbose` must be `TRUE`, `FALSE`, or a whole number",
+                   verbose = "a")
+    expect_fun_err("^`seed` must be a number .*or `NA`, not the string ",
+                   seed = "a")
+    expect_fun_err(paste0("^`search_terms` must be a character vector or ",
+                          "`NULL`, not the number 1\\.$"),
+                   search_terms = 1)
+    expect_fun_err("^`search_terms` must not contain `NA`\\.$",
+                   search_terms = c("x1", NA))
+    expect_fun_err("^`search_control` must be a list or `NULL`, not ",
+                   search_control = "a")
+    expect_fun_err("^`penalty` must be a numeric vector or `NULL`, not ",
+                   method = "L1", penalty = "a")
+    expect_fun_err("^`penalty` must not contain `NA` or negative values\\.$",
+                   method = "L1", penalty = c(1, -1, 1))
+    expect_fun_err("^`method` must be a single string, not `NULL`\\.$",
+                   method = NULL)
+  }
+  # Values that worked before the checks still work:
+  vs <- varsel(ref, nterms_max = Inf, nclusters = 1e6, ndraws_pred = Inf)
+  expect_equal(vs$nterms_max, 3)
+  expect_s3_class(varsel(ref, nterms_max = 0), "vsel")
+})
+
+test_that("varsel() checks `d_test`", {
+  local_err_opts()
+  ref <- err_refm()
+  dat_test <- data.frame(x1 = rnorm(5), x2 = rnorm(5), x3 = rnorm(5))
+  d_test <- list(data = dat_test, offset = rep(0, 5), weights = rep(1, 5),
+                 y = rnorm(5))
+  expect_err_call(varsel(ref, d_test = "a"),
+                  "^`d_test` must be a list or `NULL`, not the string ",
+                  as.name("varsel"))
+  expect_err_call(varsel(ref, d_test = d_test[c("data", "y")]),
+                  paste0("^`d_test` lacks the element\\(s\\) `offset`, ",
+                         "`weights`\\. See section"),
+                  as.name("varsel"))
+  expect_err_call(varsel(ref, d_test = c(list(data = 1), d_test[-1])),
+                  "^`d_test\\$data` must be a data frame, not the number 1",
+                  as.name("varsel"))
+  expect_s3_class(varsel(ref, d_test = d_test, nterms_max = 1), "vsel")
+  # The latent projection also needs `y_oscale`:
+  ref_lat <- suppressMessages(err_refm(latent = TRUE))
+  expect_err_call(varsel(ref_lat, d_test = d_test),
+                  "^`d_test` lacks the element\\(s\\) `y_oscale`\\.",
+                  as.name("varsel"))
+})
+
+test_that("cv_varsel() checks its own arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  expect_cv_err <- function(regexp, ...) {
+    expect_err_call(cv_varsel(ref, ...), regexp, as.name("cv_varsel"))
+  }
+  expect_cv_err("^`validate_search` must be `TRUE` or `FALSE`, not `NA`",
+                validate_search = NA)
+  expect_cv_err("^`parallel` must be `TRUE` or `FALSE`, not the string ",
+                parallel = "a")
+  expect_cv_err(paste0("^`loo_perturb_alpha` must be a number larger than 0 ",
+                       "\\(or `Inf`\\), not the number 0\\.$"),
+                loo_perturb_alpha = 0)
+  expect_cv_err("^`loo_perturb_alpha` must be a number, not `NA`\\.$",
+                loo_perturb_alpha = NA)
+  expect_cv_err(paste0("^`nloo` must be a whole number larger than or equal ",
+                       "to 1 or `NULL`, not the number 0\\.$"),
+                nloo = 0)
+  expect_cv_err(
+    "^`nloo` must be a whole number or `NULL`, not the number 2\\.5",
+    nloo = 2.5
+  )
+  expect_cv_err(
+    "^`cv_method` must be a single string, not a character vector",
+    cv_method = c("LOO", "kfold")
+  )
+  expect_cv_err("^`cvfits` must be a list or `NULL`, not the string \"a\"",
+                cv_method = "kfold", cvfits = "a")
+  # cv_varsel.vsel():
+  vs <- varsel(ref, nterms_max = 1)
+  expect_err_call(cv_varsel(vs, validate_search = "a"),
+                  "^`validate_search` must be `TRUE` or `FALSE`",
+                  as.name("cv_varsel"))
+  # Values that worked before the checks still work:
+  cvvs <- cv_varsel(ref, nterms_max = 1, validate_search = FALSE, nloo = NULL)
+  expect_equal(cvvs$nloo, 40)
+  cvvs_loo <- cv_varsel(ref, cv_method = "loo", nterms_max = 1, nloo = Inf,
+                        validate_search = FALSE)
+  expect_identical(cvvs_loo$cv_method, "LOO")
+  expect_equal(cvvs_loo$nloo, 40)
+  # (the default `nloo` with `cv_method = "loo"`)
+  cvvs_loo2 <- cv_varsel(ref, cv_method = "loo", nterms_max = 1,
+                         validate_search = FALSE)
+  expect_equal(cvvs_loo2$nloo, 40)
+})
+
+# Arguments of the other methods and exported functions --------------------
+
+test_that("ranking(), cv_proportions() and their plots check arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  cvvs <- suppressWarnings(cv_varsel(ref, nclusters = 2, nterms_max = 2,
+                                     nloo = 5, seed = 3))
+  expect_err_call(
+    ranking(cvvs, nterms_max = -1),
+    paste0("^`nterms_max` must be a whole number larger than or equal to 0 ",
+           "or `NULL`, not the number -1\\.$"),
+    as.name("ranking")
+  )
+  expect_err_call(ranking(cvvs, nterms_max = 1.5),
+                  "^`nterms_max` must be a whole number or `NULL`, not ",
+                  as.name("ranking"))
+  # A larger `nterms_max` than the length of the ranking:
+  rk_99 <- ranking(cvvs, nterms_max = 99)
+  expect_identical(rk_99, ranking(cvvs))
+  rk <- ranking(cvvs)
+  expect_err_call(cv_proportions(rk, cumulate = NA),
+                  "^`cumulate` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("cv_proportions"))
+  expect_err_call(cv_proportions(cvvs, cumulate = "a"),
+                  "^`cumulate` must be `TRUE` or `FALSE`",
+                  as.name("cv_proportions"))
+  expect_err_call(plot(cv_proportions(rk), text_angle = "a"),
+                  "^`text_angle` must be a number or `NULL`, not the string ",
+                  as.name("plot"))
+  expect_err_call(plot(rk, cumulate = "a"),
+                  "^`cumulate` must be `TRUE` or `FALSE`", as.name("plot"))
+  for (digits in c(-1, 0, 23)) {
+    expect_err_call(print(cvvs, digits = digits),
+                    paste0("^`digits` must be a whole number between 1 and ",
+                           "22, not the number ", digits, "\\.$"),
+                    as.name("print"), info = paste("digits:", digits))
+  }
+})
+
+test_that("as.matrix() and predict() of a reference model check arguments", {
+  local_err_opts()
+  ref <- err_refm()
+  prj <- project(ref, predictor_terms = c("x1", "x3"))
+  expect_err_call(as.matrix(prj, nm_scheme = "x"),
+                  "^`nm_scheme` must be one of \"rstanarm\" or \"brms\"",
+                  as.name("as.matrix"))
+  expect_err_call(as.matrix(prj, nm_scheme = 1),
+                  "^`nm_scheme` must be a single string or `NULL`, not ",
+                  as.name("as.matrix"))
+  expect_err_call(as.matrix(prj, allow_nonconst_wdraws_prj = NA),
+                  "^`allow_nonconst_wdraws_prj` must be `TRUE` or `FALSE`",
+                  as.name("as.matrix"))
+  expect_err_call(predict(ref, type = c("response", "link")),
+                  "^`type` must be a single string, not ",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = list(x1 = 1)),
+                  "^`newdata` must be a data frame, a matrix, or `NULL`",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = data.frame(x1 = c(1, NA))),
+                  "^`newdata` must not contain missing values\\.$",
+                  as.name("predict"))
+  expect_err_call(predict(ref, newdata = data.frame(x1 = 1:3), ynew = 1:2),
+                  "^`ynew` must have one value per observation \\(3\\), not 2",
+                  as.name("predict"))
+  expect_length(predict(ref, newdata = data.frame(x1 = 1:3), ynew = 1:3), 3)
+})
+
+test_that("cv_folds(), cv_ids() and run_cvfun() check their arguments", {
+  local_err_opts()
+  expect_err_call(
+    cv_folds(-1, K = 2),
+    "^`n` must be a whole number larger than or equal to 1, not the number -1",
+    as.name("cv_folds")
+  )
+  expect_err_call(cv_folds(10, K = 2.5),
+                  "^`K` must be a whole number, not the number 2\\.5\\.$",
+                  as.name("cv_folds"))
+  expect_err_call(cv_folds(10, K = 2, seed = "a"),
+                  "^`seed` must be a number .*or `NA`, not the string ",
+                  as.name("cv_folds"))
+  expect_err_call(cv_ids(10, K = 2, out = "x"),
+                  "^`out` must be one of \"foldwise\" or \"indices\"",
+                  as.name("cv_ids"))
+  ref <- err_refm()
+  expect_err_call(run_cvfun(ref),
+                  "^The reference model has no `cvfun`",
+                  as.name("run_cvfun"))
+  ref_cvf <- err_refm(cvfun = function(folds) list())
+  expect_err_call(run_cvfun(ref_cvf, K = 1),
+                  "^`K` must be a whole number larger than or equal to 2",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, folds = 1:3),
+                  "^`folds` must be `NULL` or a vector of 40 fold indices",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, folds = rep(c(1, 0), 20)),
+                  "^`folds` must be `NULL` or a vector of 40 fold indices",
+                  as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, seed = c(1, 2)),
+                  "^`seed` must be a number .*or `NA`, not a double vector",
+                  as.name("run_cvfun"))
+})
+
+test_that("force_search_terms() and break_up_matrix_term() check arguments", {
+  expect_err_call(force_search_terms(1),
+                  "^`forced_terms` must be a character vector",
+                  as.name("force_search_terms"))
+  expect_err_call(force_search_terms("x1", optional_terms = 1),
+                  "^`optional_terms` must be `NULL` or a character vector",
+                  as.name("force_search_terms"))
+  expect_err_call(break_up_matrix_term("y ~ x", data.frame(x = 1)),
+                  "^`formula` must be a formula, not the string ",
+                  as.name("break_up_matrix_term"))
+  expect_err_call(break_up_matrix_term(y ~ x, list(x = 1)),
+                  "^`data` must be a data frame, not a list\\.$",
+                  as.name("break_up_matrix_term"))
+})
+
+test_that("init_refmodel() and extend_family() check their arguments", {
+  local_err_opts()
+  withr::local_seed(4719)
+  n <- 40
+  S <- 30
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$y <- 2 * dat$x1 + rnorm(n)
+  fit <- list(beta = rbind(rnorm(S, sd = 0.1), 2 + rnorm(S, sd = 0.1)),
+              data = dat)
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) fit$data else newdata
+    cbind(1, nd$x1) %*% fit$beta
+  }
+  init_ref <- function(...) {
+    args <- utils::modifyList(
+      list(object = fit, data = dat, formula = y ~ x1 + x2,
+           family = gaussian(), ref_predfun = ref_predfun, dis = rep(1, S)),
+      list(...)
+    )
+    suppressWarnings(do.call("init_refmodel", args))
+  }
+  expect_init_err <- function(regexp, ...) {
+    expect_err_call(init_ref(...), regexp, as.name("init_refmodel"))
+  }
+  expect_init_err("^`data` must be a data frame, not the string \"a\"\\.$",
+                  data = "a")
+  dat_na <- dat
+  dat_na$x2[1] <- NA
+  expect_init_err("^`data` must not contain missing values\\.$",
+                  data = dat_na)
+  expect_init_err("^`formula` must be a formula, not the string ",
+                  formula = "y ~ x1 + x2")
+  expect_init_err(paste0("^`family` must be a family object \\(for example ",
+                         "from `gaussian\\(\\)`\\), not the string \"a\"\\.$"),
+                  family = "a")
+  expect_init_err("^`ref_predfun` must be a function or `NULL`, not the ",
+                  ref_predfun = "a")
+  expect_init_err("^`cvfun` must be a function or `NULL`, not the number 1",
+                  cvfun = 1)
+  expect_init_err("^`cvfits` must be a list or `NULL`, not the string ",
+                  cvfits = "a")
+  expect_init_err(paste0("^`dis` must have one value per draw of the ",
+                         "reference model \\(30\\), not 2\\.$"),
+                  dis = c(1, 1))
+  expect_init_err("^`dis` must be a numeric vector or `NULL`, not ",
+                  dis = rep("a", S))
+  # (extend_family() through init_refmodel())
+  expect_init_err("^`latent` must be `TRUE` or `FALSE`, not the string ",
+                  latent = "a")
+  # extend_family() itself:
+  expect_err_call(extend_family("a"), "^`family` must be a family object",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(gaussian(), latent = NA),
+                  "^`latent` must be `TRUE` or `FALSE`, not `NA`\\.$",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(gaussian(), latent = TRUE, latent_ilink = 1),
+                  "^`latent_ilink` must be a function or `NULL`, not ",
+                  as.name("extend_family"))
+  expect_err_call(
+    extend_family(binomial(), augdat_args_link = 1),
+    "^`augdat_args_link` must be a list or `NULL`, not the number 1",
+    as.name("extend_family")
+  )
+  # Valid values still work (`dis` of `NA`s for a family without dispersion):
+  expect_s3_class(init_ref(family = poisson(), dis = rep(NA, S)), "refmodel")
 })

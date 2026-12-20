@@ -254,9 +254,13 @@ proj_helper <- function(object, newdata, onesub_fun, filter_nterms = NULL,
     extract_y_ind <- TRUE
   } else {
     if (!inherits(newdata, c("matrix", "data.frame"))) {
-      rlang::abort("newdata must be a data.frame or a matrix", call = call)
+      rlang::stop_input_type(newdata, c("a data frame", "a matrix"),
+                             allow_null = TRUE, call = call)
     }
-    newdata <- na.fail(newdata)
+    # (complete.cases() as in na.fail(), which this check replaces)
+    if (!all(stats::complete.cases(newdata))) {
+      rlang::abort("`newdata` must not contain missing values.", call = call)
+    }
     y_nm <- extract_terms_response(projs[[1]]$refmodel$formula)$response
     # Note: At this point, even for the binomial family with > 1 trials, we
     # expect only one response column name (the one for the successes), as
@@ -356,9 +360,17 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
                          return_draws_matrix = FALSE, .seed = NA, ...) {
   warn_unused_dots_pred("proj_linpred()", names(formals(proj_linpred)), object,
                         ...)
+  check_filter_nterms(filter_nterms)
+  rlang::check_bool(transform)
+  rlang::check_bool(integrated)
+  rlang::check_bool(return_draws_matrix)
+  rlang::check_bool(allow_nonconst_wdraws_prj)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `.seed` can be an expression that uses the
+  # PRNG)
+  check_seed(.seed)
   if (!is.na(.seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -603,9 +615,16 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
                          .seed = NA, resp_oscale = TRUE, ...) {
   warn_unused_dots_pred("proj_predict()", names(formals(proj_predict)), object,
                         ...)
+  check_filter_nterms(filter_nterms)
+  rlang::check_number_whole(nresample_clusters, min = 1)
+  rlang::check_bool(return_draws_matrix)
+  rlang::check_bool(resp_oscale)
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `.seed` can be an expression that uses the
+  # PRNG)
+  check_seed(.seed)
   if (!is.na(.seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -772,16 +791,17 @@ utils::globalVariables(c("fontsize", "pointsize", "linewidth", "ink",
 #'   considered to be close enough to the baseline model's ELPD. An equivalent
 #'   rule is applied in case of the MLPD and the GMPD. See [suggest_size()] for
 #'   a formalization. Supplying `NA` deactivates this.
-#' @param point_size `NULL` or a single numeric value. If numeric, it is passed
-#'   to argument `size` of [ggplot2::geom_point()] and controls the size of the
-#'   points. If `NULL` (the default if global option
+#' @param point_size `NULL` or a single number larger than 0. If numeric, it is
+#'   passed to argument `size` of [ggplot2::geom_point()] and controls the size
+#'   of the points. If `NULL` (the default if global option
 #'   `projpred.plot_vsel_point_size` is not set), the size is twice the
 #'   `pointsize` of the theme (see section "Theming" below).
-#' @param bar_thickness `NULL` or a single numeric value. If numeric, it is
-#'   passed to argument `linewidth` of [ggplot2::geom_linerange()] and controls
-#'   the thickness of the uncertainty bars. If `NULL` (the default if global
-#'   option `projpred.plot_vsel_bar_thickness` is not set), the thickness is
-#'   twice the `linewidth` of the theme (see section "Theming" below).
+#' @param bar_thickness `NULL` or a single number larger than 0. If numeric, it
+#'   is passed to argument `linewidth` of [ggplot2::geom_linerange()] and
+#'   controls the thickness of the uncertainty bars. If `NULL` (the default if
+#'   global option `projpred.plot_vsel_bar_thickness` is not set), the
+#'   thickness is twice the `linewidth` of the theme (see section "Theming"
+#'   below).
 #' @param ranking_nterms_max Maximum submodel size (number of predictor terms)
 #'   for which the predictor names and (with `show_cv_proportions = TRUE`) the
 #'   corresponding ranking proportions are added on the x-axis. Using `NULL` is
@@ -1010,24 +1030,48 @@ plot.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
+  rlang::check_number_whole(nterms_max, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  check_alpha(alpha)
+  rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
+  rlang::check_bool(resp_oscale)
+  check_positive_or_null(point_size)
+  check_positive_or_null(bar_thickness)
+  rlang::check_number_whole(ranking_nterms_max, min = 0,
+                            allow_infinite = TRUE, allow_na = TRUE,
+                            allow_null = TRUE)
+  rlang::check_bool(ranking_abbreviate)
+  # rlang::arg_match() alone accepts a vector with all the choices, so
+  # rlang::check_string() comes first:
+  rlang::check_string(ranking_repel, allow_null = TRUE)
+  if (!is.null(ranking_repel)) {
+    ranking_repel <- rlang::arg_match(ranking_repel, c("text", "label"))
+  }
+  # The `*_args` lists go to do.call() with c(), so `NULL` and atomic vectors
+  # also work:
+  args_lists <- list(ranking_abbreviate_args = ranking_abbreviate_args,
+                     ranking_repel_args = ranking_repel_args)
+  for (arg_nm in names(args_lists)) {
+    arg_val <- args_lists[[arg_nm]]
+    if (!is.null(arg_val) && !is.list(arg_val) && !is.atomic(arg_val)) {
+      rlang::stop_input_type(arg_val, "a list, an atomic vector, or `NULL`",
+                             arg = arg_nm)
+    }
+  }
+  rlang::check_bool(ranking_colored)
+  rlang::check_bool(show_cv_proportions)
+  rlang::check_bool(cumulate)
+  rlang::check_number_decimal(text_angle, allow_infinite = FALSE,
+                              allow_null = TRUE)
+  rlang::check_string(size_position)
+  size_position <- rlang::arg_match(size_position, c("primary_x_bottom",
+                                                     "primary_x_top",
+                                                     "secondary_x"))
+  rlang::check_bool(show_fulldata_path)
+  rlang::check_bool(show_subtitle)
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
-  if (!isTRUE(show_fulldata_path) && !isFALSE(show_fulldata_path)) {
-    rlang::abort("Argument `show_fulldata_path` must be `TRUE` or `FALSE`.")
-  }
-  if (!isTRUE(show_subtitle) && !isFALSE(show_subtitle)) {
-    rlang::abort("Argument `show_subtitle` must be `TRUE` or `FALSE`.")
-  }
-  for (arg_nm in c("point_size", "bar_thickness")) {
-    arg_val <- get(arg_nm)
-    if (!is.null(arg_val) &&
-        !(is.numeric(arg_val) && length(arg_val) == 1 &&
-          is.finite(arg_val) && arg_val > 0)) {
-      rlang::abort(paste0("Argument `", arg_nm, "` must be `NULL` or a ",
-                          "single positive number."))
-    }
-  }
   stop_fulldata_path_dots("plot.vsel()", ...)
   warn_unused_dots("plot()", names(formals(plot.vsel)), ...,
                    allowed = c("B", "seed", "warn_negvar"))
@@ -1050,8 +1094,6 @@ plot.vsel <- function(
             "`ranking_repel`, but could not be found. Setting `ranking_repel` ",
             "to `NULL` now.")
     ranking_repel <- NULL
-  } else if (!is.null(ranking_repel)) {
-    stopifnot(isTRUE(ranking_repel %in% c("text", "label")))
   }
 
   # Define `nfeat_baseline` and a slightly modified variant that can be used for
@@ -1119,12 +1161,6 @@ plot.vsel <- function(
     # Don't exceed the maximum submodel size:
     nterms_max <- min(nterms_max, max_size)
   }
-  if (nterms_max < 1) {
-    rlang::abort("nterms_max must be at least 1")
-  }
-  if (!is_wholenumber(nterms_max)) {
-    rlang::abort("`nterms_max` must be a whole number.")
-  }
   nterms_max <- as.integer(nterms_max)
 
   # Define some "pretty" text strings for the plot:
@@ -1191,9 +1227,6 @@ plot.vsel <- function(
     ranking_nterms_max <- nterms_max
   } else if (!is.na(ranking_nterms_max)) {
     ranking_nterms_max <- min(ranking_nterms_max, nterms_max)
-    if (!is_wholenumber(ranking_nterms_max)) {
-      rlang::abort("`ranking_nterms_max` must be a whole number.")
-    }
     ranking_nterms_max <- as.integer(ranking_nterms_max)
   }
   if (!is.na(ranking_nterms_max)) {
@@ -1637,10 +1670,8 @@ parse_deltas_plot <- function(deltas, call = rlang::caller_env()) {
   if (identical(deltas, "uncertainty") || identical(deltas, "mixed")) {
     return("mixed")
   }
-  rlang::abort(paste0(
-    "Argument `deltas` must be \"none\", \"all\", or \"uncertainty\" ",
-    "(or one of the older values `FALSE`, `TRUE`, and \"mixed\")."
-  ), call = call)
+  rlang::stop_input_type(deltas, c("\"none\"", "\"all\"", "\"uncertainty\""),
+                         arg = "deltas", call = call)
 }
 
 # summary.vsel()'s `deltas`: `"none"` and `"all"` (or the older values `FALSE`
@@ -1659,10 +1690,8 @@ parse_deltas_summary <- function(deltas, call = rlang::caller_env()) {
       "Use \"none\" or \"all\"."
     ), call = call)
   }
-  rlang::abort(paste0(
-    "Argument `deltas` must be \"none\" or \"all\" (or one of the older ",
-    "values `FALSE` and `TRUE`)."
-  ), call = call)
+  rlang::stop_input_type(deltas, c("\"none\"", "\"all\""), arg = "deltas",
+                         call = call)
 }
 
 # For plot.vsel()'s `deltas = "uncertainty"`: the uncertainty bounds of the
@@ -1794,8 +1823,9 @@ mix_deltas <- function(stats_table, stats_table_bs, nfeat_baseline) {
 #'   respectively. Value `"uncertainty"` of [plot.vsel()] is not available
 #'   here, because a table has no uncertainty bars to combine with the point
 #'   estimates.
-#' @param alpha A number determining the (nominal) coverage `1 - alpha` of the
-#'   uncertainty intervals. For example, in case of a normal-approximation
+#' @param alpha A single number larger than 0 and smaller than 1, determining
+#'   the (nominal) coverage `1 - alpha` of the uncertainty intervals. For
+#'   example, in case of a normal-approximation
 #'   uncertainty interval, `alpha = 2 * pnorm(-1)` corresponds to a uncertainty
 #'   interval stretching by one standard error on either side of the point
 #'   estimate.
@@ -1891,6 +1921,20 @@ summary.vsel <- function(
   stats_parsed <- parse_stats(stats)
   stats <- stats_parsed$nms
   custom_stats <- stats_parsed$custom
+  rlang::check_number_whole(nterms_max, min = 0, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  if (is.character(type) && anyNA(type)) {
+    rlang::abort("`type` must not contain `NA`.")
+  }
+  type <- rlang::arg_match(type, c("mean", "se", "lower", "upper", "diff",
+                                   "diff.lower", "diff.upper", "diff.se"),
+                           multiple = TRUE)
+  if (length(type) == 0) {
+    rlang::abort("`type` must contain at least one element.")
+  }
+  check_alpha(alpha)
+  rlang::check_bool(resp_oscale)
+  rlang::check_bool(cumulate)
   validate_vsel_object_stats(object, stats, resp_oscale = resp_oscale,
                              custom_stats = custom_stats)
   baseline <- validate_baseline(object, baseline, deltas)
@@ -2072,6 +2116,8 @@ mk_colnms_smmry <- function(type, stats, deltas) {
 #' @export
 print.vselsummary <- function(x, digits = getOption("projpred.digits", 2),
                               ...) {
+  # (the range of argument `digits` of format())
+  rlang::check_number_whole(digits, min = 1, max = 22)
   if (x$family$for_latent) {
     cat("------\nResponse-scale family:\n")
     print(structure(x$family[c("family_oscale", "link_oscale")],
@@ -2339,13 +2385,26 @@ suggest_size.vsel <- function(
     warnings = TRUE,
     ...
 ) {
-  if (!is.character(type) || length(type) != 1 ||
-      !type %in% c("upper", "lower")) {
-    rlang::abort(msg_not_one_of("type", c("upper", "lower"), type))
+  rlang::check_string(type)
+  type <- rlang::arg_match(type, c("upper", "lower"))
+  rlang::check_number_decimal(pct, allow_infinite = FALSE)
+  rlang::check_number_decimal(thres_elpd, allow_na = TRUE)
+  rlang::check_bool(warnings)
+  # suggest_size() sets these arguments of summary.vsel() itself:
+  dots_set <- intersect(...names(), c("stats", "deltas"))
+  if (length(dots_set) > 0) {
+    rlang::abort(paste0(
+      "suggest_size() sets the summary.vsel() argument",
+      if (length(dots_set) > 1) "s " else " ",
+      paste0("`", dots_set, "`", collapse = " and "), " itself. Remove ",
+      if (length(dots_set) > 1) "them" else "it", " from the call.",
+      if ("stats" %in% dots_set) " Use `stat` for the statistic." else ""
+    ))
   }
-  stat_parsed <- parse_stats(stat)
+  stat_parsed <- parse_stats(stat, arg = "stat")
   if (length(stat_parsed$nms) > 1) {
-    rlang::abort("Only one statistic can be specified to suggest_size")
+    rlang::abort(paste0("`stat` must be one statistic, not ",
+                        length(stat_parsed$nms), "."))
   }
   stats <- with_error_call(
     summary.vsel(object, stats = stat, type = c("mean", "upper", "lower"),
@@ -2391,7 +2450,7 @@ suggest_size.vsel <- function(
     if (object$nterms_max != object$nterms_all && warnings) {
       warning("Could not suggest submodel size within the searched range. ",
               "Investigate plot.vsel() to identify if the search was ",
-              "terminated too early or the criterion is too strict.",
+              "terminated too early or the criterion is too strict. ",
               "If this is the case, run variable selection with ",
               "larger value for `nterms_max` or use less strict criterion.")
     }
@@ -3203,6 +3262,7 @@ get_subparams.mmblogit <- function(x, ...) {
 as.matrix.projection <- function(x, nm_scheme = NULL,
                                  allow_nonconst_wdraws_prj = FALSE, ...) {
   warn_unused_dots("as.matrix()", names(formals(as.matrix.projection)), ...)
+  rlang::check_bool(allow_nonconst_wdraws_prj)
   if (inherits(x$refmodel, "datafit")) {
     rlang::abort(paste0(
       "as.matrix.projection() does not work for objects based on ",
@@ -3223,6 +3283,10 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     rlang::abort(paste0("`nm_scheme = \"auto\"` is no longer supported. Use ",
                         "`nm_scheme = NULL` instead."))
   }
+  rlang::check_string(nm_scheme, allow_null = TRUE)
+  if (!is.null(nm_scheme)) {
+    nm_scheme <- rlang::arg_match(nm_scheme, c("rstanarm", "brms"))
+  }
   nm_scheme_given <- !is.null(nm_scheme)
   if (is.null(nm_scheme)) {
     if (inherits(x$refmodel$fit, "brmsfit")) {
@@ -3231,7 +3295,6 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
       nm_scheme <- "rstanarm"
     }
   }
-  stopifnot(nm_scheme %in% c("rstanarm", "brms"))
   res <- do.call(rbind, lapply(x$outdmin, get_subparams, nm_scheme = nm_scheme))
   if (all(vapply(x$outdmin, inherits, logical(1), what = "gamm4"))) {
     # The smooth terms of the `gam` parts (see get_subparams.gamm4()).
@@ -3412,6 +3475,7 @@ cv_folds <- function(n, K, seed = NA) {
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -3437,11 +3501,12 @@ cvfolds <- function(n, K, seed = NA) {
 #' @export
 cv_ids <- function(n, K, out = c("foldwise", "indices"), seed = NA) {
   validate_num_folds(K, n)
-  out <- match.arg(out)
+  out <- rlang::arg_match(out)
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -3733,9 +3798,12 @@ ranking.vsel <- function(object, nterms_max = NULL, ...) {
       "corresponding fold-wise predictor rankings cannot be extracted."
     )
   }
+  rlang::check_number_whole(nterms_max, min = 0, allow_infinite = TRUE,
+                            allow_null = TRUE)
   out <- list(fulldata = object[["predictor_ranking"]],
               foldwise = object[["predictor_ranking_cv"]])
   if (!is.null(nterms_max)) {
+    nterms_max <- min(nterms_max, length(out[["fulldata"]]))
     out[["fulldata"]] <- utils::head(out[["fulldata"]], nterms_max)
     if (!is.null(out[["foldwise"]])) {
       out[["foldwise"]] <- out[["foldwise"]][, seq_len(nterms_max),
@@ -3812,6 +3880,7 @@ cv_proportions <- function(object, ...) {
 cv_proportions.ranking <- function(object, cumulate = FALSE, ...) {
   warn_unused_dots("cv_proportions()", names(formals(cv_proportions.ranking)),
                    ...)
+  rlang::check_bool(cumulate)
   cv_paths <- object[["foldwise"]]
   if (is.null(cv_paths)) {
     rlang::abort(paste0(
@@ -3934,6 +4003,8 @@ plot.cv_proportions <- function(
     ...
 ) {
   warn_unused_dots("plot()", names(formals(plot.cv_proportions)), ...)
+  rlang::check_number_decimal(text_angle, allow_infinite = FALSE,
+                              allow_null = TRUE)
   cv_props_long <- data.frame(
     msize = factor(rep(rownames(x), times = ncol(x)), levels = rownames(x)),
     pterm = factor(rep(colnames(x), each = nrow(x)), levels = colnames(x)),

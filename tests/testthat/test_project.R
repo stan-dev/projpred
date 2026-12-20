@@ -56,10 +56,7 @@ test_that("invalid `predictor_terms` warns or fails", {
                predictor_terms = prd_trms_crr),
           excl_nonargs(args_prj_i, nms_excl_add = "predictor_terms")
         )),
-        paste(
-          "^is\\.null\\(predictor_terms\\) \\|\\|",
-          "is\\.vector\\(predictor_terms, \"character\"\\) is not TRUE$"
-        ),
+        "^`predictor_terms` must be a character vector or `NULL`, not ",
         info = tstsetup_crr
       )
     }

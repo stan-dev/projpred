@@ -393,9 +393,26 @@ extend_family <- function(family,
                           augdat_args_link = list(),
                           augdat_args_ilink = list(),
                           ...) {
+  if (!is.list(family) || !rlang::is_string(family$family)) {
+    rlang::stop_input_type(
+      family, "a family object (for example from `gaussian()`)"
+    )
+  }
   if (has_family_extras(family)) {
     # If the family was already extended using this function, then return as-is:
     return(family)
+  }
+  rlang::check_bool(latent)
+  check_functions_or_null(list(
+    latent_ilink = latent_ilink, latent_ll_oscale = latent_ll_oscale,
+    latent_ppd_oscale = latent_ppd_oscale, latent_epred = latent_epred,
+    augdat_link = augdat_link, augdat_ilink = augdat_ilink
+  ))
+  for (arg_nm in c("augdat_args_link", "augdat_args_ilink")) {
+    if (!is.null(get(arg_nm)) && !is.list(get(arg_nm))) {
+      rlang::stop_input_type(get(arg_nm), "a list", allow_null = TRUE,
+                             arg = arg_nm)
+    }
   }
   # Unsupported brms families:
   # * families with `trials()` other than binomial(), in the traditional
@@ -620,11 +637,6 @@ extend_family <- function(family,
             "Argument `latent_epred` cannot be used if `family$cats` is ",
             "not `NULL`."
           ))
-        }
-        if (!is.function(latent_epred)) {
-          rlang::abort(
-            "Argument `latent_epred` needs to be a function or `NULL`."
-          )
         }
         args_epred <- c("dis", "cl_ref", "wdraws_ref")
         args_missing <- setdiff(args_epred,
