@@ -536,7 +536,7 @@ varsel.refmodel <- function(
         mu_test <- refmodel$mu_offs
         eta_test <- ref_eta_offs(refmodel)
         if (n_dpars(refmodel) > 1L) {
-          mu_dpars_test <- lapply(refmodel$dpar_preds, "[[", "mu_offs")
+          mu_dpars_test <- lapply(dpar_preds_all(refmodel), "[[", "mu_offs")
         }
       }
       if (!is.null(mu_dpars_test)) {
@@ -670,8 +670,9 @@ varsel.refmodel <- function(
   } else {
     # Reweight the clusters (or thinned draws) according to the PSIS weights.
     # With `draws_shift` (see perturb_refmodel()), get_p_clust() shifts the
-    # draws (of the `mu` dpar only, see `R/dpars.R`):
-    stopifnot(n_dpars(refmodel) == 1L)
+    # draws. (The perturbation is off for more than one predicted dpar, see
+    # loo_varsel().)
+    stopifnot(n_dpars(refmodel) == 1L || is.null(refmodel$draws_shift))
     p_sel <- get_p_clust(
       family = refmodel$family, eta = refmodel$eta, mu = refmodel$mu,
       mu_offs = refmodel$mu_offs, dis = refmodel$dis,
@@ -683,7 +684,8 @@ varsel.refmodel <- function(
       )[["clust_used"]],
       draws_shift = refmodel$draws_shift
     )
-    p_sel <- mo_add_cache(p_sel, refmodel)
+    # (the draws of the other dpars with the same weights, see `R/dpars.R`)
+    p_sel <- p_ref_add_dpars(mo_add_cache(p_sel, refmodel), refmodel)
   }
 
   verb_out(rep("-", verbose_line_length), "\nRunning ", method, " search ",

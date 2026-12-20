@@ -3,8 +3,9 @@
 # and the submodel has the same predictor terms for each dpar. The first dpar
 # is `mu`; the elements `eta`, `mu`, `mu_offs` and `dis` of the reference model
 # belong to it. For more than one dpar, the reference model has the elements
-# `dpars` (the names) and `dpar_preds` (for each dpar a list with `eta`, `mu`,
-# `mu_offs` and `dis`), the output of get_refdist() has the element `dpars`
+# `dpars` (the names) and `dpar_preds` (for each dpar other than `mu` a list
+# with `eta`, `mu`, `mu_offs` and `dis`; see dpar_preds_all() for the list with
+# `mu`), the output of get_refdist() has the element `dpars`
 # (the clustered or thinned draws of the dpars other than `mu`), and a submodel
 # (see init_submodl()) has the element `dpar_submodls` (the submodels of the
 # dpars other than `mu`).
@@ -80,7 +81,16 @@ eta_cluster <- function(refmodel) {
   if (n_dpars(refmodel) == 1L) {
     return(refmodel$eta)
   }
-  return(do.call(rbind, lapply(refmodel$dpar_preds, "[[", "eta")))
+  return(do.call(rbind, lapply(dpar_preds_all(refmodel), "[[", "eta")))
+}
+
+# The latent predictors of all predicted dpars of `refmodel` (element
+# `dpar_preds` with the entry of `mu` in front, built from the elements `eta`,
+# `mu`, `mu_offs` and `dis` of `refmodel`, so that a saved reference model
+# does not hold these matrices twice):
+dpar_preds_all <- function(refmodel) {
+  return(c(list(mu = refmodel[c("eta", "mu", "mu_offs", "dis")]),
+           refmodel$dpar_preds))
 }
 
 # A copy of reference model `refmodel` for the dpar `dpar` alone: its elements
@@ -218,7 +228,7 @@ latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
   if (is.null(family$latent_kl_oscale)) {
     return(NA_real_)
   }
-  lpreds_ref <- lapply(refmodel$dpar_preds, function(dp) t(dp$mu_offs))
+  lpreds_ref <- lapply(dpar_preds_all(refmodel), function(dp) t(dp$mu_offs))
   kl <- call_oscale(
     family$latent_kl_oscale, lpreds_ref = lpreds_ref, lpreds_sub = lpreds_sub,
     cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,
@@ -282,12 +292,15 @@ proj_dpar <- function(proj, dpar) {
   return(proj)
 }
 
-# Checks the arguments of varsel() for a reference model with more than one
-# predicted dpar: the search needs `family$latent_kl_oscale` (see
-# latent_kl_ce()), and the L1 search and a test dataset `d_test` are not
-# supported.
+# Checks the arguments of varsel() and cv_varsel() (`cv = TRUE`) for a
+# reference model with more than one predicted dpar: the search needs
+# `family$latent_kl_oscale` (see latent_kl_ce()), and the L1 search and a test
+# dataset `d_test` are not supported. The LOO results of cv_varsel() for the
+# reference model with new group-level effects (global option
+# `projpred.mlvl_pred_new`) use the `mu` dpar only, so this case is not
+# supported either.
 check_multi_dpar_search <- function(refmodel, method, d_test = NULL,
-                                    call = rlang::caller_env()) {
+                                    cv = FALSE, call = rlang::caller_env()) {
   if (n_dpars(refmodel) == 1L) {
     return(invisible(NULL))
   }
@@ -308,6 +321,14 @@ check_multi_dpar_search <- function(refmodel, method, d_test = NULL,
     rlang::abort(paste0(
       "Argument `d_test` does not support reference models with more than ",
       "one predicted distributional parameter yet."
+    ), call = call)
+  }
+  if (cv && formula_contains_group_terms(refmodel$formula) &&
+      getOption("projpred.mlvl_pred_new", FALSE)) {
+    rlang::abort(paste0(
+      "cv_varsel() with global option `projpred.mlvl_pred_new = TRUE` does ",
+      "not support reference models with more than one predicted ",
+      "distributional parameter yet."
     ), call = call)
   }
   return(invisible(NULL))

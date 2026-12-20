@@ -207,10 +207,15 @@ latent predictors of all distributional parameters, and the search of
 section "More than one predicted distributional parameter" in
 \code{\link[=extend_family]{extend_family()}}). With a lost signal (see argument \code{latent_lost} of
 \code{\link[=extend_family]{extend_family()}}), \code{dpars} can have at most two elements. Currently,
-\code{\link[=cv_varsel]{cv_varsel()}}, \code{\link[=proj_predict]{proj_predict()}}, \code{\link[=as.matrix.projection]{as.matrix.projection()}},
-\code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}}, \code{\link[=mo_effects]{mo_effects()}}, \code{\link[=predict.refmodel]{predict.refmodel()}}, the
-L1 search, argument \code{d_test} of \code{\link[=varsel]{varsel()}} and \code{resp_oscale = FALSE} of
-\code{\link[=summary.vsel]{summary.vsel()}} and \code{\link[=plot.vsel]{plot.vsel()}} do not support more than one element.
+\code{\link[=as.matrix.projection]{as.matrix.projection()}}, \code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}}, \code{\link[=mo_effects]{mo_effects()}},
+\code{\link[=predict.refmodel]{predict.refmodel()}}, the L1 search, argument \code{d_test} of \code{\link[=varsel]{varsel()}},
+\code{resp_oscale = FALSE} of \code{\link[=summary.vsel]{summary.vsel()}}, \code{\link[=plot.vsel]{plot.vsel()}} and
+\code{\link[=proj_predict]{proj_predict()}}, and \code{\link[=cv_varsel]{cv_varsel()}} with global option
+\code{projpred.mlvl_pred_new = TRUE} do not support more than one element. In
+\code{\link[=cv_varsel]{cv_varsel()}} with LOO CV, the perturbation of the PSIS-LOO weights
+(argument \code{loo_perturb_alpha}) is not used with more than one element. For
+\eqn{K}-fold CV, the reference model objects of the folds must have the
+same \code{dpars} (see argument \code{cvrefbuilder}).
 \code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = FALSE} returns one result for each
 element (see its section "Value").}
 }

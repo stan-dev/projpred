@@ -108,7 +108,7 @@ also section "Latent projection" below.}
 
 \item{latent_kl_oscale}{Only relevant for the latent projection with more
 than one predicted distributional parameter (argument \code{dpars} of
-\code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} needs it.
+\code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} need it.
 \code{NULL} (the default) or the function computing the response-scale
 Kullback-Leibler (KL) divergence from the reference model to a submodel.
 The search uses it as the criterion that compares the submodels. See
@@ -445,8 +445,9 @@ N}{S x N} matrix of the response-scale expected values, so \code{latent_epred}
 is not used.
 \item \code{latent_ll_oscale} gets as \code{ilpreds} the same \code{list} of latent predictors
 (not the output of \code{latent_ilink}).
-\item \code{latent_ppd_oscale} is not used yet, because \code{\link[=proj_predict]{proj_predict()}} does not
-support more than one predicted distributional parameter yet.
+\item \code{latent_ppd_oscale} gets as \code{ilpreds_resamp} the \code{list} of the latent
+predictors of the resampled projected draws (not the output of
+\code{latent_ilink}).
 \item \code{latent_kl_oscale} has the prototype
 }
 

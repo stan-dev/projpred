@@ -56,9 +56,11 @@ test_that("init_refmodel() stores the latent predictors of all dpars", {
   refm_mu <- refm_dpars("mu")
   refm_zi <- refm_dpars("zi")
   expect_identical(refm$dpars, c("mu", "zi"))
-  expect_named(refm$dpar_preds, c("mu", "zi"))
+  # (`dpar_preds` holds the dpars other than `mu`; dpar_preds_all() adds it.)
+  expect_named(refm$dpar_preds, "zi")
+  expect_named(dpar_preds_all(refm), c("mu", "zi"))
   for (el in c("eta", "mu", "mu_offs", "dis")) {
-    expect_identical(refm$dpar_preds$mu[[el]], refm[[el]], info = el)
+    expect_identical(dpar_preds_all(refm)$mu[[el]], refm[[el]], info = el)
     expect_identical(refm[[el]], refm_mu[[el]], info = el)
     expect_identical(refm$dpar_preds$zi[[el]], refm_zi[[el]], info = el)
   }
@@ -206,8 +208,8 @@ test_that("functions without support for more than one dpar stop", {
                  verbose = FALSE)
   msg <- "more than one predicted distributional parameter"
   expect_error(varsel(refm), "needs argument `latent_kl_oscale`")
-  expect_error(cv_varsel(refm), msg)
-  expect_error(proj_predict(prj), msg)
+  expect_error(cv_varsel(refm), "needs argument `latent_kl_oscale`")
+  expect_error(proj_predict(prj, resp_oscale = FALSE), msg)
   expect_error(mo_effects(prj), msg)
   expect_error(as.matrix(prj), msg)
   expect_error(predict(refm, newdata = dpars_dat$dat), msg)
@@ -250,8 +252,21 @@ zip_kl <- function(lpreds_ref, lpreds_sub, cl_ref,
   rowsum(kl * w, cl, reorder = TRUE) / drop(rowsum(w, cl, reorder = TRUE))
 }
 
-refm_zip <- function(latent_lost = "draws") {
+zip_ppd <- function(ilpreds_resamp, dis_resamp = NULL, wobs = 1, cl_ref,
+                    wdraws_ref = rep(1, length(cl_ref)), idxs_prjdraws) {
+  lam <- exp(ilpreds_resamp$mu)
+  pz <- plogis(ilpreds_resamp$zi)
+  zero <- runif(length(lam)) < pz
+  matrix(ifelse(zero, 0, rpois(length(lam), lam)), nrow(lam), ncol(lam))
+}
+
+# `obs`: the observations of the data (all by default; a subset for the
+# reference models of the K-fold CV folds, see `cvrefbuilder` below).
+refm_zip <- function(latent_lost = "draws", obs = NULL) {
   dat <- dpars_dat$dat
+  if (!is.null(obs)) {
+    dat <- dat[obs, , drop = FALSE]
+  }
   ref_predfun <- function(fit, newdata = NULL) {
     nd <- if (is.null(newdata)) dat else newdata
     x <- cbind(1, as.matrix(nd[paste0("x", 1:3)]))
@@ -270,10 +285,13 @@ refm_zip <- function(latent_lost = "draws") {
                 extract_model_data = extract_model_data, cvfun = NULL,
                 latent = TRUE, latent_lost = latent_lost,
                 latent_ilink = zip_ilink, latent_ll_oscale = zip_ll,
-                latent_ppd_oscale = function(ilpreds_resamp, dis_resamp, wobs,
-                                             cl_ref, wdraws_ref,
-                                             idxs_prjdraws) NULL,
-                latent_kl_oscale = zip_kl, dpars = c("mu", "zi"))
+                latent_ppd_oscale = zip_ppd, latent_kl_oscale = zip_kl,
+                dpars = c("mu", "zi"),
+                cvrefbuilder = function(cvfit) {
+                  refm_zip(latent_lost = latent_lost,
+                           obs = setdiff(seq_len(nrow(dpars_dat$dat)),
+                                         cvfit$omitted))
+                })
 }
 
 test_that("extend_family() checks argument `latent_kl_oscale`", {
@@ -458,4 +476,85 @@ test_that("proj_linpred() gives response-scale results for all dpars", {
   expect_false(isTRUE(all.equal(pl$lpd, zip_ll(
     lp_sub, y_oscale = refm$y_oscale, wobs = rep(1, refm$nobs), cl_ref = 1
   ), check.attributes = FALSE)))
+})
+
+test_that("cv_varsel() with LOO CV supports more than one dpar", {
+  refm <- refm_zip()
+  cvvs <- suppressWarnings(cv_varsel(
+    refm, nclusters = 3, nclusters_pred = 5, nloo = 8, seed = 43,
+    verbose = FALSE
+  ))
+  expect_s3_class(cvvs, "vsel")
+  expect_setequal(ranking(cvvs)$fulldata, c("x1", "x2", "x3"))
+  smmry <- suppressWarnings(summary(cvvs, stats = "elpd"))
+  expect_true(all(is.finite(smmry$perf_sub$elpd)))
+  # The PSIS-LOO results of the reference model come from the
+  # response-scale log likelihood of all dpars:
+  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$mu))
+  ll_ref <- zip_ll(lp_ref, y_oscale = refm$y_oscale,
+                   wobs = rep(1, refm$nobs), cl_ref = seq_len(60))
+  loo_ref <- suppressWarnings(loo::loo(ll_ref, r_eff = NA))
+  expect_equal(cvvs$summaries$ref$oscale$lppd,
+               unname(loo_ref$pointwise[, "elpd_loo"]))
+  # Without a validated search:
+  cvvs0 <- suppressWarnings(cv_varsel(
+    refm, validate_search = FALSE, nclusters = 3, nclusters_pred = 5,
+    seed = 44, verbose = FALSE
+  ))
+  smmry0 <- suppressWarnings(summary(cvvs0, stats = "elpd"))
+  expect_true(all(is.finite(smmry0$perf_sub$elpd)))
+  expect_identical(ranking(cvvs0)$fulldata, ranking(varsel(
+    refm, nclusters = 3, nclusters_pred = 5, seed = 44, verbose = FALSE
+  ))$fulldata)
+})
+
+test_that("cv_varsel() with K-fold CV supports more than one dpar", {
+  refm <- refm_zip()
+  folds <- rep(1:3, length.out = refm$nobs)
+  cvfits <- structure(lapply(1:3, function(k) list()), folds = folds)
+  cvvs <- suppressWarnings(cv_varsel(
+    refm, cv_method = "kfold", cvfits = cvfits, nclusters = 3,
+    nclusters_pred = 5, seed = 45, verbose = FALSE
+  ))
+  smmry <- suppressWarnings(summary(cvvs, stats = "elpd"))
+  expect_true(all(is.finite(smmry$perf_sub$elpd)))
+  # The reference model results of each fold use all dpars of the fold
+  # reference model, for the left-out observations:
+  k <- 2
+  refm_k <- refm_zip(obs = which(folds != k))
+  nd <- dpars_dat$dat[folds == k, ]
+  lp_k <- lapply(refm_k$ref_predfun(refm_k$fit, newdata = nd,
+                                    excl_offs = FALSE, dpar = "all"), t)
+  ll_k <- zip_ll(lp_k, y_oscale = nd$y, wobs = rep(1, nrow(nd)),
+                 cl_ref = seq_len(60))
+  expect_equal(cvvs$summaries$ref$oscale$lppd[folds == k],
+               apply(ll_k, 2, function(l) log(mean(exp(l)))))
+  # The fold reference models must have the same dpars:
+  refm_bad <- refm
+  refm_bad$cvrefbuilder <- function(cvfit) refm_dpars("mu")
+  expect_error(
+    suppressWarnings(cv_varsel(refm_bad, cv_method = "kfold", cvfits = cvfits,
+                               nclusters = 3, verbose = FALSE)),
+    "must have the same predicted"
+  )
+})
+
+test_that("proj_predict() draws from the response-scale model of all dpars", {
+  refm0 <- refm_zip(latent_lost = "none")
+  prj0 <- project(refm0, predictor_terms = c("x1", "x3"), ndraws = 20,
+                  seed = 46, verbose = FALSE)
+  pp0 <- proj_predict(prj0, .seed = 47)
+  lp_sub <- list(
+    mu = t(refm0$mu_fun(prj0$outdmin, offset = refm0$offset)),
+    zi = t(refm0$mu_fun(prj0$dpar_submodls$zi$outdmin))
+  )
+  expect_identical(unname(pp0),
+                   withr::with_seed(47, zip_ppd(lp_sub, cl_ref = 1)))
+  # With the lost signals:
+  refm <- refm_zip()
+  prj <- project(refm, predictor_terms = "x2", ndraws = 20, seed = 48,
+                 verbose = FALSE)
+  pp <- proj_predict(prj, .seed = 49)
+  expect_identical(dim(pp), c(20L, refm$nobs))
+  expect_true(all(pp >= 0 & pp == round(pp)))
 })

@@ -88,7 +88,7 @@
 #'   also section "Latent projection" below.
 #' @param latent_kl_oscale Only relevant for the latent projection with more
 #'   than one predicted distributional parameter (argument `dpars` of
-#'   [init_refmodel()]), in which case [varsel()] needs it.
+#'   [init_refmodel()]), in which case [varsel()] and [cv_varsel()] need it.
 #'   `NULL` (the default) or the function computing the response-scale
 #'   Kullback-Leibler (KL) divergence from the reference model to a submodel.
 #'   The search uses it as the criterion that compares the submodels. See
@@ -394,8 +394,9 @@
 #' is not used.
 #' * `latent_ll_oscale` gets as `ilpreds` the same `list` of latent predictors
 #' (not the output of `latent_ilink`).
-#' * `latent_ppd_oscale` is not used yet, because [proj_predict()] does not
-#' support more than one predicted distributional parameter yet.
+#' * `latent_ppd_oscale` gets as `ilpreds_resamp` the `list` of the latent
+#' predictors of the resampled projected draws (not the output of
+#' `latent_ilink`).
 #' * `latent_kl_oscale` has the prototype
 #' ```{r, eval = FALSE}
 #' latent_kl_oscale(lpreds_ref, lpreds_sub, cl_ref, wdraws_ref, data_oscale)

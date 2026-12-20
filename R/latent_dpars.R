@@ -362,6 +362,30 @@ latent_oscale_lost_dpars <- function(family, lpreds, ilpreds, lost_sd, dis,
   return(list(ll = ll, epred = ep))
 }
 
+# The latent predictions `lpreds` (a named list of S x N matrices) of the
+# resampled projected draws `draw_inds`, for proj_predict() with more than one
+# predicted dpar. With a lost signal, each element (draw and observation) is
+# shifted to a node of the product of the Gauss-Hermite rules, drawn with the
+# probability of its weight, so that `family$latent_ppd_oscale()` draws from
+# the predictive distribution that latent_oscale_lost_dpars() integrates.
+latent_lpreds_resamp_lost <- function(lpreds, lost_sd, draw_inds) {
+  out <- lapply(lpreds, function(lp) lp[draw_inds, , drop = FALSE])
+  if (!has_lost_signal_dpars(lost_sd)) {
+    return(out)
+  }
+  grid <- gh_product(latent_lost_nodes())
+  nobs <- ncol(lpreds[[1]])
+  node <- sample.int(length(grid$w), size = length(draw_inds) * nobs,
+                     replace = TRUE, prob = grid$w)
+  x <- list(grid$x1[node], grid$x2[node])
+  for (k in seq_along(out)) {
+    sd_k <- matrix(lost_sd[[names(out)[k]]][draw_inds], nrow = nrow(out[[k]]),
+                   ncol = nobs)
+    out[[k]] <- out[[k]] + sd_k * x[[k]]
+  }
+  return(out)
+}
+
 # latent_epred_lost() for more than one predicted dpar: the mean of the
 # outputs of `family$latent_ilink` over the product of the Gauss-Hermite
 # nodes of the lost signals.

@@ -153,10 +153,15 @@
 #'   section "More than one predicted distributional parameter" in
 #'   [extend_family()]). With a lost signal (see argument `latent_lost` of
 #'   [extend_family()]), `dpars` can have at most two elements. Currently,
-#'   [cv_varsel()], [proj_predict()], [as.matrix.projection()],
-#'   [as_draws_matrix.projection()], [mo_effects()], [predict.refmodel()], the
-#'   L1 search, argument `d_test` of [varsel()] and `resp_oscale = FALSE` of
-#'   [summary.vsel()] and [plot.vsel()] do not support more than one element.
+#'   [as.matrix.projection()], [as_draws_matrix.projection()], [mo_effects()],
+#'   [predict.refmodel()], the L1 search, argument `d_test` of [varsel()],
+#'   `resp_oscale = FALSE` of [summary.vsel()], [plot.vsel()] and
+#'   [proj_predict()], and [cv_varsel()] with global option
+#'   `projpred.mlvl_pred_new = TRUE` do not support more than one element. In
+#'   [cv_varsel()] with LOO CV, the perturbation of the PSIS-LOO weights
+#'   (argument `loo_perturb_alpha`) is not used with more than one element. For
+#'   \eqn{K}-fold CV, the reference model objects of the folds must have the
+#'   same `dpars` (see argument `cvrefbuilder`).
 #'   [proj_linpred()] with `transform = FALSE` returns one result for each
 #'   element (see its section "Value").
 #' @param dis A vector of posterior draws for the reference model's dispersion
@@ -2386,16 +2391,13 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     mo_order, dbl_bar_dummies
   )
   if (length(dpars) > 1) {
-    # The latent predictors of all predicted dpars (see `R/dpars.R`). The other
-    # dpars have no offsets and no `dis`:
+    # The latent predictors of the predicted dpars other than `mu` (see
+    # `R/dpars.R`). They have no offsets and no `dis`:
     refmodel$dpars <- dpars
-    refmodel$dpar_preds <- c(
-      list(mu = nlist(eta, mu, mu_offs, dis)),
-      lapply(eta_dpars[dpars[-1]], function(eta_d) {
-        mu_d <- family$linkinv(eta_d)
-        list(eta = eta_d, mu = mu_d, mu_offs = mu_d, dis = rep(NA, ndraws))
-      })
-    )
+    refmodel$dpar_preds <- lapply(eta_dpars[dpars[-1]], function(eta_d) {
+      mu_d <- family$linkinv(eta_d)
+      list(eta = eta_d, mu = mu_d, mu_offs = mu_d, dis = rep(NA, ndraws))
+    })
   }
   if (proper_model) {
     class(refmodel) <- "refmodel"

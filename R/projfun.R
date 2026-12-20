@@ -410,8 +410,6 @@ perf_eval <- function(search_path,
         nclusters = nclusters,
         S = length(refmodel$wdraws_ref)
       )[["clust_used"]]
-      # (These draws are those of the `mu` dpar only, see `R/dpars.R`.)
-      stopifnot(n_dpars(refmodel) == 1L)
       p_clust <- function(as_moments = FALSE) {
         p_ref <- get_p_clust(
           family = refmodel$family, eta = refmodel$eta, mu = refmodel$mu,
@@ -421,8 +419,9 @@ perf_eval <- function(search_path,
         )
         if (!as_moments) {
           # (The signs from the full model need the draw matrices, so only
-          # the full result gets the cache, see perf_eval_gauss().)
-          p_ref <- mo_add_cache(p_ref, refmodel)
+          # the full result gets the cache, see perf_eval_gauss(). The
+          # draws of the other dpars get the same weights, see `R/dpars.R`.)
+          p_ref <- p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel)
         }
         return(p_ref)
       }
@@ -482,7 +481,10 @@ perf_eval <- function(search_path,
       lppd_j <- t(refmodel$family$ll_fun(
         mu_j, submodl$dis, refmodel$y[indices_test], refmodel$wobs[indices_test]
       ))
-      out_j <- nlist(mu_j, lppd_j)
+      # (more than one predicted dpar, see `R/dpars.R`)
+      mu_dpars_j <- submodl_mu_dpars(submodl, refmodel, mu = mu_j,
+                                     obs = indices_test)
+      out_j <- nlist(mu_j, lppd_j, mu_dpars_j)
     } else {
       # Calculate precursor quantities for predictive performance statistic(s)
       # of the submodel at position `size_j + 1` of the predictor ranking:
@@ -513,7 +515,7 @@ perf_eval <- function(search_path,
     if (return_dis_sub) {
       # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
       out_j <- c(out_j, list(dis_sub = submodl[["dis"]],
-                             lost_sd_sub = submodl[["lost_sd"]]))
+                             lost_sd_sub = submodl_lost_sd(submodl, refmodel)))
     }
     return(out_j)
   })
@@ -539,7 +541,8 @@ perf_eval <- function(search_path,
   if (return_preds) {
     # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
     out <- list(mu_by_size = lapply(out_by_size, "[[", "mu_j"),
-                lppd_by_size = lapply(out_by_size, "[[", "lppd_j"))
+                lppd_by_size = lapply(out_by_size, "[[", "lppd_j"),
+                mu_dpars_by_size = lapply(out_by_size, "[[", "mu_dpars_j"))
   } else {
     out <- list(sub_summaries = lapply(out_by_size, "[[", "sub_summary"))
   }

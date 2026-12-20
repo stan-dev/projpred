@@ -688,7 +688,11 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
                              nresample_clusters = 1000, resp_oscale = TRUE,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
-  stop_multi_dpar(proj$refmodel, "proj_predict()", call = call)
+  if (!resp_oscale) {
+    # (The latent scale belongs to the `mu` dpar.)
+    stop_multi_dpar(proj$refmodel, "`proj_predict(resp_oscale = FALSE)`",
+                    call = call)
+  }
   if (!proj$refmodel$family$for_latent && !resp_oscale) {
     rlang::abort(paste0(
       "`resp_oscale = FALSE` can only be used in case of the latent ",
@@ -714,18 +718,37 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
     data_oscale <- latent_oscale_data(proj$refmodel$family,
                                       newdata %||% proj$refmodel$fetch_data(),
                                       call = call)
-    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
+    lpreds <- t(mu)
+    if (n_dpars(proj$refmodel) > 1L) {
+      # The latent predictions and the lost signals of all predicted dpars
+      # (see `R/latent_dpars.R`); only `mu` has offsets:
+      projs_dpar <- lapply(setNames(nm = proj$refmodel$dpars), proj_dpar,
+                           proj = proj)
+      lpreds <- c(list(mu = lpreds), lapply(projs_dpar[-1], function(proj_d) {
+        t(proj_mu(proj_d, newdata = newdata, offset = rep(0, length(offset)),
+                  transform = FALSE))
+      }))
+    }
+    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, lpreds,
                              cl_ref = proj$cl_ref,
                              wdraws_ref = proj$wdraws_ref,
                              data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    mu_oscale_resamp <- latent_ilink_resamp_lost(
-      proj$refmodel$family, lpreds = t(mu), ilpreds = mu_oscale,
-      lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
-      wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
-    )
+    if (is.list(lpreds)) {
+      # (`latent_ppd_oscale` gets the resampled latent predictions)
+      mu_oscale_resamp <- latent_lpreds_resamp_lost(
+        lpreds, lost_sd = lapply(projs_dpar, "[[", "lost_sd"),
+        draw_inds = draw_inds
+      )
+    } else {
+      mu_oscale_resamp <- latent_ilink_resamp_lost(
+        proj$refmodel$family, lpreds = lpreds, ilpreds = mu_oscale,
+        lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
+        wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
+      )
+    }
     pppd_out <- call_oscale(
       proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
