@@ -45,6 +45,7 @@ divmin <- function(
         formula_random$formula
       )
       projpred_random <- formula_random$random
+      check_pql_random(projpred_random)
     }
   } else if (!has_grp && has_add) {
     sdivmin <- fit_gam_callback
@@ -429,6 +430,32 @@ check_offs_fitter <- function(offset, has_grp, has_add) {
   if (has_grp && has_add) {
     stop_offs("Currently, projpred does not support offsets for submodels ",
               "with group-level and additive terms.")
+  }
+  return(invisible(NULL))
+}
+
+# With global option `projpred.PQL`, fit_glmer_callback() passes more than one
+# group term to MASS::glmmPQL() with a workaround that gives each term a
+# group-level intercept of its grouping factor. So it needs one term per
+# grouping factor, each with a group-level intercept. `random` is the formula
+# of the group terms (element `random` of split_formula_random_gamm4()).
+check_pql_random <- function(random) {
+  random_trms <- labels(terms(random))
+  if (length(random_trms) < 2) {
+    return(invisible(NULL))
+  }
+  random_grps <- sub("^.*\\|[[:blank:]]*", "", random_trms)
+  random_ints <- vapply(
+    sub("[[:blank:]]*\\|.*$", "", random_trms),
+    function(lhs) grp_lhs_info(lhs)$intercept, logical(1)
+  )
+  if (anyDuplicated(random_grps) > 0 || !all(random_ints)) {
+    abort_no_call(paste0(
+      "With the option `projpred.PQL`, projpred does not support several ",
+      "group terms of one grouping factor (for example from a `||` group ",
+      "term) or, next to another group term, a group term without a ",
+      "group-level intercept."
+    ))
   }
   return(invisible(NULL))
 }
@@ -1955,18 +1982,8 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
         # 38805602#38805602>:
         # The workaround gives each term a group-level intercept of its
         # grouping factor, so it needs one term per grouping factor, with a
-        # group-level intercept:
-        random_grps <- sub("^.*\\|[[:blank:]]*", "", random_trms)
-        random_ints <- vapply(
-          sub("[[:blank:]]*\\|.*$", "", random_trms),
-          function(lhs) grp_lhs_info(lhs)$intercept, logical(1)
-        )
-        if (anyDuplicated(random_grps) > 0 || !all(random_ints)) {
-          stop("With the option `projpred.PQL`, projpred does not support ",
-               "several group terms of one grouping factor (for example from ",
-               "a `||` group term) or, next to another group term, a group ",
-               "term without a group-level intercept.")
-        }
+        # group-level intercept (divmin() and divmin_augdat() check this with
+        # check_pql_random()):
         random_trms_nogrp <- lapply(random_trms, function(random_trm) {
           random_fml_nogrp <- as.formula(
             paste("~", sub("[[:blank:]]*\\|.*$", "", random_trm))
@@ -2442,6 +2459,7 @@ divmin_augdat <- function(
         formula_random <- split_formula_random_gamm4(formula)
         projpred_formula_no_random <- formula_random$formula
         projpred_random <- formula_random$random
+        check_pql_random(projpred_random)
       }
     }
   } else if (family$family %in% c("cumulative", "cumulative_rstanarm")) {

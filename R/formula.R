@@ -417,6 +417,21 @@ parse_group_terms <- function(group_terms, call = rlang::caller_env()) {
       "character are not allowed."
     ), call = call)
   }
+  # A `||` term without group-level effects, such as `(0 || g)`:
+  is_empty <- vapply(seq_along(parts), function(k) {
+    if (!is_dbl[k]) {
+      return(FALSE)
+    }
+    info <- grp_lhs_info(parts[[k]][1])
+    !info$intercept && length(info$labels) == 0
+  }, logical(1))
+  if (any(is_empty)) {
+    rlang::abort(paste0(
+      "The group term `(", group_terms[is_empty][1], ")` has no group-level ",
+      "effects. A `||` group term needs the group-level intercept or at ",
+      "least one other term on its left-hand side."
+    ), call = call)
+  }
   grp_fctrs <- trimws(vapply(parts, "[", character(1), 2))
   grp_fctrs_mixed <- intersect(grp_fctrs[is_dbl], grp_fctrs[!is_dbl])
   if (length(grp_fctrs_mixed) > 0) {
@@ -1101,14 +1116,21 @@ expand_dbl_bars <- function(formula, dummies = NULL) {
                  } else {
                    exprs <- if (full[[key]]) d$full else d$contr
                    if (length(exprs) == 0) {
-                     stop("The contrasts of `", lab, "` in a `||` group ",
-                          "term do not give indicator columns.")
+                     abort_no_call(paste0(
+                       "The contrasts of `", lab, "` in a `||` group term do ",
+                       "not give indicator columns."
+                     ))
                    }
                  }
                  lapply(exprs, function(x) call("+", 0, str2lang(x)))
                }), recursive = FALSE))
+    # (parse_group_terms() stops for such a term in the reference model
+    # formula; this is for formulas that do not go through it.)
     if (length(lhs_k) == 0) {
-      stop("A `||` group term needs an intercept or at least one other term.")
+      abort_no_call(paste0(
+        "A `||` group term needs the group-level intercept or at least one ",
+        "other term on its left-hand side."
+      ))
     }
     bars <- lapply(lhs_k, function(l) call("(", call("|", l, e[[3]])))
     return(Reduce(function(a, b) call("+", a, b), bars))
