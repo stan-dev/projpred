@@ -45,8 +45,9 @@ test_that("invalid `stats` fails", {
                        1)
   stats_invalid <- nlist(NULL, NA, "zzz", "acc", "auc")
   err_expected <- as.list(c(
-    "specified as NULL",
-    rep("not recognized", 2),
+    "must be a character vector.*, not `NULL`",
+    "must be a character vector.*, not `NA`",
+    "must be one of",
     rep("available only for the binomial family", 2)
   ))
   names(err_expected) <- names(stats_invalid)
@@ -133,7 +134,8 @@ test_that("summary.vsel(): `deltas` takes \"none\" and \"all\"", {
                  info = dlt)
   }
   expect_error(summary(vs, deltas = "yes"),
-               "Argument `deltas` must be \"none\" or \"all\"", fixed = TRUE)
+               "`deltas` must be \"none\" or \"all\", not the string \"yes\".",
+               fixed = TRUE)
 })
 
 test_that(paste(
@@ -516,7 +518,7 @@ test_that("invalid `nterms_max` fails", {
   for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
       plot(get_vs(tstsetup), nterms_max = 0),
-      "^nterms_max must be at least 1$",
+      "^`nterms_max` must be a whole number",
       info = tstsetup
     )
   }
@@ -598,7 +600,8 @@ test_that("`stat` of invalid length fails", {
   for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
     expect_error(
       suggest_size(get_vs(tstsetup), stat = stats_common),
-      "^Only one statistic can be specified to suggest_size$",
+      paste0("^`stat` must be one statistic, not ", length(stats_common),
+             "\\.$"),
       info = tstsetup
     )
   }
@@ -1111,7 +1114,8 @@ test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
                      ggplot2::get_labs(pp_old)$y, info = dlt[[1]])
   }
   expect_error(plot(vs, deltas = "yes"),
-               "Argument `deltas` must be \"none\", \"all\", or")
+               "`deltas` must be \"none\", \"all\", or \"uncertainty\"",
+               fixed = TRUE)
   # one statistic: the strip on the left names it, as for more than one
   # statistic
   pp <- plot(vs)
@@ -1144,7 +1148,7 @@ test_that("plot.vsel(): `deltas`, the y-axis titles, and `show_subtitle`", {
   # `show_subtitle`:
   expect_null(plot(vs, show_subtitle = FALSE)$labels$subtitle)
   expect_error(plot(vs, show_subtitle = NA),
-               "Argument `show_subtitle` must be `TRUE` or `FALSE`.",
+               "`show_subtitle` must be `TRUE` or `FALSE`, not `NA`.",
                fixed = TRUE)
 })
 
@@ -1200,11 +1204,13 @@ test_that("plot.vsel(): the colors and sizes follow the theme", {
   expect_equal(unique(ggplot2::layer_data(
     pp, geom_idx(pp, "GeomLinerange")[1]
   )$linewidth), 3)
-  expect_error(plot(vs, point_size = NA),
-               "Argument `point_size` must be `NULL` or a single positive",
-               fixed = TRUE)
+  for (val in list(NA, 0, -1, Inf, "a")) {
+    expect_error(plot(vs, point_size = val),
+                 "`point_size` must be a number larger than 0 or `NULL`",
+                 fixed = TRUE, info = deparse(val))
+  }
   expect_error(plot(vs, bar_thickness = c(1, 2)),
-               "Argument `bar_thickness` must be `NULL` or a single positive",
+               "`bar_thickness` must be a number larger than 0 or `NULL`",
                fixed = TRUE)
   # theme_grey() (base size 11) gives the earlier sizes:
   pp <- plot(vs) + theme_grey()

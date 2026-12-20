@@ -348,10 +348,18 @@ varsel.refmodel <- function(
   warn_old_options()
   warn_unused_dots("varsel()", names(formals(varsel.refmodel)), ...,
                    strict = FALSE)
+  check_args_vsel(ndraws = ndraws, nclusters = nclusters,
+                  ndraws_pred = ndraws_pred, nclusters_pred = nclusters_pred,
+                  refit_prj = refit_prj, nterms_max = nterms_max,
+                  verbose = verbose, search_terms = search_terms,
+                  search_control = search_control, penalty = penalty)
 
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -363,6 +371,9 @@ varsel.refmodel <- function(
   # follows the `on.exit()` call above, which has no `add = TRUE`:
   proj_cache_enter()
   on.exit(proj_cache_exit(), add = TRUE)
+
+  # (after set.seed(): `d_test` can be an expression that uses the PRNG)
+  check_d_test(d_test, refmodel = object)
 
   refmodel <- object
 
@@ -688,6 +699,69 @@ varsel.refmodel <- function(
   return(search_path)
 }
 
+# Stops if an argument that varsel() and cv_varsel() share has an invalid type
+# or value. (parse_args_varsel() checks `method` and the combinations of the
+# arguments.)
+check_args_vsel <- function(ndraws, nclusters, ndraws_pred, nclusters_pred,
+                            refit_prj, nterms_max, verbose, search_terms,
+                            search_control, penalty,
+                            call = rlang::caller_env()) {
+  for (arg_nm in c("ndraws", "nclusters", "ndraws_pred", "nclusters_pred")) {
+    rlang::check_number_whole(get(arg_nm), min = 1, allow_infinite = TRUE,
+                              allow_null = TRUE, arg = arg_nm, call = call)
+  }
+  rlang::check_bool(refit_prj, call = call)
+  rlang::check_number_whole(nterms_max, min = 0, allow_infinite = TRUE,
+                            allow_null = TRUE, call = call)
+  check_verbose(verbose, call = call)
+  if (!is.null(search_terms) && !is.character(search_terms)) {
+    rlang::stop_input_type(search_terms, "a character vector",
+                           allow_null = TRUE, call = call)
+  }
+  if (anyNA(search_terms)) {
+    rlang::abort("`search_terms` must not contain `NA`.", call = call)
+  }
+  if (!is.null(search_control) && !is.list(search_control)) {
+    rlang::stop_input_type(search_control, "a list", allow_null = TRUE,
+                           call = call)
+  }
+  if (!is.null(penalty) && !is.numeric(penalty)) {
+    rlang::stop_input_type(penalty, "a numeric vector", allow_null = TRUE,
+                           call = call)
+  }
+  if (anyNA(penalty) || any(penalty < 0)) {
+    rlang::abort("`penalty` must not contain `NA` or negative values.",
+                 call = call)
+  }
+  return(invisible(NULL))
+}
+
+# Stops if `d_test` of varsel() is not `NULL` or a list with the elements of
+# section "Argument `d_test`" of the documentation of varsel().
+check_d_test <- function(d_test, refmodel, call = rlang::caller_env()) {
+  if (is.null(d_test)) {
+    return(invisible(NULL))
+  }
+  if (!is.list(d_test) || is.data.frame(d_test)) {
+    rlang::stop_input_type(d_test, "a list", allow_null = TRUE, call = call)
+  }
+  nms_req <- c("data", "offset", "weights", "y",
+               if (refmodel$family$for_latent) "y_oscale")
+  nms_miss <- setdiff(nms_req, names(d_test))
+  if (length(nms_miss) > 0) {
+    rlang::abort(paste0(
+      "`d_test` lacks the element(s) ",
+      paste0("`", nms_miss, "`", collapse = ", "), ". See section ",
+      "\"Argument `d_test`\" of `?varsel`."
+    ), call = call)
+  }
+  if (!is.data.frame(d_test$data)) {
+    rlang::stop_input_type(d_test$data, "a data frame", arg = "d_test$data",
+                           call = call)
+  }
+  return(invisible(NULL))
+}
+
 # Auxiliary function for parsing the arguments of varsel()
 #
 # The arguments specified by the user (or the function calling this function)
@@ -714,15 +788,11 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   has_group_features <- formula_contains_group_terms(refmodel$formula)
   has_additive_features <- formula_contains_additive_terms(refmodel$formula)
 
-  stopifnot(!is.null(method))
+  rlang::check_string(method, call = call)
   if (identical(method, "l1")) {
     method <- toupper(method)
   }
-  if (!is.character(method) || length(method) != 1 ||
-      !method %in% c("L1", "forward")) {
-    rlang::abort(msg_not_one_of("method", c("forward", "L1"), method),
-                 call = call)
-  }
+  method <- rlang::arg_match(method, c("forward", "L1"), error_call = call)
   if (method == "L1") {
     if (has_group_features || has_additive_features) {
       rlang::abort(paste0(
@@ -764,16 +834,10 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
   check_mo_monotone(refmodel, terms_ = search_terms, method = method,
                     call = call)
 
+  rlang::check_number_whole(search_screen, min = 1,
+                            max = as.double(.Machine$integer.max),
+                            allow_null = TRUE, call = call)
   if (!is.null(search_screen)) {
-    if (!is.numeric(search_screen) || length(search_screen) != 1 ||
-        !is.finite(search_screen) || search_screen < 1 ||
-        search_screen > .Machine$integer.max ||
-        search_screen != round(search_screen)) {
-      rlang::abort(paste0(
-        "Argument `search_screen` must be `NULL` or a single positive ",
-        "integer."
-      ), call = call)
-    }
     search_screen <- as.integer(search_screen)
     if (method != "forward") {
       message("Argument `search_screen` only takes effect if ",

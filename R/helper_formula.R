@@ -13,6 +13,12 @@
 #'
 #' @export
 break_up_matrix_term <- function(formula, data) {
+  if (!inherits(formula, "formula")) {
+    rlang::stop_input_type(formula, "a formula")
+  }
+  if (!is.data.frame(data)) {
+    rlang::stop_input_type(data, "a data frame")
+  }
   formula <- expand_formula(formula, data)
   tt <- terms(formula)
   response <- attr(tt, "response")

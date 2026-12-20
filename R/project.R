@@ -203,6 +203,19 @@ project <- function(
                     c(solution_terms = "argument `predictor_terms`"), ...)
   prd_trms_given <- !is.null(predictor_terms)
 
+  if (!is.null(predictor_terms) && !is.character(predictor_terms)) {
+    rlang::stop_input_type(predictor_terms, "a character vector",
+                           allow_null = TRUE)
+  }
+  if (anyNA(predictor_terms)) {
+    rlang::abort("`predictor_terms` must not contain `NA`.")
+  }
+  rlang::check_bool(refit_prj)
+  rlang::check_number_whole(ndraws, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  rlang::check_number_whole(nclusters, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  check_verbose(verbose)
   verbose <- as.integer(verbose)
 
   ## `object` ---------------------------------------------------------------
@@ -251,6 +264,9 @@ project <- function(
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -271,7 +287,6 @@ project <- function(
     refit_prj <- FALSE
   }
 
-  stopifnot(is.null(predictor_terms) || is.vector(predictor_terms, "character"))
   if (!is.null(predictor_terms)) {
     # The table of possible predictor terms:
     if (!is.null(object$predictor_ranking)) {

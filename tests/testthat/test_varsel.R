@@ -36,7 +36,7 @@ test_that("invalid `method` fails", {
   for (tstsetup in kept_tst("ref", names(args_ref))) {
     expect_error(varsel(get_ref(tstsetup), method = "k-fold"),
                  paste0("^`method` must be one of \"forward\" or \"L1\", ",
-                        "not \"k-fold\"\\.$"),
+                        "not \"k-fold\"\\."),
                  info = tstsetup)
     if (args_ref[[tstsetup]]$mod_nm != "glm") {
       expect_error(varsel(get_ref(tstsetup), method = "L1"),
@@ -1327,7 +1327,7 @@ test_that("invalid `method` fails", {
   for (tstsetup in kept_tst("ref", names(args_ref))) {
     expect_error(cv_varsel(get_ref(tstsetup), method = "k-fold"),
                  paste0("^`method` must be one of \"forward\" or \"L1\", ",
-                        "not \"k-fold\"\\.$"),
+                        "not \"k-fold\"\\."),
                  info = tstsetup)
     if (args_ref[[tstsetup]]$mod_nm != "glm") {
       expect_error(cv_varsel(get_ref(tstsetup), method = "L1"),
@@ -1350,7 +1350,8 @@ test_that("invalid `cv_method` fails", {
   skip_if_no_setups(args_ref)
   for (tstsetup in kept_tst("ref", names(args_ref))) {
     expect_error(cv_varsel(get_ref(tstsetup), cv_method = "k-fold"),
-                 "^Unknown `cv_method`\\.$",
+                 paste0("^`cv_method` must be one of \"LOO\" or ",
+                        "\"kfold\", not \"k-fold\"\\."),
                  info = tstsetup)
   }
 })
@@ -1519,7 +1520,7 @@ test_that("invalid `nloo` fails", {
              nloo = -1),
         excl_nonargs(args_cvvs_i, nms_excl_add = "nloo")
       ))),
-      "^nloo must be at least 1$",
+      "^`nloo` must be a whole number larger than or equal to 1",
       info = tstsetup
     )
   }
@@ -1728,15 +1729,15 @@ test_that("invalid `K` fails", {
   skip_if_not(length(args_fit) > 0)
   refmod <- get_ref(names(args_ref)[1])
   expect_error(cv_varsel(refmod, cv_method = "kfold", K = 1),
-               "^`K` must be at least 2\\.$")
+               "^`K` must be a whole number larger than or equal to 2")
   expect_error(cv_varsel(refmod, cv_method = "kfold", K = 1000),
                "^`K` cannot exceed the number of observations\\.$")
   expect_error(cv_varsel(refmod, cv_method = "kfold", K = c(4, 9)),
-               "^`K` must be a single integer value\\.$")
+               "^`K` must be a whole number")
   expect_error(cv_varsel(refmod, cv_method = "kfold", K = "a"),
-               "^`K` must be a single integer value\\.$")
+               "^`K` must be a whole number")
   expect_error(cv_varsel(refmod, cv_method = "kfold", K = dat),
-               "^`K` must be a single integer value\\.$")
+               "^`K` must be a whole number")
 })
 
 test_that(paste(
