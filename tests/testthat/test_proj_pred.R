@@ -289,7 +289,7 @@ test_that("invalid `newdata` fails", {
                      get_prj)
   expect_error(
     proj_linpred(prjs_crr, newdata = dat[, 1], .seed = seed2_tst),
-    "must be a data\\.frame or a matrix"
+    "must be a data frame, a matrix, or `NULL`"
   )
   stopifnot(length(prd_trms_x) > 1)
   prj_crr <- get_prj(kept_tst("prj", grep("\\.glm\\.gauss.*\\.prd_trms_x",
@@ -1335,7 +1335,7 @@ test_that("invalid `newdata` fails", {
                      get_prj)
   expect_error(
     proj_predict(prjs_crr, newdata = dat[, 1], .seed = seed2_tst),
-    "must be a data\\.frame or a matrix"
+    "must be a data frame, a matrix, or `NULL`"
   )
   stopifnot(length(prd_trms_x) > 1)
   prj_crr <- get_prj(kept_tst("prj", grep("\\.glm\\.gauss.*\\.prd_trms_x",

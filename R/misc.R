@@ -284,16 +284,17 @@ is_wholenumber <- function(x) {
   abs(x - round(x)) < .Machine$double.eps^0.5
 }
 
+# Stops if the number of observations `n` or the number of folds `k`
+# (argument `K` of the caller) is invalid.
 validate_num_folds <- function(k, n, call = rlang::caller_env()) {
-  if (!is.numeric(k) || length(k) != 1 || !is_wholenumber(k)) {
-    rlang::abort("Number of folds must be a single integer value.", call = call)
-  }
-  if (k < 2) {
-    rlang::abort("Number of folds must be at least 2.", call = call)
-  }
+  rlang::check_number_whole(n, min = 1, call = call)
+  rlang::check_number_whole(k, min = 2, arg = "K", call = call)
   if (k > n) {
-    rlang::abort("Number of folds cannot exceed n.", call = call)
+    rlang::abort(paste0("The number of folds `K` (", k, ") cannot exceed ",
+                        "the number of observations `n` (", n, ")."),
+                 call = call)
   }
+  return(invisible(NULL))
 }
 
 validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
@@ -313,14 +314,13 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
   }
   resp_oscale <- object$refmodel$family$for_latent && resp_oscale
 
-  trad_stats <- builtin_stats()
   trad_stats_binom_only <- c("acc", "pctcorr", "auc")
   logscore_stats <- c("elpd", "mlpd", "gmpd")
   augdat_stats <- c(logscore_stats, "acc", "pctcorr")
   resp_oscale_stats_fac <- augdat_stats
 
   if (is.null(stats)) {
-    rlang::abort("Statistic specified as NULL.", call = call)
+    rlang::abort("`stats` must not be `NULL`.", call = call)
   }
   if (resp_oscale) {
     fam_ch <- object$refmodel$family$family_oscale
@@ -358,12 +358,7 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
         ), call = call)
       }
     } else {
-      if (!stat %in% trad_stats) {
-        rlang::abort(
-          sprintf("Statistic '%s' not recognized.", stat),
-          call = call
-        )
-      }
+      # parse_stats() has checked the names of the statistics.
       if (resp_oscale && identical(fam_ch, "cox") &&
           !stat %in% logscore_stats) {
         rlang::abort(paste0(
@@ -1128,20 +1123,86 @@ get_refmodel_frame <- function() {
   return(NULL)
 }
 
-# The message of an error for the argument `arg` whose value `x` is not one
-# of the strings `values`.
-msg_not_one_of <- function(arg, values, x) {
-  vals <- paste0("\"", values, "\"")
-  if (length(vals) > 1) {
-    vals <- paste(paste(vals[-length(vals)], collapse = ", "), "or",
-                  vals[length(vals)])
+# Stops if `alpha` (one minus the coverage of the uncertainty intervals) is not
+# a single number larger than 0 and smaller than 1. The bounds of
+# rlang::check_number_decimal() are closed, so the range has its own check.
+check_alpha <- function(alpha, call = rlang::caller_env()) {
+  rlang::check_number_decimal(alpha, call = call)
+  if (alpha <= 0 || alpha >= 1) {
+    rlang::abort(paste0("`alpha` must be a number larger than 0 and smaller ",
+                        "than 1, not the number ", format(alpha, digits = 15),
+                        "."),
+                 call = call)
   }
-  x_txt <- if (is.character(x) && length(x) == 1 && !is.na(x)) {
-    paste0("\"", x, "\"")
-  } else {
-    deparse_combine(x, max_char = 100L)
+  return(invisible(NULL))
+}
+
+# Stops if `x` is not `NULL` or a single finite number larger than 0 (the
+# bounds of rlang::check_number_decimal() are closed).
+check_positive_or_null <- function(x, arg = rlang::caller_arg(x),
+                                   call = rlang::caller_env()) {
+  if (is.null(x) ||
+      (is.numeric(x) && length(x) == 1 && is.finite(x) && x > 0)) {
+    return(invisible(NULL))
   }
-  return(paste0("`", arg, "` must be one of ", vals, ", not ", x_txt, "."))
+  rlang::stop_input_type(x, "a number larger than 0", allow_null = TRUE,
+                         arg = arg, call = call)
+}
+
+# Stops if `seed` is not `NA` or a single number that set.seed() accepts (an
+# integer after truncation).
+check_seed <- function(seed, arg = rlang::caller_arg(seed),
+                       call = rlang::caller_env()) {
+  int_max <- as.double(.Machine$integer.max)
+  rlang::check_number_decimal(seed, min = -int_max, max = int_max,
+                              allow_na = TRUE, arg = arg, call = call)
+  return(invisible(NULL))
+}
+
+# Stops if `verbose` is not `TRUE`, `FALSE` or a single whole number larger
+# than or equal to 0.
+check_verbose <- function(verbose, arg = rlang::caller_arg(verbose),
+                          call = rlang::caller_env()) {
+  ok <- rlang::is_bool(verbose) ||
+    (is.numeric(verbose) && length(verbose) == 1 && !is.na(verbose) &&
+       is.finite(verbose) && verbose >= 0 && verbose == round(verbose))
+  if (!ok) {
+    rlang::stop_input_type(
+      verbose,
+      c("`TRUE`", "`FALSE`", "a whole number larger than or equal to 0"),
+      arg = arg, call = call
+    )
+  }
+  return(invisible(NULL))
+}
+
+# Stops if an argument is not `NULL` or a function. `args` is a named list of
+# the argument values.
+check_functions_or_null <- function(args, call = rlang::caller_env()) {
+  for (arg_nm in names(args)) {
+    if (!is.null(args[[arg_nm]]) && !is.function(args[[arg_nm]])) {
+      rlang::stop_input_type(args[[arg_nm]], "a function", allow_null = TRUE,
+                             arg = arg_nm, call = call)
+    }
+  }
+  return(invisible(NULL))
+}
+
+# Stops if `filter_nterms` of the proj_*() functions is not `NULL` or a vector
+# of whole numbers larger than or equal to 0.
+check_filter_nterms <- function(filter_nterms, call = rlang::caller_env()) {
+  if (is.null(filter_nterms)) {
+    return(invisible(NULL))
+  }
+  if (!is.numeric(filter_nterms) || length(filter_nterms) == 0 ||
+      anyNA(filter_nterms) || any(filter_nterms < 0) ||
+      any(filter_nterms != round(filter_nterms))) {
+    rlang::stop_input_type(
+      filter_nterms, "a vector of whole numbers larger than or equal to 0",
+      allow_null = TRUE, call = call
+    )
+  }
+  return(invisible(NULL))
 }
 
 # combine deparse lines into one string
