@@ -2392,11 +2392,10 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   )
   if (length(dpars) > 1) {
     # The latent predictors of the predicted dpars other than `mu` (see
-    # `R/dpars.R`). They have no offsets and no `dis`:
+    # `R/dpars.R` and dpar_preds_all()):
     refmodel$dpars <- dpars
     refmodel$dpar_preds <- lapply(eta_dpars[dpars[-1]], function(eta_d) {
-      mu_d <- family$linkinv(eta_d)
-      list(eta = eta_d, mu = mu_d, mu_offs = mu_d, dis = rep(NA, ndraws))
+      list(eta = eta_d)
     })
   }
   if (proper_model) {

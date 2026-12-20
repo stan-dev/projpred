@@ -56,13 +56,15 @@ test_that("init_refmodel() stores the latent predictors of all dpars", {
   refm_mu <- refm_dpars("mu")
   refm_zi <- refm_dpars("zi")
   expect_identical(refm$dpars, c("mu", "zi"))
-  # (`dpar_preds` holds the dpars other than `mu`; dpar_preds_all() adds it.)
+  # (`dpar_preds` holds `eta` of the dpars other than `mu`; dpar_preds_all()
+  # gives all elements of all dpars.)
   expect_named(refm$dpar_preds, "zi")
+  expect_named(refm$dpar_preds$zi, "eta")
   expect_named(dpar_preds_all(refm), c("mu", "zi"))
   for (el in c("eta", "mu", "mu_offs", "dis")) {
     expect_identical(dpar_preds_all(refm)$mu[[el]], refm[[el]], info = el)
     expect_identical(refm[[el]], refm_mu[[el]], info = el)
-    expect_identical(refm$dpar_preds$zi[[el]], refm_zi[[el]], info = el)
+    expect_identical(dpar_preds_all(refm)$zi[[el]], refm_zi[[el]], info = el)
   }
   # One predicted dpar: no new elements:
   expect_false(any(c("dpars", "dpar_preds") %in% names(refm_mu)))
@@ -77,7 +79,9 @@ test_that("init_refmodel() stores the latent predictors of all dpars", {
   expect_identical(lp_all$mu, refm_mu$ref_predfun(refm$fit))
 })
 
-test_that("init_refmodel() checks argument `dpars` and the output of `ref_predfun`", {
+test_that(paste(
+  "init_refmodel() checks argument `dpars` and the output of `ref_predfun`"
+), {
   dat <- dpars_dat$dat
   emd <- function(object, newdata = NULL, wrhs = NULL, orhs = NULL,
                   extract_y = TRUE) {
@@ -112,7 +116,9 @@ test_that("init_refmodel() checks argument `dpars` and the output of `ref_predfu
                "same dimensions")
 })
 
-test_that("project() projects each dpar as a reference model with this dpar alone", {
+test_that(paste(
+  "project() projects each dpar as a reference model with this dpar alone"
+), {
   refm <- refm_dpars()
   refm_mu <- refm_dpars("mu")
   refm_zi <- refm_dpars("zi")
@@ -182,7 +188,9 @@ test_that("proj_linpred() gives one result per dpar", {
   expect_equal(pl_int$pred$zi, colMeans(pl0$pred$zi), ignore_attr = TRUE)
 })
 
-test_that("the clustering of the draws uses the latent predictors of all dpars", {
+test_that(paste(
+  "the clustering of the draws uses the latent predictors of all dpars"
+), {
   refm <- refm_dpars()
   prj <- project(refm, predictor_terms = "x2", nclusters = 4, seed = 33,
                  verbose = FALSE)
@@ -196,7 +204,7 @@ test_that("the clustering of the draws uses the latent predictors of all dpars",
   p_ref <- withr::with_seed(33, get_refdist(refm, nclusters = 4))
   expect_named(p_ref$dpars, "zi")
   centers_zi <- vapply(seq_len(4), function(j) {
-    rowMeans(refm$dpar_preds$zi$mu[, cl_expected == j, drop = FALSE])
+    rowMeans(refm$dpar_preds$zi$eta[, cl_expected == j, drop = FALSE])
   }, numeric(refm$nobs))
   expect_equal(unclass(p_ref$dpars$zi$mu), centers_zi, tolerance = 1e-8,
                ignore_attr = TRUE)
@@ -416,7 +424,7 @@ test_that("varsel() searches with the KL criterion of all dpars", {
                          verbose = FALSE)
   lp_sub <- list(mu = t(refm$mu_fun(sub$outdmin, offset = refm$offset)),
                  zi = t(refm$mu_fun(sub$dpar_submodls$zi$outdmin)))
-  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$mu))
+  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$eta))
   kl <- zip_kl(lp_ref, lp_sub, cl_ref = p_sel$cl)
   expect_equal(sub$ce, weighted.mean(rowMeans(kl), p_sel$wdraws_prj))
   expect_true(all(kl >= -1e-12))
@@ -425,7 +433,8 @@ test_that("varsel() searches with the KL criterion of all dpars", {
                "zi")
   # The reference model: the response-scale lppd of its draws
   ll_ref <- zip_ll(lp_ref, y_oscale = refm$y_oscale,
-                   wobs = rep(1, refm$nobs), cl_ref = seq_len(60))
+                   wobs = rep(1, refm$nobs),
+                   cl_ref = seq_len(nrow(dpars_dat$b_mu)))
   expect_equal(vs$summaries$ref$oscale$lppd,
                apply(ll_ref, 2, function(l) log(mean(exp(l)))))
   # The submodel with all terms gives the results of the reference model, and
@@ -490,9 +499,10 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
   expect_true(all(is.finite(smmry$perf_sub$elpd)))
   # The PSIS-LOO results of the reference model come from the
   # response-scale log likelihood of all dpars:
-  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$mu))
+  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$eta))
   ll_ref <- zip_ll(lp_ref, y_oscale = refm$y_oscale,
-                   wobs = rep(1, refm$nobs), cl_ref = seq_len(60))
+                   wobs = rep(1, refm$nobs),
+                   cl_ref = seq_len(nrow(dpars_dat$b_mu)))
   loo_ref <- suppressWarnings(loo::loo(ll_ref, r_eff = NA))
   expect_equal(cvvs$summaries$ref$oscale$lppd,
                unname(loo_ref$pointwise[, "elpd_loo"]))
@@ -526,7 +536,7 @@ test_that("cv_varsel() with K-fold CV supports more than one dpar", {
   lp_k <- lapply(refm_k$ref_predfun(refm_k$fit, newdata = nd,
                                     excl_offs = FALSE, dpar = "all"), t)
   ll_k <- zip_ll(lp_k, y_oscale = nd$y, wobs = rep(1, nrow(nd)),
-                 cl_ref = seq_len(60))
+                 cl_ref = seq_len(nrow(dpars_dat$b_mu)))
   expect_equal(cvvs$summaries$ref$oscale$lppd[folds == k],
                apply(ll_k, 2, function(l) log(mean(exp(l)))))
   # The fold reference models must have the same dpars:
@@ -557,4 +567,77 @@ test_that("proj_predict() draws from the response-scale model of all dpars", {
   pp <- proj_predict(prj, .seed = 49)
   expect_identical(dim(pp), c(20L, refm$nobs))
   expect_true(all(pp >= 0 & pp == round(pp)))
+})
+
+test_that("latent_lpreds_resamp_lost() shifts each element to a drawn node", {
+  lp <- list(mu = matrix(1:6, 2, 3) / 10, zi = -matrix(1:6, 2, 3) / 10)
+  di <- c(2L, 1L, 2L)
+  grid <- gh_product(latent_lost_nodes())
+  node <- withr::with_seed(51, sample.int(length(grid$w), size = 9,
+                                          replace = TRUE, prob = grid$w))
+  # The lost signal of `mu` uses the first coordinate of the nodes, that of
+  # `zi` the second one, each with the SD of the resampled draw:
+  sds <- list(mu = c(0.5, 2), zi = c(0, 0))
+  out <- withr::with_seed(51, latent_lpreds_resamp_lost(lp, sds, di))
+  expect_equal(out$mu, lp$mu[di, ] + matrix(sds$mu[di], 3, 3) * grid$x1[node])
+  expect_equal(out$zi, lp$zi[di, ])
+  sds2 <- list(mu = c(0, 0), zi = c(1, 3))
+  out2 <- withr::with_seed(51, latent_lpreds_resamp_lost(lp, sds2, di))
+  expect_equal(out2$zi, lp$zi[di, ] + matrix(sds2$zi[di], 3, 3) * grid$x2[node])
+  expect_equal(out2$mu, lp$mu[di, ])
+  # Without a lost signal, the resampled draws:
+  out0 <- latent_lpreds_resamp_lost(lp, list(mu = 0, zi = 0), di)
+  expect_identical(out0, lapply(lp, function(m) m[di, , drop = FALSE]))
+})
+
+test_that(paste(
+  "cv_varsel() with LOO CV, more than one dpar, and validate_search = FALSE",
+  "weights the submodel results with the PSIS weights"
+), {
+  refm0 <- refm_zip(latent_lost = "none")
+  cvvs0 <- suppressWarnings(cv_varsel(
+    refm0, validate_search = FALSE, nclusters = 3, ndraws_pred = 20,
+    nclusters_pred = NULL, seed = 52, verbose = FALSE
+  ))
+  rk <- ranking(cvvs0)$fulldata
+  # The submodel of size 1 with the 20 thinned draws of the evaluation:
+  prj <- project(refm0, predictor_terms = rk[1], ndraws = 20, verbose = FALSE)
+  lp_sub <- list(
+    mu = t(refm0$mu_fun(prj$outdmin, offset = refm0$offset)),
+    zi = t(refm0$mu_fun(prj$dpar_submodls$zi$outdmin))
+  )
+  ll_sub <- zip_ll(lp_sub, y_oscale = refm0$y_oscale,
+                   wobs = rep(1, refm0$nobs), cl_ref = 1)
+  s_ind <- round(seq(1, length(refm0$wdraws_ref), length.out = 20))
+  lp_ref <- list(mu = t(refm0$mu_offs)[s_ind, ],
+                 zi = t(refm0$dpar_preds$zi$eta)[s_ind, ])
+  ll_ref <- zip_ll(lp_ref, y_oscale = refm0$y_oscale,
+                   wobs = rep(1, refm0$nobs), cl_ref = 1)
+  lw <- -ll_ref + log(1 / 20)
+  lw <- sweep(lw, 2, apply(lw, 2, log_sum_exp))
+  # (20 draws: standard importance sampling, see loo_varsel())
+  lw <- weights(suppressWarnings(loo::sis(lw, r_eff = NA)))
+  expect_equal(cvvs0$summaries$sub[[2]]$oscale$lppd,
+               apply(ll_sub + lw, 2, log_sum_exp))
+})
+
+test_that(paste(
+  "cv_varsel() with more than one dpar does not perturb the PSIS-LOO weights",
+  "and stops for new group-level effects in LOO CV"
+), {
+  refm <- refm_zip()
+  args_cv <- list(refm, nclusters = 3, nclusters_pred = 5, nloo = 4,
+                  seed = 53, verbose = FALSE)
+  cvvs_a <- suppressWarnings(do.call(cv_varsel, c(args_cv,
+                                                  loo_perturb_alpha = 10)))
+  cvvs_b <- suppressWarnings(do.call(cv_varsel, c(args_cv,
+                                                  loo_perturb_alpha = Inf)))
+  expect_identical(cvvs_a$loo_perturb_alpha, Inf)
+  expect_identical(cvvs_a$summaries, cvvs_b$summaries)
+  expect_identical(ranking(cvvs_a), ranking(cvvs_b))
+  # New group-level effects (global option `projpred.mlvl_pred_new`):
+  refm_g <- refm
+  refm_g$formula <- update(refm$formula, . ~ . + (1 | g))
+  withr::local_options(projpred.mlvl_pred_new = TRUE)
+  expect_error(cv_varsel(refm_g), "LOO CV with global option")
 })

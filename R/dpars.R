@@ -4,8 +4,8 @@
 # is `mu`; the elements `eta`, `mu`, `mu_offs` and `dis` of the reference model
 # belong to it. For more than one dpar, the reference model has the elements
 # `dpars` (the names) and `dpar_preds` (for each dpar other than `mu` a list
-# with `eta`, `mu`, `mu_offs` and `dis`; see dpar_preds_all() for the list with
-# `mu`), the output of get_refdist() has the element `dpars`
+# with its latent predictor `eta`; see dpar_preds_all() for the full list),
+# the output of get_refdist() has the element `dpars`
 # (the clustered or thinned draws of the dpars other than `mu`), and a submodel
 # (see init_submodl()) has the element `dpar_submodls` (the submodels of the
 # dpars other than `mu`).
@@ -84,13 +84,20 @@ eta_cluster <- function(refmodel) {
   return(do.call(rbind, lapply(dpar_preds_all(refmodel), "[[", "eta")))
 }
 
-# The latent predictors of all predicted dpars of `refmodel` (element
-# `dpar_preds` with the entry of `mu` in front, built from the elements `eta`,
-# `mu`, `mu_offs` and `dis` of `refmodel`, so that a saved reference model
-# does not hold these matrices twice):
+# The latent predictors of all predicted dpars of `refmodel`: for each dpar a
+# list with `eta`, `mu`, `mu_offs` and `dis`. The entry of `mu` comes from the
+# elements of `refmodel`. Element `dpar_preds` holds only `eta` of the other
+# dpars, so that a saved reference model does not hold the same matrix more
+# than once: they have no offsets and no `dis`, and the latent projection has
+# the identity link.
 dpar_preds_all <- function(refmodel) {
+  ndraws <- NCOL(refmodel$mu)
   return(c(list(mu = refmodel[c("eta", "mu", "mu_offs", "dis")]),
-           refmodel$dpar_preds))
+           lapply(refmodel$dpar_preds, function(dp) {
+             mu_d <- refmodel$family$linkinv(dp$eta)
+             list(eta = dp$eta, mu = mu_d, mu_offs = mu_d,
+                  dis = rep(NA, ndraws))
+           })))
 }
 
 # A copy of reference model `refmodel` for the dpar `dpar` alone: its elements
@@ -104,7 +111,7 @@ refmodel_dpar <- function(refmodel, dpar) {
   if (dpar == "mu") {
     return(refm)
   }
-  dp <- refmodel$dpar_preds[[dpar]]
+  dp <- dpar_preds_all(refmodel)[[dpar]]
   refm[c("eta", "mu", "mu_offs", "dis")] <- dp[c("eta", "mu", "mu_offs", "dis")]
   refm$y <- rowMeans(dp$eta)
   refm$offset <- rep(0, length(refmodel$offset))
@@ -135,7 +142,8 @@ p_ref_add_dpars <- function(p_ref, refmodel, wdraws = p_ref$wdraws_orig) {
   if (n_dpars(refmodel) == 1L) {
     return(p_ref)
   }
-  p_ref$dpars <- lapply(refmodel$dpar_preds[refmodel$dpars[-1]], function(dp) {
+  dpar_preds <- dpar_preds_all(refmodel)[refmodel$dpars[-1]]
+  p_ref$dpars <- lapply(dpar_preds, function(dp) {
     p_d <- get_p_clust(
       family = refmodel$family, eta = dp$eta, mu = dp$mu,
       mu_offs = dp$mu_offs, dis = dp$dis, wobs = refmodel$wobs,
@@ -292,15 +300,14 @@ proj_dpar <- function(proj, dpar) {
   return(proj)
 }
 
-# Checks the arguments of varsel() and cv_varsel() (`cv = TRUE`) for a
-# reference model with more than one predicted dpar: the search needs
+# Checks the arguments of varsel() and cv_varsel() (`loo = TRUE` for LOO CV)
+# for a reference model with more than one predicted dpar: the search needs
 # `family$latent_kl_oscale` (see latent_kl_ce()), and the L1 search and a test
-# dataset `d_test` are not supported. The LOO results of cv_varsel() for the
-# reference model with new group-level effects (global option
-# `projpred.mlvl_pred_new`) use the `mu` dpar only, so this case is not
-# supported either.
+# dataset `d_test` are not supported. The LOO results for the reference model
+# with new group-level effects (global option `projpred.mlvl_pred_new`) use the
+# `mu` dpar only, so this case is not supported either.
 check_multi_dpar_search <- function(refmodel, method, d_test = NULL,
-                                    cv = FALSE, call = rlang::caller_env()) {
+                                    loo = FALSE, call = rlang::caller_env()) {
   if (n_dpars(refmodel) == 1L) {
     return(invisible(NULL))
   }
@@ -323,12 +330,12 @@ check_multi_dpar_search <- function(refmodel, method, d_test = NULL,
       "one predicted distributional parameter yet."
     ), call = call)
   }
-  if (cv && formula_contains_group_terms(refmodel$formula) &&
+  if (loo && formula_contains_group_terms(refmodel$formula) &&
       getOption("projpred.mlvl_pred_new", FALSE)) {
     rlang::abort(paste0(
-      "cv_varsel() with global option `projpred.mlvl_pred_new = TRUE` does ",
-      "not support reference models with more than one predicted ",
-      "distributional parameter yet."
+      "LOO CV with global option `projpred.mlvl_pred_new = TRUE` does not ",
+      "support reference models with more than one predicted distributional ",
+      "parameter yet."
     ), call = call)
   }
   return(invisible(NULL))

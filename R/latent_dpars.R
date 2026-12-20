@@ -373,6 +373,10 @@ latent_lpreds_resamp_lost <- function(lpreds, lost_sd, draw_inds) {
   if (!has_lost_signal_dpars(lost_sd)) {
     return(out)
   }
+  if (length(lpreds) != 2L) {
+    stop("The integration over the lost signal supports at most two ",
+         "predicted distributional parameters. Use `latent_lost = \"none\"`.")
+  }
   grid <- gh_product(latent_lost_nodes())
   nobs <- ncol(lpreds[[1]])
   node <- sample.int(length(grid$w), size = length(draw_inds) * nobs,

@@ -389,7 +389,8 @@ cv_varsel.refmodel <- function(
     ...
 ) {
   # (more than one predicted dpar, see `R/dpars.R`)
-  check_multi_dpar_search(object, method = method, cv = TRUE)
+  check_multi_dpar_search(object, method = method,
+                          loo = isTRUE(toupper(cv_method) == "LOO"))
   if (!isTRUE(fulldata_path) && !isFALSE(fulldata_path)) {
     rlang::abort("Argument `fulldata_path` must be `TRUE` or `FALSE`.")
   }
@@ -467,8 +468,11 @@ cv_varsel.refmodel <- function(
   }
   # Only the fold-wise searches of LOO CV with `refit_prj = TRUE` use the weight
   # perturbation. The `vsel` object stores the value that the searches used.
-  # For reused fold-wise rankings, cv_varsel.vsel() passes their value.
-  if (cv_method != "LOO" || !validate_search || !refit_prj) {
+  # For reused fold-wise rankings, cv_varsel.vsel() passes their value. The
+  # perturbation shifts the latent predictor of `mu` only, so it is off for
+  # more than one predicted dpar (see `R/dpars.R`).
+  if (cv_method != "LOO" || !validate_search || !refit_prj ||
+      n_dpars(object) > 1L) {
     loo_perturb_alpha <- Inf
   }
   loo_perturb_alpha <- as.numeric(loo_perturb_alpha)
@@ -919,12 +923,12 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   # cv_varsel() already sets `Inf` for `validate_search = FALSE` and
   # `refit_prj = FALSE`. Re-used fold-wise rankings need no new search.
   perturb_alpha <- loo_perturb_alpha
-  # (The perturbation shifts the latent predictor of `mu` only, so it is off
-  # for more than one predicted dpar, see `R/dpars.R`.)
-  if (!validate_search || !refit_prj || !is.null(search_out_rks) ||
-      n_dpars(refmodel) > 1L) {
+  if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
     perturb_alpha <- Inf
   }
+  # (cv_varsel() turns the perturbation off for more than one predicted dpar,
+  # see `R/dpars.R`.)
+  stopifnot(n_dpars(refmodel) == 1L || !is.finite(perturb_alpha))
   # one_obs() gets these objects through fun_with_objs(), so they must exist:
   perturb_seed <- NULL
   perturb_ll <- NULL
@@ -1067,22 +1071,24 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           refdist_eval$dpars, function(p_d) t(unclass(p_d$mu_offs))
         ))
       }
-      refdist_eval_mu_offs_oscale <- call_oscale(
-        refmodel$family$latent_ilink,
-        lpreds_eval, cl_ref = refdist_eval$cl,
-        wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_all
-      )
-      if (length(dim(refdist_eval_mu_offs_oscale)) == 3) {
-        refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds, ,
-                                                                   drop = FALSE]
-      } else {
-        refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds,
-                                                                   drop = FALSE]
-      }
       if (multi_dpar) {
+        # (`latent_ll_oscale` gets the latent predictors)
         refdist_eval_mu_offs_oscale <- lapply(lpreds_eval, function(lp) {
           lp[, inds, drop = FALSE]
         })
+      } else {
+        refdist_eval_mu_offs_oscale <- call_oscale(
+          refmodel$family$latent_ilink,
+          lpreds_eval, cl_ref = refdist_eval$cl,
+          wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_all
+        )
+        if (length(dim(refdist_eval_mu_offs_oscale)) == 3) {
+          refdist_eval_mu_offs_oscale <-
+            refdist_eval_mu_offs_oscale[, inds, , drop = FALSE]
+        } else {
+          refdist_eval_mu_offs_oscale <-
+            refdist_eval_mu_offs_oscale[, inds, drop = FALSE]
+        }
       }
       data_oscale_inds <- if (!is.null(data_oscale_all)) {
         data_oscale_all[inds, , drop = FALSE]
@@ -1823,6 +1829,17 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
   list_cv <- get_kfold(refmodel, K = K, cvfits = cvfits, verbose = verbose,
                        call = call)
   K <- length(list_cv)
+  # (more than one predicted dpar, see `R/dpars.R`)
+  if (!all(vapply(list_cv, function(fold) {
+    identical(fold$refmodel$dpars, refmodel$dpars)
+  }, logical(1)))) {
+    rlang::abort(paste0(
+      "The reference model objects of the CV folds (see argument ",
+      "`cvrefbuilder` of init_refmodel()) must have the same predicted ",
+      "distributional parameters (argument `dpars`) as the full-data ",
+      "reference model."
+    ), call = call)
+  }
 
   search_out_rks_was_null <- is.null(search_out_rks)
   if (search_out_rks_was_null) {
@@ -1981,14 +1998,6 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
     # of all dpars, see `R/dpars.R`. The `ref_predfun` of a `datafit` has no
     # argument `dpar`.)
     newdata_test <- refmodel$fetch_data(obs = fold$omitted)
-    if (!identical(fold$refmodel$dpars, refmodel$dpars)) {
-      rlang::abort(paste0(
-        "The reference model objects of the CV folds (see argument ",
-        "`cvrefbuilder` of init_refmodel()) must have the same predicted ",
-        "distributional parameters (argument `dpars`) as the full-data ",
-        "reference model."
-      ))
-    }
     if (n_dpars(fold$refmodel) > 1L) {
       fold$eta_test <- fold$refmodel$ref_predfun(
         fold$refmodel$fit, newdata = newdata_test, excl_offs = FALSE,
