@@ -155,7 +155,10 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
   expect_identical(submodel_cv(cvvs, prj = prj_rev)$criterion, "loo")
   expect_error(submodel_cv(cvvs$summaries), "an object of class `vsel`")
   expect_error(submodel_cv(cvvs, prj = list()), "of class `projection`")
-  expect_error(submodel_cv(cvvs, prj = prj, nterms = 1.5),
+  # (the size 2 of `prj` must not match a truncated `nterms`)
+  expect_error(submodel_cv(cvvs, prj = prj, nterms = 2.5),
+               "`nterms` must be a whole number")
+  expect_error(submodel_cv(cvvs, nterms = 1.5),
                "`nterms` must be a whole number")
 })
 
