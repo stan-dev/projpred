@@ -96,7 +96,7 @@ test_that("project() checks argument `refmodel`", {
   expect_error(project(refm_a, predictor_terms = "x1", refmodel = refm_b),
                "needs an `object` of class `vsel`")
   expect_error(project(vs, nterms = 1, refmodel = list()),
-               "must be `NULL` or a reference model object")
+               "`refmodel` must be a reference model object")
   expect_error(project(vs, nterms = 1, refmodel = refm_b, refit_prj = FALSE),
                "needs `refit_prj = TRUE`")
   # (the number of observations is compared by value, not by type)

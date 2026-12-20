@@ -521,12 +521,13 @@ check_other_refmodel <- function(object, refmodel, refit_prj,
                  call = call)
   }
   if (!inherits(refmodel, "refmodel") || inherits(refmodel, "datafit")) {
-    rlang::abort(paste0(
-      "Argument `refmodel` must be `NULL` or a reference model object of ",
-      "class `refmodel` (not `datafit`)."
-    ), call = call)
+    rlang::stop_input_type(
+      refmodel, "a reference model object of class `refmodel` (not `datafit`)",
+      allow_null = TRUE, call = call
+    )
   }
-  if (!isTRUE(refit_prj)) {
+  # (project() has checked `refit_prj` with rlang::check_bool())
+  if (!refit_prj) {
     rlang::abort(paste0(
       "Argument `refmodel` needs `refit_prj = TRUE` (the submodel fits of the ",
       "search belong to the reference model of `object`)."
