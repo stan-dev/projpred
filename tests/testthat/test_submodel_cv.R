@@ -153,8 +153,10 @@ test_that("submodel_cv() gives the validated LOO CV of a submodel", {
     seed = 7, verbose = 0
   ))
   expect_identical(submodel_cv(cvvs, prj = prj_rev)$criterion, "loo")
-  expect_error(submodel_cv(cvvs$summaries), "must be of class `vsel`")
+  expect_error(submodel_cv(cvvs$summaries), "an object of class `vsel`")
   expect_error(submodel_cv(cvvs, prj = list()), "of class `projection`")
+  expect_error(submodel_cv(cvvs, prj = prj, nterms = 1.5),
+               "`nterms` must be a whole number")
 })
 
 test_that("submodel_cv() gives the subsampled LOO CV of a submodel", {

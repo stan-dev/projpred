@@ -100,12 +100,14 @@ submodel_cv <- function(object, prj = NULL, nterms = NULL, mcse = NULL,
                         draw_ids = NULL, ...) {
   warn_unused_dots("submodel_cv()", names(formals(submodel_cv)), ...)
   if (!inherits(object, "vsel")) {
-    rlang::abort("`object` must be of class `vsel`.")
+    rlang::stop_input_type(object, "an object of class `vsel`")
   }
   if (!is.null(prj)) {
     if (!inherits(prj, "projection")) {
-      rlang::abort("`prj` must be `NULL` or of class `projection`.")
+      rlang::stop_input_type(prj, "an object of class `projection`",
+                             allow_null = TRUE)
     }
+    rlang::check_number_whole(nterms, min = 0, allow_null = TRUE)
     if (!isTRUE(prj[["refmodel"]][["nobs"]] == object[["nobs_train"]])) {
       rlang::abort(paste(
         "`prj` and `object` must have the same observations (the same",
