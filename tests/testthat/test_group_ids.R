@@ -525,14 +525,33 @@ test_that(paste(
   expect_false(any(grepl("^cor_", nms_br)))
   # The workaround of the option `projpred.PQL` for several group terms does
   # not fit two terms of one grouping factor:
+  # divmin() and divmin_augdat() check this before the fits, and the error
+  # names the function that the user called:
   withr::local_options(projpred.PQL = TRUE)
-  expect_error(
-    suppressWarnings(project(
-      refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"), ndraws = 2,
-      verbose = FALSE
-    )),
-    "does not support several group terms of one grouping factor"
+  msg_pql <- "does not support several group terms of one grouping factor"
+  e <- expect_error(
+    project(refm, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"),
+            ndraws = 2, verbose = FALSE),
+    msg_pql
   )
+  expect_identical(conditionCall(e)[[1]], as.name("project"))
+  dat$yb_fac <- factor(dat$yb, levels = c(0, 1))
+  refm_aug <- suppressWarnings(init_refmodel(
+    list(eta = ids_inputs$eta), data = dat,
+    formula = yb_fac ~ x + (x || g), family = binomial(),
+    ref_predfun = function(fit, newdata = NULL) {
+      stopifnot(is.null(newdata))
+      fit$eta
+    },
+    augdat_y_unqs = c("0", "1"), augdat_link = augdat_link_binom,
+    augdat_ilink = augdat_ilink_binom
+  ))
+  e <- expect_error(
+    project(refm_aug, predictor_terms = c("x", "(1 || g)", "(0 + x || g)"),
+            ndraws = 2, verbose = FALSE),
+    msg_pql
+  )
+  expect_identical(conditionCall(e)[[1]], as.name("project"))
 })
 
 test_that(paste(
@@ -651,8 +670,10 @@ test_that(paste(
   nd_new$f <- factor(c("a", "b", "c", "a"))
   prj_grp <- project(refm, predictor_terms = c("(1 || g)", "(0 + f || g)"),
                      ndraws = 3, verbose = FALSE)
-  expect_error(proj_linpred(prj_grp, newdata = nd_new),
-               "have the value(s) `c` of `f`", fixed = TRUE)
+  e <- expect_error(proj_linpred(prj_grp, newdata = nd_new),
+                    "have the value(s) `c` of `f`", fixed = TRUE)
+  # The error names the function that the user called:
+  expect_identical(conditionCall(e)[[1]], as.name("proj_linpred"))
   expect_identical(dim(proj_linpred(prj_grp, newdata = nd)$pred), c(3L, 4L))
   # A submodel without these group-level effects does not use the factor:
   prj_int <- project(refm, predictor_terms = "(1 || g)", ndraws = 3,

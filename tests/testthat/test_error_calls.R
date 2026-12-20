@@ -419,6 +419,15 @@ test_that("the formula checks of init_refmodel() name init_refmodel()", {
   expect_err_call(init_fml(y ~ x1 + (0 || g)),
                   "^The group term `\\(0 \\|\\| g\\)` has no group-level ",
                   as.name("init_refmodel"))
+  # (for a brms reference model; init_refmodel() needs only the class here)
+  dat$fo <- factor(rep(1:3, length.out = 10), ordered = TRUE)
+  expect_err_call(
+    init_refmodel(structure(list(), class = "brmsfit"), data = dat,
+                  formula = y ~ x1 + (1 + fo || g), family = gaussian(),
+                  ref_predfun = function(fit, newdata = NULL) NULL,
+                  dis = rep(1, 2)),
+    "the term `fo` has more than one coefficient", as.name("init_refmodel")
+  )
   expect_err_call(init_fml(y ~ s(x1, by = x2)),
                   "must be an unordered factor", as.name("init_refmodel"))
   expect_err_call(init_fml(y ~ x1 + (mo(xo) | g)),
@@ -560,29 +569,11 @@ test_that("`||` with the brms::categorical() family names init_refmodel()", {
   )
   expect_identical(extract_terms_response(refm$formula)$group_terms,
                    c("1 | g", "0 + x | g"))
-})
-
-test_that("the `projpred.PQL` limit for group terms names project()", {
-  local_err_opts()
-  withr::local_seed(8317)
-  S <- 20
-  n <- 60
-  dat <- data.frame(x1 = rnorm(n), g = gl(6, 10))
-  dat$y <- rpois(n, exp(0.5 * dat$x1 + rnorm(6)[dat$g]))
-  fit <- list(beta = rbind(rnorm(S, sd = 0.1), 0.5 + rnorm(S, sd = 0.1)))
-  ref <- suppressWarnings(init_refmodel(
-    fit, data = dat, formula = y ~ x1 + (1 + x1 || g), family = poisson(),
-    ref_predfun = function(fit, newdata = NULL) {
-      nd <- if (is.null(newdata)) dat else newdata
-      cbind(1, nd$x1) %*% fit$beta
-    }
-  ))
-  withr::local_options(projpred.PQL = TRUE, projpred.full_size_ref = FALSE)
-  # The `||` term gives two group terms of `g` in the submodel fits:
+  # `||` in `search_terms` (it stops before the search):
   expect_err_call(
-    project(ref, predictor_terms = c("x1", "(1 || g)", "(0 + x1 || g)"),
-            nclusters = 2),
-    "^With the option `projpred.PQL`, projpred does not support several ",
-    as.name("project")
+    varsel(refm, search_terms = c("x", "(1 + x || g)")),
+    paste0("^projpred does not support group terms with `\\|\\|` .* ",
+           "\\(argument `search_terms`\\)\\.$"),
+    as.name("varsel")
   )
 })
