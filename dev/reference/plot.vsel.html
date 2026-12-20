@@ -211,8 +211,9 @@ correspond to <code>"none"</code>, <code>"all"</code>, and <code>"uncertainty"</
 
 
 <dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
-<dd><p>A number determining the (nominal) coverage <code>1 - alpha</code> of the
-uncertainty intervals. For example, in case of a normal-approximation
+<dd><p>A single number larger than 0 and smaller than 1, determining
+the (nominal) coverage <code>1 - alpha</code> of the uncertainty intervals. For
+example, in case of a normal-approximation
 uncertainty interval, <code>alpha = 2 * pnorm(-1)</code> corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.</p></dd>
@@ -240,19 +241,20 @@ original response scale (<code>TRUE</code>) or on latent scale (<code>FALSE</cod
 
 
 <dt id="arg-point-size">point_size<a class="anchor" aria-label="anchor" href="#arg-point-size"></a></dt>
-<dd><p><code>NULL</code> or a single numeric value. If numeric, it is passed
-to argument <code>size</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">ggplot2::geom_point()</a></code> and controls the size of the
-points. If <code>NULL</code> (the default if global option
+<dd><p><code>NULL</code> or a single number larger than 0. If numeric, it is
+passed to argument <code>size</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">ggplot2::geom_point()</a></code> and controls the size
+of the points. If <code>NULL</code> (the default if global option
 <code>projpred.plot_vsel_point_size</code> is not set), the size is twice the
 <code>pointsize</code> of the theme (see section "Theming" below).</p></dd>
 
 
 <dt id="arg-bar-thickness">bar_thickness<a class="anchor" aria-label="anchor" href="#arg-bar-thickness"></a></dt>
-<dd><p><code>NULL</code> or a single numeric value. If numeric, it is
-passed to argument <code>linewidth</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_linerange.html" class="external-link">ggplot2::geom_linerange()</a></code> and controls
-the thickness of the uncertainty bars. If <code>NULL</code> (the default if global
-option <code>projpred.plot_vsel_bar_thickness</code> is not set), the thickness is
-twice the <code>linewidth</code> of the theme (see section "Theming" below).</p></dd>
+<dd><p><code>NULL</code> or a single number larger than 0. If numeric, it
+is passed to argument <code>linewidth</code> of <code><a href="https://ggplot2.tidyverse.org/reference/geom_linerange.html" class="external-link">ggplot2::geom_linerange()</a></code> and
+controls the thickness of the uncertainty bars. If <code>NULL</code> (the default if
+global option <code>projpred.plot_vsel_bar_thickness</code> is not set), the
+thickness is twice the <code>linewidth</code> of the theme (see section "Theming"
+below).</p></dd>
 
 
 <dt id="arg-ranking-nterms-max">ranking_nterms_max<a class="anchor" aria-label="anchor" href="#arg-ranking-nterms-max"></a></dt>

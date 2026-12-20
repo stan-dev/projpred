@@ -166,11 +166,11 @@ plot(
 
 - alpha:
 
-  A number determining the (nominal) coverage `1 - alpha` of the
-  uncertainty intervals. For example, in case of a normal-approximation
-  uncertainty interval, `alpha = 2 * pnorm(-1)` corresponds to a
-  uncertainty interval stretching by one standard error on either side
-  of the point estimate.
+  A single number larger than 0 and smaller than 1, determining the
+  (nominal) coverage `1 - alpha` of the uncertainty intervals. For
+  example, in case of a normal-approximation uncertainty interval,
+  `alpha = 2 * pnorm(-1)` corresponds to a uncertainty interval
+  stretching by one standard error on either side of the point estimate.
 
 - baseline:
 
@@ -200,8 +200,8 @@ plot(
 
 - point_size:
 
-  `NULL` or a single numeric value. If numeric, it is passed to argument
-  `size` of
+  `NULL` or a single number larger than 0. If numeric, it is passed to
+  argument `size` of
   [`ggplot2::geom_point()`](https://ggplot2.tidyverse.org/reference/geom_point.html)
   and controls the size of the points. If `NULL` (the default if global
   option `projpred.plot_vsel_point_size` is not set), the size is twice
@@ -209,8 +209,8 @@ plot(
 
 - bar_thickness:
 
-  `NULL` or a single numeric value. If numeric, it is passed to argument
-  `linewidth` of
+  `NULL` or a single number larger than 0. If numeric, it is passed to
+  argument `linewidth` of
   [`ggplot2::geom_linerange()`](https://ggplot2.tidyverse.org/reference/geom_linerange.html)
   and controls the thickness of the uncertainty bars. If `NULL` (the
   default if global option `projpred.plot_vsel_bar_thickness` is not

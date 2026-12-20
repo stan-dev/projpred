@@ -136,6 +136,23 @@
   intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub:
   [\#435](https://github.com/stan-dev/projpred/issues/435),
   [\#739](https://github.com/stan-dev/projpred/issues/739))
+- The exported functions (for example
+  [`varsel()`](https://mc-stan.org/projpred/dev/reference/varsel.md),
+  [`project()`](https://mc-stan.org/projpred/dev/reference/project.md),
+  [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md)
+  and
+  [`init_refmodel()`](https://mc-stan.org/projpred/dev/reference/refmodel-init-get.md))
+  check their arguments and give an error that names the argument.
+  Before, `alpha` of
+  [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md)
+  outside of (0, 1) gave wrong uncertainty intervals. An invalid `type`
+  of
+  [`summary.vsel()`](https://mc-stan.org/projpred/dev/reference/summary.vsel.md)
+  gave an error from `[.data.frame`. An unknown name in `stats` (or in
+  `stat` of
+  [`suggest_size()`](https://mc-stan.org/projpred/dev/reference/suggest_size.md))
+  now gives an error that lists the allowed names. (GitHub:
+  [\#741](https://github.com/stan-dev/projpred/issues/741))
 
 ## projpred 3.1.0
 
