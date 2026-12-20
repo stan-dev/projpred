@@ -95,8 +95,13 @@ test_that("project() checks argument `refmodel`", {
   vs <- suppressWarnings(varsel(refm_a, nterms_max = 2, verbose = FALSE))
   expect_error(project(refm_a, predictor_terms = "x1", refmodel = refm_b),
                "needs an `object` of class `vsel`")
-  expect_error(project(vs, nterms = 1, refmodel = list()),
-               "`refmodel` must be a reference model object")
+  e <- expect_error(project(vs, nterms = 1, refmodel = list()),
+                    "`refmodel` must be a reference model object")
+  expect_identical(conditionCall(e)[[1]], quote(project))
+  refm_dfit <- refm_b
+  class(refm_dfit) <- c("datafit", class(refm_dfit))
+  expect_error(project(vs, nterms = 1, refmodel = refm_dfit),
+               "`refmodel` must not be of class `datafit`")
   expect_error(project(vs, nterms = 1, refmodel = refm_b, refit_prj = FALSE),
                "needs `refit_prj = TRUE`")
   # (the number of observations is compared by value, not by type)
