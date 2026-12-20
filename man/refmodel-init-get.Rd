@@ -263,7 +263,8 @@ new data have a value of such a factor that the data of the reference model
 do not have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
 coefficient (for example an ordered factor, \code{factor(x)} or an interaction
 with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
-\code{\link[brms:categorical]{brms::categorical()}} family. For this family, several group terms of one
+\code{\link[brms:categorical]{brms::categorical()}} family, and so do \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} for
+\code{||} in argument \code{search_terms}. For this family, several group terms of one
 grouping factor are not used as one \code{||} term, but are merged as described
 next. Other group terms of one grouping factor,
 such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations

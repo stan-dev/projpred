@@ -512,7 +512,8 @@ test_that("the errors for removed arguments and values name the user's call", {
                   "Needing `nterms_max >= 1`", as.name("cv_proportions"))
 })
 
-test_that("`||` with the brms::categorical() family names init_refmodel()", {
+test_that(paste("`||` with the brms::categorical() family names",
+                "init_refmodel(), varsel() or cv_varsel()"), {
   local_err_opts()
   withr::local_seed(5126)
   S <- 4
@@ -570,10 +571,10 @@ test_that("`||` with the brms::categorical() family names init_refmodel()", {
   expect_identical(extract_terms_response(refm$formula)$group_terms,
                    c("1 | g", "0 + x | g"))
   # `||` in `search_terms` (it stops before the search):
-  expect_err_call(
-    varsel(refm, search_terms = c("x", "(1 + x || g)")),
-    paste0("^projpred does not support group terms with `\\|\\|` .* ",
-           "\\(argument `search_terms`\\)\\.$"),
-    as.name("varsel")
-  )
+  msg_st <- paste0("^projpred does not support group terms with `\\|\\|` .* ",
+                   "\\(argument `search_terms`\\)\\.$")
+  expect_err_call(varsel(refm, search_terms = c("x", "(1 + x || g)")),
+                  msg_st, as.name("varsel"))
+  expect_err_call(cv_varsel(refm, search_terms = c("x", "(1 + x || g)")),
+                  msg_st, as.name("cv_varsel"))
 })

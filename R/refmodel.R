@@ -192,7 +192,8 @@
 #' do not have. [init_refmodel()] stops for another term with more than one
 #' coefficient (for example an ordered factor, `factor(x)` or an interaction
 #' with a factor). [init_refmodel()] also stops for `||` with the
-#' [brms::categorical()] family. For this family, several group terms of one
+#' [brms::categorical()] family, and so do [varsel()] and [cv_varsel()] for
+#' `||` in argument `search_terms`. For this family, several group terms of one
 #' grouping factor are not used as one `||` term, but are merged as described
 #' next. Other group terms of one grouping factor,
 #' such as `(x | g) + (0 + z | g)`, are merged into one term with correlations
