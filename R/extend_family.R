@@ -86,6 +86,13 @@
 #'   with the identity link (their projected dispersion parameter holds the lost
 #'   signal), and `getOption("projpred.latent_lost", "draws")` otherwise. See
 #'   also section "Latent projection" below.
+#' @param latent_kl_oscale Only relevant for the latent projection with more
+#'   than one predicted distributional parameter (argument `dpars` of
+#'   [init_refmodel()]), in which case [varsel()] and [cv_varsel()] need it.
+#'   `NULL` (the default) or the function computing the response-scale
+#'   Kullback-Leibler (KL) divergence from the reference model to a submodel.
+#'   The search uses it as the criterion that compares the submodels. See
+#'   section "More than one predicted distributional parameter" below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
 #'   case this needs to be the character vector of unique response values (which
 #'   will be assigned to `family$cats` internally) or may be left at `NULL` if
@@ -375,6 +382,43 @@
 #' have to be a subset of `<refmodel>$family$cats` (where `<refmodel>` is an
 #' object resulting from [init_refmodel()]).
 #'
+#' # More than one predicted distributional parameter
+#'
+#' With more than one predicted distributional parameter (argument `dpars` of
+#' [init_refmodel()], for example `c("mu", "zi")`), the response-scale
+#' functions get the latent predictors of all of them:
+#' * `latent_ilink` gets as `lpreds` a named `list` with one \eqn{S \times
+#' N}{S x N} matrix of latent predictors for each element of `dpars` (the
+#' matrix of `mu` includes the offsets). It must return the \eqn{S \times
+#' N}{S x N} matrix of the response-scale expected values. `latent_epred` is
+#' not used.
+#' * `latent_ll_oscale` gets as `ilpreds` the same `list` of latent predictors
+#' (not the output of `latent_ilink`).
+#' * `latent_kl_oscale` has the prototype
+#' ```{r, eval = FALSE}
+#' latent_kl_oscale(lpreds_ref, lpreds_sub, cl_ref, wdraws_ref, data_oscale)
+#' ```
+#' where `lpreds_ref` is the named `list` of the \eqn{S_{\mathrm{ref}} \times
+#' N}{S_ref x N} matrices of the latent predictors of the reference model
+#' draws, `lpreds_sub` the named `list` of the \eqn{S_{\mathrm{prj}} \times
+#' N}{S_prj x N} matrices of the latent predictors of the submodel (both with
+#' the offsets in the matrix of `mu`), and `cl_ref`, `wdraws_ref` and
+#' `data_oscale` are as for the other functions (argument `data_oscale` is
+#' optional). It must return an \eqn{S_{\mathrm{prj}} \times N}{S_prj x N}
+#' matrix. Element \eqn{(j, i)} is the weighted mean (weights `wdraws_ref`) of
+#' the KL divergence from the predictive distribution of reference model draw
+#' \eqn{s} to that of projected draw (or cluster) \eqn{j} of the submodel at
+#' observation \eqn{i}, over the draws \eqn{s} with `cl_ref[s] == j` (draws with
+#' `cl_ref[s]` `NA` are not used). The response-scale parameters that have no
+#' latent predictor (for example a shape parameter) come from each reference
+#' model draw \eqn{s}, in the reference model and in the submodel.
+#'
+#' The lost signal (see argument `latent_lost`) of each distributional
+#' parameter has its own SD. \pkg{projpred} integrates over the lost signals as
+#' independent Gaussian noise terms with a product of Gauss-Hermite quadratures
+#' (adaptive for `latent_ll_oscale`). `latent_kl_oscale` does not take the lost
+#' signals into account.
+#'
 #' @return The `family` object extended in the way needed by \pkg{projpred}.
 #'
 #' @export
@@ -387,6 +431,7 @@ extend_family <- function(family,
                           latent_epred = NULL,
                           latent_oscale_vars = NULL,
                           latent_lost = NULL,
+                          latent_kl_oscale = NULL,
                           augdat_y_unqs = NULL,
                           augdat_link = NULL,
                           augdat_ilink = NULL,
@@ -671,6 +716,25 @@ extend_family <- function(family,
       family$latent_epred <- latent_epred
       family$latent_oscale_vars <- latent_oscale_vars
       family$latent_lost <- latent_lost
+      if (!is.null(latent_kl_oscale)) {
+        if (!is.function(latent_kl_oscale)) {
+          rlang::abort(
+            "Argument `latent_kl_oscale` needs to be a function or `NULL`."
+          )
+        }
+        args_kl <- c("lpreds_ref", "lpreds_sub", "cl_ref", "wdraws_ref")
+        args_missing <- setdiff(args_kl,
+                                methods::formalArgs(latent_kl_oscale))
+        if (!"..." %in% methods::formalArgs(latent_kl_oscale) &&
+            length(args_missing) > 0) {
+          rlang::abort(paste0(
+            "Please add argument(s) ",
+            paste0("`", args_missing, "`", collapse = ", "),
+            " to the `latent_kl_oscale` function."
+          ))
+        }
+        family$latent_kl_oscale <- latent_kl_oscale
+      }
     }
     family$for_latent <- latent
     family$for_augdat <- FALSE

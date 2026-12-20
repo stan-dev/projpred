@@ -156,9 +156,110 @@ proj_to_submodl_dpars <- function(predictor_terms, p_ref, refmodel,
                     refmodel = refmodel_dpar(refmodel, dpar),
                     search_control = search_control, verbose = verbose, ...)
   })
+  return(submodl_dpars_combine(submodls, p_ref = p_ref, refmodel = refmodel))
+}
+
+# init_submodl() for a reference model with more than one predicted dpar: the
+# fits of the other dpars are in attribute `projpred_dpar_outdmins` of
+# `outdmin` (see submodl_dpars_combine()).
+init_submodl_dpars <- function(outdmin, p_ref, refmodel, predictor_terms,
+                               wobs) {
+  outdmins <- c(list(mu = outdmin), attr(outdmin, "projpred_dpar_outdmins"))
+  attr(outdmins[["mu"]], "projpred_dpar_outdmins") <- NULL
+  if (!identical(names(outdmins), refmodel$dpars)) {
+    stop("Internal error: the submodel fits do not match the distributional ",
+         "parameters. Please notify the package maintainer.")
+  }
+  submodls <- lapply(setNames(nm = refmodel$dpars), function(dpar) {
+    init_submodl(outdmins[[dpar]], p_ref = p_ref_dpar(p_ref, dpar),
+                 refmodel = refmodel_dpar(refmodel, dpar),
+                 predictor_terms = predictor_terms, wobs = wobs)
+  })
+  return(submodl_dpars_combine(submodls, p_ref = p_ref, refmodel = refmodel))
+}
+
+# The submodel of a reference model with more than one predicted dpar from the
+# submodels `submodls` of the single dpars (a named list): the submodel of
+# `mu` with element `dpar_submodls` (the others) and the KL criterion `ce`
+# (see latent_kl_ce()). Attribute `projpred_dpar_outdmins` of its `outdmin`
+# holds the fits of the other dpars, so that a search path (which keeps only
+# `outdmin`) keeps them.
+submodl_dpars_combine <- function(submodls, p_ref, refmodel) {
   submodl <- submodls[["mu"]]
   submodl$dpar_submodls <- submodls[-1]
+  lpreds_sub <- lapply(setNames(nm = refmodel$dpars), function(dpar) {
+    t(refmodel$mu_fun(submodls[[dpar]]$outdmin,
+                      offset = if (dpar == "mu") refmodel$offset))
+  })
+  submodl$ce <- latent_kl_ce(lpreds_sub, p_ref = p_ref, refmodel = refmodel)
+  attr(submodl$outdmin, "projpred_dpar_outdmins") <- lapply(
+    submodls[-1], "[[", "outdmin"
+  )
   return(submodl)
+}
+
+# The criterion `ce` of a submodel of a reference model with more than one
+# predicted dpar: the response-scale KL divergence of `family$latent_kl_oscale`
+# from the reference model to the submodel with the latent predictors
+# `lpreds_sub` (a named list of S_prj x N matrices, offsets included), as the
+# mean over the observations (weights `wobs`) and the weighted mean over the
+# projected draws (or clusters) of `p_ref`. `NA` without
+# `family$latent_kl_oscale`.
+latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
+  family <- refmodel$family
+  if (is.null(family$latent_kl_oscale)) {
+    return(NA_real_)
+  }
+  lpreds_ref <- lapply(refmodel$dpar_preds, function(dp) t(dp$mu_offs))
+  kl <- call_oscale(
+    family$latent_kl_oscale, lpreds_ref = lpreds_ref, lpreds_sub = lpreds_sub,
+    cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,
+    data_oscale = latent_oscale_data(family, refmodel$fetch_data(),
+                                     call = NULL)
+  )
+  if (!is.matrix(kl) || !identical(dim(kl), dim(lpreds_sub[[1]]))) {
+    stop("Unexpected structure for the output of `latent_kl_oscale`.")
+  }
+  wobs <- refmodel$wobs
+  ce_draws <- drop(unclass(kl) %*% wobs) / sum(wobs)
+  return(weighted.mean(ce_draws, p_ref$wdraws_prj))
+}
+
+# The KL criterion (see latent_kl_ce()) of the cluster centers (or thinned
+# draws) of `p_ref` as the submodel: the `ce` of the submodel with all terms of
+# the reference model (see ce_ref_self()).
+latent_kl_ce_self <- function(p_ref, refmodel) {
+  lpreds_sub <- c(
+    list(mu = t(unclass(p_ref$mu_offs))),
+    lapply(p_ref$dpars, function(p_d) t(unclass(p_d$mu_offs)))
+  )
+  return(latent_kl_ce(lpreds_sub[refmodel$dpars], p_ref = p_ref,
+                      refmodel = refmodel))
+}
+
+# For more than one predicted dpar: the named list of the latent predictions
+# of all dpars of the submodel `submodl`, with `mu` (the predictions of the
+# `mu` dpar, offsets included) and those of the other dpars from
+# `refmodel$mu_fun()` for `obs` and `newdata` (without offsets). `NULL` for
+# one predicted dpar.
+submodl_mu_dpars <- function(submodl, refmodel, mu, obs = NULL,
+                             newdata = NULL) {
+  if (n_dpars(refmodel) == 1L) {
+    return(NULL)
+  }
+  return(c(list(mu = mu), lapply(submodl$dpar_submodls, function(sub_d) {
+    refmodel$mu_fun(sub_d$outdmin, obs = obs, newdata = newdata)
+  })))
+}
+
+# The SDs of the lost signal of the submodel `submodl`: for more than one
+# predicted dpar, a named list with one vector per dpar.
+submodl_lost_sd <- function(submodl, refmodel) {
+  if (n_dpars(refmodel) == 1L) {
+    return(submodl$lost_sd)
+  }
+  return(c(list(mu = submodl$lost_sd),
+           lapply(submodl$dpar_submodls, "[[", "lost_sd")))
 }
 
 # The `projection` object `proj` for the dpar `dpar` alone: the submodel
@@ -171,6 +272,37 @@ proj_dpar <- function(proj, dpar) {
   proj$dpar_submodls <- NULL
   proj$refmodel <- refmodel_dpar(proj$refmodel, dpar)
   return(proj)
+}
+
+# Checks the arguments of varsel() for a reference model with more than one
+# predicted dpar: the search needs `family$latent_kl_oscale` (see
+# latent_kl_ce()), and the L1 search and a test dataset `d_test` are not
+# supported.
+check_multi_dpar_search <- function(refmodel, method, d_test = NULL,
+                                    call = rlang::caller_env()) {
+  if (n_dpars(refmodel) == 1L) {
+    return(invisible(NULL))
+  }
+  if (is.null(refmodel$family$latent_kl_oscale)) {
+    rlang::abort(paste0(
+      "For a reference model with more than one predicted distributional ",
+      "parameter, the search needs argument `latent_kl_oscale` of ",
+      "extend_family()."
+    ), call = call)
+  }
+  if (isTRUE(tolower(method) == "l1")) {
+    rlang::abort(paste0(
+      "The L1 search does not support reference models with more than one ",
+      "predicted distributional parameter. Use `method = \"forward\"`."
+    ), call = call)
+  }
+  if (!is.null(d_test)) {
+    rlang::abort(paste0(
+      "Argument `d_test` does not support reference models with more than ",
+      "one predicted distributional parameter yet."
+    ), call = call)
+  }
+  return(invisible(NULL))
 }
 
 # Stops in `what` (a function name in backticks or with parentheses) for a

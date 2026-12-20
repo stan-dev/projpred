@@ -121,9 +121,11 @@ test_that("project() projects each dpar as a reference model with this dpar alon
   expect_s3_class(prj, "projection")
   expect_named(prj$dpar_submodls, "zi")
   # `mu`: the same projection as the reference model with `mu` alone:
-  for (el in c("dis", "lost_sd", "ce", "wdraws_prj", "cl_ref", "nprjdraws")) {
+  for (el in c("dis", "lost_sd", "wdraws_prj", "cl_ref", "nprjdraws")) {
     expect_identical(prj[[el]], prj_mu[[el]], info = el)
   }
+  # The criterion of all dpars needs `latent_kl_oscale` (see latent_kl_ce()):
+  expect_identical(prj$ce, NA_real_)
   coef_mu <- lapply(prj$outdmin, coef)
   expect_identical(coef_mu, lapply(prj_mu$outdmin, coef))
   # `zi`: the same projection as the reference model with `zi` alone (the
@@ -197,11 +199,229 @@ test_that("functions without support for more than one dpar stop", {
   prj <- project(refm, predictor_terms = "x1", ndraws = 20, seed = 34,
                  verbose = FALSE)
   msg <- "more than one predicted distributional parameter"
-  expect_error(varsel(refm), msg)
+  expect_error(varsel(refm), "needs argument `latent_kl_oscale`")
   expect_error(cv_varsel(refm), msg)
-  expect_error(proj_linpred(prj, transform = TRUE), msg)
-  expect_error(proj_epred(prj), msg)
   expect_error(proj_predict(prj), msg)
   expect_error(as.matrix(prj), msg)
   expect_error(predict(refm, newdata = dpars_dat$dat), msg)
+})
+
+# Zero-inflated Poisson response-scale functions --------------------------
+
+# The response-scale functions of a zero-inflated Poisson model with the latent
+# predictors `mu` (log link) and `zi` (logit link), as extend_family() gets
+# them for more than one predicted dpar.
+zip_ilink <- function(lpreds, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+  (1 - plogis(lpreds$zi)) * exp(lpreds$mu)
+}
+zip_ll <- function(ilpreds, dis = NULL, y_oscale, wobs = 1, cens = NULL,
+                   cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+  lam <- exp(ilpreds$mu)
+  pz <- plogis(ilpreds$zi)
+  y_mat <- matrix(y_oscale, nrow(lam), ncol(lam), byrow = TRUE)
+  ll <- ifelse(y_mat == 0, log(pz + (1 - pz) * exp(-lam)),
+               log1p(-pz) + dpois(y_mat, lam, log = TRUE))
+  ll * matrix(wobs, nrow(lam), ncol(lam), byrow = TRUE)
+}
+# The weighted mean over the reference draws of each cluster of the KL
+# divergence from the draw to the submodel of its cluster (closed form: the
+# Poisson log ratio is linear in y).
+zip_kl <- function(lpreds_ref, lpreds_sub, cl_ref,
+                   wdraws_ref = rep(1, length(cl_ref))) {
+  used <- which(!is.na(cl_ref))
+  cl <- cl_ref[used]
+  lr <- exp(lpreds_ref$mu[used, , drop = FALSE])
+  ls <- exp(lpreds_sub$mu[cl, , drop = FALSE])
+  pr <- plogis(lpreds_ref$zi[used, , drop = FALSE])
+  ps <- plogis(lpreds_sub$zi[cl, , drop = FALSE])
+  p0r <- pr + (1 - pr) * exp(-lr)
+  p0s <- ps + (1 - ps) * exp(-ls)
+  kl <- p0r * (log(p0r) - log(p0s)) +
+    (1 - pr) * ((1 - exp(-lr)) * (log1p(-pr) - log1p(-ps) - (lr - ls)) +
+                  lr * (log(lr) - log(ls)))
+  w <- wdraws_ref[used]
+  rowsum(kl * w, cl, reorder = TRUE) / drop(rowsum(w, cl, reorder = TRUE))
+}
+
+refm_zip <- function(latent_lost = "draws") {
+  dat <- dpars_dat$dat
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) dat else newdata
+    x <- cbind(1, as.matrix(nd[paste0("x", 1:3)]))
+    list(mu = x %*% t(dpars_dat$b_mu) + nd$offs,
+         zi = x %*% t(dpars_dat$b_zi))
+  }
+  extract_model_data <- function(object, newdata = NULL, wrhs = NULL,
+                                 orhs = NULL, extract_y = TRUE) {
+    nd <- if (is.null(newdata)) dat else newdata
+    list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
+         offset = nd$offs)
+  }
+  withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+  init_refmodel(object = list(), data = dat, formula = y ~ x1 + x2 + x3,
+                family = poisson(), ref_predfun = ref_predfun,
+                extract_model_data = extract_model_data, cvfun = NULL,
+                latent = TRUE, latent_lost = latent_lost,
+                latent_ilink = zip_ilink, latent_ll_oscale = zip_ll,
+                latent_ppd_oscale = function(ilpreds_resamp, dis_resamp, wobs,
+                                             cl_ref, wdraws_ref,
+                                             idxs_prjdraws) NULL,
+                latent_kl_oscale = zip_kl, dpars = c("mu", "zi"))
+}
+
+test_that("extend_family() checks argument `latent_kl_oscale`", {
+  expect_error(extend_family(poisson(), latent = TRUE, latent_kl_oscale = 1),
+               "needs to be a function")
+  expect_error(
+    extend_family(poisson(), latent = TRUE,
+                  latent_kl_oscale = function(lpreds_ref, lpreds_sub) NULL),
+    "Please add argument\\(s\\) `cl_ref`, `wdraws_ref`"
+  )
+  fam <- extend_family(poisson(), latent = TRUE, latent_kl_oscale = zip_kl)
+  expect_identical(fam$latent_kl_oscale, zip_kl)
+  expect_false("latent_kl_oscale" %in% names(extend_family(poisson(),
+                                                           latent = TRUE)))
+})
+
+test_that(paste(
+  "the integration over the lost signals of two dpars agrees with",
+  "integrate()"
+), {
+  fam <- extend_family(poisson(), latent = TRUE, latent_ilink = zip_ilink,
+                       latent_ll_oscale = zip_ll)
+  y <- c(0, 1, 5, 30, 0, 12)
+  lpreds <- list(mu = rbind(log(y + 0.5), log(y + 2) - 0.3),
+                 zi = rbind(rep(-1, 6), c(0.5, -2, 1, -3, 2, 0)))
+  lost_sd <- list(mu = c(0.5, 1.5), zi = c(1.2, 0.4))
+  ll <- latent_ll_lost(fam, lpreds = lpreds, ilpreds = zip_ilink(lpreds),
+                       lost_sd = lost_sd, dis = NULL, y_oscale = y,
+                       wobs = rep(1, 6), cens = NULL, cl_ref = 1:2)
+  expect_identical(dim(ll), c(2L, 6L))
+  ll_ref <- matrix(NA_real_, 2, 6)
+  for (s in 1:2) {
+    for (i in 1:6) {
+      lf <- function(e1, e2) {
+        zip_ll(list(mu = matrix(lpreds$mu[s, i] + lost_sd$mu[s] * e1),
+                    zi = matrix(lpreds$zi[s, i] + lost_sd$zi[s] * e2)),
+               y_oscale = y[i], cl_ref = 1)
+      }
+      # Center at the maximum of the integrand on the scale of e:
+      hf <- function(e) lf(e[1], e[2]) - sum(e^2) / 2
+      opt <- optim(c(0, 0), function(e) -hf(e), method = "BFGS")
+      h0 <- -opt$value
+      inner <- function(e1) {
+        vapply(e1, function(a) {
+          integrate(function(b) {
+            exp(vapply(b, function(bb) hf(c(a, bb)), numeric(1)) - h0)
+          }, opt$par[2] - 10, opt$par[2] + 10, rel.tol = 1e-10)$value
+        }, numeric(1))
+      }
+      val <- integrate(inner, opt$par[1] - 10, opt$par[1] + 10,
+                       rel.tol = 1e-10)$value
+      ll_ref[s, i] <- log(val) + h0 - log(2 * pi)
+    }
+  }
+  # (As in the 1-D test of lost_ll_integrate(). The elements with y = 0 and
+  # a wide posterior keep the first pass with 10 x 10 nodes, which differs
+  # from 20 x 20 nodes by up to about 2e-4.)
+  expect_equal(ll, ll_ref, tolerance = 1e-4)
+  # Without a lost signal, the output of `latent_ll_oscale`:
+  ll0 <- latent_ll_lost(fam, lpreds = lpreds, ilpreds = zip_ilink(lpreds),
+                        lost_sd = list(mu = c(0, 0), zi = c(0, 0)),
+                        dis = NULL, y_oscale = y, wobs = rep(1, 6),
+                        cens = NULL, cl_ref = 1:2)
+  expect_identical(ll0, zip_ll(lpreds, y_oscale = y, wobs = rep(1, 6),
+                               cl_ref = 1:2))
+  # The expected values: the mean over the product of the nodes
+  ep <- latent_epred_lost(fam, lpreds = lpreds, ilpreds = zip_ilink(lpreds),
+                          lost_sd = lost_sd, dis = NULL, cl_ref = 1:2)
+  ep_ref <- matrix(NA_real_, 2, 6)
+  for (s in 1:2) {
+    for (i in 1:6) {
+      ep_ref[s, i] <- integrate(function(e2) {
+        (1 - plogis(lpreds$zi[s, i] + lost_sd$zi[s] * e2)) * dnorm(e2)
+      }, -Inf, Inf, rel.tol = 1e-10)$value *
+        exp(lpreds$mu[s, i] + lost_sd$mu[s]^2 / 2)
+    }
+  }
+  expect_equal(ep, ep_ref, tolerance = 1e-5)
+})
+
+test_that("varsel() searches with the KL criterion of all dpars", {
+  refm <- refm_zip()
+  vs <- varsel(refm, nclusters = 5, ndraws_pred = 20, seed = 41,
+               verbose = FALSE)
+  expect_s3_class(vs, "vsel")
+  rk <- ranking(vs)$fulldata
+  expect_setequal(rk, c("x1", "x2", "x3"))
+  # The first step chooses the candidate with the smallest KL criterion, with
+  # the clusters of the search:
+  p_sel <- vs$search_path$p_sel
+  ce_1 <- vapply(c("x1", "x2", "x3"), function(trm) {
+    proj_to_submodl(trm, p_ref = p_sel, refmodel = refm, verbose = FALSE)$ce
+  }, numeric(1))
+  expect_identical(rk[1], names(which.min(ce_1)))
+  # `ce` of a submodel is latent_kl_ce(): the mean KL over the observations
+  # and the projected draws, here by hand:
+  sub <- proj_to_submodl(rk[1], p_ref = p_sel, refmodel = refm,
+                         verbose = FALSE)
+  lp_sub <- list(mu = t(refm$mu_fun(sub$outdmin, offset = refm$offset)),
+                 zi = t(refm$mu_fun(sub$dpar_submodls$zi$outdmin)))
+  lp_ref <- list(mu = t(refm$mu_offs), zi = t(refm$dpar_preds$zi$mu))
+  kl <- zip_kl(lp_ref, lp_sub, cl_ref = p_sel$cl)
+  expect_equal(sub$ce, weighted.mean(rowMeans(kl), p_sel$wdraws_prj))
+  expect_true(all(kl >= -1e-12))
+  # The search path keeps the fits of `zi`:
+  expect_named(attr(vs$search_path$outdmins[[2]], "projpred_dpar_outdmins"),
+               "zi")
+  # The reference model: the response-scale lppd of its draws
+  ll_ref <- zip_ll(lp_ref, y_oscale = refm$y_oscale,
+                   wobs = rep(1, refm$nobs), cl_ref = seq_len(60))
+  expect_equal(vs$summaries$ref$oscale$lppd,
+               apply(ll_ref, 2, function(l) log(mean(exp(l)))))
+  # The submodel with all terms gives the results of the reference model, and
+  # its `ce` is the KL criterion of the projected reference draws:
+  expect_identical(vs$summaries$sub[[4]], vs$summaries$ref)
+  expect_true(is.finite(vs$ce[4]) && vs$ce[4] >= 0)
+  smmry <- summary(vs, stats = "elpd")
+  expect_true(all(is.finite(smmry$perf_sub$elpd)))
+  # The L1 search is not supported:
+  expect_error(varsel(refm, method = "L1"), "L1 search does not support")
+})
+
+test_that("proj_linpred() gives response-scale results for all dpars", {
+  refm0 <- refm_zip(latent_lost = "none")
+  prj0 <- project(refm0, predictor_terms = c("x1", "x3"), ndraws = 20,
+                  seed = 42, verbose = FALSE)
+  pl0 <- proj_linpred(prj0, transform = TRUE)
+  lp_sub <- list(
+    mu = t(refm0$mu_fun(prj0$outdmin, offset = refm0$offset)),
+    zi = t(refm0$mu_fun(prj0$dpar_submodls$zi$outdmin))
+  )
+  expect_equal(pl0$pred, zip_ilink(lp_sub), ignore_attr = TRUE)
+  expect_equal(pl0$lpd, zip_ll(lp_sub, y_oscale = refm0$y_oscale,
+                               wobs = rep(1, refm0$nobs), cl_ref = 1),
+               ignore_attr = TRUE)
+  expect_equal(proj_epred(prj0), pl0$pred)
+  # With the lost signals, the integrals over them (see the test of the
+  # integration above):
+  refm <- refm_zip()
+  prj <- project(refm, predictor_terms = "x2", ndraws = 20, seed = 42,
+                 verbose = FALSE)
+  pl <- proj_linpred(prj, transform = TRUE)
+  lost <- list(mu = prj$lost_sd, zi = prj$dpar_submodls$zi$lost_sd)
+  expect_true(all(lost$mu > 0) && all(lost$zi > 0))
+  lp_sub <- list(
+    mu = t(refm$mu_fun(prj$outdmin, offset = refm$offset)),
+    zi = t(refm$mu_fun(prj$dpar_submodls$zi$outdmin))
+  )
+  ll_exp <- latent_ll_lost(refm$family, lpreds = lp_sub,
+                           ilpreds = zip_ilink(lp_sub), lost_sd = lost,
+                           dis = prj$dis, y_oscale = refm$y_oscale,
+                           wobs = rep(1, refm$nobs), cens = NULL,
+                           cl_ref = prj$cl_ref)
+  expect_equal(pl$lpd, ll_exp, ignore_attr = TRUE)
+  expect_false(isTRUE(all.equal(pl$lpd, zip_ll(
+    lp_sub, y_oscale = refm$y_oscale, wobs = rep(1, refm$nobs), cl_ref = 1
+  ), check.attributes = FALSE)))
 })

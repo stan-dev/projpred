@@ -147,9 +147,13 @@
 #'   section "Arguments `ref_predfun`, `proj_predfun`, and `div_minimizer`"
 #'   below), and the submodels have the same predictor terms for each
 #'   distributional parameter. Only `mu` can have offsets, and argument `dis`
-#'   and the response-scale functions of [extend_family()] belong to `mu`.
-#'   Currently, only [project()] and [proj_linpred()] with `transform = FALSE`
-#'   support more than one element.
+#'   belongs to `mu`. The response-scale functions of [extend_family()] get the
+#'   latent predictors of all distributional parameters, and the search of
+#'   [varsel()] needs argument `latent_kl_oscale` of [extend_family()] (see
+#'   section "More than one predicted distributional parameter" in
+#'   [extend_family()]). Currently, [cv_varsel()], [proj_predict()], the L1
+#'   search and argument `d_test` of [varsel()] do not support more than one
+#'   element.
 #' @param dis A vector of posterior draws for the reference model's dispersion
 #'   parameter or---more precisely---the posterior values for the reference
 #'   model's parameter-conditional predictive variance (assuming that this

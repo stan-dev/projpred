@@ -424,6 +424,15 @@ latent_ll_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
                            wobs, cens, cl_ref,
                            wdraws_ref = rep(1, length(cl_ref)),
                            data_oscale = NULL) {
+  if (is.list(lpreds)) {
+    # More than one predicted dpar (see `R/latent_dpars.R`):
+    return(latent_oscale_lost_dpars(
+      family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd,
+      dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, epred = FALSE,
+      data_oscale = data_oscale
+    )$ll)
+  }
   if (!has_lost_signal(lost_sd)) {
     return(call_oscale(
       family$latent_ll_oscale,
@@ -455,6 +464,15 @@ latent_oscale_lost <- function(family, lpreds, ilpreds, lost_sd, dis, y_oscale,
                                wobs, cens, cl_ref,
                                wdraws_ref = rep(1, length(cl_ref)),
                                epred = TRUE, data_oscale = NULL) {
+  if (is.list(lpreds)) {
+    # More than one predicted dpar (see `R/latent_dpars.R`):
+    return(latent_oscale_lost_dpars(
+      family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd,
+      dis = dis, y_oscale = y_oscale, wobs = wobs, cens = cens,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, epred = epred,
+      data_oscale = data_oscale
+    ))
+  }
   if (!has_lost_signal(lost_sd)) {
     ll <- call_oscale(
       family$latent_ll_oscale,
@@ -729,6 +747,13 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
 latent_epred_lost <- function(family, lpreds, ilpreds, lost_sd, dis, cl_ref,
                               wdraws_ref = rep(1, length(cl_ref)),
                               data_oscale = NULL) {
+  if (is.list(lpreds)) {
+    # More than one predicted dpar (see `R/latent_dpars.R`):
+    return(latent_epred_lost_dpars(
+      family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd,
+      cl_ref = cl_ref, wdraws_ref = wdraws_ref, data_oscale = data_oscale
+    ))
+  }
   if (!has_lost_signal(lost_sd)) {
     return(latent_epred_apply(family, ilpreds, dis = dis, cl_ref = cl_ref,
                               wdraws_ref = wdraws_ref,

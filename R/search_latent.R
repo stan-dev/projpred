@@ -214,8 +214,10 @@ search_forward_latent_mlvl <- function(p_ref, refmodel, nterms_max, verbose,
                                        search_terms, screen_m,
                                        skip_full = FALSE, ...) {
   fam <- refmodel$family
+  # (With more than one predicted dpar, the criterion is the KL divergence of
+  # all dpars, see `R/dpars.R`.)
   if (!isTRUE(fam$for_latent) || isTRUE(fam$for_augdat) ||
-      !uses_divmin(refmodel) ||
+      !uses_divmin(refmodel) || n_dpars(refmodel) > 1L ||
       any(refmodel$offset != 0) || anyNA(p_ref$mu) ||
       !isTRUE(screen_m >= 1L) ||
       !formula_contains_group_terms(refmodel$formula) ||

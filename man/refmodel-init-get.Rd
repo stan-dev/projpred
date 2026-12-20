@@ -201,9 +201,13 @@ with one matrix of latent predictors for each element of \code{dpars} (see
 section "Arguments \code{ref_predfun}, \code{proj_predfun}, and \code{div_minimizer}"
 below), and the submodels have the same predictor terms for each
 distributional parameter. Only \code{mu} can have offsets, and argument \code{dis}
-and the response-scale functions of \code{\link[=extend_family]{extend_family()}} belong to \code{mu}.
-Currently, only \code{\link[=project]{project()}} and \code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = FALSE}
-support more than one element.}
+belongs to \code{mu}. The response-scale functions of \code{\link[=extend_family]{extend_family()}} get the
+latent predictors of all distributional parameters, and the search of
+\code{\link[=varsel]{varsel()}} needs argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}} (see
+section "More than one predicted distributional parameter" in
+\code{\link[=extend_family]{extend_family()}}). Currently, \code{\link[=cv_varsel]{cv_varsel()}}, \code{\link[=proj_predict]{proj_predict()}}, the L1
+search and argument \code{d_test} of \code{\link[=varsel]{varsel()}} do not support more than one
+element.}
 }
 \value{
 An object that can be passed to all the functions that take the

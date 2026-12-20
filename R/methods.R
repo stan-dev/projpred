@@ -389,12 +389,8 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                              allow_nonconst_wdraws_prj = return_draws_matrix,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
-  if (n_dpars(proj$refmodel) > 1L) {
-    # One result per predicted dpar (see `R/dpars.R`):
-    if (transform) {
-      stop_multi_dpar(proj$refmodel, "`proj_linpred(transform = TRUE)`",
-                      call = call)
-    }
+  if (n_dpars(proj$refmodel) > 1L && !transform) {
+    # One latent-scale result per predicted dpar (see `R/dpars.R`):
     outs <- lapply(setNames(nm = proj$refmodel$dpars), function(dpar) {
       proj_linpred_aux(
         proj_dpar(proj, dpar), newdata = newdata, offsetnew = offsetnew,
@@ -430,12 +426,25 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   if (proj$refmodel$family$for_latent && transform) {
     # (latent predictions for the lost signal, see latent_ll_lost())
     lpreds_sub <- t(pred_sub)
+    if (n_dpars(proj$refmodel) > 1L) {
+      # The latent predictions and the lost signals of all predicted dpars
+      # (see `R/latent_dpars.R`); only `mu` has offsets:
+      projs_dpar <- lapply(setNames(nm = proj$refmodel$dpars), proj_dpar,
+                           proj = proj)
+      lpreds_sub <- c(list(mu = lpreds_sub), lapply(
+        projs_dpar[-1], function(proj_d) {
+          t(proj_mu(proj_d, newdata = newdata, offset = 0 * offset,
+                    transform = FALSE))
+        }
+      ))
+      proj$lost_sd <- lapply(projs_dpar, "[[", "lost_sd")
+    }
     data_oscale <- latent_oscale_data(proj$refmodel$family,
                                       newdata %||% proj$refmodel$fetch_data(),
                                       call = call)
     pred_sub <- call_oscale(
       proj$refmodel$family$latent_ilink,
-      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+      lpreds_sub, cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
       data_oscale = data_oscale
     )
     if (length(dim(pred_sub)) < 2) {

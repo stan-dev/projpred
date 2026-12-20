@@ -484,6 +484,10 @@ perf_eval <- function(search_path,
     } else {
       # Calculate precursor quantities for predictive performance statistic(s)
       # of the submodel at position `size_j + 1` of the predictor ranking:
+      mu_j <- refmodel_fulldata$mu_fun(submodl$outdmin,
+                                       obs = indices_test,
+                                       newdata = newdata_test,
+                                       offset = offset_test)
       sub_summary <- weighted_summary_means(
         y_wobs_test = data.frame(y = y_test, y_oscale = y_oscale_test,
                                  wobs = wobs_test),
@@ -491,14 +495,15 @@ perf_eval <- function(search_path,
           refmodel_fulldata$fetch_data(obs = indices_test),
         family = refmodel$family,
         wdraws = submodl$wdraws_prj,
-        mu = refmodel_fulldata$mu_fun(submodl$outdmin,
-                                      obs = indices_test,
-                                      newdata = newdata_test,
-                                      offset = offset_test),
+        mu = mu_j,
         dis = submodl$dis,
         cl_ref = submodl$cl_ref,
         wdraws_ref = submodl$wdraws_ref,
-        lost_sd = submodl$lost_sd
+        lost_sd = submodl_lost_sd(submodl, refmodel),
+        # (more than one predicted dpar, see `R/dpars.R`)
+        mu_dpars = submodl_mu_dpars(submodl, refmodel_fulldata, mu = mu_j,
+                                    obs = indices_test,
+                                    newdata = newdata_test)
       )
       out_j <- nlist(sub_summary)
     }
@@ -633,6 +638,11 @@ nb_alternate <- function(args_divmin, p_ref, refmodel, tol = 1e-5,
 # Process the output of the `div_minimizer` function (see init_refmodel()) to
 # create an object of class `submodl`.
 init_submodl <- function(outdmin, p_ref, refmodel, predictor_terms, wobs) {
+  if (n_dpars(refmodel) > 1L) {
+    # (see `R/dpars.R`)
+    return(init_submodl_dpars(outdmin, p_ref = p_ref, refmodel = refmodel,
+                              predictor_terms = predictor_terms, wobs = wobs))
+  }
   p_ref$mu <- p_ref$mu_offs
   if (!(all(is.na(p_ref$var)) ||
         refmodel$family$family %in% c("gaussian", "Student_t"))) {

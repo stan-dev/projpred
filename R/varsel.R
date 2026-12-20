@@ -365,7 +365,8 @@ varsel.refmodel <- function(
   on.exit(proj_cache_exit(), add = TRUE)
 
   refmodel <- object
-  stop_multi_dpar(refmodel, "varsel()")
+  # (more than one predicted dpar, see `R/dpars.R`)
+  check_multi_dpar_search(refmodel, method = method, d_test = d_test)
 
   # Parse arguments:
   args <- parse_args_varsel(
@@ -540,6 +541,20 @@ varsel.refmodel <- function(
                                        excl_offs = FALSE)
       mu_test <- refmodel$family$linkinv(eta_test)
     }
+    # With more than one predicted dpar (only for the training data, see
+    # check_multi_dpar_search()), the latent predictions of all of them:
+    mu_dpars_test <- NULL
+    if (n_dpars(refmodel) > 1L) {
+      mu_dpars_test <- lapply(refmodel$dpar_preds, "[[", "mu_offs")
+      if (!identical(mu_test, refmodel$mu_offs)) {
+        # (New group-level effects: all dpars from the same call.)
+        mu_dpars_test <- refmodel$ref_predfun(refmodel$fit, excl_offs = FALSE,
+                                              dpar = "all")
+        eta_test <- mu_dpars_test[["mu"]]
+        mu_test <- refmodel$family$linkinv(eta_test)
+      }
+      mu_dpars_test[["mu"]] <- mu_test
+    }
     ref <- weighted_summary_means(
       y_wobs_test = y_wobs_test,
       data_aux_test = d_test$data %||% refmodel$fetch_data(),
@@ -547,7 +562,7 @@ varsel.refmodel <- function(
       dis = refmodel$dis, cl_ref = seq_along(refmodel$wdraws_ref),
       # The linear predictor gives the exact log-likelihood where the inverse
       # link clamps `mu_test` (as in loo_varsel()):
-      eta = eta_test
+      eta = eta_test, mu_dpars = mu_dpars_test
     )
   }
   sub <- perf_eval_out[["sub_summaries"]]
@@ -915,6 +930,10 @@ check_fold_full <- function(full_ref, ranking, search_terms) {
 # themselves, as init_submodl() computes it for a submodel fit. It is the `ce` of
 # the submodel with all terms of the reference model (see full_size_ref_ok()).
 ce_ref_self <- function(p_ref, refmodel) {
+  if (n_dpars(refmodel) > 1L) {
+    # (the KL criterion, see `R/dpars.R`)
+    return(latent_kl_ce_self(p_ref, refmodel))
+  }
   p_ref$mu <- p_ref$mu_offs
   ce <- refmodel$family$ce(p_ref, nlist(weights = refmodel$wobs),
                            list(mu = p_ref$mu_offs, dis = p_ref$dis))
