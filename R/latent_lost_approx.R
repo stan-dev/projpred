@@ -105,15 +105,13 @@
 latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
                                dis_ref = NULL, thres = NULL, bhaz = NULL) {
   if (!inherits(object, "projection")) {
-    rlang::abort("`object` must be of class `projection`.")
+    rlang::stop_input_type(object, "an object of class `projection`")
   }
   family <- object$refmodel$family
   if (!isTRUE(family$for_latent)) {
     rlang::abort("`object` must be a projection of the latent projection.")
   }
-  if (!is.character(type) || length(type) != 1 || is.na(type)) {
-    rlang::abort("`type` must be a single string.")
-  }
+  rlang::check_string(type)
   type <- rlang::arg_match(
     type, c("binary", "counts", "ordinal", "weibull", "cox")
   )

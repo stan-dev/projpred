@@ -555,6 +555,7 @@ test_that("latent_lost_approx() checks its arguments", {
   expect_error(latent_lost_approx(prj, "gaussian"), "must be one of")
   expect_error(latent_lost_approx(prj, c("binary", "counts")),
                "single string")
+  expect_error(latent_lost_approx(prj, NA_character_), "single string")
   expect_error(latent_lost_approx(prj, "counts", trials = rep(2, 60)),
                "only possible with")
   expect_error(latent_lost_approx(prj, "binary", trials = rep(0, 60)),
