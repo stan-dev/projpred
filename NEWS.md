@@ -11,7 +11,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* New function `latent_lost_approx()`. For a latent projection with a lost signal, it returns the changes of the projected draws (latent predictor, dispersion, Weibull shape or Cox baseline hazard) with which a model without the lost signal approximates the integrated predictive distribution. It is meant for **brms**.
+* New function `latent_lost_approx()`. For a latent projection with a lost signal, it returns the changes of the projected draws (latent predictor, dispersion, Weibull shape or Cox baseline hazard) with which a model without the lost signal approximates the integrated predictive distribution. It is meant for **brms**. (GitHub: #746)
 * In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
 * projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
 * In `plot.vsel()`, argument `deltas` takes the values `"none"` (the new default), `"all"`, and `"uncertainty"`. The older values `FALSE`, `TRUE`, and `"mixed"` still work. (GitHub: #740)
