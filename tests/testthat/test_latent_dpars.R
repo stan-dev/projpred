@@ -220,6 +220,7 @@ test_that("functions without support for more than one dpar stop", {
   expect_error(proj_predict(prj, resp_oscale = FALSE), msg)
   expect_error(mo_effects(prj), msg)
   expect_error(as.matrix(prj), msg)
+  expect_error(posterior::as_draws_matrix(prj), msg)
   expect_error(predict(refm, newdata = dpars_dat$dat), msg)
 })
 
@@ -446,8 +447,10 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   # The latent-scale statistics would use only `mu`:
   expect_error(summary(vs, resp_oscale = FALSE),
                "more than one predicted distributional parameter")
-  # The L1 search is not supported:
+  # The L1 search and a test dataset are not supported:
   expect_error(varsel(refm, method = "L1"), "L1 search does not support")
+  expect_error(varsel(refm, d_test = list(data = dpars_dat$dat)),
+               "Argument `d_test` does not support")
 })
 
 test_that("proj_linpred() gives response-scale results for all dpars", {
