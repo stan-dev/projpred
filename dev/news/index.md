@@ -114,6 +114,10 @@
   custom `extract_model_data` function must give a result that depends
   only on its arguments. (GitHub:
   [\#736](https://github.com/stan-dev/projpred/issues/736))
+- [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
+  with `cv_method = "LOO"` and `validate_search = TRUE` computes the
+  PSIS-LOO results of the reference model once instead of twice.
+  (GitHub: [\#743](https://github.com/stan-dev/projpred/issues/743))
 - The documentation of
   [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
   and
