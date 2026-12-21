@@ -710,6 +710,102 @@ test_that(paste(
 })
 
 test_that(paste(
+  "cv_varsel() with PSIS-LOO CV and the latent projection computes the",
+  "response-scale part along the full-data ranking on the workers, with the",
+  "results of the sequential run"
+), {
+  skip_if_not(run_prll)
+  skip_if(length(par_backends_tst) == 0)
+  # A latent Poisson reference model from simulated draws (no Stan fit); the
+  # submodels have a lost signal (`latent_lost = "draws"`):
+  refm <- local({
+    withr::local_seed(6630)
+    nobs <- 60L
+    xmat <- matrix(rnorm(nobs * 3), nobs, 3,
+                   dimnames = list(NULL, paste0("x", 1:3)))
+    dat <- data.frame(xmat)
+    dat$y <- rpois(nobs, exp(0.5 + xmat %*% c(0.6, -0.4, 0.2)))
+    beta_draws <- t(c(0.5, 0.6, -0.4, 0.2) +
+                      matrix(rnorm(4 * 100, sd = 0.06), 4))
+    withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+    init_refmodel(
+      object = list(), data = dat, formula = y ~ x1 + x2 + x3,
+      family = poisson(),
+      ref_predfun = function(fit, newdata = NULL, excl_offs = TRUE) {
+        nd <- if (is.null(newdata)) dat else newdata
+        cbind(1, as.matrix(nd[paste0("x", 1:3)])) %*% t(beta_draws)
+      },
+      extract_model_data = function(object, newdata = NULL, wrhs = NULL,
+                                    orhs = NULL, extract_y = TRUE) {
+        nd <- if (is.null(newdata)) dat else newdata
+        list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
+             offset = rep(0, nrow(nd)))
+      },
+      cvfun = NULL, latent = TRUE
+    )
+  })
+  expect_identical(refm$family$latent_lost, "draws")
+  # Counts the blocks of loo_oscale_block() that go to the workers:
+  n_blocks <- 0L
+  par_lapply_orig <- get("par_lapply", envir = asNamespace("projpred"))
+  block_fun <- get("loo_oscale_block", envir = asNamespace("projpred"))
+  testthat::local_mocked_bindings(
+    par_lapply = function(.X, .FUN, ..., .backend) {
+      if (identical(.FUN, block_fun) && !is.null(.backend)) {
+        n_blocks <<- n_blocks + length(.X)
+      }
+      par_lapply_orig(.X, .FUN, ..., .backend = .backend)
+    },
+    .package = "projpred"
+  )
+  cases <- list(valsearch_false = list(validate_search = FALSE),
+                subsampled = list(validate_search = TRUE, nloo = 10))
+  for (case_nm in names(cases)) {
+    cvvs_lat <- function(parallel, warns_env = NULL) {
+      # Collect the warnings (e.g., Pareto-k warnings of the small data):
+      withCallingHandlers(
+        do.call(cv_varsel, c(
+          list(refm, nclusters = 2, nclusters_pred = 20, nterms_max = 2,
+               parallel = parallel, seed = seed_tst, verbose = FALSE),
+          cases[[case_nm]]
+        )),
+        warning = function(w) {
+          if (!is.null(warns_env)) {
+            warns_env$msgs <- c(warns_env$msgs, conditionMessage(w))
+          }
+          invokeRestart("muffleWarning")
+        }
+      )
+    }
+    n_blocks <- 0L
+    cvvs_seq <- cvvs_lat(parallel = FALSE)
+    expect_identical(n_blocks, 0L, info = case_nm)
+    if (case_nm == "valsearch_false" &&
+        inherits(future::plan(), "sequential")) {
+      # Without workers, `parallel = TRUE` gives no warning in a call without
+      # a fold loop, and the results of `parallel = FALSE`:
+      warns <- new.env()
+      warns$msgs <- character()
+      cvvs_nowrk <- cvvs_lat(parallel = TRUE, warns_env = warns)
+      expect_false(any(grepl("no parallel workers", warns$msgs)))
+      expect_identical(n_blocks, 0L)
+      expect_identical(cvvs_nowrk$summaries, cvvs_seq$summaries)
+    }
+    local({
+      local_par_workers(par_backends_tst[1])
+      # (2 workers, 3 blocks per worker)
+      withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+      cvvs_par <- cvvs_lat(parallel = TRUE)
+      expect_identical(n_blocks, 6L, info = case_nm)
+      expect_identical(cvvs_par$summaries, cvvs_seq$summaries, info = case_nm)
+      expect_identical(cvvs_par$summaries_fast, cvvs_seq$summaries_fast,
+                       info = case_nm)
+      expect_equal(cvvs_par, cvvs_seq, info = case_nm)
+    })
+  }
+})
+
+test_that(paste(
   "the parallel K-fold cv_varsel() gives the exact reference model lppd where",
   "the inverse link clamps the mean"
 ), {

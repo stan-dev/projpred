@@ -182,7 +182,12 @@
 #'
 #'   With `parallel = TRUE`, costly parts of \pkg{projpred}'s CV can be run in
 #'   parallel. Costly parts are the fold-wise searches and performance
-#'   evaluations in case of `validate_search = TRUE`. (Note that in case of
+#'   evaluations in case of `validate_search = TRUE`. For PSIS-LOO CV with the
+#'   latent projection and a lost signal (see argument `latent_lost` of
+#'   [extend_family()]), the response-scale performance evaluation along the
+#'   full-data predictor ranking also runs on the workers (in blocks of
+#'   observations; without workers, it runs sequentially without a warning).
+#'   (Note that in case of
 #'   \eqn{K}-fold CV, the \eqn{K} reference model refits are not affected by
 #'   argument `parallel`; only \pkg{projpred}'s CV is affected.) The
 #'   parallelization uses the workers of the current plan of the
@@ -949,6 +954,130 @@ loo_ref_parts <- function(refmodel, warn_psis = TRUE,
                mu_offs_oscale, y_lat))
 }
 
+# The response-scale part of the PSIS-LOO CV without fold-wise searches in
+# loo_varsel() (latent projection), for the observations `inds`: for each
+# submodel size in `sizes` with predictions in `perf_eval_out`, the
+# response-scale log predictive densities and expected values of the projected
+# draws (with the lost signal, see latent_oscale_lost()), weighted with the
+# PSIS-LOO weights `lw_sub` (one column per observation of `inds`). Returns a
+# list with elements `loo` and `mu` that have one element per size (`NULL` for
+# a size without predictions): the PSIS-LOO log predictive densities and the
+# expected values (a vector, or a matrix with one column per category for
+# category probabilities), for the observations `inds`.
+#
+# The observations are independent (the response-scale functions work column
+# by column, and lost_ll_integrate() integrates each observation on its own),
+# so the observations can go to the parallel workers in blocks. The results do
+# not depend on the blocks. Without workers, and without a lost signal (then
+# the computation is short: no integration), all observations form one block
+# in this R session.
+loo_oscale_blocks <- function(refmodel, inds, sizes, perf_eval_out, lw_sub,
+                              refdist_eval, data_oscale_inds, parallel) {
+  out <- list(loo = vector("list", length(sizes)),
+              mu = vector("list", length(sizes)))
+  sizes <- sizes[!vapply(perf_eval_out[["mu_by_size"]][sizes], is.null,
+                         logical(1))]
+  if (length(sizes) == 0) {
+    return(out)
+  }
+  family <- refmodel$family
+  cens <- eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
+                            refmodel$fetch_data(obs = inds))
+  lost_sd <- lapply(sizes, function(k) perf_eval_out[["lost_sd_sub"]][[k]])
+  # (the same number as the chunks of par_lapply(), so each chunk holds one
+  # block)
+  n_blocks <- 1L
+  if (parallel && any(vapply(lost_sd, has_lost_signal, logical(1))) &&
+      par_has_workers()) {
+    n_blocks <- as.integer(max(1, min(
+      length(inds), future::nbrOfWorkers() *
+        getOption("projpred.parallel_chunks_per_worker", 1L)
+    )))
+  }
+  if (n_blocks == 1L) {
+    # (without copies of the prediction matrices)
+    blocks <- list(list(
+      mu = perf_eval_out[["mu_by_size"]][sizes], lw = lw_sub,
+      y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
+      cens = cens, data_oscale = data_oscale_inds
+    ))
+  } else {
+    blocks <- lapply(parallel::splitIndices(length(inds), n_blocks),
+                     function(pos) {
+      list(
+        mu = lapply(sizes, function(k) {
+          perf_eval_out[["mu_by_size"]][[k]][pos, , drop = FALSE]
+        }),
+        lw = lw_sub[, pos, drop = FALSE],
+        y_oscale = refmodel$y_oscale[inds[pos]],
+        wobs = refmodel$wobs[inds[pos]],
+        cens = if (is.null(dim(cens))) cens[pos] else cens[pos, , drop = FALSE],
+        data_oscale = oscale_rows(data_oscale_inds, pos)
+      )
+    })
+  }
+  args <- list(
+    family = family, lost_sd = lost_sd,
+    dis = lapply(sizes, function(k) perf_eval_out[["dis_sub"]][[k]]),
+    cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig
+  )
+  if (n_blocks == 1L) {
+    res <- list(do_call(loo_oscale_block, c(blocks, args)))
+  } else {
+    res <- do_call(par_lapply, c(list(.X = blocks, .FUN = loo_oscale_block),
+                                 args, list(.backend = "future")))
+  }
+  for (j in seq_along(sizes)) {
+    out$loo[[sizes[j]]] <- unlist(lapply(res, function(r) r$loo[[j]]),
+                                  use.names = FALSE)
+    mu_j <- lapply(res, function(r) r$mu[[j]])
+    out$mu[[sizes[j]]] <- if (is.matrix(mu_j[[1]])) {
+      do.call(rbind, mu_j)
+    } else {
+      unlist(mu_j, use.names = FALSE)
+    }
+  }
+  return(out)
+}
+
+# One block of loo_oscale_blocks(): `block` holds the latent predictions `mu`
+# (one matrix with one row per observation of the block and one column per
+# projected draw, for each size), the PSIS-LOO log weights `lw` (one column
+# per observation), and `y_oscale`, `wobs`, `cens` and `data_oscale` of the
+# observations. `lost_sd` and `dis` have one element per size.
+loo_oscale_block <- function(block, family, lost_sd, dis, cl_ref,
+                             wdraws_ref) {
+  w <- exp(block$lw)
+  loo <- vector("list", length(block$mu))
+  mu <- vector("list", length(block$mu))
+  for (j in seq_along(block$mu)) {
+    lpreds <- t(block$mu[[j]])
+    ilpreds <- call_oscale(family$latent_ilink, lpreds, cl_ref = cl_ref,
+                           wdraws_ref = wdraws_ref,
+                           data_oscale = block$data_oscale)
+    oscale_j <- latent_oscale_lost(
+      family, lpreds = lpreds, ilpreds = ilpreds, lost_sd = lost_sd[[j]],
+      dis = dis[[j]], y_oscale = block$y_oscale, wobs = block$wobs,
+      cens = block$cens, cl_ref = cl_ref, wdraws_ref = wdraws_ref,
+      data_oscale = block$data_oscale
+    )
+    loo[[j]] <- apply(oscale_j$ll + block$lw, 2, log_sum_exp)
+    ep <- oscale_j$epred
+    if (length(dim(ep)) == 3) {
+      # category probabilities (S x N x C)
+      mu[[j]] <- matrix(
+        vapply(seq_len(dim(ep)[3]), function(cat_idx) {
+          colSums(w * array(ep[, , cat_idx], dim = dim(w)))
+        }, numeric(ncol(w))),
+        nrow = ncol(w)
+      )
+    } else {
+      mu[[j]] <- colSums(w * unclass(ep))
+    }
+  }
+  return(list(loo = loo, mu = mu))
+}
+
 # Workhorse function for a variable selection with PSIS-LOO CV
 #
 # Argument `validate_search` indicates whether the search is performed
@@ -1232,7 +1361,19 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     } else {
       lw_sub <- matrix(0, nrow = nrow(log_lik_ref), ncol = ncol(log_lik_ref))
     }
-    for (k in seq_len(1 + length(search_path_fulldata$predictor_ranking))) {
+    sizes_eval <- seq_len(1 + length(search_path_fulldata$predictor_ranking))
+    if (refmodel$family$for_latent) {
+      # The response-scale part (see loo_oscale_block()), in blocks of
+      # observations. The block results do not depend on the blocks, so with
+      # parallel workers, the blocks run on the workers:
+      oscale_blocks <- loo_oscale_blocks(
+        refmodel = refmodel, inds = inds, sizes = sizes_eval,
+        perf_eval_out = perf_eval_out, lw_sub = lw_sub,
+        refdist_eval = refdist_eval, data_oscale_inds = data_oscale_inds,
+        parallel = parallel
+      )
+    }
+    for (k in sizes_eval) {
       # TODO: For consistency, replace `k` in this `for` loop by `j`.
       mu_k <- perf_eval_out[["mu_by_size"]][[k]]
       if (is.null(mu_k)) {
@@ -1243,59 +1384,27 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
       log_lik_sub <- perf_eval_out[["lppd_by_size"]][[k]]
       loo_sub[[k]][inds] <- apply(log_lik_sub + lw_sub, 2, log_sum_exp)
       if (refmodel$family$for_latent) {
-        mu_k_oscale <- call_oscale(
-          refmodel$family$latent_ilink,
-          t(mu_k), cl_ref = refdist_eval$cl,
-          wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_inds
-        )
-        lost_sd_k <- perf_eval_out[["lost_sd_sub"]][[k]]
-        oscale_k <- latent_oscale_lost(
-          refmodel$family, lpreds = t(mu_k), ilpreds = mu_k_oscale,
-          lost_sd = lost_sd_k, dis = perf_eval_out[["dis_sub"]][[k]],
-          y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
-          cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
-                                        "cens_var"),
-                                   refmodel$fetch_data(obs = inds)),
-          cl_ref = refdist_eval$cl, wdraws_ref = refdist_eval$wdraws_orig,
-          data_oscale = data_oscale_inds
-        )
-        loo_sub_oscale[[k]][inds] <- apply(oscale_k$ll + lw_sub, 2,
-                                           log_sum_exp)
-        mu_k_oscale <- oscale_k$epred
-        if (length(dim(mu_k_oscale)) == 3) {
-          mu_k_oscale <- arr2augmat(mu_k_oscale, margin_draws = 1)
+        loo_sub_oscale[[k]][inds] <- oscale_blocks$loo[[k]]
+        mu_oscale_k <- oscale_blocks$mu[[k]]
+        if (is.matrix(mu_oscale_k)) {
+          for (cat_idx in seq_len(ncol(mu_oscale_k))) {
+            mu_sub_oscale[[k]][inds + (cat_idx - 1L) * n] <-
+              mu_oscale_k[, cat_idx]
+          }
+        } else {
+          mu_sub_oscale[[k]][inds] <- mu_oscale_k
         }
       }
       for (run_index in seq_along(inds)) {
-        i_aug <- inds[run_index]
-        run_index_aug <- run_index
-        if (!is.null(refmodel$family$cats)) {
-          i_aug <- i_aug + (seq_along(refmodel$family$cats) - 1L) * n
-          run_index_aug <- run_index_aug +
+        i_flx <- inds[run_index]
+        run_index_flx <- run_index
+        if (!is.null(refmodel$family$cats) && !refmodel$family$for_latent) {
+          i_flx <- i_flx + (seq_along(refmodel$family$cats) - 1L) * n
+          run_index_flx <- run_index_flx +
             (seq_along(refmodel$family$cats) - 1L) * nloo
-        }
-        i_flx <- i_aug
-        run_index_flx <- run_index_aug
-        if (refmodel$family$for_latent && !is.null(refmodel$family$cats)) {
-          i_flx <- inds[run_index]
-          run_index_flx <- run_index
         }
         mu_sub[[k]][i_flx] <- mu_k[run_index_flx, , drop = FALSE] %*%
           exp(lw_sub[, run_index])
-        if (refmodel$family$for_latent) {
-          if (inherits(mu_k_oscale, "augmat")) {
-            mu_sub_oscale[[k]][i_aug] <- mu_k_oscale[run_index_aug, ,
-                                                     drop = FALSE] %*%
-              exp(lw_sub[, run_index])
-          } else {
-            # In principle, we could use the same code for averaging across the
-            # draws as above in the `augmat` case. However, that would require
-            # `mu_k_oscale <- t(mu_k_oscale)` beforehand, so the following
-            # should be more efficient:
-            mu_sub_oscale[[k]][i_aug] <- exp(lw_sub[, run_index]) %*%
-              mu_k_oscale[, run_index_aug, drop = FALSE]
-          }
-        }
       }
     }
     verb_out("-----", verbose = verbose)
