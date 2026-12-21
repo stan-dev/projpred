@@ -853,6 +853,28 @@ cl_agg <- function(draws,
                    # `wdraws` of cl_agg()).
                    wdraws = rep(1, nrow(draws)),
                    eps_wdraws = 0) {
+  if (!is.matrix(draws) || !(is.numeric(draws) || is.logical(draws))) {
+    rlang::stop_input_type(draws, "a numeric matrix")
+  }
+  cl_obs <- cl[!is.na(cl)]
+  if ((!is.numeric(cl) && !all(is.na(cl))) || length(cl) != nrow(draws) ||
+      length(cl_obs) == 0 || any(cl_obs < 1) ||
+      any(cl_obs != round(cl_obs))) {
+    rlang::abort(paste0(
+      "`cl` must be a vector of ", nrow(draws), " cluster indices (whole ",
+      "numbers larger than or equal to 1, or `NA` for a dropped draw), one ",
+      "per draw."
+    ))
+  }
+  if ((!is.numeric(wdraws) && !all(is.na(wdraws))) ||
+      length(wdraws) != nrow(draws)) {
+    rlang::abort(paste0(
+      "`wdraws` must be a numeric vector of ", nrow(draws), " weights, one ",
+      "per draw."
+    ))
+  }
+  rlang::check_number_decimal(eps_wdraws, min = 0, max = 1,
+                              allow_infinite = FALSE)
   n_cl <- max(cl, na.rm = TRUE)
   # Draw indices of all clusters in one pass, as `which(cl == i_cl)` gives them.
   # match() compares numbers as `==` does. The factor is built from the integer
