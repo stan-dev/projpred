@@ -1217,6 +1217,10 @@ test_that("init_refmodel() and extend_family() check their arguments", {
     "^`dpars` must be a character vector or `NULL`, not the number 1\\.$",
     dpars = 1
   )
+  msg_dpars <- paste0("^`dpars` must be a non-empty vector of unique names ",
+                      "that are not `NA` or empty\\.$")
+  expect_init_err(msg_dpars, dpars = character(0))
+  expect_init_err(msg_dpars, dpars = c("mu", "mu"))
   # extend_family() itself:
   expect_err_call(extend_family("a"), "^`family` must be a family object",
                   as.name("extend_family"))

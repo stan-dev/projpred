@@ -444,7 +444,10 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   p_w$wdraws_orig <- withr::with_seed(43, rexp(length(p_sel$cl)))
   p_w$wdraws_orig[which(p_sel$cl == 1)] <- 0
   # (as in get_p_clust(), the cluster with total weight 0 gets projection
-  # weight 0)
+  # weight 0, so its KL does not enter the criterion; the check of finite
+  # values below checks its equal weights)
+  expect_equal(sort(unique(p_sel$cl[!is.na(p_sel$cl)])),
+               seq_along(p_sel$wdraws_prj))
   p_w$wdraws_prj[1] <- 0
   p_w$wdraws_prj <- p_w$wdraws_prj / sum(p_w$wdraws_prj)
   kl_draws_w <- thin_cl(p_sel$cl, w = p_w$wdraws_orig, ndraws = 20)
@@ -530,10 +533,11 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
   refm <- refm_zip()
   # The KL criterion of the searches uses about `ndraws_pred` reference draws
   # (see thin_cl()). With the PSIS-LOO weights of the validated search, the
-  # kept draws have unequal weights, and in each cluster they sum to the
-  # weight of the cluster:
+  # resampling selects the kept draws by weight, and in each cluster their
+  # weights sum to the weight of the cluster:
   kl_chk <- new.env()
-  kl_chk$unequal <- FALSE
+  kl_chk$n_weighted <- 0L
+  kl_chk$resampled <- FALSE
   kl_chk$sums_ok <- TRUE
   kl_chk$nmax <- 0L
   kl_ce_orig <- latent_kl_ce
@@ -547,7 +551,15 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
       pos <- names(w_cl)[w_cl > 0]
       kl_chk$sums_ok <- kl_chk$sums_ok &&
         isTRUE(all.equal(unname(w_kept[pos]), unname(w_cl[pos])))
-      kl_chk$unequal <- kl_chk$unequal || length(unique(kd$w[kept])) > 1
+      # (the calls with PSIS-LOO weights, where the resampling keeps other
+      # draws than the thinning with equal weights)
+      if (length(unique(p_ref$wdraws_orig[in_cl])) > 1) {
+        kl_chk$n_weighted <- kl_chk$n_weighted + 1L
+        kd_eq <- thin_cl(p_ref$cl, w = rep(1, length(p_ref$cl)),
+                         ndraws = p_ref$ndraws_kl)
+        kl_chk$resampled <- kl_chk$resampled ||
+          !identical(is.na(kd$cl), is.na(kd_eq$cl))
+      }
       kl_chk$nmax <- max(kl_chk$nmax, sum(kept))
       kl_ce_orig(lpreds_sub, p_ref = p_ref, refmodel = refmodel)
     },
@@ -558,8 +570,9 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
     seed = 43, verbose = FALSE
   ))
   expect_true(kl_chk$sums_ok)
-  expect_true(kl_chk$unequal)
-  # (at most about 20, at least one per cluster)
+  expect_gte(kl_chk$n_weighted, 8L)
+  expect_true(kl_chk$resampled)
+  # (about 20 plus at most 2/3 per cluster, with at most 5 clusters)
   expect_lte(kl_chk$nmax, 23L)
   expect_s3_class(cvvs, "vsel")
   expect_setequal(ranking(cvvs)$fulldata, c("x1", "x2", "x3"))
@@ -735,6 +748,10 @@ test_that("thin_cl() keeps systematically thinned draws in each cluster", {
   expect_identical(thin_cl(cl, w = w1, ndraws = NULL)$cl, cl)
   expect_identical(thin_cl(cl, w = w1, ndraws = NULL)$w,
                    ifelse(is.na(cl), 0, 1))
+  # weights that are not finite, or not one per draw
+  expect_error(thin_cl(cl, w = replace(w1, 1, NaN), ndraws = 21),
+               "Internal error")
+  expect_error(thin_cl(cl, w = w1[-1], ndraws = 21), "Internal error")
 })
 
 test_that(paste(

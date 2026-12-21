@@ -22,8 +22,10 @@ check_dpars <- function(dpars, family, call = rlang::caller_env()) {
   }
   if (length(dpars) == 0 || anyNA(dpars) || any(dpars == "") ||
       anyDuplicated(dpars) > 0) {
-    rlang::abort("`dpars` must hold unique names that are not empty.",
-                 call = call)
+    rlang::abort(paste0(
+      "`dpars` must be a non-empty vector of unique names that are not `NA` ",
+      "or empty."
+    ), call = call)
   }
   if (dpars[1] != "mu") {
     rlang::abort("The first element of argument `dpars` must be \"mu\".",
@@ -276,7 +278,11 @@ latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
 # and not with the number of reference model draws.
 thin_cl <- function(cl, w, ndraws = NULL) {
   used <- which(!is.na(cl))
-  stopifnot(all(is.finite(w[used]) & w[used] >= 0))
+  if (length(w) != length(cl) || !all(is.finite(w[used]) & w[used] >= 0)) {
+    stop("Internal error: the draw weights for the KL criterion must be ",
+         "finite and nonnegative, one per draw. Please notify the package ",
+         "maintainer.")
+  }
   thin <- !is.null(ndraws) && length(used) > ndraws
   frac <- if (thin) ndraws / length(used) else 1
   cl_out <- rep(NA_integer_, length(cl))
@@ -290,8 +296,9 @@ thin_cl <- function(cl, w, ndraws = NULL) {
     w_keep <- w_c
     if (thin) {
       nkeep <- max(1L, round(length(ind) * frac))
-      # (exactly equal weights, as in varsel(), keep the thinned draws of a
-      # reference model with constant draw weights)
+      # (Exact equality: constant draw weights, as in varsel() and K-fold CV,
+      # give thinned draws. Weights that differ only by rounding go to the
+      # resampling, which is also correct.)
       if (all(w_c == w_c[1])) {
         pos <- unique(round(seq(1, length(ind), length.out = nkeep)))
         w_keep <- rep(sum(w_c) / length(pos), length(pos))

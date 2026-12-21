@@ -35,7 +35,11 @@
 #'   reference model is of class `datafit` (in which case one cluster is used).
 #'   If both (`nclusters` and `ndraws`) are `NULL`, the number of posterior
 #'   draws from the reference model is used for `ndraws`. See also section
-#'   "Details" below.
+#'   "Details" below. For a latent reference model with more than one
+#'   predicted distributional parameter (argument `dpars` of
+#'   [init_refmodel()]), `ndraws` also sets the number of reference model
+#'   draws of the KL criterion (see argument `latent_kl_oscale` of
+#'   [extend_family()]), also if `nclusters` is not `NULL`.
 #' @param nclusters Only relevant if `refit_prj` is `TRUE`. Number of clusters
 #'   of posterior draws to be projected. Ignored if the reference model is of
 #'   class `datafit` (in which case one cluster is used). For the meaning of
