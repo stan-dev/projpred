@@ -121,6 +121,11 @@
 #'     they don't necessarily sum to `1`).}
 #'     \item{`const_wdraws_prj`}{A single logical value indicating whether the
 #'     projected draws have constant weights (`TRUE`) or not (`FALSE`).}
+#'     \item{`clust_used`}{A single logical value indicating whether the
+#'     projected draws come from clustering (`TRUE`) or from thinning
+#'     (`FALSE`) of the reference model draws.}
+#'     \item{`nprjdraws`}{The number of projected draws (clusters or thinned
+#'     draws).}
 #'     \item{`refmodel`}{The reference model object.}
 #'   }
 #'   If the projection is performed onto more than one submodel, the output from
@@ -184,6 +189,19 @@ project <- function(
                     c(solution_terms = "argument `predictor_terms`"), ...)
   prd_trms_given <- !is.null(predictor_terms)
 
+  if (!is.null(predictor_terms) && !is.character(predictor_terms)) {
+    rlang::stop_input_type(predictor_terms, "a character vector",
+                           allow_null = TRUE)
+  }
+  if (anyNA(predictor_terms)) {
+    rlang::abort("`predictor_terms` must not contain `NA`.")
+  }
+  rlang::check_bool(refit_prj)
+  rlang::check_number_whole(ndraws, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  rlang::check_number_whole(nclusters, min = 1, allow_infinite = TRUE,
+                            allow_null = TRUE)
+  check_verbose(verbose)
   verbose <- as.integer(verbose)
 
   ## `object` ---------------------------------------------------------------
@@ -227,6 +245,9 @@ project <- function(
   if (exists(".Random.seed", envir = .GlobalEnv)) {
     rng_state_old <- get(".Random.seed", envir = .GlobalEnv)
   }
+  # (after the RNG state is saved: `seed` can be an expression that uses the
+  # PRNG)
+  check_seed(seed)
   if (!is.na(seed)) {
     # Set seed, but ensure the old RNG state is restored on exit:
     if (exists(".Random.seed", envir = .GlobalEnv)) {
@@ -247,7 +268,6 @@ project <- function(
     refit_prj <- FALSE
   }
 
-  stopifnot(is.null(predictor_terms) || is.vector(predictor_terms, "character"))
   if (!is.null(predictor_terms)) {
     # The table of possible predictor terms:
     if (!is.null(object$predictor_ranking)) {
@@ -481,16 +501,18 @@ is_full_projection <- function(prd_trms, object, refmodel) {
                                       data = refmodel$fetch_data(),
                                       add_lower_terms = FALSE)
   }
-  return(all(flat_term_labels(search_terms_all) %in%
-               flat_term_labels(prd_trms)))
+  dmms <- refmodel$dbl_bar_dummies
+  return(all(flat_term_labels(search_terms_all, dummies = dmms) %in%
+               flat_term_labels(prd_trms, dummies = dmms)))
 }
 
 # The term labels (see norm_term_labels()) of the submodel with the predictor
 # terms `trms`. A linear term next to a smooth term of the same variable does
-# not count, because the projection drops such a linear term.
-flat_term_labels <- function(trms) {
+# not count, because the projection drops such a linear term. `dummies` as in
+# flatten_formula() (needed where the labels must describe the fitted columns).
+flat_term_labels <- function(trms, dummies = NULL) {
   fml <- flatten_formula(make_formula(unique(split_plus(trms))),
-                         duplicates = FALSE)
+                         duplicates = FALSE, dummies = dummies)
   return(norm_term_labels(labels(terms(fml))))
 }
 
