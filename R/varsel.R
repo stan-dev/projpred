@@ -39,10 +39,10 @@
 #'   number of posterior draws from the reference model is used for
 #'   `ndraws_pred`. See also section "Details" below. For a latent reference
 #'   model with more than one predicted distributional parameter (argument
-#'   `dpars` of [init_refmodel()]), the search also uses `ndraws_pred` for the
-#'   number of reference model draws of its KL criterion (see argument
-#'   `latent_kl_oscale` of [extend_family()]), also if `refit_prj` is `FALSE`
-#'   or `nclusters_pred` is not `NULL`.
+#'   `dpars` of [init_refmodel()]), the search and the evaluation also use
+#'   `ndraws_pred` for the number of reference model draws of the KL criterion
+#'   (see argument `latent_kl_oscale` of [extend_family()]), also if
+#'   `refit_prj` is `FALSE` or `nclusters_pred` is not `NULL`.
 #' @param nclusters_pred Only relevant if `refit_prj` is `TRUE`. Number of
 #'   clusters of posterior draws used in the evaluation part. For the meaning of
 #'   `NULL`, see argument `ndraws_pred`. See also section "Details" below.

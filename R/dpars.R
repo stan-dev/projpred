@@ -16,12 +16,14 @@ check_dpars <- function(dpars, family, call = rlang::caller_env()) {
   if (is.null(dpars)) {
     return("mu")
   }
-  if (!is.character(dpars) || length(dpars) == 0 || anyNA(dpars) ||
-      any(dpars == "") || anyDuplicated(dpars) > 0) {
-    rlang::abort(paste0(
-      "Argument `dpars` must be a character vector of unique names (or ",
-      "`NULL`)."
-    ), call = call)
+  if (!is.character(dpars)) {
+    rlang::stop_input_type(dpars, "a character vector", allow_null = TRUE,
+                           call = call)
+  }
+  if (length(dpars) == 0 || anyNA(dpars) || any(dpars == "") ||
+      anyDuplicated(dpars) > 0) {
+    rlang::abort("`dpars` must hold unique names that are not empty.",
+                 call = call)
   }
   if (dpars[1] != "mu") {
     rlang::abort("The first element of argument `dpars` must be \"mu\".",
@@ -264,31 +266,35 @@ latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
 # keeps a number of draws in proportion to its size, at least one. With equal
 # weights in the cluster, these are systematically thinned draws. Otherwise,
 # systematic resampling (without random numbers) on the cumulative weights
-# selects them, and each kept draw gets the weight of the cluster divided by
-# the number of kept draws, times the number of times it is selected. A
-# cluster with total weight 0 (for example with PSIS-LOO weights that
-# underflow to 0) gets equal weights, as in get_p_clust(). The other draws get
-# `NA` and weight 0. latent_kl_ce() uses it, so that the cost of the KL
-# criterion grows with `ndraws` (`ndraws_pred` of varsel() and cv_varsel())
+# selects them. Each kept draw gets the weight of the cluster divided by the
+# number of selections, times the number of times it is selected (once for a
+# thinned draw), so the kept weights of a cluster sum to its weight. A cluster
+# with total weight 0 (for example with PSIS-LOO weights that underflow to 0)
+# gets equal weights, as in get_p_clust(). The other draws get `NA` and weight
+# 0. latent_kl_ce() uses it, so that the cost of the KL criterion grows with
+# `ndraws` (`ndraws_pred` of varsel() and cv_varsel(), `ndraws` of project())
 # and not with the number of reference model draws.
 thin_cl <- function(cl, w, ndraws = NULL) {
   used <- which(!is.na(cl))
+  stopifnot(all(is.finite(w[used]) & w[used] >= 0))
   thin <- !is.null(ndraws) && length(used) > ndraws
   frac <- if (thin) ndraws / length(used) else 1
   cl_out <- rep(NA_integer_, length(cl))
   w_out <- rep(0, length(cl))
   for (ind in split(used, cl[used])) {
     w_c <- w[ind]
-    if (!isTRUE(sum(w_c) > 0)) {
+    if (!(sum(w_c) > 0)) {
       w_c <- rep(1, length(ind))
     }
     pos <- seq_along(ind)
     w_keep <- w_c
     if (thin) {
       nkeep <- max(1L, round(length(ind) * frac))
+      # (exactly equal weights, as in varsel(), keep the thinned draws of a
+      # reference model with constant draw weights)
       if (all(w_c == w_c[1])) {
         pos <- unique(round(seq(1, length(ind), length.out = nkeep)))
-        w_keep <- w_c[pos]
+        w_keep <- rep(sum(w_c) / length(pos), length(pos))
       } else {
         u <- (seq_len(nkeep) - 0.5) / nkeep
         sel <- findInterval(u, cumsum(w_c) / sum(w_c), left.open = TRUE) + 1L

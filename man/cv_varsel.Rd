@@ -131,10 +131,10 @@ not \code{NULL}. If both (\code{nclusters_pred} and \code{ndraws_pred}) are \cod
 number of posterior draws from the reference model is used for
 \code{ndraws_pred}. See also section "Details" below. For a latent reference
 model with more than one predicted distributional parameter (argument
-\code{dpars} of \code{\link[=init_refmodel]{init_refmodel()}}), the search also uses \code{ndraws_pred} for the
-number of reference model draws of its KL criterion (see argument
-\code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}), also if \code{refit_prj} is \code{FALSE}
-or \code{nclusters_pred} is not \code{NULL}.}
+\code{dpars} of \code{\link[=init_refmodel]{init_refmodel()}}), the search and the evaluation also use
+\code{ndraws_pred} for the number of reference model draws of the KL criterion
+(see argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}), also if
+\code{refit_prj} is \code{FALSE} or \code{nclusters_pred} is not \code{NULL}.}
 
 \item{nclusters_pred}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of
 clusters of posterior draws used in the evaluation part. For the meaning of

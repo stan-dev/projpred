@@ -443,12 +443,16 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   p_w$kl_draws <- NULL
   p_w$wdraws_orig <- withr::with_seed(43, rexp(length(p_sel$cl)))
   p_w$wdraws_orig[which(p_sel$cl == 1)] <- 0
+  # (as in get_p_clust(), the cluster with total weight 0 gets projection
+  # weight 0)
+  p_w$wdraws_prj[1] <- 0
+  p_w$wdraws_prj <- p_w$wdraws_prj / sum(p_w$wdraws_prj)
   kl_draws_w <- thin_cl(p_sel$cl, w = p_w$wdraws_orig, ndraws = 20)
   kl_w <- zip_kl(lp_ref, lp_sub, cl_ref = kl_draws_w$cl,
                  wdraws_ref = kl_draws_w$w)
   expect_true(all(is.finite(kl_w)))
   expect_equal(latent_kl_ce(lp_sub, p_ref = p_w, refmodel = refm),
-               weighted.mean(rowMeans(kl_w), p_sel$wdraws_prj))
+               weighted.mean(rowMeans(kl_w), p_w$wdraws_prj))
   # With all draws (`ndraws_kl = NULL`), the criterion uses all draws of each
   # cluster:
   p_all <- p_sel
@@ -524,10 +528,39 @@ test_that("proj_linpred() gives response-scale results for all dpars", {
 
 test_that("cv_varsel() with LOO CV supports more than one dpar", {
   refm <- refm_zip()
+  # The KL criterion of the searches uses about `ndraws_pred` reference draws
+  # (see thin_cl()). With the PSIS-LOO weights of the validated search, the
+  # kept draws have unequal weights, and in each cluster they sum to the
+  # weight of the cluster:
+  kl_chk <- new.env()
+  kl_chk$unequal <- FALSE
+  kl_chk$sums_ok <- TRUE
+  kl_chk$nmax <- 0L
+  kl_ce_orig <- latent_kl_ce
+  testthat::local_mocked_bindings(
+    latent_kl_ce = function(lpreds_sub, p_ref, refmodel) {
+      kd <- p_ref$kl_draws
+      in_cl <- !is.na(p_ref$cl)
+      kept <- !is.na(kd$cl)
+      w_cl <- tapply(p_ref$wdraws_orig[in_cl], p_ref$cl[in_cl], sum)
+      w_kept <- tapply(kd$w[kept], kd$cl[kept], sum)
+      pos <- names(w_cl)[w_cl > 0]
+      kl_chk$sums_ok <- kl_chk$sums_ok &&
+        isTRUE(all.equal(unname(w_kept[pos]), unname(w_cl[pos])))
+      kl_chk$unequal <- kl_chk$unequal || length(unique(kd$w[kept])) > 1
+      kl_chk$nmax <- max(kl_chk$nmax, sum(kept))
+      kl_ce_orig(lpreds_sub, p_ref = p_ref, refmodel = refmodel)
+    },
+    .package = "projpred"
+  )
   cvvs <- suppressWarnings(cv_varsel(
-    refm, nclusters = 3, nclusters_pred = 5, nloo = 8, seed = 43,
-    verbose = FALSE
+    refm, nclusters = 3, nclusters_pred = 5, ndraws_pred = 20, nloo = 8,
+    seed = 43, verbose = FALSE
   ))
+  expect_true(kl_chk$sums_ok)
+  expect_true(kl_chk$unequal)
+  # (at most about 20, at least one per cluster)
+  expect_lte(kl_chk$nmax, 23L)
   expect_s3_class(cvvs, "vsel")
   expect_setequal(ranking(cvvs)$fulldata, c("x1", "x2", "x3"))
   smmry <- suppressWarnings(summary(cvvs, stats = "elpd"))
@@ -693,8 +726,10 @@ test_that("thin_cl() keeps systematically thinned draws in each cluster", {
   # each cluster keeps draws across its range of draws
   ind_1 <- which(cl == 1)
   expect_identical(range(which(cl_t == 1)), range(ind_1))
-  # with equal weights, the kept draws keep their weights
-  expect_identical(th$w, ifelse(is.na(cl_t), 0, 1))
+  # with equal weights, the kept draws of a cluster share its weight
+  in_cl <- !is.na(cl)
+  expect_equal(as.vector(tapply(th$w[in_cl], cl[in_cl], sum)), c(50, 30, 4))
+  expect_true(all(th$w[is.na(cl_t)] == 0))
   # nothing to thin
   expect_identical(thin_cl(cl, w = w1, ndraws = 100)$cl, cl)
   expect_identical(thin_cl(cl, w = w1, ndraws = NULL)$cl, cl)
@@ -721,7 +756,7 @@ test_that(paste(
   expect_true(all(th$w[cl == 1 & is.na(th$cl)] == 0))
   # Cluster 2: equal weights, systematically thinned
   expect_identical(which(th$cl == 2), c(11L, 14L, 16L))
-  expect_identical(th$w[c(11, 14, 16)], c(1, 1, 1))
+  expect_identical(th$w[c(11, 14, 16)], c(2, 2, 2))
   # Cluster 3: (0.25, 0.75) on the cumulative weights (0.1, 0.3, 0.6, 1)
   # selects draws 2 and 4 of the cluster, each once:
   expect_identical(which(th$cl == 3), c(18L, 20L))

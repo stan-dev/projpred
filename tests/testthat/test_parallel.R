@@ -888,21 +888,21 @@ test_that(paste(
   # The same with two predicted distributional parameters (see `R/dpars.R`),
   # where each block holds the predictions of both:
   refm_d <- refm_dpar_par(latent_lost = "draws")
+  cvvs_d <- function(parallel, case_nm) {
+    suppressWarnings(do.call(cv_varsel, c(
+      list(refm_d, nclusters = 2, nclusters_pred = 3, nterms_max = 1,
+           parallel = parallel, seed = seed_tst, verbose = FALSE),
+      cases[[case_nm]]
+    )))
+  }
   for (case_nm in names(cases)) {
-    cvvs_d <- function(parallel) {
-      suppressWarnings(do.call(cv_varsel, c(
-        list(refm_d, nclusters = 2, nclusters_pred = 3, nterms_max = 1,
-             parallel = parallel, seed = seed_tst, verbose = FALSE),
-        cases[[case_nm]]
-      )))
-    }
     n_blocks <- 0L
-    cvvs_d_seq <- cvvs_d(FALSE)
+    cvvs_d_seq <- cvvs_d(FALSE, case_nm)
     expect_identical(n_blocks, 0L, info = case_nm)
     local({
       local_par_workers(par_backends_tst[1])
       withr::local_options(projpred.parallel_chunks_per_worker = 3L)
-      cvvs_d_par <- cvvs_d(TRUE)
+      cvvs_d_par <- cvvs_d(TRUE, case_nm)
       expect_identical(n_blocks, 6L, info = case_nm)
       expect_identical(cvvs_d_par$summaries, cvvs_d_seq$summaries,
                        info = case_nm)

@@ -1213,8 +1213,10 @@ test_that("init_refmodel() and extend_family() check their arguments", {
   # (extend_family() through init_refmodel())
   expect_init_err("^`latent` must be `TRUE` or `FALSE`, not the string ",
                   latent = "a")
-  expect_init_err("^Argument `dpars` must be a character vector of unique ",
-                  dpars = 1)
+  expect_init_err(
+    "^`dpars` must be a character vector or `NULL`, not the number 1\\.$",
+    dpars = 1
+  )
   # extend_family() itself:
   expect_err_call(extend_family("a"), "^`family` must be a family object",
                   as.name("extend_family"))
