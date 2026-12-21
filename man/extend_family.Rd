@@ -471,12 +471,14 @@ model draw \eqn{s}, in the reference model and in the submodel.
 \pkg{projpred} uses about \code{ndraws_pred} reference model draws for this
 criterion in the search and the evaluation of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}},
 and about \code{ndraws} in \code{\link[=project]{project()}} (with \code{refit_prj = FALSE}, the draws of
-the search). The draws are in proportion to the size of each cluster, at
-least one per cluster (so there can be a few more): systematically thinned
-draws, or with unequal draw weights (PSIS-LOO CV), draws selected by
-systematic resampling on the weights (then \code{wdraws_ref} of a draw is
-proportional to how often it is selected). The other draws have \code{cl_ref}
-\code{NA}.
+the search; with \code{ndraws = NULL}, all draws). In \code{\link[=project]{project()}}, the submodel
+with all terms of the reference model is not a projection, and its
+criterion uses its own draws. The draws are in proportion to the size of
+each cluster, at least one per cluster (so there can be a few more):
+systematically thinned draws, or with unequal draw weights (PSIS-LOO CV),
+draws selected by systematic resampling on the weights (then \code{wdraws_ref}
+of a draw is proportional to how often it is selected). The other draws
+have \code{cl_ref} \code{NA}.
 
 The lost signal (see argument \code{latent_lost}) of each distributional
 parameter has its own SD. \pkg{projpred} integrates over the lost signals as

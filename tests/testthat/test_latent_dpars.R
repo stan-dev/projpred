@@ -536,7 +536,7 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
   # resampling selects the kept draws by weight, and in each cluster their
   # weights sum to the weight of the cluster:
   kl_chk <- new.env()
-  kl_chk$n_weighted <- 0L
+  kl_chk$w_keys <- character()
   kl_chk$resampled <- FALSE
   kl_chk$sums_ok <- TRUE
   kl_chk$nmax <- 0L
@@ -554,7 +554,8 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
       # (the calls with PSIS-LOO weights, where the resampling keeps other
       # draws than the thinning with equal weights)
       if (length(unique(p_ref$wdraws_orig[in_cl])) > 1) {
-        kl_chk$n_weighted <- kl_chk$n_weighted + 1L
+        kl_chk$w_keys <- unique(c(kl_chk$w_keys,
+                                  rlang::hash(p_ref$wdraws_orig)))
         kd_eq <- thin_cl(p_ref$cl, w = rep(1, length(p_ref$cl)),
                          ndraws = p_ref$ndraws_kl)
         kl_chk$resampled <- kl_chk$resampled ||
@@ -570,10 +571,11 @@ test_that("cv_varsel() with LOO CV supports more than one dpar", {
     seed = 43, verbose = FALSE
   ))
   expect_true(kl_chk$sums_ok)
-  expect_gte(kl_chk$n_weighted, 8L)
+  # (one weight vector per LOO fold, `nloo` = 8)
+  expect_gte(length(kl_chk$w_keys), 8L)
   expect_true(kl_chk$resampled)
-  # (about 20 plus at most 2/3 per cluster, with at most 5 clusters)
-  expect_lte(kl_chk$nmax, 23L)
+  # (about 20 plus less than 1 per cluster, with at most 5 clusters)
+  expect_lte(kl_chk$nmax, 24L)
   expect_s3_class(cvvs, "vsel")
   expect_setequal(ranking(cvvs)$fulldata, c("x1", "x2", "x3"))
   smmry <- suppressWarnings(summary(cvvs, stats = "elpd"))

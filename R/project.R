@@ -39,7 +39,8 @@
 #'   predicted distributional parameter (argument `dpars` of
 #'   [init_refmodel()]), `ndraws` also sets the number of reference model
 #'   draws of the KL criterion (see argument `latent_kl_oscale` of
-#'   [extend_family()]), also if `nclusters` is not `NULL`.
+#'   [extend_family()]), also if `nclusters` is not `NULL` (except for the
+#'   submodel with all terms of the reference model).
 #' @param nclusters Only relevant if `refit_prj` is `TRUE`. Number of clusters
 #'   of posterior draws to be projected. Ignored if the reference model is of
 #'   class `datafit` (in which case one cluster is used). For the meaning of
