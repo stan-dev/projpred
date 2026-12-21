@@ -895,22 +895,24 @@ test_that(paste(
       cases[[case_nm]]
     )))
   }
-  for (case_nm in names(cases)) {
-    n_blocks <- 0L
-    cvvs_d_seq <- cvvs_d(FALSE, case_nm)
-    expect_identical(n_blocks, 0L, info = case_nm)
-    local({
-      local_par_workers(par_backends_tst[1])
-      withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+  n_blocks <- 0L
+  cvvs_d_seq <- lapply(setNames(nm = names(cases)), cvvs_d, parallel = FALSE)
+  expect_identical(n_blocks, 0L)
+  # (one start of the workers for both cases)
+  local({
+    local_par_workers(par_backends_tst[1])
+    withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+    for (case_nm in names(cases)) {
+      n_blocks <<- 0L
       cvvs_d_par <- cvvs_d(TRUE, case_nm)
       expect_identical(n_blocks, 6L, info = case_nm)
-      expect_identical(cvvs_d_par$summaries, cvvs_d_seq$summaries,
+      expect_identical(cvvs_d_par$summaries, cvvs_d_seq[[case_nm]]$summaries,
                        info = case_nm)
-      expect_identical(cvvs_d_par$summaries_fast, cvvs_d_seq$summaries_fast,
-                       info = case_nm)
-      expect_equal(cvvs_d_par, cvvs_d_seq, info = case_nm)
-    })
-  }
+      expect_identical(cvvs_d_par$summaries_fast,
+                       cvvs_d_seq[[case_nm]]$summaries_fast, info = case_nm)
+      expect_equal(cvvs_d_par, cvvs_d_seq[[case_nm]], info = case_nm)
+    }
+  })
 })
 
 test_that(paste(
