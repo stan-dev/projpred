@@ -2378,7 +2378,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   }
   if (family$for_latent) {
     # The value of global option `projpred.mlvl_proj_ref_new` for `mu_offs`.
-    # loo_varsel() reuses `mu_offs` only if this value is `FALSE`: with
+    # loo_ref_parts() reuses `mu_offs` only if this value is `FALSE`: with
     # `TRUE`, each ref_predfun() call draws new group-level effects.
     attr(refmodel, "projpred_mlvl_proj_ref_new") <-
       getOption("projpred.mlvl_proj_ref_new", FALSE)
