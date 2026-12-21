@@ -116,8 +116,9 @@ respectively. Value \code{"uncertainty"} of \code{\link[=plot.vsel]{plot.vsel()}
 here, because a table has no uncertainty bars to combine with the point
 estimates.}
 
-\item{alpha}{A number determining the (nominal) coverage \code{1 - alpha} of the
-uncertainty intervals. For example, in case of a normal-approximation
+\item{alpha}{A single number larger than 0 and smaller than 1, determining
+the (nominal) coverage \code{1 - alpha} of the uncertainty intervals. For
+example, in case of a normal-approximation
 uncertainty interval, \code{alpha = 2 * pnorm(-1)} corresponds to a uncertainty
 interval stretching by one standard error on either side of the point
 estimate.}

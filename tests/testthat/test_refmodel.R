@@ -58,7 +58,7 @@ test_that("missing `data` fails", {
   ))
   expect_error(
     get_refmodel(fit_nodata),
-    paste("^is\\.data\\.frame\\(data\\) is not TRUE$")
+    "^The rstanarm fit has no data frame of the data\\."
   )
 })
 
@@ -75,7 +75,7 @@ test_that("`formula` as a character string fails", {
     refresh = 0
   ))
   expect_error(get_refmodel(fit_str),
-               "^inherits\\(formula, \"formula\"\\) is not TRUE$")
+               "^The formula of the rstanarm fit is not a formula object")
 })
 
 test_that("reference models lacking an intercept work", {
@@ -654,9 +654,11 @@ test_that(paste(
   skip_if_not(length(tstsetups) >= 1)
   fit <- get_fit(tstsetups[1])
   expect_error(get_refmodel(fit, cvfun = "a"),
-               "^Argument `cvfun` must be a function or `NULL`\\.$")
+               paste0("^`cvfun` must be a function or `NULL`, not the ",
+                      "string \"a\"\\.$"))
   expect_error(get_refmodel(fit, cvrefbuilder = 1),
-               "^Argument `cvrefbuilder` must be a function or `NULL`\\.$")
+               paste0("^`cvrefbuilder` must be a function or `NULL`, not ",
+                      "the number 1\\.$"))
 })
 
 # predict.refmodel() ------------------------------------------------------
@@ -664,7 +666,7 @@ test_that(paste(
 test_that("invalid `type` fails", {
   skip_if_not(length(args_fit) > 0)
   expect_error(predict(get_ref(names(args_ref)[1]), dat, type = "zzz"),
-               "^type should be one of")
+               "^`type` must be one of \"response\" or \"link\"")
 })
 
 test_that("invalid `ynew` fails", {

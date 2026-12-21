@@ -465,7 +465,9 @@ test_that("varsel() searches with the KL criterion of all dpars", {
                "more than one predicted distributional parameter")
   # The L1 search and a test dataset are not supported:
   expect_error(varsel(refm, method = "L1"), "L1 search does not support")
-  expect_error(varsel(refm, d_test = list(data = dpars_dat$dat)),
+  d_test <- list(data = dpars_dat$dat, offset = refm$offset,
+                 weights = refm$wobs, y = refm$y, y_oscale = refm$y_oscale)
+  expect_error(varsel(refm, d_test = d_test),
                "Argument `d_test` does not support")
 })
 

@@ -598,7 +598,9 @@ ll_at_stacked <- function(ll_at, lp_fun, n, cols, each, first = FALSE,
 # SD). An element keeps the result of the first pass if the first pass gives
 # a non-finite value or if its `lost_sd` is 0, and also if the first pass shows
 # a wide posterior of e near 0 (variance at least 0.7 and |mean| at most 1);
-# then the likelihood is not narrow, and the first pass is accurate. An NA (or
+# then the likelihood is not narrow, and the first pass is accurate. Each
+# element stops its Newton steps at its own convergence, so the result of an
+# observation does not depend on the other observations in `lpreds`. An NA (or
 # NaN) or +Inf at a node of the first pass gives NA or +Inf for the element.
 # `on_first(g, il)` (if not `NULL`) is called with attribute "ilpreds" of the
 # output of `ll_at()` at each node g of the first pass. `max_el` goes to
@@ -666,11 +668,15 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
   sdc <- sdm[, cols, drop = FALSE]
   e <- m1[, cols, drop = FALSE]
   e[!is.finite(e)] <- 0
-  # h() at several points `es` (a list of matrices) in one stacked call:
-  h_list <- function(es) {
+  # h() at several points `es` (a list of matrices for the columns `jj` of
+  # `lp`) in one stacked call:
+  h_list <- function(es, jj = seq_along(cols)) {
     out_h <- vector("list", length(es))
-    res_h <- ll_at_stacked(ll_at, function(k) lp + sdc * es[[k]], length(es),
-                           cols = cols, each = function(k, r) {
+    lp_jj <- lp[, jj, drop = FALSE]
+    sdc_jj <- sdc[, jj, drop = FALSE]
+    res_h <- ll_at_stacked(ll_at, function(k) lp_jj + sdc_jj * es[[k]],
+                           length(es), cols = cols[jj],
+                           each = function(k, r) {
                              out_h[[k]] <<- unclass(r) - es[[k]]^2 / 2
                            }, max_el = max_el)
     if (!is.null(res_h)) {
@@ -679,46 +685,76 @@ lost_ll_integrate <- function(ll_at, lpreds, lost_sd, nodes, maxit = 25L,
     out_h
   }
   h0 <- h_list(list(e))[[1]]
-  derivs <- function(e, h0) {
-    hpm <- h_list(list(e + delta, e - delta))
+  derivs <- function(e, h0, jj) {
+    hpm <- h_list(list(e + delta, e - delta), jj)
     d1 <- (hpm[[1]] - hpm[[2]]) / (2 * delta)
     d2 <- (hpm[[1]] - 2 * h0 + hpm[[2]]) / delta^2
     list(d1 = d1, d2 = d2, ok = is.finite(d1) & is.finite(d2))
   }
-  converged <- FALSE
+  # Each element stops at its own convergence, with the curvature of that
+  # point. The steps evaluate only the columns with an element that has not
+  # stopped, so the result of a column does not depend on the other columns.
+  # The elements that keep the first pass count as stopped.
+  done <- !need[, cols, drop = FALSE]
+  d2 <- array(NA_real_, dim(e))
+  ok <- array(FALSE, dim(e))
   for (it in seq_len(maxit)) {
-    dv <- derivs(e, h0)
-    d2 <- dv$d2
-    ok <- dv$ok
-    step <- ifelse(ok & d2 < 0, -dv$d1 / d2, sign(dv$d1))
-    step[!ok] <- 0
-    step <- pmax(pmin(step, 3), -3)
-    if (all(abs(step) < 0.01 * ifelse(ok & d2 < -1, 1 / sqrt(-d2), 1))) {
-      converged <- TRUE
+    jj <- which(colSums(!done) > 0)
+    if (length(jj) == 0) {
       break
     }
-    e_new <- e + step
-    h_new <- h_list(list(e_new))[[1]]
+    e_j <- e[, jj, drop = FALSE]
+    h0_j <- h0[, jj, drop = FALSE]
+    done_j <- done[, jj, drop = FALSE]
+    dv <- derivs(e_j, h0_j, jj)
+    step <- ifelse(dv$ok & dv$d2 < 0, -dv$d1 / dv$d2, sign(dv$d1))
+    step[!dv$ok] <- 0
+    step <- pmax(pmin(step, 3), -3)
+    conv <- !done_j &
+      abs(step) < 0.01 * ifelse(dv$ok & dv$d2 < -1, 1 / sqrt(-dv$d2), 1)
+    conv[is.na(conv)] <- FALSE
+    d2_j <- d2[, jj, drop = FALSE]
+    ok_j <- ok[, jj, drop = FALSE]
+    d2_j[conv] <- dv$d2[conv]
+    ok_j[conv] <- dv$ok[conv]
+    d2[, jj] <- d2_j
+    ok[, jj] <- ok_j
+    done_j <- done_j | conv
+    done[, jj] <- done_j
+    if (all(done_j)) {
+      next
+    }
+    step[done_j] <- 0
+    e_new <- e_j + step
+    h_new <- h_list(list(e_new), jj)[[1]]
+    h_new[done_j] <- h0_j[done_j]
     # Halve the steps that decrease the objective:
     for (halving in seq_len(10)) {
-      worse <- !(h_new >= h0 - 1e-12)
+      worse <- !(h_new >= h0_j - 1e-12)
       worse[is.na(worse)] <- TRUE
-      worse[!is.finite(h0)] <- FALSE
+      worse[!is.finite(h0_j) | done_j] <- FALSE
       if (!any(worse)) {
         break
       }
       step[worse] <- step[worse] / 2
-      e_new[worse] <- e[worse] + step[worse]
-      h_new <- h_list(list(e_new))[[1]]
+      e_new[worse] <- e_j[worse] + step[worse]
+      h_new <- h_list(list(e_new), jj)[[1]]
+      h_new[done_j] <- h0_j[done_j]
     }
-    e <- e_new
-    h0 <- h_new
+    e[, jj] <- e_new
+    h0[, jj] <- h_new
   }
-  if (!converged) {
-    # the curvature at the last point
-    dv <- derivs(e, h0)
-    d2 <- dv$d2
-    ok <- dv$ok
+  jj <- which(colSums(!done) > 0)
+  if (length(jj) > 0) {
+    # the curvature at the last point of the elements that did not converge
+    dv <- derivs(e[, jj, drop = FALSE], h0[, jj, drop = FALSE], jj)
+    open_j <- !done[, jj, drop = FALSE]
+    d2_j <- d2[, jj, drop = FALSE]
+    ok_j <- ok[, jj, drop = FALSE]
+    d2_j[open_j] <- dv$d2[open_j]
+    ok_j[open_j] <- dv$ok[open_j]
+    d2[, jj] <- d2_j
+    ok[, jj] <- ok_j
   }
   sig <- ifelse(ok & d2 < 0, pmin(1, 1 / sqrt(-d2)), 1)
   ad <- NULL
@@ -880,6 +916,28 @@ cl_agg <- function(draws,
                    # `wdraws` of cl_agg()).
                    wdraws = rep(1, nrow(draws)),
                    eps_wdraws = 0) {
+  if (!is.matrix(draws) || !(is.numeric(draws) || is.logical(draws))) {
+    rlang::stop_input_type(draws, "a numeric matrix")
+  }
+  cl_obs <- cl[!is.na(cl)]
+  if ((!is.numeric(cl) && !all(is.na(cl))) || length(cl) != nrow(draws) ||
+      length(cl_obs) == 0 || any(cl_obs < 1) ||
+      any(cl_obs != round(cl_obs))) {
+    rlang::abort(paste0(
+      "`cl` must be a vector of ", nrow(draws), " cluster indices (whole ",
+      "numbers larger than or equal to 1, or `NA` for a dropped draw), one ",
+      "per draw."
+    ))
+  }
+  if ((!is.numeric(wdraws) && !all(is.na(wdraws))) ||
+      length(wdraws) != nrow(draws)) {
+    rlang::abort(paste0(
+      "`wdraws` must be a numeric vector of ", nrow(draws), " weights, one ",
+      "per draw."
+    ))
+  }
+  rlang::check_number_decimal(eps_wdraws, min = 0, max = 1,
+                              allow_infinite = FALSE)
   n_cl <- max(cl, na.rm = TRUE)
   # Draw indices of all clusters in one pass, as `which(cl == i_cl)` gives them.
   # match() compares numbers as `==` does. The factor is built from the integer
