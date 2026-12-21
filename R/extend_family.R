@@ -415,10 +415,13 @@
 #' `cl_ref[s]` `NA` are not used). The response-scale parameters that have no
 #' latent predictor (for example a shape parameter) come from each reference
 #' model draw \eqn{s}, in the reference model and in the submodel.
-#' \pkg{projpred} uses at most about `ndraws_pred` (see [varsel()] and
-#' [cv_varsel()]) reference model draws for this criterion: in each cluster,
-#' systematically thinned draws, in proportion to the size of the cluster. The
-#' other draws have `cl_ref` `NA`.
+#' In the search, \pkg{projpred} uses about `ndraws_pred` (see [varsel()] and
+#' [cv_varsel()]) reference model draws for this criterion, in proportion to
+#' the size of each cluster and at least one per cluster: systematically
+#' thinned draws, or with unequal draw weights (PSIS-LOO CV), draws selected by
+#' systematic resampling on the weights (then `wdraws_ref` of a draw is
+#' proportional to how often it is selected). The other draws have `cl_ref` `NA`. [project()] uses all
+#' draws.
 #'
 #' The lost signal (see argument `latent_lost`) of each distributional
 #' parameter has its own SD. \pkg{projpred} integrates over the lost signals as
@@ -470,7 +473,8 @@ extend_family <- function(family,
   check_functions_or_null(list(
     latent_ilink = latent_ilink, latent_ll_oscale = latent_ll_oscale,
     latent_ppd_oscale = latent_ppd_oscale, latent_epred = latent_epred,
-    augdat_link = augdat_link, augdat_ilink = augdat_ilink
+    latent_kl_oscale = latent_kl_oscale, augdat_link = augdat_link,
+    augdat_ilink = augdat_ilink
   ))
   for (arg_nm in c("augdat_args_link", "augdat_args_ilink")) {
     if (!is.null(get(arg_nm)) && !is.list(get(arg_nm))) {
@@ -748,11 +752,6 @@ extend_family <- function(family,
       family$latent_oscale_vars <- latent_oscale_vars
       family$latent_lost <- latent_lost
       if (!is.null(latent_kl_oscale)) {
-        if (!is.function(latent_kl_oscale)) {
-          rlang::abort(
-            "Argument `latent_kl_oscale` needs to be a function or `NULL`."
-          )
-        }
         args_kl <- c("lpreds_ref", "lpreds_sub", "cl_ref", "wdraws_ref")
         args_missing <- setdiff(args_kl,
                                 methods::formalArgs(latent_kl_oscale))

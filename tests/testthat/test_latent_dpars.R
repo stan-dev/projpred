@@ -305,7 +305,7 @@ refm_zip <- function(latent_lost = "draws", obs = NULL) {
 
 test_that("extend_family() checks argument `latent_kl_oscale`", {
   expect_error(extend_family(poisson(), latent = TRUE, latent_kl_oscale = 1),
-               "needs to be a function")
+               "must be a function or `NULL`")
   expect_error(
     extend_family(poisson(), latent = TRUE,
                   latent_kl_oscale = function(lpreds_ref, lpreds_sub) NULL),
@@ -356,9 +356,8 @@ test_that(paste(
     }
   }
   # (As in the 1-D test of lost_ll_integrate(). The elements with y = 0 and
-  # a wide posterior keep the first pass with the default 7 x 7 nodes; with
-  # 10 x 10 nodes, the first pass differs from 20 x 20 nodes by up to about
-  # 2e-4.)
+  # a wide posterior keep the first pass with the default 7 x 7 nodes, which
+  # is not exact; hence the tolerance.)
   expect_equal(ll, ll_ref, tolerance = 1e-4)
   # A likelihood that couples the two lost signals (a normal likelihood whose
   # mean is the sum of the two latent predictors), with narrow posteriors, so
@@ -432,14 +431,29 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   # (the search uses at most about `ndraws_pred` reference draws for the
   # KL, see thin_cl())
   expect_identical(p_sel$ndraws_kl, 20)
-  cl_kl <- thin_cl(p_sel$cl, 20)
-  kl <- zip_kl(lp_ref, lp_sub, cl_ref = cl_kl)
+  kl_draws <- thin_cl(p_sel$cl, w = p_sel$wdraws_orig, ndraws = 20)
+  expect_identical(p_sel$kl_draws, kl_draws)
+  kl <- zip_kl(lp_ref, lp_sub, cl_ref = kl_draws$cl,
+               wdraws_ref = kl_draws$w)
   expect_equal(sub$ce, weighted.mean(rowMeans(kl), p_sel$wdraws_prj))
   expect_true(all(kl >= -1e-12))
+  # With unequal draw weights (as with PSIS-LOO weights), and a cluster with
+  # total weight 0, the criterion uses the draws and weights of thin_cl():
+  p_w <- p_sel
+  p_w$kl_draws <- NULL
+  p_w$wdraws_orig <- withr::with_seed(43, rexp(length(p_sel$cl)))
+  p_w$wdraws_orig[which(p_sel$cl == 1)] <- 0
+  kl_draws_w <- thin_cl(p_sel$cl, w = p_w$wdraws_orig, ndraws = 20)
+  kl_w <- zip_kl(lp_ref, lp_sub, cl_ref = kl_draws_w$cl,
+                 wdraws_ref = kl_draws_w$w)
+  expect_true(all(is.finite(kl_w)))
+  expect_equal(latent_kl_ce(lp_sub, p_ref = p_w, refmodel = refm),
+               weighted.mean(rowMeans(kl_w), p_sel$wdraws_prj))
   # With all draws (`ndraws_kl = NULL`), the criterion uses all draws of each
   # cluster:
   p_all <- p_sel
   p_all$ndraws_kl <- NULL
+  p_all$kl_draws <- NULL
   sub_all <- proj_to_submodl(rk[1], p_ref = p_all, refmodel = refm,
                              verbose = FALSE)
   kl_all <- zip_kl(lp_ref, lp_sub, cl_ref = p_sel$cl)
@@ -666,7 +680,9 @@ test_that(paste(
 test_that("thin_cl() keeps systematically thinned draws in each cluster", {
   cl <- c(rep(1, 50), rep(2, 30), rep(3, 4), NA, NA)[c(seq(1, 86, 2),
                                                        seq(2, 86, 2))]
-  cl_t <- thin_cl(cl, 21)
+  w1 <- rep(1, length(cl))
+  th <- thin_cl(cl, w = w1, ndraws = 21)
+  cl_t <- th$cl
   # only draws of `cl`, at least one per cluster, about 21 in total, and in
   # proportion to the cluster sizes
   expect_true(all(is.na(cl_t) | cl_t == cl))
@@ -677,7 +693,42 @@ test_that("thin_cl() keeps systematically thinned draws in each cluster", {
   # each cluster keeps draws across its range of draws
   ind_1 <- which(cl == 1)
   expect_identical(range(which(cl_t == 1)), range(ind_1))
+  # with equal weights, the kept draws keep their weights
+  expect_identical(th$w, ifelse(is.na(cl_t), 0, 1))
   # nothing to thin
-  expect_identical(thin_cl(cl, 100), cl)
-  expect_identical(thin_cl(cl, NULL), cl)
+  expect_identical(thin_cl(cl, w = w1, ndraws = 100)$cl, cl)
+  expect_identical(thin_cl(cl, w = w1, ndraws = NULL)$cl, cl)
+  expect_identical(thin_cl(cl, w = w1, ndraws = NULL)$w,
+                   ifelse(is.na(cl), 0, 1))
+})
+
+test_that(paste(
+  "thin_cl() resamples draws with unequal weights in proportion to the",
+  "weights and gives a cluster with total weight 0 equal weights"
+), {
+  # Cluster 1: 10 draws, the weight on draws 3 and 8 (3 : 1); cluster 2:
+  # 6 draws with weight 0 (for example PSIS-LOO weights that underflow);
+  # cluster 3: 4 draws with weights 1 to 4
+  cl <- c(rep(1, 10), rep(2, 6), rep(3, 4))
+  w <- c(0, 0, 3, 0, 0, 0, 0, 1, 0, 0, rep(0, 6), 1:4)
+  th <- thin_cl(cl, w = w, ndraws = 10)
+  # (10 / 20 of 10, 6 and 4 draws: 5, 3 and 2 kept draws)
+  # Cluster 1: systematic resampling at (1:5 - 0.5) / 5 on the cumulative
+  # weights (0.75 at draw 3, 1 at draw 8) selects draw 3 four times and
+  # draw 8 once; the kept weights sum to the weight of the cluster:
+  expect_identical(which(th$cl == 1), c(3L, 8L))
+  expect_equal(th$w[c(3, 8)], c(4, 1) * 4 / 5)
+  expect_true(all(th$w[cl == 1 & is.na(th$cl)] == 0))
+  # Cluster 2: equal weights, systematically thinned
+  expect_identical(which(th$cl == 2), c(11L, 14L, 16L))
+  expect_identical(th$w[c(11, 14, 16)], c(1, 1, 1))
+  # Cluster 3: (0.25, 0.75) on the cumulative weights (0.1, 0.3, 0.6, 1)
+  # selects draws 2 and 4 of the cluster, each once:
+  expect_identical(which(th$cl == 3), c(18L, 20L))
+  expect_equal(th$w[c(18, 20)], c(5, 5))
+  # Without thinning, all draws with their weights, and equal weights for the
+  # cluster with total weight 0:
+  th_all <- thin_cl(cl, w = w, ndraws = NULL)
+  expect_identical(th_all$cl, cl)
+  expect_identical(th_all$w, c(w[1:10], rep(1, 6), w[17:20]))
 })

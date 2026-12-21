@@ -468,10 +468,13 @@ observation \eqn{i}, over the draws \eqn{s} with \code{cl_ref[s] == j} (draws wi
 \code{cl_ref[s]} \code{NA} are not used). The response-scale parameters that have no
 latent predictor (for example a shape parameter) come from each reference
 model draw \eqn{s}, in the reference model and in the submodel.
-\pkg{projpred} uses at most about \code{ndraws_pred} (see \code{\link[=varsel]{varsel()}} and
-\code{\link[=cv_varsel]{cv_varsel()}}) reference model draws for this criterion: in each cluster,
-systematically thinned draws, in proportion to the size of the cluster. The
-other draws have \code{cl_ref} \code{NA}.
+In the search, \pkg{projpred} uses about \code{ndraws_pred} (see \code{\link[=varsel]{varsel()}} and
+\code{\link[=cv_varsel]{cv_varsel()}}) reference model draws for this criterion, in proportion to
+the size of each cluster and at least one per cluster: systematically
+thinned draws, or with unequal draw weights (PSIS-LOO CV), draws selected by
+systematic resampling on the weights (then \code{wdraws_ref} of a draw is
+proportional to how often it is selected). The other draws have \code{cl_ref} \code{NA}. \code{\link[=project]{project()}} uses all
+draws.
 
 The lost signal (see argument \code{latent_lost}) of each distributional
 parameter has its own SD. \pkg{projpred} integrates over the lost signals as
