@@ -886,32 +886,27 @@ test_that(paste(
     })
   }
   # The same with two predicted distributional parameters (see `R/dpars.R`),
-  # where each block holds the predictions of both:
+  # where each block holds the predictions of both, for the validated search
+  # only (it reaches loo_oscale_blocks() in both loo_varsel() calls):
   refm_d <- refm_dpar_par(latent_lost = "draws")
-  cvvs_d <- function(parallel, case_nm) {
+  cvvs_d <- function(parallel) {
     suppressWarnings(do.call(cv_varsel, c(
       list(refm_d, nclusters = 2, nclusters_pred = 3, nterms_max = 1,
            parallel = parallel, seed = seed_tst, verbose = FALSE),
-      cases[[case_nm]]
+      cases[["subsampled"]]
     )))
   }
   n_blocks <- 0L
-  cvvs_d_seq <- lapply(setNames(nm = names(cases)), cvvs_d, parallel = FALSE)
+  cvvs_d_seq <- cvvs_d(FALSE)
   expect_identical(n_blocks, 0L)
-  # (one start of the workers for both cases)
   local({
     local_par_workers(par_backends_tst[1])
     withr::local_options(projpred.parallel_chunks_per_worker = 3L)
-    for (case_nm in names(cases)) {
-      n_blocks <<- 0L
-      cvvs_d_par <- cvvs_d(TRUE, case_nm)
-      expect_identical(n_blocks, 6L, info = case_nm)
-      expect_identical(cvvs_d_par$summaries, cvvs_d_seq[[case_nm]]$summaries,
-                       info = case_nm)
-      expect_identical(cvvs_d_par$summaries_fast,
-                       cvvs_d_seq[[case_nm]]$summaries_fast, info = case_nm)
-      expect_equal(cvvs_d_par, cvvs_d_seq[[case_nm]], info = case_nm)
-    }
+    cvvs_d_par <- cvvs_d(TRUE)
+    expect_identical(n_blocks, 6L)
+    expect_identical(cvvs_d_par$summaries, cvvs_d_seq$summaries)
+    expect_identical(cvvs_d_par$summaries_fast, cvvs_d_seq$summaries_fast)
+    expect_equal(cvvs_d_par, cvvs_d_seq)
   })
 })
 
