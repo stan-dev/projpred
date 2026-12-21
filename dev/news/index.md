@@ -114,10 +114,28 @@
   custom `extract_model_data` function must give a result that depends
   only on its arguments. (GitHub:
   [\#736](https://github.com/stan-dev/projpred/issues/736))
+- In the parallel
+  [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md),
+  the workers get the reference model without its fit also for the
+  latent and the augmented-data projection and for family functions from
+  other packages. The functions of
+  [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
+  and the `proj_predfun` of the augmented-data projection no longer keep
+  the fit in their environments. This lowers the memory use and the time
+  to send the reference model to the workers, for example for **brms**
+  reference models with the latent projection. (GitHub:
+  [\#742](https://github.com/stan-dev/projpred/issues/742))
 - [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
   with `cv_method = "LOO"` and `validate_search = TRUE` computes the
   PSIS-LOO results of the reference model once instead of twice.
   (GitHub: [\#743](https://github.com/stan-dev/projpred/issues/743))
+- With the latent projection and a lost signal, the parallel
+  [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
+  with PSIS-LOO CV also computes the response-scale results along the
+  full-data predictor ranking on the workers. The integration over the
+  lost signal stops for each observation separately, so its results
+  change slightly. (GitHub:
+  [\#744](https://github.com/stan-dev/projpred/issues/744))
 - The documentation of
   [`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)
   and

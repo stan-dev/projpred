@@ -574,7 +574,12 @@ CV Pareto-\\\hat{k}\\ values are good.
 
 With `parallel = TRUE`, costly parts of projpred's CV can be run in
 parallel. Costly parts are the fold-wise searches and performance
-evaluations in case of `validate_search = TRUE`. (Note that in case of
+evaluations in case of `validate_search = TRUE`. For PSIS-LOO CV with
+the latent projection and a lost signal (see argument `latent_lost` of
+[`extend_family()`](https://mc-stan.org/projpred/dev/reference/extend_family.md)),
+the response-scale performance evaluation along the full-data predictor
+ranking also runs on the workers (in blocks of observations; without
+workers, it runs sequentially without a warning). (Note that in case of
 \\K\\-fold CV, the \\K\\ reference model refits are not affected by
 argument `parallel`; only projpred's CV is affected.) The
 parallelization uses the workers of the current plan of the future

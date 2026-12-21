@@ -568,7 +568,12 @@ special cases. If SIS is used, check that the reference model PSIS-LOO CV
 Pareto-\(\hat{k}\) values are good.</p>
 <p>With <code>parallel = TRUE</code>, costly parts of <span class="pkg">projpred</span>'s CV can be run in
 parallel. Costly parts are the fold-wise searches and performance
-evaluations in case of <code>validate_search = TRUE</code>. (Note that in case of
+evaluations in case of <code>validate_search = TRUE</code>. For PSIS-LOO CV with the
+latent projection and a lost signal (see argument <code>latent_lost</code> of
+<code><a href="extend_family.html">extend_family()</a></code>), the response-scale performance evaluation along the
+full-data predictor ranking also runs on the workers (in blocks of
+observations; without workers, it runs sequentially without a warning).
+(Note that in case of
 \(K\)-fold CV, the \(K\) reference model refits are not affected by
 argument <code>parallel</code>; only <span class="pkg">projpred</span>'s CV is affected.) The
 parallelization uses the workers of the current plan of the
