@@ -388,9 +388,11 @@ gh_normal <- function(n) {
   return(list(x = e$values, w = e$vectors[1, ]^2))
 }
 
-# The quadrature of the lost signal (option `projpred.latent_lost_nodes`).
-latent_lost_nodes <- function() {
-  n <- getOption("projpred.latent_lost_nodes", 10L)
+# The quadrature of the lost signal (option `projpred.latent_lost_nodes`), per
+# dimension of the integral (`n_dim` lost signals). Without the option: 10
+# nodes for one lost signal, 7 nodes per dimension (a 7 x 7 product) for two.
+latent_lost_nodes <- function(n_dim = 1L) {
+  n <- getOption("projpred.latent_lost_nodes", if (n_dim == 1L) 10L else 7L)
   if (!is.numeric(n) || length(n) != 1 || is.na(n) || n < 1 || n != round(n)) {
     stop("Option `projpred.latent_lost_nodes` must be a single positive ",
          "integer.")

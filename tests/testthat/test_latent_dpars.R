@@ -356,8 +356,9 @@ test_that(paste(
     }
   }
   # (As in the 1-D test of lost_ll_integrate(). The elements with y = 0 and
-  # a wide posterior keep the first pass with 10 x 10 nodes, which differs
-  # from 20 x 20 nodes by up to about 2e-4.)
+  # a wide posterior keep the first pass with the default 7 x 7 nodes; with
+  # 10 x 10 nodes, the first pass differs from 20 x 20 nodes by up to about
+  # 2e-4.)
   expect_equal(ll, ll_ref, tolerance = 1e-4)
   # A likelihood that couples the two lost signals (a normal likelihood whose
   # mean is the sum of the two latent predictors), with narrow posteriors, so
@@ -402,7 +403,9 @@ test_that(paste(
         exp(lpreds$mu[s, i] + lost_sd$mu[s]^2 / 2)
     }
   }
-  expect_equal(ep, ep_ref, tolerance = 1e-5)
+  # (With the default 7 x 7 nodes, the relative difference from the integral
+  # is up to about 2e-5.)
+  expect_equal(ep, ep_ref, tolerance = 1e-4)
 })
 
 test_that("varsel() searches with the KL criterion of all dpars", {
@@ -588,7 +591,7 @@ test_that("proj_predict() draws from the response-scale model of all dpars", {
 test_that("latent_lpreds_resamp_lost() shifts each element to a drawn node", {
   lp <- list(mu = matrix(1:6, 2, 3) / 10, zi = -matrix(1:6, 2, 3) / 10)
   di <- c(2L, 1L, 2L)
-  grid <- gh_product(latent_lost_nodes())
+  grid <- gh_product(latent_lost_nodes(2L))
   node <- withr::with_seed(51, sample.int(length(grid$w), size = 9,
                                           replace = TRUE, prob = grid$w))
   # The lost signal of `mu` uses the first coordinate of the nodes, that of

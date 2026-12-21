@@ -323,7 +323,7 @@ latent_oscale_lost_dpars <- function(family, lpreds, ilpreds, lost_sd, dis,
     )
     return(list(ll = ll, epred = if (epred) ilpreds))
   }
-  nodes <- latent_lost_nodes()
+  nodes <- latent_lost_nodes(2L)
   ll_at <- function(lp, cols, first = FALSE) {
     data_cols <- oscale_rows(data_oscale, cols)
     out <- call_oscale(
@@ -377,7 +377,7 @@ latent_lpreds_resamp_lost <- function(lpreds, lost_sd, draw_inds) {
     stop("The integration over the lost signal supports at most two ",
          "predicted distributional parameters. Use `latent_lost = \"none\"`.")
   }
-  grid <- gh_product(latent_lost_nodes())
+  grid <- gh_product(latent_lost_nodes(2L))
   nobs <- ncol(lpreds[[1]])
   node <- sample.int(length(grid$w), size = length(draw_inds) * nobs,
                      replace = TRUE, prob = grid$w)
@@ -403,7 +403,7 @@ latent_epred_lost_dpars <- function(family, lpreds, ilpreds, lost_sd, cl_ref,
     stop("The integration over the lost signal supports at most two ",
          "predicted distributional parameters. Use `latent_lost = \"none\"`.")
   }
-  grid <- gh_product(latent_lost_nodes())
+  grid <- gh_product(latent_lost_nodes(2L))
   out <- NULL
   for (g in seq_along(grid$w)) {
     il_g <- call_oscale(
