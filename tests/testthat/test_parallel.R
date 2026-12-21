@@ -119,7 +119,7 @@ cvvs_par <- function(tstsetup_ref, cv_meth, parallel = TRUE) {
 # closures, so the parallel K-fold CV sends them to the workers. The
 # criterion `latent_kl_oscale` is the sum of the squared latent differences,
 # which is sufficient here.
-refm_dpar_par <- function() {
+refm_dpar_par <- function(latent_lost = "none") {
   withr::local_seed(seed_tst)
   n <- 30L
   ndr <- 20L
@@ -166,7 +166,7 @@ refm_dpar_par <- function() {
         list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
              offset = rep(0, nrow(nd)))
       },
-      cvfun = NULL, latent = TRUE, latent_lost = "none",
+      cvfun = NULL, latent = TRUE, latent_lost = latent_lost,
       latent_ilink = ilink, latent_ll_oscale = ll,
       latent_ppd_oscale = function(ilpreds_resamp, dis_resamp, wobs, cl_ref,
                                    wdraws_ref, idxs_prjdraws) NULL,
@@ -885,6 +885,24 @@ test_that(paste(
       expect_equal(cvvs_par, cvvs_seq, info = case_nm)
     })
   }
+  # The same with two predicted distributional parameters (see `R/dpars.R`),
+  # where each block holds the predictions of both:
+  refm_d <- refm_dpar_par(latent_lost = "draws")
+  cvvs_d <- function(parallel) {
+    suppressWarnings(cv_varsel(
+      refm_d, validate_search = FALSE, nclusters = 2, nclusters_pred = 3,
+      nterms_max = 1, parallel = parallel, seed = seed_tst, verbose = FALSE
+    ))
+  }
+  n_blocks <- 0L
+  cvvs_d_seq <- cvvs_d(FALSE)
+  local({
+    local_par_workers(par_backends_tst[1])
+    withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+    cvvs_d_par <- cvvs_d(TRUE)
+    expect_identical(n_blocks, 6L)
+    expect_identical(cvvs_d_par$summaries, cvvs_d_seq$summaries)
+  })
 })
 
 test_that(paste(
