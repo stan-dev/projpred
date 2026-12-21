@@ -495,7 +495,8 @@ cv_varsel.refmodel <- function(
       verbose_txt_add = if (validate_search) "using the full dataset " else "",
       search_control = search_control, search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
-      search_screen = search_screen, skip_full = full_ref, ...
+      search_screen = search_screen, skip_full = full_ref,
+      ndraws_kl = ndraws_pred, ...
     ))
   }
   full_ref <- full_ref &&
@@ -1394,7 +1395,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           search_terms = search_terms, est_runtime = FALSE,
           # The evaluation uses the search fits only with `refit_prj = FALSE`:
           return_outdmins = !refit_prj, search_screen = search_screen,
-          skip_full = full_ref, ...,
+          skip_full = full_ref, ndraws_kl = ndraws_pred, ...,
           # (no error call: the folds can run on parallel workers)
           call = NULL
         )
@@ -1921,7 +1922,7 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
         search_terms = search_terms, est_runtime = FALSE,
         # The evaluation uses the search fits only with `refit_prj = FALSE`:
         return_outdmins = !refit_prj, search_screen = search_screen,
-        skip_full = full_ref, ...,
+        skip_full = full_ref, ndraws_kl = ndraws_pred, ...,
         # (no error call: the folds can run on parallel workers)
         call = NULL
       )

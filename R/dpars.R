@@ -137,11 +137,14 @@ refmodel_dpar <- function(refmodel, dpar) {
 # Adds element `dpars` to `p_ref` (output of get_refdist() or get_p_clust()
 # for the `mu` dpar of `refmodel`): for each dpar other than `mu`, the elements
 # of the get_p_clust() output with the same clusters (or thinned draws) and
-# draw weights `wdraws`.
-p_ref_add_dpars <- function(p_ref, refmodel, wdraws = p_ref$wdraws_orig) {
+# draw weights `wdraws`. Element `ndraws_kl` is the number of reference model
+# draws for the KL criterion (see latent_kl_ce()).
+p_ref_add_dpars <- function(p_ref, refmodel, wdraws = p_ref$wdraws_orig,
+                            ndraws_kl = NULL) {
   if (n_dpars(refmodel) == 1L) {
     return(p_ref)
   }
+  p_ref$ndraws_kl <- ndraws_kl
   dpar_preds <- dpar_preds_all(refmodel)[refmodel$dpars[-1]]
   p_ref$dpars <- lapply(dpar_preds, function(dp) {
     p_d <- get_p_clust(
@@ -237,9 +240,18 @@ latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
     return(NA_real_)
   }
   lpreds_ref <- lapply(dpar_preds_all(refmodel), function(dp) t(dp$mu_offs))
+  cl_kl <- thin_cl(p_ref$cl, p_ref$ndraws_kl)
+  # a cluster whose kept draws all have weight 0 (for example PSIS-LOO weights
+  # that underflow to 0) gets equal weights, as in get_p_clust()
+  w_kl <- p_ref$wdraws_orig
+  for (ind in split(which(!is.na(cl_kl)), cl_kl[!is.na(cl_kl)])) {
+    if (isTRUE(all(w_kl[ind] == 0))) {
+      w_kl[ind] <- 1
+    }
+  }
   kl <- call_oscale(
     family$latent_kl_oscale, lpreds_ref = lpreds_ref, lpreds_sub = lpreds_sub,
-    cl_ref = p_ref$cl, wdraws_ref = p_ref$wdraws_orig,
+    cl_ref = cl_kl, wdraws_ref = w_kl,
     data_oscale = latent_oscale_data(family, refmodel$fetch_data(),
                                      call = NULL)
   )
@@ -249,6 +261,28 @@ latent_kl_ce <- function(lpreds_sub, p_ref, refmodel) {
   wobs <- refmodel$wobs
   ce_draws <- drop(unclass(kl) %*% wobs) / sum(wobs)
   return(weighted.mean(ce_draws, p_ref$wdraws_prj))
+}
+
+# The cluster indices `cl` (one per reference model draw, `NA` for draws in no
+# cluster) with at most about `ndraws` draws in clusters: in each cluster,
+# systematically thinned draws, in proportion to the size of the cluster and
+# at least one. The other draws get `NA`. `ndraws = NULL` keeps all draws.
+# latent_kl_ce() uses it, so that the cost of the KL criterion grows with
+# `ndraws` (`ndraws_pred` of varsel() and cv_varsel()) and not with the number
+# of reference model draws.
+thin_cl <- function(cl, ndraws = NULL) {
+  used <- which(!is.na(cl))
+  if (is.null(ndraws) || length(used) <= ndraws) {
+    return(cl)
+  }
+  frac <- ndraws / length(used)
+  keep <- unlist(lapply(split(used, cl[used]), function(ind) {
+    nkeep <- max(1L, round(length(ind) * frac))
+    ind[unique(round(seq(1, length(ind), length.out = nkeep)))]
+  }), use.names = FALSE)
+  out <- rep(NA_integer_, length(cl))
+  out[keep] <- cl[keep]
+  return(out)
 }
 
 # The KL criterion (see latent_kl_ce()) of the cluster centers (or thinned

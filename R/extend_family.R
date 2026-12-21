@@ -415,6 +415,10 @@
 #' `cl_ref[s]` `NA` are not used). The response-scale parameters that have no
 #' latent predictor (for example a shape parameter) come from each reference
 #' model draw \eqn{s}, in the reference model and in the submodel.
+#' \pkg{projpred} uses at most about `ndraws_pred` (see [varsel()] and
+#' [cv_varsel()]) reference model draws for this criterion: in each cluster,
+#' systematically thinned draws, in proportion to the size of the cluster. The
+#' other draws have `cl_ref` `NA`.
 #'
 #' The lost signal (see argument `latent_lost`) of each distributional
 #' parameter has its own SD. \pkg{projpred} integrates over the lost signals as

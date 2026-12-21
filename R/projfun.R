@@ -402,7 +402,8 @@ perf_eval <- function(search_path,
   } else {
     # In this case, project again.
     if (is.null(reweighting_args)) {
-      p_ref <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters)
+      p_ref <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters,
+                           ndraws_kl = ndraws)
     } else {
       # Reweight the clusters (or thinned draws) according to the PSIS weights:
       clust_used_forced <- clust_info(
@@ -421,7 +422,8 @@ perf_eval <- function(search_path,
           # (The signs from the full model need the draw matrices, so only
           # the full result gets the cache, see perf_eval_gauss(). The
           # draws of the other dpars get the same weights, see `R/dpars.R`.)
-          p_ref <- p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel)
+          p_ref <- p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel,
+                                   ndraws_kl = ndraws)
         }
         return(p_ref)
       }

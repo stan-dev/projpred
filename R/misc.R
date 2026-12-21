@@ -546,10 +546,12 @@ get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
 #   * `clust_used`: A single logical value indicating whether clustering (i.e.,
 #   get_p_clust(), with the possibility that its output element `clust_used` is
 #   overwritten by its argument `clust_used_forced`) has been used.
+# Argument `ndraws_kl` goes to p_ref_add_dpars().
 get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
                         thinning = TRUE,
                         throw_mssg_ndraws = getOption("projpred.mssg_ndraws",
-                                                      TRUE)) {
+                                                      TRUE),
+                        ndraws_kl = NULL) {
   # Number of draws in the reference model:
   S <- NCOL(refmodel$mu)
 
@@ -559,7 +561,7 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
     if (nclusters == S) {
       # number of clusters equal to the number of draws, so return the draws
       return(get_refdist(refmodel, ndraws = nclusters,
-                         throw_mssg_ndraws = FALSE))
+                         throw_mssg_ndraws = FALSE, ndraws_kl = ndraws_kl))
     } else if (nclusters == 1) {
       # special case, only one cluster
       p_ref <- get_p_clust(family = refmodel$family, eta = refmodel$eta,
@@ -617,7 +619,8 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
     }
   }
 
-  return(p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel))
+  return(p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel,
+                         ndraws_kl = ndraws_kl))
 }
 
 # Returns the draws (columns) of `eta` as an S x r matrix of coordinates in an

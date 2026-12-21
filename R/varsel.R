@@ -475,7 +475,8 @@ varsel.refmodel <- function(
       verbose = verbose, search_control = search_control,
       search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
-      search_screen = search_screen, skip_full = full_ref, ...
+      search_screen = search_screen, skip_full = full_ref,
+      ndraws_kl = ndraws_pred, ...
     ))
   }
   full_ref <- full_ref &&
@@ -652,12 +653,15 @@ varsel.refmodel <- function(
 #   `outdmins` is `NULL`). The caller sets this if `nterms_max` is the size of
 #   that submodel and the submodel gets the results of the reference model (see
 #   full_size_ref_ok()).
+# @param ndraws_kl For more than one predicted dpar, the number of reference
+#   model draws for the KL criterion of the search (the callers pass
+#   `ndraws_pred`, see latent_kl_ce()), or `NULL` for all draws.
 .select <- function(refmodel, ndraws, nclusters, reweighting_args = NULL,
                     method, nterms_max, penalty, verbose,
                     verbose_line_length = 5, verbose_txt_add = "",
                     search_control, return_outdmins = TRUE,
                     search_screen = NULL, skip_full = FALSE,
-                    ..., call = rlang::caller_env()) {
+                    ndraws_kl = NULL, ..., call = rlang::caller_env()) {
   if (is.null(reweighting_args)) {
     if (!is.null(refmodel$draws_shift)) {
       # The shifted draws of perturb_refmodel(), which checked that they are
@@ -666,7 +670,8 @@ varsel.refmodel <- function(
       stopifnot(!is.null(refmodel))
       refmodel$draws_shift <- NULL
     }
-    p_sel <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters)
+    p_sel <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters,
+                         ndraws_kl = ndraws_kl)
   } else {
     # Reweight the clusters (or thinned draws) according to the PSIS weights.
     # With `draws_shift` (see perturb_refmodel()), get_p_clust() shifts the
@@ -685,7 +690,8 @@ varsel.refmodel <- function(
       draws_shift = refmodel$draws_shift
     )
     # (the draws of the other dpars with the same weights, see `R/dpars.R`)
-    p_sel <- p_ref_add_dpars(mo_add_cache(p_sel, refmodel), refmodel)
+    p_sel <- p_ref_add_dpars(mo_add_cache(p_sel, refmodel), refmodel,
+                             ndraws_kl = ndraws_kl)
   }
 
   verb_out(rep("-", verbose_line_length), "\nRunning ", method, " search ",
