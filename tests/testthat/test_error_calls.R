@@ -475,6 +475,18 @@ test_that("the formula checks of init_refmodel() name init_refmodel()", {
   expect_err_call(init_fml(y ~ x1 + (1 + x2 | g) + (0 + x1 || g)),
                   "^projpred does not support group terms with `\\|` and",
                   as.name("init_refmodel"))
+  expect_err_call(init_fml(y ~ x1 + (0 || g)),
+                  "^The group term `\\(0 \\|\\| g\\)` has no group-level ",
+                  as.name("init_refmodel"))
+  # (for a brms reference model; init_refmodel() needs only the class here)
+  dat$fo <- factor(rep(1:3, length.out = 10), ordered = TRUE)
+  expect_err_call(
+    init_refmodel(structure(list(), class = "brmsfit"), data = dat,
+                  formula = y ~ x1 + (1 + fo || g), family = gaussian(),
+                  ref_predfun = function(fit, newdata = NULL) NULL,
+                  dis = rep(1, 2)),
+    "the term `fo` has more than one coefficient", as.name("init_refmodel")
+  )
   expect_err_call(init_fml(y ~ s(x1, by = x2)),
                   "must be an unordered factor", as.name("init_refmodel"))
   expect_err_call(init_fml(y ~ x1 + (mo(xo) | g)),
@@ -561,6 +573,73 @@ test_that("the errors for removed arguments and values name the user's call", {
                                      nloo = 5, seed = 3))
   expect_err_call(cv_proportions(cvvs, nterms_max = 0),
                   "Needing `nterms_max >= 1`", as.name("cv_proportions"))
+})
+
+test_that(paste("`||` with the brms::categorical() family names",
+                "init_refmodel(), varsel() or cv_varsel()"), {
+  local_err_opts()
+  withr::local_seed(5126)
+  S <- 4
+  dat <- data.frame(x = rnorm(40), g = gl(4, 10),
+                    xo = factor(rep(1:3, length.out = 40), ordered = TRUE),
+                    y = factor(sample(c("a", "b", "c"), 40, replace = TRUE)))
+  # The link of the categorical family with the first category as reference
+  # (S x N x C arrays of probabilities, S x N x (C - 1) arrays of linear
+  # predictors):
+  lnk_categ <- function(prb_arr) {
+    log(sweep(prb_arr[, , -1, drop = FALSE], c(1, 2), prb_arr[, , 1], "/"))
+  }
+  ilnk_categ <- function(eta_arr) {
+    d <- dim(eta_arr)
+    prbs <- array(1, dim = c(d[1:2], d[3] + 1))
+    prbs[, , -1] <- exp(eta_arr)
+    sweep(prbs, c(1, 2), apply(prbs, c(1, 2), sum), "/")
+  }
+  # `fit`: the class "brmsfit" lets init_refmodel() handle `||` terms as for a
+  # brms reference model (no other part of the fit is needed here).
+  init_categ <- function(fml, fit = list()) {
+    init_refmodel(fit, data = dat, formula = fml,
+                  family = structure(list(family = "categorical",
+                                          link = "logit"), class = "family"),
+                  ref_predfun = function(fit, newdata = NULL) {
+                    nd <- if (is.null(newdata)) dat else newdata
+                    array(0, dim = c(S, nrow(nd), 2))
+                  },
+                  augdat_y_unqs = c("a", "b", "c"),
+                  augdat_link = lnk_categ, augdat_ilink = ilnk_categ)
+  }
+  msg_categ <- paste0("^projpred does not support group terms with `\\|\\|` ",
+                      "\\(uncorrelated group-level effects\\) for the ",
+                      "brms::categorical\\(\\) family\\.$")
+  expect_err_call(init_categ(y ~ x + (1 + x || g)), msg_categ,
+                  as.name("init_refmodel"))
+  # A `||` term that stops also for other reasons gives this message first
+  # (the ordered factor `xo` has more than one coefficient):
+  expect_err_call(
+    init_categ(y ~ x + (1 + xo || g),
+               fit = structure(list(), class = "brmsfit")),
+    msg_categ, as.name("init_refmodel")
+  )
+  # Without `||`, the group terms of one grouping factor are merged with a
+  # warning, as before `||` terms were supported:
+  withr::local_options(projpred.warn_instable_projections = FALSE,
+                       projpred.warn_cvrefbuilder_NULL = FALSE)
+  expect_warning(
+    refm <- init_categ(y ~ x + (1 | g) + (0 + x | g)),
+    paste0("^The reference model formula has more than one group term for ",
+           "the grouping factor\\(s\\) `g` \\(brms::categorical\\(\\) ",
+           "family: projpred does not use them as one `\\|\\|` term\\)\\. ",
+           "The submodels merge")
+  )
+  expect_identical(extract_terms_response(refm$formula)$group_terms,
+                   c("1 | g", "0 + x | g"))
+  # `||` in `search_terms` (it stops before the search):
+  msg_st <- paste0("^projpred does not support group terms with `\\|\\|` .* ",
+                   "\\(argument `search_terms`\\)\\.$")
+  expect_err_call(varsel(refm, search_terms = c("x", "(1 + x || g)")),
+                  msg_st, as.name("varsel"))
+  expect_err_call(cv_varsel(refm, search_terms = c("x", "(1 + x || g)")),
+                  msg_st, as.name("cv_varsel"))
 })
 
 # Arguments of the methods for `vsel` objects -------------------------------

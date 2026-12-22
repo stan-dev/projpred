@@ -824,6 +824,14 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
       )
       check_smooth_by_data(trms_s$additive_terms, data = NULL,
                            grp_terms = trms_s$group_terms, call = call)
+      if (refmodel$family$family == "categorical" &&
+          any(is_dbl_bar(trms_s$group_terms))) {
+        rlang::abort(paste0(
+          "projpred does not support group terms with `||` (uncorrelated ",
+          "group-level effects) for the brms::categorical() family ",
+          "(argument `search_terms`)."
+        ), call = call)
+      }
     }
   }
   if (method == "forward" && !search_terms_was_null) {

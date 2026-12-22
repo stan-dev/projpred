@@ -242,8 +242,10 @@ used without the ID (here \code{(1 + x | g)}), and a message tells about this.
 Group terms with \code{||} (uncorrelated group-level effects), such as
 \code{(1 + x || g)}, give submodels with uncorrelated group-level effects for the
 terms of the left-hand side, and the search can select a group-level slope
-without the group-level intercept. Several group terms of one grouping
-factor, each with \code{||} or with one term on the left-hand side, such as
+without the group-level intercept. A \code{||} term needs the group-level
+intercept or at least one other term on its left-hand side. Several group
+terms of one grouping factor, each with \code{||} or with one term on the
+left-hand side, such as
 \code{(1 | g) + (0 + x | g)} or \code{(1 || g) + (0 + x || g)}, are used as one \code{||}
 term (here \code{(1 + x || g)}). For a \pkg{brms} reference model, a \code{|} term
 counts here only if it has one coefficient, so \code{(1 | g) + (0 + f | g)} with
@@ -257,12 +259,14 @@ coefficients follow the \code{||} term as written: without the group-level
 intercept, a factor has one coefficient per level. Several \code{||} terms of
 one grouping factor stay apart if a merge would change these coefficients,
 for example \code{(1 || g) + (0 + f || g)}. Predictions for new data stop if the
-new data
-have a value of such a factor that the data of the reference model do
-not have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
+new data have a value of such a factor that the data of the reference model
+do not have. \code{\link[=init_refmodel]{init_refmodel()}} stops for another term with more than one
 coefficient (for example an ordered factor, \code{factor(x)} or an interaction
 with a factor). \code{\link[=init_refmodel]{init_refmodel()}} also stops for \code{||} with the
-\code{\link[brms:categorical]{brms::categorical()}} family. Other group terms of one grouping factor,
+\code{\link[brms:categorical]{brms::categorical()}} family, and so do \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} for
+\code{||} in argument \code{search_terms}. For this family, several group terms of one
+grouping factor are not used as one \code{||} term, but are merged as described
+next. Other group terms of one grouping factor,
 such as \code{(x | g) + (0 + z | g)}, are merged into one term with correlations
 in the submodels (here \code{(x + z | g)}), and \code{\link[=init_refmodel]{init_refmodel()}} gives a
 warning (no warning if all these terms have the same \pkg{brms}
