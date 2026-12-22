@@ -452,7 +452,12 @@ Pareto-\eqn{\hat{k}} values are good.
 
 With \code{parallel = TRUE}, costly parts of \pkg{projpred}'s CV can be run in
 parallel. Costly parts are the fold-wise searches and performance
-evaluations in case of \code{validate_search = TRUE}. (Note that in case of
+evaluations in case of \code{validate_search = TRUE}. For PSIS-LOO CV with the
+latent projection and a lost signal (see argument \code{latent_lost} of
+\code{\link[=extend_family]{extend_family()}}), the response-scale performance evaluation along the
+full-data predictor ranking also runs on the workers (in blocks of
+observations; without workers, it runs sequentially without a warning).
+(Note that in case of
 \eqn{K}-fold CV, the \eqn{K} reference model refits are not affected by
 argument \code{parallel}; only \pkg{projpred}'s CV is affected.) The
 parallelization uses the workers of the current plan of the

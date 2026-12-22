@@ -402,6 +402,13 @@ extend_family <- function(family,
     # If the family was already extended using this function, then return as-is:
     return(family)
   }
+  # The functions of the extended family keep the environment of this call.
+  # An argument that is not evaluated keeps the environment of the caller
+  # (which can hold the reference model fit, for example), so evaluate the
+  # named arguments now and remove `...` (which is ignored):
+  invisible(mget(setdiff(names(formals(sys.function())), "..."),
+                 envir = environment()))
+  rm(list = "...", envir = environment())
   rlang::check_bool(latent)
   check_functions_or_null(list(
     latent_ilink = latent_ilink, latent_ll_oscale = latent_ll_oscale,

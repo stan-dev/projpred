@@ -644,7 +644,10 @@ test_that("cv_varsel() in parallel gives the same results as sequentially", {
   skip_if_not(run_cvvs)
   skip_if(length(par_backends_tst) == 0)
   withr::local_options(list(projpred.parallel_proj_trigger = 0L))
-  tstsetups <- grep("\\.glm\\.", names(args_cvvs), value = TRUE)
+  # (with the latent projection of brms, whose response-scale functions come
+  # from brms)
+  tstsetups <- grep("\\.glm\\.|^brms\\.glmm\\..*\\.latent\\.", names(args_cvvs),
+                    value = TRUE)
   for (backend in par_backends_tst) {
     local({
       local_par_workers(backend)
@@ -702,6 +705,102 @@ test_that(paste(
       local_par_workers(par_backends_tst[1])
       expect_equal(cvvs_scr(cv_meth, parallel = TRUE), cvvs_seq,
                    info = paste(tstsetup_ref, cv_meth))
+    })
+  }
+})
+
+test_that(paste(
+  "cv_varsel() with PSIS-LOO CV and the latent projection computes the",
+  "response-scale part along the full-data ranking on the workers, with the",
+  "results of the sequential run"
+), {
+  skip_if_not(run_prll)
+  skip_if(length(par_backends_tst) == 0)
+  # A latent Poisson reference model from simulated draws (no Stan fit); the
+  # submodels have a lost signal (`latent_lost = "draws"`):
+  refm <- local({
+    withr::local_seed(6630)
+    nobs <- 60L
+    xmat <- matrix(rnorm(nobs * 3), nobs, 3,
+                   dimnames = list(NULL, paste0("x", 1:3)))
+    dat <- data.frame(xmat)
+    dat$y <- rpois(nobs, exp(0.5 + xmat %*% c(0.6, -0.4, 0.2)))
+    beta_draws <- t(c(0.5, 0.6, -0.4, 0.2) +
+                      matrix(rnorm(4 * 100, sd = 0.06), 4))
+    withr::local_options(projpred.warn_cvrefbuilder_NULL = FALSE)
+    init_refmodel(
+      object = list(), data = dat, formula = y ~ x1 + x2 + x3,
+      family = poisson(),
+      ref_predfun = function(fit, newdata = NULL, excl_offs = TRUE) {
+        nd <- if (is.null(newdata)) dat else newdata
+        cbind(1, as.matrix(nd[paste0("x", 1:3)])) %*% t(beta_draws)
+      },
+      extract_model_data = function(object, newdata = NULL, wrhs = NULL,
+                                    orhs = NULL, extract_y = TRUE) {
+        nd <- if (is.null(newdata)) dat else newdata
+        list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
+             offset = rep(0, nrow(nd)))
+      },
+      cvfun = NULL, latent = TRUE
+    )
+  })
+  expect_identical(refm$family$latent_lost, "draws")
+  # Counts the blocks of loo_oscale_block() that go to the workers:
+  n_blocks <- 0L
+  par_lapply_orig <- get("par_lapply", envir = asNamespace("projpred"))
+  block_fun <- get("loo_oscale_block", envir = asNamespace("projpred"))
+  testthat::local_mocked_bindings(
+    par_lapply = function(.X, .FUN, ..., .backend) {
+      if (identical(.FUN, block_fun) && !is.null(.backend)) {
+        n_blocks <<- n_blocks + length(.X)
+      }
+      par_lapply_orig(.X, .FUN, ..., .backend = .backend)
+    },
+    .package = "projpred"
+  )
+  cases <- list(valsearch_false = list(validate_search = FALSE),
+                subsampled = list(validate_search = TRUE, nloo = 10))
+  for (case_nm in names(cases)) {
+    cvvs_lat <- function(parallel, warns_env = NULL) {
+      # Collect the warnings (e.g., Pareto-k warnings of the small data):
+      withCallingHandlers(
+        do.call(cv_varsel, c(
+          list(refm, nclusters = 2, nclusters_pred = 20, nterms_max = 2,
+               parallel = parallel, seed = seed_tst, verbose = FALSE),
+          cases[[case_nm]]
+        )),
+        warning = function(w) {
+          if (!is.null(warns_env)) {
+            warns_env$msgs <- c(warns_env$msgs, conditionMessage(w))
+          }
+          invokeRestart("muffleWarning")
+        }
+      )
+    }
+    n_blocks <- 0L
+    cvvs_seq <- cvvs_lat(parallel = FALSE)
+    expect_identical(n_blocks, 0L, info = case_nm)
+    if (case_nm == "valsearch_false" &&
+        inherits(future::plan(), "sequential")) {
+      # Without workers, `parallel = TRUE` gives no warning in a call without
+      # a fold loop, and the results of `parallel = FALSE`:
+      warns <- new.env()
+      warns$msgs <- character()
+      cvvs_nowrk <- cvvs_lat(parallel = TRUE, warns_env = warns)
+      expect_false(any(grepl("no parallel workers", warns$msgs)))
+      expect_identical(n_blocks, 0L)
+      expect_identical(cvvs_nowrk$summaries, cvvs_seq$summaries)
+    }
+    local({
+      local_par_workers(par_backends_tst[1])
+      # (2 workers, 3 blocks per worker)
+      withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+      cvvs_par <- cvvs_lat(parallel = TRUE)
+      expect_identical(n_blocks, 6L, info = case_nm)
+      expect_identical(cvvs_par$summaries, cvvs_seq$summaries, info = case_nm)
+      expect_identical(cvvs_par$summaries_fast, cvvs_seq$summaries_fast,
+                       info = case_nm)
+      expect_equal(cvvs_par, cvvs_seq, info = case_nm)
     })
   }
 })
@@ -1027,17 +1126,18 @@ test_that(paste(
     intersect(c(globs$variables, globs$functions),
               ls(environment(fun), all.names = TRUE))
   }
-  topenv_nm <- function(fun) {
-    env <- environment(fun)
-    if (is.null(env)) "base" else environmentName(topenv(env))
-  }
   # The path from `x` to the first object of a class in `cls` that `x` reaches
   # through list elements, attributes, and environments (except namespaces
-  # and the global environment), or `NULL`:
-  path_to_class <- function(x, cls) {
+  # and the global environment), or `NULL`. The search does not enter the
+  # functions in the list `skip`:
+  path_to_class <- function(x, cls, skip = list()) {
     seen <- new.env(parent = emptyenv())
     walk <- function(x, path) {
       if (inherits(x, cls)) return(path)
+      if (is.function(x) &&
+          any(vapply(skip, identical, logical(1), x))) {
+        return(NULL)
+      }
       if (is.environment(x)) {
         if (isNamespace(x) || identical(x, globalenv()) ||
             identical(x, baseenv()) || identical(x, emptyenv())) {
@@ -1046,9 +1146,15 @@ test_that(paste(
         key <- utils::capture.output(print(x))[1]
         if (exists(key, envir = seen, inherits = FALSE)) return(NULL)
         assign(key, TRUE, envir = seen)
-        for (nm in ls(x, all.names = TRUE)) {
-          p <- walk(get0(nm, envir = x, inherits = FALSE),
-                    paste0(path, " > env$", nm))
+        # (`...` and missing arguments of function frames have no value.
+        # get0() evaluates a promise, and the walk follows its value, not its
+        # environment. So the walk does not find a fit that only an
+        # unevaluated promise reaches; test_extend_family.R checks that case
+        # for the functions of extend_family().)
+        for (nm in setdiff(ls(x, all.names = TRUE), "...")) {
+          val <- tryCatch(get0(nm, envir = x, inherits = FALSE),
+                          error = function(e) NULL)
+          p <- walk(val, paste0(path, " > env$", nm))
           if (!is.null(p)) return(p)
         }
         return(walk(parent.env(x), paste0(path, " > parent.env")))
@@ -1089,16 +1195,8 @@ test_that(paste(
     refm_r <- projpred:::refmodel_restore_draws(refm_f)
     els <- c("mu", "eta", "mu_offs")
     expect_identical(refm_r[els], refm[els], info = tstsetup)
-    # For the latent and the augmented-data projection and for family functions
-    # from other packages, the reference model stays as it is (apart from the
-    # copies of `mu`):
-    fam_pkgs <- vapply(Filter(is.function, refm$family), topenv_nm,
-                       character(1))
-    if (isTRUE(refm$family$for_latent) || isTRUE(refm$family$for_augdat) ||
-        !all(fam_pkgs %in% c("base", "stats", "projpred"))) {
-      expect_identical(refm_r, refm, info = tstsetup)
-      next
-    }
+    # Also for the latent and the augmented-data projection and for family
+    # functions from other packages, the copy has no fit:
     pkgs_copied <- c(pkgs_copied, sub("\\..*", "", tstsetup))
     expect_true("fit" %in% names(refm_f), info = tstsetup)
     expect_null(refm_f$fit, info = tstsetup)
@@ -1124,10 +1222,18 @@ test_that(paste(
     # environment that mu_fun() and fetch_data() use:
     expect_setequal(ls(env_f, all.names = TRUE),
                     union(used_objs(refm$mu_fun), used_objs(refm$fetch_data)))
-    # The original reaches the fit, the copy does not:
+    # The original reaches the fit, the copy does not (apart from the
+    # functions of `family` from other packages, which keep their
+    # environments, see refmodel_for_folds(); for example, the `latent_ilink`
+    # of brms 2.24.0 for the cumulative family holds the fit):
     if (!is.null(refm$fit)) {
       expect_false(is.null(path_to_class(refm, fit_cls)), info = tstsetup)
-      path_f <- path_to_class(refm_f, fit_cls)
+      fam_funs_other <- Filter(function(f) {
+        is.function(f) && !identical(
+          topenv(environment(f) %||% baseenv()), asNamespace("projpred")
+        )
+      }, refm$family)
+      path_f <- path_to_class(refm_f, fit_cls, skip = fam_funs_other)
       expect_null(path_f, info = paste(tstsetup, ":", path_f))
       expect_lt(length(serialize(refm_f, NULL)),
                 length(serialize(refm, NULL)), label = tstsetup)
