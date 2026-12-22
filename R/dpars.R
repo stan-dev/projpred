@@ -369,24 +369,29 @@ proj_dpar <- function(proj, dpar) {
 # `mu`, then those of each other dpar, with the names of dpar_colnames().
 # Smooth terms of the other dpars are not supported (the basis of the
 # reference model fit, see smooth_to_ref_basis(), is that of `mu`).
-as_matrix_dpars <- function(x, nm_scheme, allow_nonconst_wdraws_prj) {
+#
+# `nm_scheme_arg` is argument `nm_scheme` of as.matrix.projection() as given
+# (for the calls of the single dpars), `nm_scheme` the resolved scheme.
+as_matrix_dpars <- function(x, nm_scheme_arg, nm_scheme,
+                            allow_nonconst_wdraws_prj,
+                            call = rlang::caller_env()) {
   smooth_cls <- c("gam", "gamm4", "subfit_smooth", "projpred_gamm_fixed")
-  mats <- lapply(x$refmodel$dpars, function(dpar) {
-    x_d <- proj_dpar(x, dpar)
-    if (dpar != "mu" &&
-        any(vapply(x_d$outdmin, inherits, logical(1), what = smooth_cls))) {
+  projs <- lapply(setNames(nm = x$refmodel$dpars), proj_dpar, proj = x)
+  for (dpar in setdiff(names(projs), "mu")) {
+    if (any(vapply(projs[[dpar]]$outdmin, inherits, logical(1),
+                   what = smooth_cls))) {
       rlang::abort(paste0(
         "as.matrix() and as_draws_matrix() do not support smooth terms for ",
         "the distributional parameters other than `mu`."
-      ))
+      ), call = call)
     }
-    m <- as.matrix(x_d, nm_scheme = nm_scheme,
+  }
+  mats <- lapply(names(projs), function(dpar) {
+    m <- as.matrix(projs[[dpar]], nm_scheme = nm_scheme_arg,
                    allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj)
     if (dpar != "mu") {
-      nm_scheme_d <- nm_scheme %||%
-        if (inherits(x$refmodel$fit, "brmsfit")) "brms" else "rstanarm"
       colnames(m) <- dpar_colnames(colnames(m), dpar = dpar,
-                                   nm_scheme = nm_scheme_d)
+                                   nm_scheme = nm_scheme)
     }
     return(m)
   })
@@ -399,7 +404,11 @@ as_matrix_dpars <- function(x, nm_scheme, allow_nonconst_wdraws_prj) {
 # `nm_scheme = "rstanarm"`, the prefix `<dpar>_`; with `nm_scheme = "brms"`,
 # the names of brms for a dpar (`b_<dpar>_<coef>`, `sd_<group>__<dpar>_<coef>`,
 # `cor_<group>__<dpar>_<coef1>__<dpar>_<coef2>`, `r_<group>__<dpar>[...]`,
-# and `<dpar>_` after the prefix of the other population-level columns).
+# and `<dpar>_` after the prefix of the other population-level columns). The
+# rules for `bs_`, `sds_`, `s_`, `bsp_` and `simo_` are for later support of
+# smooth and mo() columns; as.matrix() gives none of them for these dpars now.
+# The first `__` ends the group name, because brms does not allow `__` in
+# variable names.
 dpar_colnames <- function(nms, dpar, nm_scheme) {
   if (nm_scheme == "rstanarm") {
     return(paste0(dpar, "_", nms))

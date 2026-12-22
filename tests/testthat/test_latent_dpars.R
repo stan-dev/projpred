@@ -232,8 +232,14 @@ test_that("as.matrix() of a projection has the columns of all dpars", {
   expect_identical(colnames(m),
                    c(colnames(m_mu), paste0("zi_", colnames(m_zi))))
   expect_identical(unname(m), unname(cbind(m_mu, m_zi)))
-  # (the `zi` columns are the coefficients of the `zi` fits)
-  expect_false(isTRUE(all.equal(unname(m_mu), unname(m_zi))))
+  # The `zi` columns are the least-squares coefficients of the latent
+  # predictor of `zi` of the thinned reference draws on the terms (up to the
+  # small ridge penalty of the projection, hence the tolerance):
+  s_ind <- round(seq(1, nrow(dpars_dat$b_zi), length.out = 20))
+  xmat <- cbind(1, dpars_dat$dat$x1)
+  coef_zi <- t(qr.coef(qr(xmat), refm$dpar_preds$zi$eta[, s_ind]))
+  expect_equal(unname(m[, c("zi_(Intercept)", "zi_x1")]), unname(coef_zi),
+               tolerance = 1e-5)
   m_b <- as.matrix(prj, nm_scheme = "brms")
   expect_identical(colnames(m_b), c("b_Intercept", "b_x1", "b_zi_Intercept",
                                     "b_zi_x1"))
@@ -252,6 +258,55 @@ test_that("as.matrix() of a projection has the columns of all dpars", {
   )
   expect_error(dpar_colnames("sigma", dpar = "zi", nm_scheme = "brms"),
                "Internal error")
+  # With clusters, the projected draws have unequal weights:
+  prj_cl <- project(refm, predictor_terms = "x1", nclusters = 5, seed = 35,
+                    verbose = FALSE)
+  expect_error(as.matrix(prj_cl), "nonconstant")
+  dm_cl <- posterior::as_draws_matrix(prj_cl)
+  expect_equal(unname(weights(dm_cl)), prj_cl$wdraws_prj)
+  expect_identical(posterior::variables(dm_cl), colnames(m))
+})
+
+test_that("as.matrix() names the group-level columns of all dpars", {
+  dat <- dpars_dat$dat
+  dat$grp_a <- factor(rep(seq_len(4), length.out = nrow(dat)))
+  u <- c(-0.4, -0.1, 0.2, 0.3)
+  ref_predfun <- function(fit, newdata = NULL) {
+    nd <- if (is.null(newdata)) dat else newdata
+    x <- cbind(1, nd$x1)
+    re <- u[as.integer(nd$grp_a)]
+    list(mu = x %*% t(dpars_dat$b_mu[, 1:2]) + re + nd$offs,
+         zi = x %*% t(dpars_dat$b_zi[, 1:2]) - re)
+  }
+  extract_model_data <- function(object, newdata = NULL, wrhs = NULL,
+                                 orhs = NULL, extract_y = TRUE) {
+    nd <- if (is.null(newdata)) dat else newdata
+    list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
+         offset = nd$offs)
+  }
+  refm_g <- withr::with_options(
+    list(projpred.warn_cvrefbuilder_NULL = FALSE),
+    init_refmodel(object = list(), data = dat, formula = y ~ x1 + (1 | grp_a),
+                  family = poisson(), ref_predfun = ref_predfun,
+                  extract_model_data = extract_model_data, cvfun = NULL,
+                  latent = TRUE, latent_lost = "none", dpars = c("mu", "zi"))
+  )
+  prj <- suppressMessages(project(
+    refm_g, predictor_terms = c("x1", "(1 | grp_a)"), ndraws = 3, seed = 36,
+    verbose = FALSE
+  ))
+  nms_mu <- colnames(as.matrix(proj_dpar(prj, "mu"), nm_scheme = "brms"))
+  nms <- colnames(as.matrix(prj, nm_scheme = "brms"))
+  expect_true(all(c("sd_grp_a__Intercept", "r_grp_a[1,Intercept]") %in%
+                    nms_mu))
+  expect_identical(nms, c(nms_mu, dpar_colnames(nms_mu, "zi", "brms")))
+  expect_true(all(c("b_zi_Intercept", "b_zi_x1", "sd_grp_a__zi_Intercept",
+                    "r_grp_a__zi[1,Intercept]",
+                    "r_grp_a__zi[4,Intercept]") %in% nms))
+  nms_r <- colnames(as.matrix(prj, nm_scheme = "rstanarm"))
+  nms_r_mu <- colnames(as.matrix(proj_dpar(prj, "mu"),
+                                 nm_scheme = "rstanarm"))
+  expect_identical(nms_r, c(nms_r_mu, paste0("zi_", nms_r_mu)))
 })
 
 # Zero-inflated Poisson response-scale functions --------------------------

@@ -93,7 +93,10 @@ of \code{\link[=init_refmodel]{init_refmodel()}}), the columns of \code{mu} come
 other parameter. For a parameter such as \code{zi}, the names have the prefix
 \code{zi_} with \code{nm_scheme = "rstanarm"}, and the \pkg{brms} names with
 \code{nm_scheme = "brms"} (for example \code{b_zi_x1}, \code{sd_g__zi_Intercept} and
-\code{r_g__zi[a,Intercept]}). Smooth terms are supported only for \code{mu}.
+\code{r_g__zi[a,Intercept]}). Smooth terms are supported only for \code{mu}. There
+are no columns for the centered intercepts of \pkg{brms} (such as
+\code{Intercept_zi}), and none for correlations of group-level effects across
+the parameters, because the projection fits each parameter on its own.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}

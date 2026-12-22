@@ -3265,7 +3265,10 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   other parameter. For a parameter such as `zi`, the names have the prefix
 #'   `zi_` with `nm_scheme = "rstanarm"`, and the \pkg{brms} names with
 #'   `nm_scheme = "brms"` (for example `b_zi_x1`, `sd_g__zi_Intercept` and
-#'   `r_g__zi[a,Intercept]`). Smooth terms are supported only for `mu`.
+#'   `r_g__zi[a,Intercept]`). Smooth terms are supported only for `mu`. There
+#'   are no columns for the centered intercepts of \pkg{brms} (such as
+#'   `Intercept_zi`), and none for correlations of group-level effects across
+#'   the parameters, because the projection fits each parameter on its own.
 #'
 #' @return An \eqn{S_{\mathrm{prj}} \times Q}{S_prj x Q} matrix of projected
 #'   draws, with \eqn{S_{\mathrm{prj}}}{S_prj} denoting the number of projected
@@ -3321,13 +3324,6 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     ))
   }
   stop_ref_draws(x, "as.matrix() and as_draws_matrix()")
-  if (n_dpars(x$refmodel) > 1L) {
-    # (more than one predicted dpar, see `R/dpars.R`)
-    return(as_matrix_dpars(
-      x, nm_scheme = nm_scheme,
-      allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj
-    ))
-  }
   if (!x[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj) {
     rlang::abort(paste0(
       "The projected draws have different (i.e., nonconstant) weights, so ",
@@ -3346,12 +3342,20 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     nm_scheme <- rlang::arg_match(nm_scheme, c("rstanarm", "brms"))
   }
   nm_scheme_given <- !is.null(nm_scheme)
+  nm_scheme_arg <- nm_scheme
   if (is.null(nm_scheme)) {
     if (inherits(x$refmodel$fit, "brmsfit")) {
       nm_scheme <- "brms"
     } else {
       nm_scheme <- "rstanarm"
     }
+  }
+  if (n_dpars(x$refmodel) > 1L) {
+    # (more than one predicted dpar, see `R/dpars.R`)
+    return(as_matrix_dpars(
+      x, nm_scheme_arg = nm_scheme_arg, nm_scheme = nm_scheme,
+      allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj
+    ))
   }
   res <- do.call(rbind, lapply(x$outdmin, get_subparams, nm_scheme = nm_scheme))
   if (all(vapply(x$outdmin, inherits, logical(1), what = "gamm4"))) {
