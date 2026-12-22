@@ -11,6 +11,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
+* New argument `refmodel` of `project()`. For a `vsel` object, `project()` then projects from this other reference model with the same observations onto the submodels of the predictor ranking. An example is the reference model of the same fit for another projection approach. (GitHub: #747)
 * New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit. (GitHub: #745)
 * In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
 * projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
