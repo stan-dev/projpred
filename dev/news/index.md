@@ -34,6 +34,17 @@
 
 ### Minor changes
 
+- New function
+  [`submodel_cv()`](https://mc-stan.org/projpred/dev/reference/submodel_cv.md).
+  For one submodel of the output of
+  [`cv_varsel()`](https://mc-stan.org/projpred/dev/reference/cv_varsel.md)
+  with `validate_search = TRUE`, it gives the cross-validation results
+  as an object of the **loo** package: the validated elpd for LOO CV
+  (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a
+  projection, the Pareto k values of the reference model, and the search
+  overfit. Other packages, for example **brms**, can store these results
+  with a submodel fit. (GitHub:
+  [\#745](https://github.com/stan-dev/projpred/issues/745))
 - In
   [`plot.cv_proportions()`](https://mc-stan.org/projpred/dev/reference/plot.cv_proportions.md)
   and

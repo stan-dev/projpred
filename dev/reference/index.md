@@ -154,6 +154,9 @@
   [`project()`](https://mc-stan.org/projpred/dev/reference/project.md)
   run
 
+- [`submodel_cv()`](https://mc-stan.org/projpred/dev/reference/submodel_cv.md)
+  : Cross-validation results of a submodel
+
 - [`suggest_size()`](https://mc-stan.org/projpred/dev/reference/suggest_size.md)
   : Suggest submodel size
 
