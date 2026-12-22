@@ -365,6 +365,66 @@ proj_dpar <- function(proj, dpar) {
   return(proj)
 }
 
+# as.matrix.projection() for more than one predicted dpar: the columns of
+# `mu`, then those of each other dpar, with the names of dpar_colnames().
+# Smooth terms of the other dpars are not supported (the basis of the
+# reference model fit, see smooth_to_ref_basis(), is that of `mu`).
+as_matrix_dpars <- function(x, nm_scheme, allow_nonconst_wdraws_prj) {
+  smooth_cls <- c("gam", "gamm4", "subfit_smooth", "projpred_gamm_fixed")
+  mats <- lapply(x$refmodel$dpars, function(dpar) {
+    x_d <- proj_dpar(x, dpar)
+    if (dpar != "mu" &&
+        any(vapply(x_d$outdmin, inherits, logical(1), what = smooth_cls))) {
+      rlang::abort(paste0(
+        "as.matrix() and as_draws_matrix() do not support smooth terms for ",
+        "the distributional parameters other than `mu`."
+      ))
+    }
+    m <- as.matrix(x_d, nm_scheme = nm_scheme,
+                   allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj)
+    if (dpar != "mu") {
+      nm_scheme_d <- nm_scheme %||%
+        if (inherits(x$refmodel$fit, "brmsfit")) "brms" else "rstanarm"
+      colnames(m) <- dpar_colnames(colnames(m), dpar = dpar,
+                                   nm_scheme = nm_scheme_d)
+    }
+    return(m)
+  })
+  out <- do.call(cbind, mats)
+  attr(out, "wdraws_prj") <- attr(mats[[1]], "wdraws_prj")
+  return(out)
+}
+
+# The column names `nms` of as.matrix.projection() for the dpar `dpar`: with
+# `nm_scheme = "rstanarm"`, the prefix `<dpar>_`; with `nm_scheme = "brms"`,
+# the names of brms for a dpar (`b_<dpar>_<coef>`, `sd_<group>__<dpar>_<coef>`,
+# `cor_<group>__<dpar>_<coef1>__<dpar>_<coef2>`, `r_<group>__<dpar>[...]`,
+# and `<dpar>_` after the prefix of the other population-level columns).
+dpar_colnames <- function(nms, dpar, nm_scheme) {
+  if (nm_scheme == "rstanarm") {
+    return(paste0(dpar, "_", nms))
+  }
+  rules <- list(
+    c("^(b|bs|sds|bsp|simo|s)_", paste0("\\1_", dpar, "_")),
+    c("^sd_(.+?)__", paste0("sd_\\1__", dpar, "_")),
+    c("^cor_(.+?)__(.+?)__", paste0("cor_\\1__", dpar, "_\\2__", dpar, "_")),
+    c("^r_([^[]+)\\[", paste0("r_\\1__", dpar, "["))
+  )
+  out <- nms
+  done <- rep(FALSE, length(nms))
+  for (rl in rules) {
+    hit <- !done & grepl(rl[1], nms, perl = TRUE)
+    out[hit] <- sub(rl[1], rl[2], nms[hit], perl = TRUE)
+    done <- done | hit
+  }
+  if (!all(done)) {
+    stop("Internal error: unknown column names for the distributional ",
+         "parameter `", dpar, "`: ", paste(nms[!done], collapse = ", "),
+         ". Please notify the package maintainer.")
+  }
+  return(out)
+}
+
 # Checks the arguments of varsel() and cv_varsel() (`loo = TRUE` for LOO CV)
 # for a reference model with more than one predicted dpar: the search needs
 # `family$latent_kl_oscale` (see latent_kl_ce()), and the L1 search and a test

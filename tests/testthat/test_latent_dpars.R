@@ -219,9 +219,39 @@ test_that("functions without support for more than one dpar stop", {
   expect_error(cv_varsel(refm), "needs argument `latent_kl_oscale`")
   expect_error(proj_predict(prj, resp_oscale = FALSE), msg)
   expect_error(mo_effects(prj), msg)
-  expect_error(as.matrix(prj), msg)
-  expect_error(posterior::as_draws_matrix(prj), msg)
   expect_error(predict(refm, newdata = dpars_dat$dat), msg)
+})
+
+test_that("as.matrix() of a projection has the columns of all dpars", {
+  refm <- refm_dpars()
+  prj <- project(refm, predictor_terms = "x1", ndraws = 20, seed = 34,
+                 verbose = FALSE)
+  m_mu <- as.matrix(proj_dpar(prj, "mu"))
+  m_zi <- as.matrix(proj_dpar(prj, "zi"))
+  m <- as.matrix(prj)
+  expect_identical(colnames(m),
+                   c(colnames(m_mu), paste0("zi_", colnames(m_zi))))
+  expect_identical(unname(m), unname(cbind(m_mu, m_zi)))
+  # (the `zi` columns are the coefficients of the `zi` fits)
+  expect_false(isTRUE(all.equal(unname(m_mu), unname(m_zi))))
+  m_b <- as.matrix(prj, nm_scheme = "brms")
+  expect_identical(colnames(m_b), c("b_Intercept", "b_x1", "b_zi_Intercept",
+                                    "b_zi_x1"))
+  expect_identical(unname(m_b), unname(m))
+  dm <- posterior::as_draws_matrix(prj)
+  expect_identical(posterior::variables(dm), colnames(m))
+  # The brms names of the other column types:
+  expect_identical(
+    dpar_colnames(c("b_Intercept", "bs_sx_1", "sds_sx_1", "s_sx_1[2]",
+                    "bsp_mox", "simo_mox1[1]", "sd_g__Intercept",
+                    "cor_g__Intercept__x1", "r_g[a,Intercept]"),
+                  dpar = "zi", nm_scheme = "brms"),
+    c("b_zi_Intercept", "bs_zi_sx_1", "sds_zi_sx_1", "s_zi_sx_1[2]",
+      "bsp_zi_mox", "simo_zi_mox1[1]", "sd_g__zi_Intercept",
+      "cor_g__zi_Intercept__zi_x1", "r_g__zi[a,Intercept]")
+  )
+  expect_error(dpar_colnames("sigma", dpar = "zi", nm_scheme = "brms"),
+               "Internal error")
 })
 
 # Zero-inflated Poisson response-scale functions --------------------------

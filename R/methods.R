@@ -3260,6 +3260,13 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   dispersion. If `<refmodel>$dis` consists of only `NA`s (see argument `dis`
 #'   of [init_refmodel()]), there is no column `sigma`.
 #'
+#'   With more than one predicted distributional parameter (argument `dpars`
+#'   of [init_refmodel()]), the columns of `mu` come first, then those of each
+#'   other parameter. For a parameter such as `zi`, the names have the prefix
+#'   `zi_` with `nm_scheme = "rstanarm"`, and the \pkg{brms} names with
+#'   `nm_scheme = "brms"` (for example `b_zi_x1`, `sd_g__zi_Intercept` and
+#'   `r_g__zi[a,Intercept]`). Smooth terms are supported only for `mu`.
+#'
 #' @return An \eqn{S_{\mathrm{prj}} \times Q}{S_prj x Q} matrix of projected
 #'   draws, with \eqn{S_{\mathrm{prj}}}{S_prj} denoting the number of projected
 #'   draws and \eqn{Q} the number of parameters. If `allow_nonconst_wdraws_prj`
@@ -3314,7 +3321,13 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     ))
   }
   stop_ref_draws(x, "as.matrix() and as_draws_matrix()")
-  stop_multi_dpar(x$refmodel, "as.matrix() and as_draws_matrix()")
+  if (n_dpars(x$refmodel) > 1L) {
+    # (more than one predicted dpar, see `R/dpars.R`)
+    return(as_matrix_dpars(
+      x, nm_scheme = nm_scheme,
+      allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj
+    ))
+  }
   if (!x[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj) {
     rlang::abort(paste0(
       "The projected draws have different (i.e., nonconstant) weights, so ",
