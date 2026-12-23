@@ -4157,7 +4157,7 @@ repair_re <- function(object, newdata) {
 add_group_interactions <- function(newdata, vnms, object) {
   trms <- labels(terms(formula(object)))
   for (vnm in grep(":", vnms, fixed = TRUE, value = TRUE)) {
-    vars <- strsplit(vnm, ":", fixed = TRUE)[[1]]
+    vars <- all.vars(str2lang(vnm))
     # (Not for the grouping variables of `(1 | g1/g2)`, which are not
     # supported.)
     if (any(endsWith(trms, paste("|", vnm))) && all(vars %in% names(newdata))) {
@@ -4286,6 +4286,7 @@ repair_re.clmm <- function(object, newdata) {
   stopifnot(!is.null(newdata))
   ranef_tmp <- ordinal::ranef(object)
   vnms <- names(ranef_tmp)
+  newdata <- add_group_interactions(newdata, vnms = vnms, object = object)
   lvls_list <- lapply(setNames(nm = vnms), function(vnm) {
     from_fit <- rownames(ranef_tmp[[vnm]])
     if (!vnm %in% names(newdata)) {

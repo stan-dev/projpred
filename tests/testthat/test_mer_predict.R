@@ -291,8 +291,6 @@ test_that(paste(
   )
 })
 
-if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)
-
 test_that("lme4 submodels with an interaction of grouping variables", {
   dat <- withr::with_seed(8101, {
     dat <- expand.grid(g1 = c("a", "b", "c"), g2 = c("p", "q", "r"), rep = 1:8,
@@ -324,15 +322,54 @@ test_that("lme4 submodels with an interaction of grouping variables", {
     expect_equal(prd_nd[2:3], prd[2:3])
     fix_1 <- sum(lme4::fixef(fit) * c(1, nd$x[1]))
     expect_gt(abs(prd_nd[1] - fix_1), 1e-6)
+    # With `projpred.mlvl_pred_new`, all levels get random draws, as with a
+    # column that has the levels of lme4:
+    nd_lme4 <- nd
+    nd_lme4[["g1:g2"]] <- paste(nd$g1, nd$g2, sep = ":")
+    withr::with_options(list(projpred.mlvl_pred_new = TRUE), {
+      prd_new <- withr::with_seed(6, subprd(list(fit), nd)[, 1])
+      expect_identical(prd_new, withr::with_seed(6, subprd(list(fit),
+                                                           nd_lme4)[, 1]))
+      expect_gt(min(abs(prd_new[2:3] - prd[2:3])), 1e-6)
+    })
   }
+  # Three grouping variables, one of them numeric and with a name that is not
+  # syntactic:
+  dat$`my g` <- rep(1:2, length.out = nrow(dat))
+  fit_3 <- suppressMessages(lme4::lmer(y ~ x + (1 | g1:g2:`my g`), data = dat))
+  expect_equal(unname(subprd(list(fit_3), dat)[, 1]), unname(predict(fit_3)))
   # A nested grouping variable is still not supported:
   fit_n <- suppressMessages(lme4::lmer(y ~ x + (1 | g1 / g2), data = dat))
   expect_error(repair_re(fit_n, newdata = dat), "The `/` syntax")
 })
 
+test_that("clmm() submodels with an interaction of grouping variables", {
+  skip_if_not_installed("ordinal")
+  dat <- withr::with_seed(8105, {
+    dat <- expand.grid(g1 = c("a", "b", "c"), g2 = c("p", "q", "r"), rep = 1:20)
+    eff <- rnorm(9, sd = 1.5)
+    dat$y <- cut(eff[as.integer(interaction(dat$g1, dat$g2))] +
+                   rlogis(nrow(dat)), c(-Inf, -1, 1, Inf),
+                 labels = c("1", "2", "3"), ordered_result = TRUE)
+    dat
+  })
+  fit <- ordinal::clmm(y ~ 1 + (1 | g1:g2), data = dat, model = TRUE)
+  nd <- data.frame(g1 = c("a", "z"), g2 = c("p", "p"), stringsAsFactors = TRUE)
+  nd_brms <- nd_lme4 <- nd
+  nd_brms[["g1:g2"]] <- c("a_p", "z_p")
+  nd_lme4[["g1:g2"]] <- c("a:p", "z:p")
+  re_brms <- withr::with_seed(7, repair_re(fit, newdata = nd_brms))
+  expect_equal(abs(re_brms[1]), abs(ordinal::ranef(fit)[[1]]["a:p", 1]),
+               ignore_attr = TRUE)
+  # The new level gets a random draw:
+  expect_gt(abs(re_brms[2]), 1e-6)
+  expect_identical(re_brms,
+                   withr::with_seed(7, repair_re(fit, newdata = nd_lme4)))
+})
+
 test_that("varsel() with the grouping variable column of brms", {
-  # The same reference model with `g1:g2` and with one column for the
-  # interaction gives the same results:
+  # The same reference model with `g1:g2` (fitted by lme4) and with one column
+  # for the interaction (fitted by projpred) gives the same results:
   dat <- withr::with_seed(8102, {
     dat <- expand.grid(g1 = c("a", "b", "c"), g2 = c("p", "q", "r"), rep = 1:8)
     dat$x <- rnorm(nrow(dat))
@@ -362,3 +399,5 @@ test_that("varsel() with the grouping variable column of brms", {
   expect_equal(perf[[1]]$elpd, perf[[2]]$elpd, tolerance = 1e-6)
   expect_equal(perf[[1]]$rmse, perf[[2]]$rmse, tolerance = 1e-6)
 })
+
+if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)
