@@ -292,3 +292,73 @@ test_that(paste(
 })
 
 if (exists("rng_old")) assign(".Random.seed", rng_old, envir = .GlobalEnv)
+
+test_that("lme4 submodels with an interaction of grouping variables", {
+  dat <- withr::with_seed(8101, {
+    dat <- expand.grid(g1 = c("a", "b", "c"), g2 = c("p", "q", "r"), rep = 1:8,
+                       stringsAsFactors = FALSE)
+    dat$x <- rnorm(nrow(dat))
+    eff <- rnorm(9, sd = 1.5)
+    dat$y <- eff[as.integer(interaction(dat$g1, dat$g2))] + rnorm(nrow(dat))
+    dat
+  })
+  fits <- list(lme4::lmer(y ~ x + (1 | g1:g2), data = dat),
+               lme4::lmer(y ~ x + (x | g1:g2), data = dat,
+                          control = lme4::lmerControl(
+                            check.conv.singular = "ignore"
+                          )))
+  # The column of a brms reference model has the levels `a_p` (those of lme4 are
+  # `a:p`):
+  dat_brms <- dat
+  dat_brms[["g1:g2"]] <- paste(dat$g1, dat$g2, sep = "_")
+  for (fit in fits) {
+    prd <- unname(predict(fit))
+    expect_equal(unname(subprd(list(fit), dat_brms)[, 1]), prd)
+    # `newdata` without this column, in another order:
+    expect_equal(unname(subprd(list(fit), dat[20:3, ])[, 1]), prd[20:3])
+    # A new level gets a random draw, and the others keep their effects:
+    nd <- dat_brms[1:3, ]
+    nd$g1[1] <- "z"
+    nd[["g1:g2"]][1] <- "z_p"
+    prd_nd <- withr::with_seed(5, unname(subprd(list(fit), nd)[, 1]))
+    expect_equal(prd_nd[2:3], prd[2:3])
+    fix_1 <- sum(lme4::fixef(fit) * c(1, nd$x[1]))
+    expect_gt(abs(prd_nd[1] - fix_1), 1e-6)
+  }
+  # A nested grouping variable is still not supported:
+  fit_n <- suppressMessages(lme4::lmer(y ~ x + (1 | g1 / g2), data = dat))
+  expect_error(repair_re(fit_n, newdata = dat), "The `/` syntax")
+})
+
+test_that("varsel() with the grouping variable column of brms", {
+  # The same reference model with `g1:g2` and with one column for the
+  # interaction gives the same results:
+  dat <- withr::with_seed(8102, {
+    dat <- expand.grid(g1 = c("a", "b", "c"), g2 = c("p", "q", "r"), rep = 1:8)
+    dat$x <- rnorm(nrow(dat))
+    dat$g12 <- paste(dat$g1, dat$g2, sep = "_")
+    eff <- rnorm(9, sd = 1.5)
+    dat$mu <- eff[as.integer(factor(dat$g12))] + 0.3 * dat$x
+    dat$y <- dat$mu + rnorm(nrow(dat))
+    dat
+  })
+  dat[["g1:g2"]] <- dat$g12
+  eta <- withr::with_seed(8103, dat$mu + matrix(rnorm(72 * 40, sd = 0.1), 72))
+  perf <- lapply(c("g1:g2", "g12"), function(grp) {
+    refm <- suppressWarnings(init_refmodel(
+      object = list(), data = dat,
+      formula = as.formula(paste0("y ~ x + (1 | ", grp, ")")),
+      family = gaussian(), dis = rep(1, 40),
+      ref_predfun = function(fit, newdata = NULL) eta,
+      extract_model_data = function(object, newdata = NULL, wrhs = NULL,
+                                    orhs = NULL, extract_y = TRUE) {
+        list(y = dat$y, weights = rep(1, 72), offset = rep(0, 72))
+      }
+    ))
+    vs <- suppressWarnings(varsel(refm, nclusters = 2, nclusters_pred = 3,
+                                  seed = 8104, verbose = FALSE))
+    summary(vs, stats = c("elpd", "rmse"))$perf_sub
+  })
+  expect_equal(perf[[1]]$elpd, perf[[2]]$elpd, tolerance = 1e-6)
+  expect_equal(perf[[1]]$rmse, perf[[2]]$rmse, tolerance = 1e-6)
+})

@@ -2244,7 +2244,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
 
   # Needed for rstanarm (and possibly custom) multilevel models with `:` between
   # grouping variables (reason: repair_re() currently requires a corresponding
-  # column in the `data.frame`; brms does this correctly):
+  # column in the `data.frame`). The data of a brms reference model already have
+  # this column, with other levels (see add_group_interactions()):
   if (length(grp_trms) > 0) {
     for (nm_IA in grep(":", grp_trms, value = TRUE)) {
       nm_IA <- sub(".*\\|[[:blank:]]*", "", nm_IA)
