@@ -394,6 +394,9 @@ cv_varsel.refmodel <- function(
     parallel = getOption("projpred.parallel_cv", FALSE),
     ...
 ) {
+  # (more than one predicted dpar, see `R/dpars.R`)
+  check_multi_dpar_search(object, method = method,
+                          loo = isTRUE(toupper(cv_method) == "LOO"))
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
@@ -479,8 +482,11 @@ cv_varsel.refmodel <- function(
   }
   # Only the fold-wise searches of LOO CV with `refit_prj = TRUE` use the weight
   # perturbation. The `vsel` object stores the value that the searches used.
-  # For reused fold-wise rankings, cv_varsel.vsel() passes their value.
-  if (cv_method != "LOO" || !validate_search || !refit_prj) {
+  # For reused fold-wise rankings, cv_varsel.vsel() passes their value. The
+  # perturbation shifts the latent predictor of `mu` only, so it is off for
+  # more than one predicted dpar (see `R/dpars.R`).
+  if (cv_method != "LOO" || !validate_search || !refit_prj ||
+      n_dpars(object) > 1L) {
     loo_perturb_alpha <- Inf
   }
   loo_perturb_alpha <- as.numeric(loo_perturb_alpha)
@@ -503,7 +509,8 @@ cv_varsel.refmodel <- function(
       verbose_txt_add = if (validate_search) "using the full dataset " else "",
       search_control = search_control, search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
-      search_screen = search_screen, skip_full = full_ref, ...
+      search_screen = search_screen, skip_full = full_ref,
+      ndraws_kl = ndraws_pred, ...
     ))
   }
   full_ref <- full_ref &&
@@ -792,9 +799,17 @@ loo_ref_parts <- function(refmodel, warn_psis = TRUE,
   if (refmodel$family$for_latent) {
     data_oscale_all <- latent_oscale_data(refmodel$family,
                                           refmodel$fetch_data(), call = call)
+    # (With more than one predicted dpar, the response-scale functions get
+    # the list of the latent predictors of all dpars, see `R/latent_dpars.R`.)
+    multi_dpar <- n_dpars(refmodel) > 1L
+    lpreds_ref <- if (multi_dpar) {
+      lapply(dpar_preds_all(refmodel), function(dp) t(dp$mu_offs))
+    } else {
+      t(refmodel$mu_offs)
+    }
     mu_offs_oscale <- call_oscale(
       refmodel$family$latent_ilink,
-      t(refmodel$mu_offs), cl_ref = seq_along(refmodel$wdraws_ref),
+      lpreds_ref, cl_ref = seq_along(refmodel$wdraws_ref),
       wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
     )
     if (length(dim(mu_offs_oscale)) < 2) {
@@ -802,7 +817,8 @@ loo_ref_parts <- function(refmodel, warn_psis = TRUE,
     }
     loglik_forPSIS <- call_oscale(
       refmodel$family$latent_ll_oscale,
-      mu_offs_oscale, dis = refmodel$dis, y_oscale = refmodel$y_oscale,
+      if (multi_dpar) lpreds_ref else mu_offs_oscale, dis = refmodel$dis,
+      y_oscale = refmodel$y_oscale,
       wobs = refmodel$wobs,
       cens = eval_el2_not_null(attr(refmodel$family$latent_ll_oscale,
                                     "cens_var"),
@@ -819,12 +835,15 @@ loo_ref_parts <- function(refmodel, warn_psis = TRUE,
         "a function `latent_ll_oscale` that does not return only `NA`s."
       ), call = call)
     }
-    # From here on, `mu_offs_oscale` is only used for the expected values:
-    mu_offs_oscale <- latent_epred_apply(
-      refmodel$family, mu_offs_oscale, dis = refmodel$dis,
-      cl_ref = seq_along(refmodel$wdraws_ref), wdraws_ref = refmodel$wdraws_ref,
-      data_oscale = data_oscale_all
-    )
+    # From here on, `mu_offs_oscale` is only used for the expected values
+    # (with more than one predicted dpar, the output of `latent_ilink`):
+    if (!multi_dpar) {
+      mu_offs_oscale <- latent_epred_apply(
+        refmodel$family, mu_offs_oscale, dis = refmodel$dis,
+        cl_ref = seq_along(refmodel$wdraws_ref),
+        wdraws_ref = refmodel$wdraws_ref, data_oscale = data_oscale_all
+      )
+    }
     if (length(dim(mu_offs_oscale)) == 3) {
       # In this case, `mu_offs_oscale` is a 3-dimensional array (S x N x C), so
       # coerce it to an augmented-rows matrix:
@@ -984,10 +1003,14 @@ loo_oscale_blocks <- function(refmodel, inds, sizes, perf_eval_out, lw_sub,
   cens <- eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
                             refmodel$fetch_data(obs = inds))
   lost_sd <- lapply(sizes, function(k) perf_eval_out[["lost_sd_sub"]][[k]])
+  # The latent predictions per size (with more than one predicted dpar, the
+  # named list of the predictions of all dpars, see `R/latent_dpars.R`):
+  mu_nm <- if (n_dpars(refmodel) > 1L) "mu_dpars_by_size" else "mu_by_size"
+  mu_sizes <- perf_eval_out[[mu_nm]][sizes]
   # (the same number as the chunks of par_lapply(), so each chunk holds one
   # block)
   n_blocks <- 1L
-  if (parallel && any(vapply(lost_sd, has_lost_signal, logical(1))) &&
+  if (parallel && any(vapply(lost_sd, has_lost_signal_dpars, logical(1))) &&
       par_has_workers()) {
     n_blocks <- as.integer(max(1, min(
       length(inds), future::nbrOfWorkers() *
@@ -997,17 +1020,21 @@ loo_oscale_blocks <- function(refmodel, inds, sizes, perf_eval_out, lw_sub,
   if (n_blocks == 1L) {
     # (without copies of the prediction matrices)
     blocks <- list(list(
-      mu = perf_eval_out[["mu_by_size"]][sizes], lw = lw_sub,
+      mu = mu_sizes, lw = lw_sub,
       y_oscale = refmodel$y_oscale[inds], wobs = refmodel$wobs[inds],
       cens = cens, data_oscale = data_oscale_inds
     ))
   } else {
+    rows_pos <- function(m, pos) {
+      if (is.matrix(m)) {
+        return(m[pos, , drop = FALSE])
+      }
+      return(lapply(m, function(m_d) m_d[pos, , drop = FALSE]))
+    }
     blocks <- lapply(parallel::splitIndices(length(inds), n_blocks),
                      function(pos) {
       list(
-        mu = lapply(sizes, function(k) {
-          perf_eval_out[["mu_by_size"]][[k]][pos, , drop = FALSE]
-        }),
+        mu = lapply(mu_sizes, rows_pos, pos = pos),
         lw = lw_sub[, pos, drop = FALSE],
         y_oscale = refmodel$y_oscale[inds[pos]],
         wobs = refmodel$wobs[inds[pos]],
@@ -1042,16 +1069,21 @@ loo_oscale_blocks <- function(refmodel, inds, sizes, perf_eval_out, lw_sub,
 
 # One block of loo_oscale_blocks(): `block` holds the latent predictions `mu`
 # (one matrix with one row per observation of the block and one column per
-# projected draw, for each size), the PSIS-LOO log weights `lw` (one column
-# per observation), and `y_oscale`, `wobs`, `cens` and `data_oscale` of the
-# observations. `lost_sd` and `dis` have one element per size.
+# projected draw, for each size; with more than one predicted dpar, a named
+# list of such matrices, one per dpar), the PSIS-LOO log weights `lw` (one
+# column per observation), and `y_oscale`, `wobs`, `cens` and `data_oscale` of
+# the observations. `lost_sd` and `dis` have one element per size.
 loo_oscale_block <- function(block, family, lost_sd, dis, cl_ref,
                              wdraws_ref) {
   w <- exp(block$lw)
   loo <- vector("list", length(block$mu))
   mu <- vector("list", length(block$mu))
   for (j in seq_along(block$mu)) {
-    lpreds <- t(block$mu[[j]])
+    lpreds <- if (is.matrix(block$mu[[j]])) {
+      t(block$mu[[j]])
+    } else {
+      lapply(block$mu[[j]], t)
+    }
     ilpreds <- call_oscale(family$latent_ilink, lpreds, cl_ref = cl_ref,
                            wdraws_ref = wdraws_ref,
                            data_oscale = block$data_oscale)
@@ -1116,6 +1148,10 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
   if (!validate_search || !refit_prj || !is.null(search_out_rks)) {
     perturb_alpha <- Inf
   }
+  # (more than one predicted dpar, see `R/dpars.R`; cv_varsel() turns the
+  # perturbation off for it)
+  multi_dpar <- n_dpars(refmodel) > 1L
+  stopifnot(!multi_dpar || !is.finite(perturb_alpha))
   # one_obs() gets these objects through fun_with_objs(), so they must exist:
   perturb_seed <- NULL
   perturb_ll <- NULL
@@ -1227,17 +1263,31 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
     verb_out("-----\nWeighting the full-data performance evaluation results ",
              "using the PSIS-LOO CV weights ...", verbose = verbose)
     if (refmodel$family$for_latent) {
-      refdist_eval_mu_offs_oscale <- call_oscale(
-        refmodel$family$latent_ilink,
-        t(refdist_eval$mu_offs), cl_ref = refdist_eval$cl,
-        wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_all
-      )
-      if (length(dim(refdist_eval_mu_offs_oscale)) == 3) {
-        refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds, ,
-                                                                   drop = FALSE]
+      lpreds_eval <- t(refdist_eval$mu_offs)
+      if (multi_dpar) {
+        # (the latent predictors of all dpars, see `R/latent_dpars.R`)
+        lpreds_eval <- c(list(mu = lpreds_eval), lapply(
+          refdist_eval$dpars, function(p_d) t(unclass(p_d$mu_offs))
+        ))
+      }
+      if (multi_dpar) {
+        # (`latent_ll_oscale` gets the latent predictors)
+        refdist_eval_mu_offs_oscale <- lapply(lpreds_eval, function(lp) {
+          lp[, inds, drop = FALSE]
+        })
       } else {
-        refdist_eval_mu_offs_oscale <- refdist_eval_mu_offs_oscale[, inds,
-                                                                   drop = FALSE]
+        refdist_eval_mu_offs_oscale <- call_oscale(
+          refmodel$family$latent_ilink,
+          lpreds_eval, cl_ref = refdist_eval$cl,
+          wdraws_ref = refdist_eval$wdraws_orig, data_oscale = data_oscale_all
+        )
+        if (length(dim(refdist_eval_mu_offs_oscale)) == 3) {
+          refdist_eval_mu_offs_oscale <-
+            refdist_eval_mu_offs_oscale[, inds, , drop = FALSE]
+        } else {
+          refdist_eval_mu_offs_oscale <-
+            refdist_eval_mu_offs_oscale[, inds, drop = FALSE]
+        }
       }
       data_oscale_inds <- if (!is.null(data_oscale_all)) {
         data_oscale_all[inds, , drop = FALSE]
@@ -1518,7 +1568,7 @@ loo_varsel <- function(refmodel, method, nterms_max, ndraws,
           search_terms = search_terms, est_runtime = FALSE,
           # The evaluation uses the search fits only with `refit_prj = FALSE`:
           return_outdmins = !refit_prj, search_screen = search_screen,
-          skip_full = full_ref, ...,
+          skip_full = full_ref, ndraws_kl = ndraws_pred, ...,
           # (no error call: the folds can run on parallel workers)
           call = NULL
         )
@@ -1953,6 +2003,17 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
   list_cv <- get_kfold(refmodel, K = K, cvfits = cvfits, verbose = verbose,
                        call = call)
   K <- length(list_cv)
+  # (more than one predicted dpar, see `R/dpars.R`)
+  if (!all(vapply(list_cv, function(fold) {
+    identical(fold$refmodel$dpars, refmodel$dpars)
+  }, logical(1)))) {
+    rlang::abort(paste0(
+      "The reference model objects of the CV folds (see argument ",
+      "`cvrefbuilder` of init_refmodel()) must have the same predicted ",
+      "distributional parameters (argument `dpars`) as the full-data ",
+      "reference model."
+    ), call = call)
+  }
 
   search_out_rks_was_null <- is.null(search_out_rks)
   if (search_out_rks_was_null) {
@@ -2034,7 +2095,7 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
         search_terms = search_terms, est_runtime = FALSE,
         # The evaluation uses the search fits only with `refit_prj = FALSE`:
         return_outdmins = !refit_prj, search_screen = search_screen,
-        skip_full = full_ref, ...,
+        skip_full = full_ref, ndraws_kl = ndraws_pred, ...,
         # (no error call: the folds can run on parallel workers)
         call = NULL
       )
@@ -2052,8 +2113,17 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
     )
 
     # Performance evaluation for the reference model of the current fold
-    # (`fold$eta_test` holds its predictions for the left-out observations):
+    # (`fold$eta_test` holds its predictions for the left-out observations;
+    # with more than one predicted dpar, a list, see `R/dpars.R`):
+    mu_dpars_test <- NULL
+    if (is.list(fold$eta_test)) {
+      mu_dpars_test <- fold$eta_test
+      fold$eta_test <- fold$eta_test[["mu"]]
+    }
     mu_test <- fold$refmodel$family$linkinv(fold$eta_test)
+    if (!is.null(mu_dpars_test)) {
+      mu_dpars_test[["mu"]] <- mu_test
+    }
     summaries_ref <- weighted_summary_means(
       y_wobs_test = y_wobs_test[fold$omitted, , drop = FALSE],
       data_aux_test = refmodel$fetch_data(obs = fold$omitted),
@@ -2064,7 +2134,8 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
       cl_ref = seq_along(fold$refmodel$wdraws_ref),
       # The linear predictor gives the exact log-likelihood where the inverse
       # link clamps `mu_test` (as in `loglik_forPSIS` of loo_ref_parts()):
-      eta = if (!fold$refmodel$family$for_latent) fold$eta_test
+      eta = if (!fold$refmodel$family$for_latent) fold$eta_test,
+      mu_dpars = mu_dpars_test
     )
     summaries_sub <- perf_eval_out[["sub_summaries"]]
     if (full_ref) {
@@ -2097,11 +2168,20 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
   # models without the other objects of their environments (see
   # formula_for_folds()):
   list_cv <- lapply(list_cv, function(fold) {
-    fold$eta_test <- fold$refmodel$ref_predfun(
-      fold$refmodel$fit,
-      newdata = refmodel$fetch_data(obs = fold$omitted),
-      excl_offs = FALSE
-    )
+    # (With more than one predicted dpar, the list of the latent predictions
+    # of all dpars, see `R/dpars.R`. The `ref_predfun` of a `datafit` has no
+    # argument `dpar`.)
+    newdata_test <- refmodel$fetch_data(obs = fold$omitted)
+    if (n_dpars(fold$refmodel) > 1L) {
+      fold$eta_test <- fold$refmodel$ref_predfun(
+        fold$refmodel$fit, newdata = newdata_test, excl_offs = FALSE,
+        dpar = "all"
+      )
+    } else {
+      fold$eta_test <- fold$refmodel$ref_predfun(
+        fold$refmodel$fit, newdata = newdata_test, excl_offs = FALSE
+      )
+    }
     if (parallel) {
       fold$refmodel <- refmodel_for_folds(
         fold$refmodel, formula_env = environment(refmodel$formula)

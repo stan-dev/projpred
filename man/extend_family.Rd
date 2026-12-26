@@ -14,6 +14,7 @@ extend_family(
   latent_epred = NULL,
   latent_oscale_vars = NULL,
   latent_lost = NULL,
+  latent_kl_oscale = NULL,
   augdat_y_unqs = NULL,
   augdat_link = NULL,
   augdat_ilink = NULL,
@@ -104,6 +105,14 @@ account. If \code{NULL} (the default), \code{"none"} is used for an original
 with the identity link (their projected dispersion parameter holds the lost
 signal), and \code{getOption("projpred.latent_lost", "draws")} otherwise. See
 also section "Latent projection" below.}
+
+\item{latent_kl_oscale}{Only relevant for the latent projection with more
+than one predicted distributional parameter (argument \code{dpars} of
+\code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} need it.
+\code{NULL} (the default) or the function computing the response-scale
+Kullback-Leibler (KL) divergence from the reference model to a submodel.
+The search uses it as the criterion that compares the submodels. See
+section "More than one predicted distributional parameter" below.}
 
 \item{augdat_y_unqs}{Only relevant for augmented-data projection, in which
 case this needs to be the character vector of unique response values (which
@@ -422,5 +431,64 @@ this \code{factor} have to be identical to \code{family$cats} (\emph{after} appl
 \code{\link[=extend_family]{extend_family()}} inside of \code{\link[=init_refmodel]{init_refmodel()}}). Everywhere else, these levels
 have to be a subset of \verb{<refmodel>$family$cats} (where \verb{<refmodel>} is an
 object resulting from \code{\link[=init_refmodel]{init_refmodel()}}).
+}
+
+\section{More than one predicted distributional parameter}{
+With more than one predicted distributional parameter (argument \code{dpars} of
+\code{\link[=init_refmodel]{init_refmodel()}}, for example \code{c("mu", "zi")}), the response-scale
+functions get the latent predictors of all of them:
+\itemize{
+\item \code{latent_ilink} gets as \code{lpreds} a named \code{list} with one \eqn{S \times
+N}{S x N} matrix of latent predictors for each element of \code{dpars} (the
+matrix of \code{mu} includes the offsets). It must return the \eqn{S \times
+N}{S x N} matrix of the response-scale expected values, so \code{latent_epred}
+is not used.
+\item \code{latent_ll_oscale} gets as \code{ilpreds} the same \code{list} of latent predictors
+(not the output of \code{latent_ilink}).
+\item \code{latent_ppd_oscale} gets as \code{ilpreds_resamp} the \code{list} of the latent
+predictors of the resampled projected draws (not the output of
+\code{latent_ilink}).
+\item \code{latent_kl_oscale} has the prototype
+}
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{latent_kl_oscale(lpreds_ref, lpreds_sub, cl_ref, wdraws_ref, data_oscale)
+}\if{html}{\out{</div>}}
+
+where \code{lpreds_ref} is the named \code{list} of the \eqn{S_{\mathrm{ref}} \times
+N}{S_ref x N} matrices of the latent predictors of the reference model
+draws, \code{lpreds_sub} the named \code{list} of the \eqn{S_{\mathrm{prj}} \times
+N}{S_prj x N} matrices of the latent predictors of the submodel (both with
+the offsets in the matrix of \code{mu}), and \code{cl_ref}, \code{wdraws_ref} and
+\code{data_oscale} are as for the other functions (argument \code{data_oscale} is
+optional). It must return an \eqn{S_{\mathrm{prj}} \times N}{S_prj x N}
+matrix. Element \eqn{(j, i)} is the weighted mean (weights \code{wdraws_ref}) of
+the KL divergence from the predictive distribution of reference model draw
+\eqn{s} to that of projected draw (or cluster) \eqn{j} of the submodel at
+observation \eqn{i}, over the draws \eqn{s} with \code{cl_ref[s] == j} (draws with
+\code{cl_ref[s]} \code{NA} are not used). The response-scale parameters that have no
+latent predictor (for example a shape parameter) come from each reference
+model draw \eqn{s}, in the reference model and in the submodel.
+\pkg{projpred} uses about \code{ndraws_pred} reference model draws for this
+criterion in the search and the evaluation of \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}},
+and about \code{ndraws} in \code{\link[=project]{project()}} (with \code{refit_prj = FALSE}, the draws of
+the search; with \code{ndraws = NULL}, all draws). In \code{\link[=project]{project()}}, the submodel
+with all terms of the reference model is not a projection, and its
+criterion uses its own draws. The draws are in proportion to the size of
+each cluster, at least one per cluster (so there can be a few more):
+systematically thinned draws, or with unequal draw weights (PSIS-LOO CV),
+draws selected by systematic resampling on the weights (then \code{wdraws_ref}
+of a draw is proportional to how often it is selected). The other draws
+have \code{cl_ref} \code{NA}.
+
+The lost signal (see argument \code{latent_lost}) of each distributional
+parameter has its own SD. \pkg{projpred} integrates over the lost signals as
+independent Gaussian noise terms with a product of Gauss-Hermite quadratures
+(adaptive for \code{latent_ll_oscale}). The independence is an approximation,
+because the lost signals come from the same draws. With a lost signal, at
+most two distributional parameters can be predicted. If the likelihood
+gives a posterior of the two lost signals that is far from Gaussian (for
+example with a dispersion parameter that has a latent predictor), more
+nodes (global option \code{projpred.latent_lost_nodes}) give more accurate
+results. \code{latent_kl_oscale} does not take the lost signals into account.
 }
 

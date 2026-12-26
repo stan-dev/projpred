@@ -7,6 +7,13 @@
 # called, so the output is of class `submodl`.
 proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
                             search_control = NULL, verbose, ...) {
+  if (n_dpars(refmodel) > 1L) {
+    # One latent projection per predicted dpar (see `R/dpars.R`):
+    return(proj_to_submodl_dpars(predictor_terms, p_ref = p_ref,
+                                 refmodel = refmodel,
+                                 search_control = search_control,
+                                 verbose = verbose, ...))
+  }
   y_unqs_aug <- refmodel$family$cats
   if (refmodel$family$for_latent && !is.null(y_unqs_aug)) {
     y_unqs_aug <- NULL
@@ -395,7 +402,8 @@ perf_eval <- function(search_path,
   } else {
     # In this case, project again.
     if (is.null(reweighting_args)) {
-      p_ref <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters)
+      p_ref <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters,
+                           ndraws_kl = ndraws)
     } else {
       # Reweight the clusters (or thinned draws) according to the PSIS weights:
       clust_used_forced <- clust_info(
@@ -412,8 +420,10 @@ perf_eval <- function(search_path,
         )
         if (!as_moments) {
           # (The signs from the full model need the draw matrices, so only
-          # the full result gets the cache, see perf_eval_gauss().)
-          p_ref <- mo_add_cache(p_ref, refmodel)
+          # the full result gets the cache, see perf_eval_gauss(). The
+          # draws of the other dpars get the same weights, see `R/dpars.R`.)
+          p_ref <- p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel,
+                                   ndraws_kl = ndraws)
         }
         return(p_ref)
       }
@@ -473,10 +483,17 @@ perf_eval <- function(search_path,
       lppd_j <- t(refmodel$family$ll_fun(
         mu_j, submodl$dis, refmodel$y[indices_test], refmodel$wobs[indices_test]
       ))
-      out_j <- nlist(mu_j, lppd_j)
+      # (more than one predicted dpar, see `R/dpars.R`)
+      mu_dpars_j <- submodl_mu_dpars(submodl, refmodel, mu = mu_j,
+                                     obs = indices_test)
+      out_j <- nlist(mu_j, lppd_j, mu_dpars_j)
     } else {
       # Calculate precursor quantities for predictive performance statistic(s)
       # of the submodel at position `size_j + 1` of the predictor ranking:
+      mu_j <- refmodel_fulldata$mu_fun(submodl$outdmin,
+                                       obs = indices_test,
+                                       newdata = newdata_test,
+                                       offset = offset_test)
       sub_summary <- weighted_summary_means(
         y_wobs_test = data.frame(y = y_test, y_oscale = y_oscale_test,
                                  wobs = wobs_test),
@@ -484,14 +501,15 @@ perf_eval <- function(search_path,
           refmodel_fulldata$fetch_data(obs = indices_test),
         family = refmodel$family,
         wdraws = submodl$wdraws_prj,
-        mu = refmodel_fulldata$mu_fun(submodl$outdmin,
-                                      obs = indices_test,
-                                      newdata = newdata_test,
-                                      offset = offset_test),
+        mu = mu_j,
         dis = submodl$dis,
         cl_ref = submodl$cl_ref,
         wdraws_ref = submodl$wdraws_ref,
-        lost_sd = submodl$lost_sd
+        lost_sd = submodl_lost_sd(submodl, refmodel),
+        # (more than one predicted dpar, see `R/dpars.R`)
+        mu_dpars = submodl_mu_dpars(submodl, refmodel_fulldata, mu = mu_j,
+                                    obs = indices_test,
+                                    newdata = newdata_test)
       )
       out_j <- nlist(sub_summary)
     }
@@ -499,7 +517,7 @@ perf_eval <- function(search_path,
     if (return_dis_sub) {
       # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
       out_j <- c(out_j, list(dis_sub = submodl[["dis"]],
-                             lost_sd_sub = submodl[["lost_sd"]]))
+                             lost_sd_sub = submodl_lost_sd(submodl, refmodel)))
     }
     return(out_j)
   })
@@ -525,7 +543,8 @@ perf_eval <- function(search_path,
   if (return_preds) {
     # Currently only called in loo_varsel()'s `validate_search = FALSE` case.
     out <- list(mu_by_size = lapply(out_by_size, "[[", "mu_j"),
-                lppd_by_size = lapply(out_by_size, "[[", "lppd_j"))
+                lppd_by_size = lapply(out_by_size, "[[", "lppd_j"),
+                mu_dpars_by_size = lapply(out_by_size, "[[", "mu_dpars_j"))
   } else {
     out <- list(sub_summaries = lapply(out_by_size, "[[", "sub_summary"))
   }
@@ -626,6 +645,11 @@ nb_alternate <- function(args_divmin, p_ref, refmodel, tol = 1e-5,
 # Process the output of the `div_minimizer` function (see init_refmodel()) to
 # create an object of class `submodl`.
 init_submodl <- function(outdmin, p_ref, refmodel, predictor_terms, wobs) {
+  if (n_dpars(refmodel) > 1L) {
+    # (see `R/dpars.R`)
+    return(init_submodl_dpars(outdmin, p_ref = p_ref, refmodel = refmodel,
+                              predictor_terms = predictor_terms, wobs = wobs))
+  }
   p_ref$mu <- p_ref$mu_offs
   if (!(all(is.na(p_ref$var)) ||
         refmodel$family$family %in% c("gaussian", "Student_t"))) {

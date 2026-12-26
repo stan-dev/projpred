@@ -1213,6 +1213,14 @@ test_that("init_refmodel() and extend_family() check their arguments", {
   # (extend_family() through init_refmodel())
   expect_init_err("^`latent` must be `TRUE` or `FALSE`, not the string ",
                   latent = "a")
+  expect_init_err(
+    "^`dpars` must be a character vector or `NULL`, not the number 1\\.$",
+    dpars = 1
+  )
+  msg_dpars <- paste0("^`dpars` must be a non-empty vector of unique names ",
+                      "that are not `NA` or empty\\.$")
+  expect_init_err(msg_dpars, dpars = character(0))
+  expect_init_err(msg_dpars, dpars = c("mu", "mu"))
   # extend_family() itself:
   expect_err_call(extend_family("a"), "^`family` must be a family object",
                   as.name("extend_family"))
@@ -1221,6 +1229,9 @@ test_that("init_refmodel() and extend_family() check their arguments", {
                   as.name("extend_family"))
   expect_err_call(extend_family(gaussian(), latent = TRUE, latent_ilink = 1),
                   "^`latent_ilink` must be a function or `NULL`, not ",
+                  as.name("extend_family"))
+  expect_err_call(extend_family(poisson(), latent_kl_oscale = 1),
+                  "^`latent_kl_oscale` must be a function or `NULL`, not ",
                   as.name("extend_family"))
   expect_err_call(
     extend_family(binomial(), augdat_args_link = 1),
