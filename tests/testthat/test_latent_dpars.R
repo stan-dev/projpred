@@ -561,9 +561,11 @@ test_that("varsel() searches with the KL criterion of all dpars", {
   expect_equal(vs$summaries$ref$oscale$lppd,
                apply(ll_ref, 2, function(l) log(mean(exp(l)))))
   # The submodel with all terms gives the results of the reference model, and
-  # its `ce` is the KL criterion of the projected reference draws:
+  # its `ce` is the KL criterion of the projected reference draws. Each of
+  # these is one reference draw here, so `ce` is 0 up to rounding (which can
+  # make it negative):
   expect_identical(vs$summaries$sub[[4]], vs$summaries$ref)
-  expect_true(is.finite(vs$ce[4]) && vs$ce[4] >= 0)
+  expect_lt(abs(vs$ce[4]), 1e-12)
   smmry <- summary(vs, stats = "elpd")
   expect_true(all(is.finite(smmry$perf_sub$elpd)))
   # The latent-scale statistics would use only `mu`:
