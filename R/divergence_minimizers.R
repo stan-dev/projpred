@@ -4150,6 +4150,23 @@ repair_re <- function(object, newdata) {
   UseMethod("repair_re")
 }
 
+# `newdata` with a column for each grouping variable `g1:g2` among the grouping
+# variables `vnms` of the submodel fit `object`, computed from the columns `g1`
+# and `g2`. Its levels `a:b` are those of the submodel fit. The data of a brms
+# reference model have a column with this name, but with the levels `a_b`.
+add_group_interactions <- function(newdata, vnms, object) {
+  trms <- labels(terms(formula(object)))
+  for (vnm in grep(":", vnms, fixed = TRUE, value = TRUE)) {
+    vars <- all.vars(str2lang(vnm))
+    # (Not for the grouping variables of `(1 | g1/g2)`, which are not
+    # supported.)
+    if (any(endsWith(trms, paste("|", vnm))) && all(vars %in% names(newdata))) {
+      newdata[[vnm]] <- do.call(paste, c(unname(newdata[vars]), sep = ":"))
+    }
+  }
+  return(newdata)
+}
+
 # For objects of class `merMod`, the following repair_re() method will draw the
 # random effects for new group levels from a (multivariate) Gaussian
 # distribution, but option `projpred.mlvl_pred_new` determines whether existing
@@ -4172,6 +4189,7 @@ repair_re.merMod <- function(object, newdata) {
   stopifnot(!is.null(newdata))
   ranef_tmp <- lme4::ranef(object, condVar = FALSE)
   vnms <- names(ranef_tmp)
+  newdata <- add_group_interactions(newdata, vnms = vnms, object = object)
   lvls_list <- lapply(setNames(nm = vnms), function(vnm) {
     from_fit <- rownames(ranef_tmp[[vnm]])
     if (!vnm %in% names(newdata)) {
@@ -4268,6 +4286,7 @@ repair_re.clmm <- function(object, newdata) {
   stopifnot(!is.null(newdata))
   ranef_tmp <- ordinal::ranef(object)
   vnms <- names(ranef_tmp)
+  newdata <- add_group_interactions(newdata, vnms = vnms, object = object)
   lvls_list <- lapply(setNames(nm = vnms), function(vnm) {
     from_fit <- rownames(ranef_tmp[[vnm]])
     if (!vnm %in% names(newdata)) {
