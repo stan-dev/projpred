@@ -99,7 +99,8 @@ projection (see section "Submodel with all terms of the reference model" in
 4\}}{{0, 1, 2, 3, 4}} (for \code{\link[=varsel]{varsel()}}, \eqn{3} and \eqn{4} have the same
 effect), indicating how much information (if any) to print out during the
 computations. Higher values indicate that more information should be
-printed, \code{0} deactivates the verbose mode. Internally, argument \code{verbose}
+printed, \code{0} deactivates the verbose mode (in \eqn{K}-fold CV, also the
+messages of the reference model refits). Internally, argument \code{verbose}
 is coerced to integer via \code{as.integer()}, so technically, a single logical
 value or a single numeric value work as well.}
 

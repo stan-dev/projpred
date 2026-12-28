@@ -1147,6 +1147,9 @@ test_that("cv_folds(), cv_ids() and run_cvfun() check their arguments", {
   expect_err_call(run_cvfun(ref_cvf, seed = c(1, 2)),
                   "^`seed` must be a number .*or `NA`, not a double vector",
                   as.name("run_cvfun"))
+  expect_err_call(run_cvfun(ref_cvf, verbose = "a"),
+                  "^`verbose` must be `TRUE`, `FALSE`, or a whole number",
+                  as.name("run_cvfun"))
 })
 
 test_that("force_search_terms() and break_up_matrix_term() check arguments", {

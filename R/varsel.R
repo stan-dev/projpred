@@ -127,7 +127,8 @@
 #'   4\}}{{0, 1, 2, 3, 4}} (for [varsel()], \eqn{3} and \eqn{4} have the same
 #'   effect), indicating how much information (if any) to print out during the
 #'   computations. Higher values indicate that more information should be
-#'   printed, `0` deactivates the verbose mode. Internally, argument `verbose`
+#'   printed, `0` deactivates the verbose mode (in \eqn{K}-fold CV, also the
+#'   messages of the reference model refits). Internally, argument `verbose`
 #'   is coerced to integer via `as.integer()`, so technically, a single logical
 #'   value or a single numeric value work as well.
 #' @param seed Pseudorandom number generation (PRNG) seed by which the same

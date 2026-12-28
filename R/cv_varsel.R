@@ -2195,6 +2195,21 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
   return(out_list)
 }
 
+# The reference model fits for the folds `folds`, from the `cvfun` of the
+# reference model. With `verbose = 0`, the messages of `cvfun` (for example
+# "Fitting model 1 out of 5") do not appear. Its warnings appear if global option
+# `projpred.warn_kfold_refits` is `TRUE`.
+refit_folds <- function(refmodel, folds, verbose) {
+  cvfun <- refmodel$cvfun
+  if (!getOption("projpred.warn_kfold_refits", TRUE)) {
+    cvfun <- function(folds) suppressWarnings(refmodel$cvfun(folds))
+  }
+  if (!verbose) {
+    return(suppressMessages(cvfun(folds)))
+  }
+  return(cvfun(folds))
+}
+
 # Refit the reference model K times (once for each fold; `cvfun` case) or fetch
 # the K reference model fits if already computed (`cvfits` case). This function
 # will return a list of length K, where each element is a list with elements
@@ -2211,11 +2226,7 @@ get_kfold <- function(refmodel, K, cvfits, verbose,
       }
       folds <- cv_folds(refmodel$nobs, K = K,
                         seed = sample.int(.Machine$integer.max, 1))
-      if (getOption("projpred.warn_kfold_refits", TRUE)) {
-        cvfits <- refmodel$cvfun(folds)
-      } else {
-        cvfits <- suppressWarnings(refmodel$cvfun(folds))
-      }
+      cvfits <- refit_folds(refmodel, folds, verbose = verbose)
       verb_out("-----", verbose = verbose)
     } else {
       rlang::abort(paste0(
@@ -2267,8 +2278,13 @@ get_kfold <- function(refmodel, K, cvfits, verbose,
 #'   [set.seed()], but can also be `NA` to not call [set.seed()] at all. If not
 #'   `NA`, then the PRNG state is reset (to the state before calling
 #'   [run_cvfun()]) upon exiting [run_cvfun()].
-#' @param ... For [run_cvfun.default()]: Arguments passed to [get_refmodel()].
-#'   For [run_cvfun.refmodel()]: ignored. A name close to an argument of
+#' @param verbose A single logical value or a single whole number larger than or
+#'   equal to 0. With `FALSE` or `0`, the messages of the reference model's
+#'   `cvfun` (for example "Fitting model 1 out of 5") do not appear. With other
+#'   values, they appear.
+#' @param ... For [run_cvfun.default()]: Arguments passed to [get_refmodel()]
+#'   and to [run_cvfun.refmodel()] (for example `K`, `seed` or `verbose`). For
+#'   [run_cvfun.refmodel()]: ignored. A name close to an argument of
 #'   [run_cvfun()] (a misspelled argument) gives a warning.
 #'
 #' @return An object that can be used as input for [cv_varsel.refmodel()]'s
@@ -2347,9 +2363,13 @@ run_cvfun.default <- function(object, ...) {
 #' @export
 run_cvfun.refmodel <- function(object,
                                K = if (!inherits(object, "datafit")) 5 else 10,
-                               folds = NULL, seed = NA, ...) {
+                               folds = NULL, seed = NA,
+                               verbose = getOption("projpred.verbose",
+                                                   as.integer(interactive())),
+                               ...) {
   warn_unused_dots("run_cvfun()", names(formals(run_cvfun.refmodel)), ...,
                    strict = FALSE, passes = FALSE)
+  check_verbose(verbose)
   if (is.null(object$cvfun)) {
     rlang::abort(paste0(
       "The reference model has no `cvfun` (see argument `cvfun` of ",
@@ -2387,10 +2407,6 @@ run_cvfun.refmodel <- function(object,
   if (is.null(folds)) {
     folds <- cv_folds(refmodel$nobs, K = K)
   }
-  if (getOption("projpred.warn_kfold_refits", TRUE)) {
-    cvfits <- refmodel$cvfun(folds)
-  } else {
-    cvfits <- suppressWarnings(refmodel$cvfun(folds))
-  }
+  cvfits <- refit_folds(refmodel, folds, verbose = verbose)
   return(structure(cvfits, folds = folds))
 }
