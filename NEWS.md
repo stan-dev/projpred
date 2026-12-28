@@ -27,13 +27,13 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `cv_varsel()` with `cv_method = "LOO"` and `validate_search = TRUE` computes the PSIS-LOO results of the reference model once instead of twice. (GitHub: #743)
 * With the latent projection and a lost signal, the parallel `cv_varsel()` with PSIS-LOO CV also computes the response-scale results along the full-data predictor ranking on the workers. The integration over the lost signal stops for each observation separately, so its results change slightly. (GitHub: #744)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
-* `cv_varsel()` with `cv_method = "kfold"` and `verbose = 0` no longer shows the messages of the reference model refits, such as "Fitting model 1 out of 5". `run_cvfun()` has a new argument `verbose` for these messages. `verbose = 0` is the default in non-interactive R sessions, so there the messages no longer appear by default. (GitHub: #TODO)
+* `cv_varsel()` with `cv_method = "kfold"` and `verbose = 0` no longer shows the messages of the reference model refits, such as "Fitting model 1 out of 5". `run_cvfun()` has a new argument `verbose` for these messages. `verbose = 0` is the default in non-interactive R sessions, so there the messages no longer appear by default. (GitHub: #753)
 
 ## Bug fixes
 
 * For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. Merged group terms of one grouping factor, such as `(x | g) + (0 + z | g)`, now keep the group-level intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub: #435, #739)
 * The exported functions (for example `varsel()`, `project()`, `summary.vsel()` and `init_refmodel()`) check their arguments and give an error that names the argument. Before, `alpha` of `summary.vsel()` outside of (0, 1) gave wrong uncertainty intervals. An invalid `type` of `summary.vsel()` gave an error from `[.data.frame`. An unknown name in `stats` (or in `stat` of `suggest_size()`) now gives an error that lists the allowed names. (GitHub: #741)
-* `project()`, `formula()` and `submodel_cv()` with `nterms = NULL` now give the warning of `suggest_size()`. The warning appears if no size meets the criterion and the search stopped before the submodel with all terms. Before, these functions used the largest size of the search without a warning. (GitHub: #TODO)
+* `project()`, `formula()` and `submodel_cv()` with `nterms = NULL` now give the warning of `suggest_size()`. The warning appears if no size meets the criterion and the search stopped before the submodel with all terms. Before, these functions used the largest size of the search without a warning. (GitHub: #753)
 
 
 # projpred 3.1.0
