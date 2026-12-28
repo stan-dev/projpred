@@ -1120,6 +1120,163 @@ test_that("gauss_crossprod_design() gives a constant column to no term", {
   expect_null(gauss_crossprod_design(refm, search_terms, regul = 1e-4))
 })
 
+# Data with a column of each type that main_effects_x() supports:
+dat_main_effects <- function(n = 30) {
+  set.seed(6286)
+  data.frame(
+    x1 = rnorm(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)),
+    i = sample(1:4, n, replace = TRUE), l = rnorm(n) > 0,
+    ch = sample(c("u", "v"), n, replace = TRUE),
+    o = factor(sample(1:3, n, replace = TRUE), ordered = TRUE),
+    `x 2` = rnorm(n), check.names = FALSE
+  )
+}
+
+test_that("main_effects_x() gives the model matrix of model.matrix()", {
+  dat <- dat_main_effects()
+  contrasts(dat$f) <- contr.sum(3)
+  # An unused level, and other row names than 1, 2, ...:
+  dat$f2 <- factor(dat$ch, levels = c("w", "v", "u"))
+  rownames(dat) <- paste0("r", seq_len(nrow(dat)))
+  lbls_list <- list(c("x1", "f", "i", "l", "ch", "o", "`x 2`", "f2"),
+                    c("i", "x1"), "f", "x1")
+  for (lbls in lbls_list) {
+    info <- paste(lbls, collapse = ", ")
+    fr <- model.frame(stats::reformulate(lbls), dat, drop.unused.levels = TRUE)
+    mm <- model.matrix(attr(fr, "terms"), fr)
+    des <- main_effects_x(lbls, dat)
+    expect_identical(des$x, mm[, -1, drop = FALSE], info = info)
+    expect_identical(des$assign, attr(mm, "assign")[-1], info = info)
+    expect_identical(des$contrasts, attr(mm, "contrasts"), info = info)
+    expect_identical(des$classes, attr(attr(fr, "terms"), "dataClasses"),
+                     info = info)
+  }
+  # The cases without a result:
+  dat$m <- matrix(0, nrow(dat), 2)
+  dat$d <- as.Date("2026-01-01") + seq_len(nrow(dat))
+  dat$na <- replace(dat$x1, 2, NA)
+  dat$f1 <- factor("a")
+  for (lbl in c("m", "d", "na", "f1", "not_there")) {
+    expect_null(main_effects_x(c("x1", lbl), dat), info = lbl)
+  }
+})
+
+test_that("design_main_effects() gives the same result with main_effects_x()", {
+  dat <- dat_main_effects()[c("x1", "f", "i", "l", "ch", "o")]
+  dat$y <- 0
+  fml <- y ~ x1 + f + i + l + ch + o
+  des <- design_main_effects(fml, dat)
+  des_general <- with_mocked_bindings(
+    design_main_effects(fml, dat),
+    main_effects_x = function(labels, data) NULL
+  )
+  expect_identical(des, des_general)
+})
+
+test_that(paste(
+  "gauss_crossprod_design() gives the same design for a search as for an",
+  "evaluation"
+), {
+  for (fml in list(y ~ x1 + x2 + x3 + f, fml_search_gauss)) {
+    refm <- refm_search_gauss(fml, weighted = TRUE)
+    refm$wobs[2] <- 0
+    search_terms <- split_formula(refm$formula, data = refm$fetch_data())
+    des <- gauss_crossprod_design(refm, search_terms, regul = 1e-4)
+    des_search <- gauss_crossprod_design(refm, search_terms, regul = 1e-4,
+                                         for_search = TRUE)
+    expect_null(des_search$a_full)
+    expect_null(des_search$g_mat)
+    nms <- c("x_c", "x_cw", "x_means", "cols_by_term", "a_diag", "lambda_x",
+             "sd_x", "contrasts")
+    expect_equal(des_search[nms], des[nms], tolerance = 1e-14)
+    expect_equal(unname(des$a_diag), unname(diag(des$a_full)),
+                 tolerance = 1e-14)
+  }
+})
+
+test_that("the folds of the LOO CV share the model matrix of the search", {
+  # `poly()`: with model.frame() and model.matrix(), not main_effects_x():
+  for (fml in list(y ~ x1 + x2 + x3 + f, y ~ x1 + poly(x2, 2) + x3 + f)) {
+    refm <- refm_search_gauss(fml, n = 40)
+    n_search <- 0L
+    fun_orig <- gauss_model_matrix
+    run_cv <- function(...) {
+      with_gauss_search_count(suppressWarnings(cv_varsel(
+        refm, nloo = 4, nclusters = 3, nclusters_pred = 5, nterms_max = 3,
+        seed = 5821, verbose = FALSE
+      )))
+    }
+    res <- with_mocked_bindings(
+      run_cv(),
+      gauss_model_matrix = function(..., for_newdata = TRUE) {
+        n_search <<- n_search + !for_newdata
+        fun_orig(..., for_newdata = for_newdata)
+      }
+    )
+    # The search with the full data and the searches of 4 folds:
+    expect_identical(res$n, 5L)
+    expect_identical(n_search, 1L)
+    # Without the cache, each search makes its matrix:
+    res_nocache <- withr::with_options(list(projpred.proj_cache = FALSE),
+                                       run_cv())
+    expect_identical(ranking(res$value), ranking(res_nocache$value))
+    expect_equal(res$value$summaries$sub, res_nocache$value$summaries$sub,
+                 tolerance = 1e-12)
+  }
+})
+
+test_that(paste(
+  "the L1 search gives the same results with the model matrix from",
+  "main_effects_x() and from model.matrix()"
+), {
+  for (weighted in c(FALSE, TRUE)) {
+    refm <- refm_search_gauss(y ~ x1 + f + x2 + x3 + x4 + x5,
+                              weighted = weighted)
+    p_ref <- get_refdist(refm, nclusters = 1)
+    run <- function(nterms_max) {
+      search_L1(p_ref, refm, nterms_max = nterms_max, penalty = NULL,
+                search_control = NULL)
+    }
+    for (nterms_max in c(3, 6)) {
+      out <- run(nterms_max)
+      out_general <- with_mocked_bindings(
+        run(nterms_max),
+        main_effects_x = function(labels, data) NULL
+      )
+      expect_length(out$predictor_ranking, nterms_max)
+      expect_identical(out$predictor_ranking, out_general$predictor_ranking)
+      newdata <- utils::head(refm$fetch_data(), 5)
+      for (j in seq_along(out$outdmins)) {
+        fit <- out$outdmins[[j]][[1]]
+        fit_general <- out_general$outdmins[[j]][[1]]
+        nms <- setdiff(names(fit), "terms")
+        expect_equal(fit[nms], fit_general[nms], tolerance = 1e-14,
+                     ignore_formula_env = TRUE)
+        expect_equal(predict(fit, newdata), predict(fit_general, newdata),
+                     tolerance = 1e-14)
+      }
+    }
+  }
+})
+
+test_that("search_L1_surrogate() gives the points of the L1 path", {
+  refm <- refm_search_gauss(y ~ x1 + x2 + x3 + x4 + f)
+  p_ref <- get_refdist(refm, nclusters = 1)
+  x <- search_L1_design(refm)$x
+  # (with a zero penalty, a predictor is in the model at all points)
+  for (penalty in list(rep(1, 6), c(1, 0, 1, 1, 1, 1))) {
+    out <- search_L1_surrogate(p_ref, list(x = x, weights = refm$wobs),
+                               refm$family, TRUE, ncol(x), penalty, NULL)
+    rk <- out$predictor_ranking
+    expect_setequal(rk, 1:6)
+    step <- vapply(1:6, function(k) {
+      others <- out$beta[utils::tail(rk, 6 - k), , drop = FALSE]
+      utils::tail(c(1L, which(colSums(others != 0) == 0)), 1)
+    }, integer(1))
+    expect_equal(out$step, c(1, step))
+  }
+})
+
 # A reference model with smooth terms. The draws come from the approximate
 # posterior of a mgcv::gam() fit (no Stan fit is necessary). `latent = TRUE`
 # gives a Bernoulli model for the latent projection.

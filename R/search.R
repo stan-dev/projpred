@@ -273,7 +273,7 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
     search_terms <- smooth_basis$search_terms
   }
   des <- gauss_crossprod_design(refmodel, search_terms, regul,
-                                data = smooth_basis$data)
+                                data = smooth_basis$data, for_search = TRUE)
   if (is.null(des)) {
     return(NULL)
   }
@@ -281,7 +281,35 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   # The weights scale the (small) model matrix, not the draws:
   c_mat <- crossprod(des$x_cw, p_ref$mu)
   lambda_x <- des$lambda_x
-  a_full <- des$a_full
+  a_diag <- des$a_diag
+  # The rows of A = G + Lambda for the columns `rows` (`cols`: all columns):
+  a_rows <- function(rows) {
+    out <- crossprod(des$x_c[, rows, drop = FALSE], des$x_cw)
+    out[cbind(seq_along(rows), rows)] <- a_diag[rows]
+    return(out)
+  }
+  # A[cols, cols] for the columns of a candidate. The same candidates come back
+  # in every step, so these blocks are computed once:
+  a_blocks <- new.env(hash = TRUE, parent = emptyenv())
+  a_block <- function(cols) {
+    if (length(cols) == 1L) {
+      return(matrix(a_diag[cols]))
+    }
+    key <- paste(cols, collapse = ",")
+    if (nchar(key) >= 10000L) {
+      key <- NULL
+    }
+    out <- if (!is.null(key)) a_blocks[[key]]
+    if (is.null(out)) {
+      out <- crossprod(des$x_c[, cols, drop = FALSE],
+                       des$x_cw[, cols, drop = FALSE])
+      diag(out) <- a_diag[cols]
+      if (!is.null(key)) {
+        assign(key, out, envir = a_blocks)
+      }
+    }
+    return(out)
+  }
   wdraws <- p_ref$wdraws_prj
   signs_fun <- gauss_mo_signs_fun(p_ref, refmodel, divmin_args)
 
@@ -307,7 +335,8 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   # G[J, J] + Lambda = R' R and y_s = R^-T C[J, s], it equals
   # -sum_s wdraws_s * (||y_s||^2 + beta_s' Lambda beta_s). In one step, all
   # candidates share the columns of the chosen terms, so the Cholesky factor
-  # `r_chosen` and `y_chosen` of these columns are computed once per step. Each
+  # `r_chosen` and `y_chosen` of these columns are computed once per step, and
+  # `a_chosen` holds the rows of A for these columns. Each
   # candidate extends them by its new columns `cols_new` (block Cholesky).
   crit_cand <- function(cols_new, cols_chosen, r_chosen, y_chosen) {
     quad <- 0
@@ -316,11 +345,11 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
     y_n <- NULL
     beta_n <- NULL
     if (length(cols_new) > 0) {
-      a_nn <- a_full[cols_new, cols_new, drop = FALSE]
+      a_nn <- a_block(cols_new)
       rhs_n <- c_mat[cols_new, , drop = FALSE]
       if (length(cols_chosen) > 0) {
         r_cn <- forwardsolve(t(r_chosen),
-                             a_full[cols_chosen, cols_new, drop = FALSE])
+                             a_chosen[, cols_new, drop = FALSE])
         a_nn <- a_nn - crossprod(r_cn)
         rhs_n <- rhs_n - crossprod(r_cn, y_chosen)
       }
@@ -366,11 +395,11 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   # sum(lambda b0^2) - 2 beta_n[j, ] p[j, ] + beta_n[j, ]^2 l[j], with
   # p = (u * lambda)' b0 and l = colSums(lambda u^2).
   crit_single <- function(cols_single, cols_chosen, r_chosen, y_chosen) {
-    a_jj <- a_full[cbind(cols_single, cols_single)]
+    a_jj <- a_diag[cols_single]
     rhs <- c_mat[cols_single, , drop = FALSE]
     if (length(cols_chosen) > 0) {
       r_cj <- forwardsolve(t(r_chosen),
-                           a_full[cols_chosen, cols_single, drop = FALSE])
+                           a_chosen[, cols_single, drop = FALSE])
       a_jj <- a_jj - colSums(r_cj^2)
       rhs <- rhs - crossprod(r_cj, y_chosen)
     }
@@ -398,6 +427,7 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
   cols_chosen <- integer(0)
   r_chosen <- NULL
   y_chosen <- NULL
+  a_chosen <- NULL
   term_info <- search_term_info(search_terms)
   single <- single_label_info(term_info)
   if (!is.null(single)) {
@@ -476,6 +506,7 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
         y_chosen <- rbind(y_chosen, best$y_n)
       }
       cols_chosen <- c(cols_chosen, cols_new)
+      a_chosen <- rbind(a_chosen, a_rows(cols_new))
     }
     # A term without columns (all constant) also counts for the size of the
     # next candidates; "1" has no label (`NA` in `single$lab`):
@@ -762,46 +793,23 @@ search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
   order_of_entered <- sort(entering_indices, index.return = TRUE)$ix
   order <- c(entered_variables[order_of_entered], notentered_variables)
 
-  ## fetch the coefficients corresponding to those points at the search_path
-  ## where new variable enters
+  ## For k = 0, ..., nvar, the point `step[k + 1]` of the L1-path where only the
+  ## k most relevant features can have nonzero coefficients, with least
+  ## regularization. The first point if there is no such point (this could be
+  ## due to one or more features having penalty = 0, so that they are always in
+  ## the model) and for k = 0. `last_rank` is the largest rank of a feature with
+  ## a nonzero coefficient, for each point:
   nvar <- length(order)
-  n <- nrow(p_ref$mu)
-  out <- list(
-    alpha = rep(NA, nterms_max + 1),
-    beta = matrix(0, nrow = nterms_max, ncol = nterms_max + 1),
-    lambda = rep(NA, nterms_max + 1),
-    w = matrix(NA, nrow = n, ncol = nterms_max + 1)
-  )
-  for (k in 0:nterms_max) {
-    if (k == 0) {
-      out$alpha[1] <- search$beta0[1]
-      out$lambda[1] <- search$lambda[1]
-      out$w[, 1] <- search$w[, 1]
-    } else {
-      ## find those points in the L1-path where only the k most relevant
-      ## features can have nonzero coefficient, and then fetch their
-      ## coefficients with least regularization
-      ivar <- utils::tail(order, nvar - k)
-      steps_k_var <- which(colSums(search$beta[ivar, , drop = FALSE] != 0) == 0)
-      if (length(steps_k_var) > 0) {
-        j <- utils::tail(steps_k_var, 1)
-      } else {
-        ## no steps where all the variables in set ivar would have zero
-        ## coefficient (could be due to one or more of these variables having
-        ## penalty = 0 so they are always in the model) so set the coefficients
-        ## to be equal to the starting value
-        j <- 1
-      }
-      out$alpha[k + 1] <- search$beta0[j]
-      out$beta[1:k, k + 1] <- search$beta[order[1:k], j]
-      out$lambda[k + 1] <- search$lambda[j]
-      out$w[, k + 1] <- search$w[, j]
-    }
-  }
-
-  out$predictor_ranking <- order[seq_len(nterms_max)]
-  if (any(is.na(out$predictor_ranking)) &&
-      length(entered_variables) < nterms_max) {
+  nonzero <- search$beta[order, , drop = FALSE] != 0
+  last_rank <- vapply(seq_len(ncol(nonzero)), function(j) {
+    max(0L, which(nonzero[, j]))
+  }, numeric(1))
+  step <- numeric(nvar + 1)
+  # (a later point replaces an earlier one with the same rank)
+  step[last_rank + 1] <- seq_along(last_rank)
+  step <- pmax(cummax(step), 1)
+  step[1] <- 1
+  if (nvar < nterms_max && length(entered_variables) < nterms_max) {
     if (length(setdiff(notentered_variables,
                        which(penalty == Inf))) > 0) {
       warning("Less than nterms_max variables entered L1-path. ",
@@ -809,7 +817,44 @@ search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
     }
   }
 
-  return(out)
+  return(list(predictor_ranking = order, step = step, beta0 = search$beta0,
+              beta = search$beta, w = search$w))
+}
+
+# The model matrix (without the intercept column) of search_L1() for the
+# training data of `refmodel`, the term label of each column (`NULL`: see
+# collapse_ranked_predictors()), the levels of the factors and character
+# variables, and the contrasts. If the formula is a sum of variable names, the
+# matrix comes from the columns of the data (see main_effects_x()); otherwise,
+# `fr` is the model frame.
+search_L1_design <- function(refmodel) {
+  # The contrasts of the reference model are in the data (or in the model
+  # frame), so model.matrix() uses them:
+  data <- set_contrasts(refmodel$fetch_data(), refmodel$contrasts)
+  labels <- plain_sum_labels(refmodel$formula)
+  if (!is.null(labels)) {
+    des <- main_effects_x(labels, data)
+    if (!is.null(des)) {
+      return(list(x = des$x, term_of_col = labels[des$assign],
+                  xlvls = if (length(des$lvls) > 0) des$lvls,
+                  contrasts = des$contrasts, fr = NULL))
+    }
+  }
+  fr <- model.frame(refmodel$formula, data = data, drop.unused.levels = TRUE)
+  da_classes <- attr(attr(fr, "terms"), "dataClasses")
+  nms_chr_fac <- names(da_classes)[da_classes %in% c("character", "factor")]
+  resp_nm <- all.vars(attr(fr, "terms"))[attr(attr(fr, "terms"), "response")]
+  nms_chr_fac <- setdiff(nms_chr_fac, resp_nm)
+  xlvls <- NULL
+  if (length(nms_chr_fac) > 0) {
+    xlvls <- lapply(setNames(nm = nms_chr_fac), function(nm_chr_fac) {
+      levels(as.factor(fr[[nm_chr_fac]]))
+    })
+  }
+  x <- model.matrix(refmodel$formula, data = fr)
+  return(list(x = x[, colnames(x) != "(Intercept)", drop = FALSE],
+              term_of_col = NULL, xlvls = xlvls,
+              contrasts = attr(x, "contrasts"), fr = fr))
 }
 
 search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
@@ -821,30 +866,9 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
     ), call = call)
   }
   # Preparations:
-  # The model frame keeps the contrasts of the reference model, so the
-  # model.matrix() calls below use them:
-  fr <- model.frame(refmodel$formula,
-                    data = set_contrasts(refmodel$fetch_data(),
-                                         refmodel$contrasts),
-                    drop.unused.levels = TRUE)
-  da_classes <- attr(attr(fr, "terms"), "dataClasses")
-  nms_chr_fac <- names(da_classes)[da_classes %in% c("character", "factor")]
-  resp_nm <- all.vars(attr(fr, "terms"))[attr(attr(fr, "terms"), "response")]
-  nms_chr_fac <- setdiff(nms_chr_fac, resp_nm)
-  if (length(nms_chr_fac) > 0) {
-    xlvls <- lapply(setNames(nm = nms_chr_fac), function(nm_chr_fac) {
-      levels(as.factor(fr[[nm_chr_fac]]))
-    })
-  } else {
-    xlvls <- NULL
-  }
-  x <- model.matrix(refmodel$formula, data = fr)
-  contrasts_x <- attr(x, "contrasts")
-  x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
-  ## it's important to keep the original order because that's the order
-  ## in which lasso will estimate the parameters
-  tt <- terms(refmodel$formula)
-  terms_ <- attr(tt, "term.labels")
+  des <- search_L1_design(refmodel)
+  x <- des$x
+  xlvls <- des$xlvls
   fam_L1 <- refmodel$family
   d_train <- nlist(x, weights = refmodel$wobs)
   if (identical(fam_L1$family, "negbinomial")) {
@@ -865,10 +889,14 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
     intercept = TRUE, ncol(x), penalty, search_control
   )
 
-  predictor_ranking_orig <- collapse_ranked_predictors(
-    path = colnames(x)[search_path$predictor_ranking],
-    formula = refmodel$formula, data = fr
-  )
+  predictor_ranking_orig <- if (!is.null(des$term_of_col)) {
+    unique(des$term_of_col[search_path$predictor_ranking])
+  } else {
+    collapse_ranked_predictors(
+      path = colnames(x)[search_path$predictor_ranking],
+      formula = refmodel$formula, data = des$fr
+    )
+  }
   predictor_ranking <- utils::head(predictor_ranking_orig, nterms_max)
   # Place lower-order interaction terms before higher-order interaction terms,
   # but otherwise preserve the ranking:
@@ -917,19 +945,22 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
       variables <- unlist(lapply(
         predictor_ranking[seq_len(nterms)],
         function(term) {
-          mm <- model.matrix(as.formula(paste("~ 1 +", term)), data = fr)
+          if (!is.null(des$term_of_col)) {
+            return(colnames(x)[des$term_of_col == term])
+          }
+          mm <- model.matrix(as.formula(paste("~ 1 +", term)), data = des$fr)
           return(setdiff(colnames(mm), "(Intercept)"))
         }
       ))
       indices <- match(variables, colnames(x)[search_path$predictor_ranking])
       indices <- indices[!is.na(indices)]
-      beta <- search_path$beta[indices, max(indices) + 1, drop = FALSE]
+      cols <- search_path$predictor_ranking[indices]
+      beta <- search_path$beta[cols, search_path$step[max(indices) + 1],
+                               drop = FALSE]
       # Also reduce `x` (important for coef.subfit(), for example); note that
       # `x <- x[, variables, drop = FALSE]` should also be possible, but the
       # re-use of `colnames(x)` should provide another sanity check:
-      x <- x[
-        , colnames(x)[search_path$predictor_ranking[indices]], drop = FALSE
-      ]
+      x <- x[, colnames(x)[cols], drop = FALSE]
       # For consistency with fit_glm_ridge_callback():
       rownames(beta) <- colnames(x)
     }
@@ -940,9 +971,19 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
       xlvls <- NULL
     }
 
-    sub <- nlist(alpha = search_path$alpha[nterms + 1], beta,
-                 w = search_path$w[, nterms + 1], formula, x, xlvls,
-                 terms = attr(fr, "terms"), contrasts = contrasts_x)
+    # The training terms (see subfit_terms_newdata()). A sum of variable names
+    # has no data-dependent basis, so the terms of the submodel are sufficient:
+    terms_train <- if (!is.null(des$fr)) {
+      attr(des$fr, "terms")
+    } else {
+      terms_sub <- terms(formula)
+      attr(terms_sub, "predvars") <- attr(terms_sub, "variables")
+      terms_sub
+    }
+    step <- search_path$step[nterms + 1]
+    sub <- nlist(alpha = search_path$beta0[step], beta,
+                 w = search_path$w[, step], formula, x, xlvls,
+                 terms = terms_train, contrasts = des$contrasts)
     class(sub) <- "subfit"
     return(list(sub))
   })

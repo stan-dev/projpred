@@ -1297,6 +1297,60 @@ shared_model_matrix <- function(formulas, data, mo_groups = FALSE) {
   return(out)
 }
 
+# The model matrix (without the intercept column) of `~ <labels>` for the data
+# `data` (with the contrasts of the reference model set, see set_contrasts()),
+# where each of `labels` is the term label of one variable (see
+# is_name_label()). It comes from the columns of `data`; model.matrix() codes
+# only the variables that are not numeric. Returns `NULL` if `data` does not
+# have a variable, for a variable of another type (for example a matrix or a
+# date) and for missing values. Elements: the matrix `x`, the index `assign` of
+# the term of each column, the class of each variable (as in attribute
+# "dataClasses" of a model frame), the levels of the factors and character
+# variables, and the contrasts.
+main_effects_x <- function(labels, data) {
+  nms <- unquote_names(labels)
+  if (!is.data.frame(data) || nrow(data) == 0 || !all(nms %in% names(data))) {
+    return(NULL)
+  }
+  vars <- unclass(data)[nms]
+  is_num <- vapply(vars, function(v) {
+    is.numeric(v) && !is.object(v) && is.null(dim(v))
+  }, logical(1), USE.NAMES = FALSE)
+  is_cat <- vapply(vars, function(v) {
+    (is.factor(v) || is.character(v) || is.logical(v)) && is.null(dim(v))
+  }, logical(1), USE.NAMES = FALSE)
+  if (!all(is_num | is_cat) || anyNA(vars, recursive = TRUE)) {
+    return(NULL)
+  }
+  classes <- setNames(rep("numeric", length(labels)), nms)
+  x <- matrix(as.double(unlist(vars[is_num], use.names = FALSE)),
+              nrow = nrow(data), ncol = sum(is_num),
+              dimnames = list(as.character(attr(data, "row.names")),
+                              labels[is_num]))
+  assign <- which(is_num)
+  lvls <- list()
+  contrasts <- NULL
+  if (any(is_cat)) {
+    fr <- model.frame(stats::reformulate(labels[is_cat]),
+                      data = data[nms[is_cat]], drop.unused.levels = TRUE)
+    # model.matrix() stops, for example, for a factor with one level:
+    mm <- tryCatch(model.matrix(attr(fr, "terms"), data = fr),
+                   error = function(e) NULL)
+    if (is.null(mm)) {
+      return(NULL)
+    }
+    classes[is_cat] <- attr(attr(fr, "terms"), "dataClasses")
+    lvls <- lapply(unclass(fr)[classes[is_cat] %in% c("character", "factor")],
+                   function(v) levels(as.factor(v)))
+    contrasts <- attr(mm, "contrasts")
+    x <- cbind(x, mm[, -1, drop = FALSE])
+    assign <- c(assign, which(is_cat)[attr(mm, "assign")[-1]])
+    x <- x[, order(assign), drop = FALSE]
+    assign <- sort(assign)
+  }
+  return(nlist(x, assign, classes, lvls, contrasts))
+}
+
 # The model frame and the model matrix of all main-effect terms of `formula` for
 # the data `data` (with the contrasts of the reference model set, see
 # set_contrasts()), for shared_x_from_design(). Returns `NULL` if the column
@@ -1314,6 +1368,21 @@ design_main_effects <- function(formula, data) {
   lbls <- extract_terms_response(formula)$individual_terms
   if (length(lbls) == 0) {
     return(NULL)
+  }
+  if (all(is_name_label(lbls))) {
+    des <- main_effects_x(lbls, data)
+    if (!is.null(des)) {
+      return(list(
+        labels = lbls,
+        x = des$x,
+        cols = unname(split(seq_along(des$assign),
+                            factor(des$assign, levels = seq_along(lbls)))),
+        predvars = lapply(lbls, as.name),
+        classes = des$classes,
+        lvls = des$lvls,
+        contrasts = des$contrasts
+      ))
+    }
   }
   fml <- stats::reformulate(lbls, env = environment(formula))
   fr <- tryCatch(model.frame(fml, data = data, drop.unused.levels = TRUE),

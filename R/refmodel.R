@@ -1336,7 +1336,7 @@ get_refmodel.stanreg <- function(object, latent = FALSE, dis = NULL,
     rlang::abort("The response is not allowed to have more than two columns.")
   }
   resp_form <- as.formula(paste("~", response_name))
-  formula <- update(formula, as.formula(paste(response_name, "~ .")))
+  formula <- update_response(formula, response_name)
 
   # Functions ---------------------------------------------------------------
 
@@ -1598,7 +1598,8 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
     formula, fml_ids$grp_fctrs_some_id, dummies = dbl_bar_dummies,
     data = if (is_brms) data else NULL
   )
-  if (!as.logical(attr(terms(formula), "intercept"))) {
+  if (is.null(plain_sum_labels(formula)) &&
+      !as.logical(attr(terms(formula), "intercept"))) {
     # Add an intercept to `formula` so that we always project onto submodels
     # *including* an intercept (see the discussion at #96):
     message("Adding an intercept to `formula` (the full-model formula used ",
@@ -1644,7 +1645,7 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   if (family$for_latent) {
     response_name <- paste0(".", response_name[1])
   }
-  formula <- update(formula, paste(response_name[1], "~ ."))
+  formula <- update_response(formula, response_name[1])
   add_trms <- fml_extractions$additive_terms
   grp_trms <- fml_extractions$group_terms
   data <- check_smooth_by_data(

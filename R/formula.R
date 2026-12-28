@@ -1,3 +1,84 @@
+# Sums of variable names ---------------------------------------------------
+#
+# terms() needs a time that grows faster than linearly with the number of
+# terms (about 20 s for 7000 terms), and its result has a matrix with one row
+# and one column per term. If the right-hand side of a formula is only a sum of
+# variable names, the functions below give the same results without terms().
+
+# For each string of `x`: whether it is the term label of one variable, that
+# is, a syntactic name, or another name in backticks. `FALSE` for a name with
+# characters that have a meaning in term labels (for example `:` or `|`), and
+# for `.` and `...`.
+is_name_label <- function(x) {
+  is_syntactic <- function(nms) nms == make.names(nms)
+  out <- is_syntactic(x) & !grepl("^[.]+[0-9]*$", x)
+  todo <- which(!out & grepl("^`[[:alnum:]._ -]+`$", x))
+  out[todo] <- !is_syntactic(unquote_names(x[todo]))
+  return(out)
+}
+
+# The term labels of `formula` if its right-hand side is a sum of variable
+# names, in the order of terms(). `NULL` in other cases: no variable, any other
+# term, a removed intercept, or the response as a predictor. An explicit
+# intercept (`1 + x`) is allowed.
+plain_sum_labels <- function(formula) {
+  if (!is.call(formula) || !identical(formula[[1L]], as.name("~"))) {
+    return(NULL)
+  }
+  # A loop, as in split_plus():
+  nms <- character()
+  stack <- list(formula[[length(formula)]])
+  top <- 1L
+  plus <- as.name("+")
+  while (top > 0L) {
+    e <- stack[[top]]
+    top <- top - 1L
+    while (is.call(e) && identical(e[[1L]], plus) && length(e) == 3L) {
+      top <- top + 1L
+      stack[top] <- list(e[[3L]])
+      e <- e[[2L]]
+    }
+    if (is.name(e)) {
+      nms[length(nms) + 1L] <- as.character(e)
+    } else if (!identical(e, 1)) {
+      return(NULL)
+    }
+  }
+  nms <- unique(nms)
+  if (length(nms) == 0 ||
+      (length(formula) == 3L && is.name(formula[[2L]]) &&
+       as.character(formula[[2L]]) %in% nms)) {
+    return(NULL)
+  }
+  quoted <- nms != make.names(nms)
+  nms[quoted] <- paste0("`", nms[quoted], "`")
+  if (!all(is_name_label(nms))) {
+    return(NULL)
+  }
+  return(nms)
+}
+
+# `update(formula, <response> ~ .)`, where `response` is a string.
+update_response <- function(formula, response) {
+  labels <- plain_sum_labels(formula)
+  if (is.null(labels) || response %in% labels) {
+    return(update(formula, paste(response, "~ .")))
+  }
+  # (the same nesting of the `+` calls as from update())
+  vars <- lapply(unquote_names(labels), as.name)
+  rhs <- vars[[1]]
+  for (v in vars[-1]) {
+    rhs <- as.call(list(as.name("+"), rhs, v))
+  }
+  return(stats::formula(as.call(list(as.name("~"), str2lang(response), rhs)),
+                        env = environment(formula)))
+}
+
+# Whether `formula` has a `|` or `||` anywhere (for example in a group term).
+has_bar <- function(formula) {
+  return(any(c("|", "||") %in% all.names(formula)))
+}
+
 ## This function splits the given formula in response (left) and predictors
 ## (right).
 ## @param formula Formula object that specifies a model.
@@ -15,6 +96,20 @@ extract_terms_response <- function(formula, call = rlang::caller_env()) {
 
 extract_terms_response_uncached <- function(formula,
                                             call = rlang::caller_env()) {
+  labels_plain <- plain_sum_labels(formula)
+  if (!is.null(labels_plain)) {
+    return(list(
+      individual_terms = labels_plain,
+      interaction_terms = character(),
+      additive_terms = character(),
+      group_terms = character(),
+      response = extract_response(
+        if (length(formula) == 3L) as.list(formula)[2L] else NA
+      ),
+      global_intercept = TRUE,
+      offset_terms = NULL
+    ))
+  }
   tt <- terms(formula)
   terms_ <- attr(tt, "term.labels")
   ## when converting the terms_ to a list the first element is
@@ -69,6 +164,12 @@ extract_terms_response_uncached <- function(formula,
 }
 
 expand_formula <- function(formula, data) {
+  if (!is.null(plain_sum_labels(formula))) {
+    # (without other attributes and classes, as from terms())
+    env <- environment(formula) %||% globalenv()
+    attributes(formula) <- NULL
+    return(stats::formula(formula, env = env))
+  }
   return(formula(terms(formula, data = data)))
 }
 
@@ -445,6 +546,10 @@ is_dbl_bar <- function(group_terms) {
 # the new `formula` and `grp_fctrs_shared_id`, the grouping factors with more
 # than one term, all with the same ID (brms correlates these terms).
 rm_group_ids <- function(formula, verbose = TRUE) {
+  if (!has_bar(formula)) {
+    return(list(formula = formula, grp_fctrs_shared_id = character(),
+                grp_fctrs_some_id = character()))
+  }
   ids <- character()
   fctrs <- character()
   # As in the term labels of terms(): one string, with backticks:
@@ -537,6 +642,9 @@ bar_terms <- function(formula, dbl = FALSE) {
 # group-level effects.
 norm_group_bars <- function(formula, grp_fctrs_corr = character(),
                             dummies = NULL, data = NULL) {
+  if (!has_bar(formula)) {
+    return(formula)
+  }
   bars <- bar_terms(formula)
   bars_dbl <- bar_terms(formula, dbl = TRUE)
   grp_fctrs <- unique(c(bars$fctr, bars_dbl$fctr))
@@ -1793,9 +1901,14 @@ search_term_info <- function(search_terms) {
 }
 
 search_term_info_uncached <- function(search_terms) {
-  info <- lapply(search_terms, function(x) {
+  is_name <- is_name_label(search_terms)
+  info <- lapply(seq_along(search_terms), function(j) {
+    x <- search_terms[[j]]
     if (identical(x, "1")) {
       return(list(labels = character(0), label_out = "1"))
+    }
+    if (is_name[j]) {
+      return(list(labels = x, label_out = x))
     }
     tt <- extract_terms_response(make_formula(x))
     if (length(tt$additive_terms) > 0 || length(tt$group_terms) > 0 ||
@@ -2111,6 +2224,11 @@ drop_unreachable_linear <- function(search_terms) {
 # the default search terms, this counts a linear term and a smooth term of the
 # same variable as two terms (see select_possible_terms_size()).
 nterms_search_all <- function(search_terms) {
+  search_terms <- unique(search_terms)
+  is_icpt <- search_terms == "1"
+  if (all(is_icpt | is_name_label(search_terms))) {
+    return(sum(!is_icpt))
+  }
   return(count_terms_chosen(unique(split_plus(search_terms))) - 1L)
 }
 
