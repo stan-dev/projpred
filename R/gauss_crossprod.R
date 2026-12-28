@@ -54,11 +54,15 @@ gauss_crossprod_regul <- function(refmodel, divmin_args) {
 # several terms, for example "x1 + x2 + x1:x2") for the training data of
 # `refmodel`, and its cross-products. Returns `NULL` for group-level or smooth
 # terms, a factor in an interaction term (its dummy coding depends on the other
-# terms of a submodel), missing values, or a zero-variance column. For mo()
-# terms with monotonic projections, element `mo_groups` holds the sign groups
-# (see mo_groups_x()) as columns of `x_c`, and `mo_scale` the column scales of
-# mo_binding(); gauss_mo_fix() applies the constraint. `data` replaces the
-# training data of `refmodel` (see smooth_search_basis()).
+# terms of a submodel), missing values, or a constant column (over the
+# observations with positive weight) in a sign group of a mo() term or in a
+# search with smooth terms. In other cases, a constant column is in no element
+# of `cols_by_term`, so it has no effect (as the coefficient 0 of glm_ridge());
+# a term can then have no columns. For mo() terms with monotonic projections,
+# element `mo_groups` holds the sign groups (see mo_groups_x()) as columns of
+# `x_c`, and `mo_scale` the column scales of mo_binding(); gauss_mo_fix()
+# applies the constraint. `data` replaces the training data of `refmodel` in a
+# search with smooth terms (see smooth_search_basis()).
 gauss_crossprod_design <- function(refmodel, term_strings, regul,
                                    data = NULL) {
   terms_all <- setdiff(unique(split_plus(term_strings)), "1")
@@ -80,6 +84,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
   # projections (for functions that the formula calls):
   tt <- terms(as.formula(paste("~", paste(terms_all, collapse = " + ")),
                          env = environment(refmodel$formula)))
+  with_smooth <- !is.null(data)
   data <- set_contrasts(data %||% refmodel$fetch_data(), refmodel$contrasts)
   mf <- model.frame(tt, data = data, drop.unused.levels = TRUE)
   if (nrow(mf) != nrow(data)) {
@@ -118,6 +123,14 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
   cols_by_term <- split(seq_along(assign_x),
                         norm_term_labels(attr(tt, "term.labels"))[assign_x])
   wobs <- refmodel$wobs
+  # The draw-wise fallback of a constant column: the sign groups need all their
+  # columns, and the basis of a smooth term depends on the linear columns.
+  is_const <- is_const_col(x, wobs)
+  if (any(is_const) &&
+      (with_smooth || any(which(is_const) %in% unlist(mo_groups)))) {
+    return(NULL)
+  }
+  cols_by_term <- lapply(cols_by_term, setdiff, y = which(is_const))
   sum_w <- sum(wobs)
   n <- nrow(x)
   x_means <- colSums(x * wobs) / sum_w
@@ -126,7 +139,7 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
   x_cw <- x_c * wobs
   g_mat <- crossprod(x_c, x_cw)
   sd_x <- sqrt(n / (n - 1) * diag(g_mat) / sum_w)
-  if (n < 2 || any(!is.finite(sd_x)) || any(sd_x == 0)) {
+  if (n < 2 || any(!is.finite(sd_x)) || any(sd_x[!is_const] == 0)) {
     return(NULL)
   }
   lambda_x <- regul * sd_x^2

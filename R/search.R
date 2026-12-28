@@ -476,13 +476,15 @@ search_forward_gauss <- function(p_ref, refmodel, nterms_max, verbose,
         y_chosen <- rbind(y_chosen, best$y_n)
       }
       cols_chosen <- c(cols_chosen, cols_new)
-      label_new <- if (!is.null(step)) {
-        single$lab[step$idx[imin]]
-      } else {
-        labels_new[[imin]]
-      }
-      labels_chosen <- c(labels_chosen, label_new)
     }
+    # A term without columns (all constant) also counts for the size of the
+    # next candidates; "1" has no label (`NA` in `single$lab`):
+    label_new <- if (!is.null(step)) {
+      single$lab[step$idx[imin]]
+    } else {
+      labels_new[[imin]]
+    }
+    labels_chosen <- c(labels_chosen, label_new[!is.na(label_new)])
   }
 
   if (!is.null(smooth_basis)) {

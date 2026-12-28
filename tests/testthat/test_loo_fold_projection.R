@@ -428,10 +428,10 @@ test_that(paste(
                tolerance = 1e-6)
   expect_equal(prd_n(fits$B2, dats$B2), prd_n(fits$B2, dats$B2, "b"))
   # cv_varsel() with validated LOO must give the same results with and without
-  # the cross-product computations. In the fold of observation n, the
-  # cross-product evaluation applies only in case B. In cases A and B2, a dummy
-  # column is constant over the rows with positive weight. Count the
-  # cross-product evaluations of this fold:
+  # the cross-product computations. The cross-product evaluation also applies in
+  # the fold of observation n, where a dummy column is constant over the rows
+  # with positive weight in cases A and B2. Count the cross-product evaluations
+  # of this fold:
   calls <- new.env()
   calls$n <- 0L
   ns <- asNamespace("projpred")
@@ -444,7 +444,6 @@ test_that(paste(
   ))
   on.exit(suppressMessages(untrace("perf_eval_gauss", where = ns)),
           add = TRUE)
-  n_crossprod_exp <- c(A = 0L, B = 1L, B2 = 0L)
   S <- 20
   for (nm in names(dats)) {
     dat_r <- data.frame(y = dats[[nm]]$.y.1, x = dats[[nm]]$x,
@@ -465,7 +464,7 @@ test_that(paste(
                     seed = 5, verbose = FALSE)
     calls$n <- 0L
     cv_cp <- suppressWarnings(do.call(cv_varsel, args_cv))
-    expect_identical(calls$n, n_crossprod_exp[[nm]], info = nm)
+    expect_identical(calls$n, 1L, info = nm)
     opts_old <- options(projpred.search_gauss_crossprod = FALSE)
     on.exit(options(opts_old), add = TRUE)
     cv_dw <- suppressWarnings(do.call(cv_varsel, args_cv))

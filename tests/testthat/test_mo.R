@@ -2565,6 +2565,12 @@ test_that(paste(
   expect_null(gauss_crossprod_design(refm_g, trms_s, regul = 1e-4))
   expect_false(is.null(gauss_crossprod_design(refm_g, c("mo(x)", "z"),
                                               regul = 1e-4)))
+  # The design does not drop a constant column of a sign group; the search is
+  # then draw-wise:
+  refm_c <- refm_g
+  x_g <- refm_c$fetch_data()$x
+  refm_c$wobs[x_g == max(x_g)] <- 0
+  expect_null(gauss_crossprod_design(refm_c, c("mo(x)", "z"), regul = 1e-4))
   vs_g <- function() {
     varsel(refm_g, search_terms = trms_s, nclusters = 2, nclusters_pred = 2,
            refit_prj = FALSE, seed = 3906, verbose = FALSE)

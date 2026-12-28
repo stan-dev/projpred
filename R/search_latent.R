@@ -57,8 +57,8 @@ latent_project_best <- function(chosen, cands, fit_idx, p_ref, refmodel,
 # when eta_ref is regressed on [1, X_A, x_J] with the weights V, averaged over
 # the draws with `wdraws_prj`.
 # Limits (the function returns `NULL`): offsets; group-level or smooth terms;
-# a search term with more than one model-matrix column (for example, a factor
-# with more than two levels).
+# a search term without or with more than one column in `cols_by_term` (for
+# example, a constant predictor or a factor with more than two levels).
 search_forward_latent_cum <- function(p_ref, refmodel, nterms_max, verbose,
                                       search_terms, screen_m,
                                       skip_full = FALSE, ...) {
