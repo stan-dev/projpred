@@ -440,8 +440,8 @@
 #'
 #' This table lists the global options for users. Set them with [options()], for
 #' example `options(projpred.verbose = 0)`. The other sections of this page and
-#' the help pages of the functions in the table describe them in detail. For the
-#' options for internal use, see [internal-global-options].
+#' the help pages of the functions in the table describe each option. For the
+#' internal options, see [internal-global-options].
 #'
 #' | Global option | Default | Controls |
 #' | :-- | :-- | :-- |
@@ -455,7 +455,7 @@
 #' | `projpred.warn_L1_interactions` | `TRUE` | warning for interactions in an L1 search |
 #' | `projpred.parallel_cv` | `FALSE` | argument `parallel` of [cv_varsel()] |
 #' | `projpred.parallel_proj_trigger` | `Inf` | number of draws that starts parallel projections |
-#' | `projpred.export_to_workers` | `character()` | global objects that the parallel workers get |
+#' | `projpred.export_to_workers` | `character()` | global objects that the parallel workers receive |
 #' | `projpred.use_progressr` | see "Parallelization" | progress updates with \pkg{progressr} |
 #' | `projpred.mo_monotone` | `NA` | monotonic projections of `mo()` terms |
 #' | `projpred.mlvl_pred_new` | `FALSE` | new group levels at prediction time |
@@ -466,7 +466,7 @@
 #' | `projpred.latent_lost` | `"draws"` | argument `latent_lost` of [extend_family()] |
 #' | `projpred.latent_lost_nodes` | `10` | quadrature nodes for the lost signal |
 #' | `projpred.proj_cache` | `TRUE` | cache of submodel formulas and model matrices |
-#' | `projpred.proj_cache_mb` | `512` | size limit of this cache |
+#' | `projpred.proj_cache_mb` | `512` | size limit of this cache (in 2^20 bytes) |
 #' | `projpred.run_gc` | `FALSE` | calls of [gc()] that free memory |
 #'
 #' In `projpred.plot_vsel_<argument>`, `<argument>` is one of `point_size`,
@@ -605,14 +605,14 @@
 #' `projpred.gam_shared`: A single logical value indicating whether to use a
 #' faster implementation of the submodel fits (default `TRUE`). With `FALSE`,
 #' \pkg{projpred} uses the slower implementation, for example to compare the
-#' results:
-#'     + `projpred.glm_native`: \pkg{projpred} computes the pseudo-observations
-#'     of its GLM fits in R code, not in compiled code.
-#'     + `projpred.augdat_native`: In the augmented-data projection,
-#'     \pkg{projpred} fits each draw with [MASS::polr()] or
+#' results of both implementations:
+#'     + `projpred.glm_native`: With `FALSE`, \pkg{projpred} computes the
+#'     pseudo-observations of its GLM fits in R code, not in compiled code.
+#'     + `projpred.augdat_native`: With `FALSE`, in the augmented-data
+#'     projection, \pkg{projpred} fits each draw with [MASS::polr()] or
 #'     [nnet::multinom()], not all draws in one call of its compiled code.
-#'     + `projpred.lmer_shared`, `projpred.gam_shared`: For each draw,
-#'     [lme4::lmer()] or [mgcv::gam()] sets up the submodel again, instead of
+#'     + `projpred.lmer_shared`, `projpred.gam_shared`: With `FALSE`, for
+#'     each draw, [lme4::lmer()] or [mgcv::gam()] sets up the submodel again, instead of
 #'     one setup for all draws.
 #' * `projpred.parallel_chunks_per_worker`: The number of tasks per parallel
 #' worker into which \pkg{projpred} splits a parallel computation (default `1`).

@@ -436,8 +436,8 @@ changes only the runtime, not the results.
 \section{Global options}{
 This table lists the global options for users. Set them with \code{\link[=options]{options()}}, for
 example \code{options(projpred.verbose = 0)}. The other sections of this page and
-the help pages of the functions in the table describe them in detail. For the
-options for internal use, see \link{internal-global-options}.\tabular{lll}{
+the help pages of the functions in the table describe each option. For the
+internal options, see \link{internal-global-options}.\tabular{lll}{
    Global option \tab Default \tab Controls \cr
    \code{projpred.verbose} \tab \code{as.integer(interactive())} \tab argument \code{verbose} of the main functions \cr
    \code{projpred.digits} \tab \code{2} \tab argument \code{digits} of the \code{print()} methods \cr
@@ -449,7 +449,7 @@ options for internal use, see \link{internal-global-options}.\tabular{lll}{
    \code{projpred.warn_L1_interactions} \tab \code{TRUE} \tab warning for interactions in an L1 search \cr
    \code{projpred.parallel_cv} \tab \code{FALSE} \tab argument \code{parallel} of \code{\link[=cv_varsel]{cv_varsel()}} \cr
    \code{projpred.parallel_proj_trigger} \tab \code{Inf} \tab number of draws that starts parallel projections \cr
-   \code{projpred.export_to_workers} \tab \code{character()} \tab global objects that the parallel workers get \cr
+   \code{projpred.export_to_workers} \tab \code{character()} \tab global objects that the parallel workers receive \cr
    \code{projpred.use_progressr} \tab see "Parallelization" \tab progress updates with \pkg{progressr} \cr
    \code{projpred.mo_monotone} \tab \code{NA} \tab monotonic projections of \code{mo()} terms \cr
    \code{projpred.mlvl_pred_new} \tab \code{FALSE} \tab new group levels at prediction time \cr
@@ -460,7 +460,7 @@ options for internal use, see \link{internal-global-options}.\tabular{lll}{
    \code{projpred.latent_lost} \tab \code{"draws"} \tab argument \code{latent_lost} of \code{\link[=extend_family]{extend_family()}} \cr
    \code{projpred.latent_lost_nodes} \tab \code{10} \tab quadrature nodes for the lost signal \cr
    \code{projpred.proj_cache} \tab \code{TRUE} \tab cache of submodel formulas and model matrices \cr
-   \code{projpred.proj_cache_mb} \tab \code{512} \tab size limit of this cache \cr
+   \code{projpred.proj_cache_mb} \tab \code{512} \tab size limit of this cache (in 2^20 bytes) \cr
    \code{projpred.run_gc} \tab \code{FALSE} \tab calls of \code{\link[=gc]{gc()}} that free memory \cr
 }
 

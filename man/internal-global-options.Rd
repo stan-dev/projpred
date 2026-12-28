@@ -89,15 +89,15 @@ probabilities of all y up to an upper tail probability of 1e-17.
 \code{projpred.gam_shared}: A single logical value indicating whether to use a
 faster implementation of the submodel fits (default \code{TRUE}). With \code{FALSE},
 \pkg{projpred} uses the slower implementation, for example to compare the
-results:
+results of both implementations:
 \itemize{
-\item \code{projpred.glm_native}: \pkg{projpred} computes the pseudo-observations
-of its GLM fits in R code, not in compiled code.
-\item \code{projpred.augdat_native}: In the augmented-data projection,
-\pkg{projpred} fits each draw with \code{\link[MASS:polr]{MASS::polr()}} or
+\item \code{projpred.glm_native}: With \code{FALSE}, \pkg{projpred} computes the
+pseudo-observations of its GLM fits in R code, not in compiled code.
+\item \code{projpred.augdat_native}: With \code{FALSE}, in the augmented-data
+projection, \pkg{projpred} fits each draw with \code{\link[MASS:polr]{MASS::polr()}} or
 \code{\link[nnet:multinom]{nnet::multinom()}}, not all draws in one call of its compiled code.
-\item \code{projpred.lmer_shared}, \code{projpred.gam_shared}: For each draw,
-\code{\link[lme4:lmer]{lme4::lmer()}} or \code{\link[mgcv:gam]{mgcv::gam()}} sets up the submodel again, instead of
+\item \code{projpred.lmer_shared}, \code{projpred.gam_shared}: With \code{FALSE}, for
+each draw, \code{\link[lme4:lmer]{lme4::lmer()}} or \code{\link[mgcv:gam]{mgcv::gam()}} sets up the submodel again, instead of
 one setup for all draws.
 }
 \item \code{projpred.parallel_chunks_per_worker}: The number of tasks per parallel
