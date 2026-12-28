@@ -32,11 +32,12 @@
 #'   `refit_prj` must be `TRUE`. See also section "Details" below.
 #' @param ndraws,nclusters Only relevant if `refit_prj` is `TRUE`. Number of
 #'   (thinned) posterior draws or number of clusters of posterior draws to be
-#'   projected. Set only one of them. Without both, 400 draws are projected. If
-#'   both are set, `ndraws` is ignored with a warning. `ndraws = NULL` without
-#'   `nclusters` projects all posterior draws of the reference model. Both are
-#'   ignored if the reference model is of class `datafit` (in which
-#'   case one cluster is used). See also section "Details" below.
+#'   projected. Set only one of them. If you set neither, 400 draws are
+#'   projected. If both are set, `ndraws` is ignored with a warning. If both are
+#'   `NULL` (for example, `ndraws = NULL` without `nclusters`), all posterior
+#'   draws of the reference model are projected. If the reference model is of
+#'   class `datafit`, one cluster is used, whatever the two arguments are. See
+#'   also section "Details" below.
 #' @param seed Pseudorandom number generation (PRNG) seed by which the same
 #'   results can be obtained again if needed. Passed to argument `seed` of
 #'   [set.seed()], but can also be `NA` to not call [set.seed()] at all. If not

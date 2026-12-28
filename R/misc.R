@@ -984,8 +984,8 @@ draws_subsample <- function(S, ndraws) {
 # denotes the number of posterior draws in the reference model object):
 clust_info <- function(ndraws, nclusters, S) {
   clust_used_out <- !is.null(nclusters) && nclusters < S
-  # (as get_refdist(): `nclusters` has precedence, at most `S`, and all draws if
-  # both are `NULL`)
+  # (The same rule as in get_refdist(): `nclusters` has precedence over `ndraws`,
+  # the result is at most `S`, and both `NULL` means all draws.)
   nprjdraws_out <- min(S, nclusters %||% ndraws %||% S)
   return(list(
     clust_used = clust_used_out,

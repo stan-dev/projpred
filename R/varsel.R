@@ -25,17 +25,19 @@
 #' (`FALSE`)?
 #' @param ndraws,nclusters Number of (thinned) posterior draws or number of
 #'   clusters of posterior draws used in the search part. Set only one of them.
-#'   Without both, the search uses 20 clusters. If both are set, `ndraws` is
-#'   ignored with a warning. `nclusters = NULL` without `ndraws` uses all
-#'   posterior draws of the reference model. L1 search ignores both
-#'   (with a warning for `ndraws`), because it always uses a single cluster. See
-#'   also section "Details" below.
+#'   If you set neither, the search uses 20 clusters. If both are set, `ndraws`
+#'   is ignored with a warning. If both are `NULL` (for example,
+#'   `nclusters = NULL` without `ndraws`), the search uses all posterior draws
+#'   of the reference model. The L1 search always uses a single cluster, so it
+#'   ignores both arguments and warns if `ndraws` is set. See also section
+#'   "Details" below.
 #' @param ndraws_pred,nclusters_pred Only relevant if `refit_prj` is `TRUE`.
 #'   Number of (thinned) posterior draws or number of clusters of posterior
-#'   draws used in the evaluation part. Set only one of them. Without both, the
-#'   evaluation uses 400 draws. If both are set, `ndraws_pred` is ignored with a
-#'   warning. `ndraws_pred = NULL` without `nclusters_pred` uses all posterior
-#'   draws of the reference model. See also section "Details" below.
+#'   draws used in the evaluation part. Set only one of them. If you set
+#'   neither, the evaluation uses 400 draws. If both are set, `ndraws_pred` is
+#'   ignored with a warning. If both are `NULL` (for example,
+#'   `ndraws_pred = NULL` without `nclusters_pred`), the evaluation uses all
+#'   posterior draws of the reference model. See also section "Details" below.
 #' @param nterms_max Maximum submodel size (number of predictor terms) up to
 #'   which the search is continued. If `NULL`, then `min(19, D)` is used where
 #'   `D` is the number of terms in the reference model (or in `search_terms`, if
