@@ -28,8 +28,11 @@ most the length of the predictor ranking. If a numeric vector, then the
 projection is performed for each element of this vector. If \code{NULL} (and
 \code{is.null(predictor_terms)}), then the value suggested by \code{\link[=suggest_size]{suggest_size()}}
 is taken (with default arguments for \code{\link[=suggest_size]{suggest_size()}}, implying that this
-suggested size is based on the ELPD). Note that \code{nterms} does not count the
-intercept, so use \code{nterms = 0} for the intercept-only model.}
+suggested size is based on the ELPD). If the search stopped before the
+submodel with all terms and no size meets the criterion of
+\code{\link[=suggest_size]{suggest_size()}}, the largest size of the search is taken, with a warning.
+Note that \code{nterms} does not count the intercept, so use \code{nterms = 0} for
+the intercept-only model.}
 
 \item{predictor_terms}{If not \code{NULL}, then this needs to be a character
 vector of predictor terms for the submodel onto which the projection will

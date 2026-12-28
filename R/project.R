@@ -15,8 +15,11 @@
 #'   projection is performed for each element of this vector. If `NULL` (and
 #'   `is.null(predictor_terms)`), then the value suggested by [suggest_size()]
 #'   is taken (with default arguments for [suggest_size()], implying that this
-#'   suggested size is based on the ELPD). Note that `nterms` does not count the
-#'   intercept, so use `nterms = 0` for the intercept-only model.
+#'   suggested size is based on the ELPD). If the search stopped before the
+#'   submodel with all terms and no size meets the criterion of
+#'   [suggest_size()], the largest size of the search is taken, with a warning.
+#'   Note that `nterms` does not count the intercept, so use `nterms = 0` for
+#'   the intercept-only model.
 #' @param predictor_terms If not `NULL`, then this needs to be a character
 #'   vector of predictor terms for the submodel onto which the projection will
 #'   be performed. Argument `nterms` is ignored in that case. For an `object`
@@ -441,16 +444,17 @@ project <- function(
   return(unlist_proj(projs))
 }
 
-# The submodel size(s) for the `vsel` object `object` (for project() and
-# formula.vsel()). If `nterms` is `NULL`, this is the size from suggest_size(),
-# at most the length of the predictor ranking; `nterms_alt` names the arguments
-# that the user can give instead. Otherwise, this is `nterms` after the checks.
+# The submodel size(s) for the `vsel` object `object` (for project(),
+# formula.vsel() and submodel_cv()). If `nterms` is `NULL`, this is the size
+# from suggest_size() (which can give a warning), at most the length of the
+# predictor ranking; `nterms_alt` names the arguments that the user can give
+# instead. Otherwise, this is `nterms` after the checks.
 # With `single = TRUE`, `nterms` must be a single size.
 vsel_nterms <- function(object, nterms, single = FALSE,
                         nterms_alt = "`nterms`", call = rlang::caller_env()) {
   n_rk <- length(object[["predictor_ranking"]])
   if (is.null(nterms)) {
-    sgg_size <- try(suggest_size(object, warnings = FALSE), silent = TRUE)
+    sgg_size <- try(suggest_size(object), silent = TRUE)
     if (inherits(sgg_size, "try-error") || is.null(sgg_size) ||
         is.na(sgg_size)) {
       rlang::abort(paste0(

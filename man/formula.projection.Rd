@@ -21,7 +21,10 @@ intercept). The submodel has the first \code{nterms} terms of the full-data
 predictor ranking (see
 \code{\link[=ranking]{ranking()}}), as in \code{\link[=project]{project()}} with argument \code{nterms}. If \code{NULL}, the
 size that \code{\link[=suggest_size]{suggest_size()}} suggests with its default arguments, at most
-the length of the ranking (as in \code{\link[=project]{project()}}). For several sizes, use
+the length of the ranking (as in \code{\link[=project]{project()}}). If the search stopped
+before the submodel with all terms and no size meets the criterion of
+\code{\link[=suggest_size]{suggest_size()}}, this is the largest size of the search, with a warning.
+For several sizes, use
 \code{lapply(sizes, function(k) formula(x, nterms = k))}.}
 }
 \value{
