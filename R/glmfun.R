@@ -19,21 +19,32 @@ standardization <- function(x, center = TRUE, scale = TRUE, weights = NULL) {
     sx <- apply(x, 2, .weighted_sd, w)
     # A column that is constant over the observations with positive weight has
     # scale 0 (rounding in .weighted_sd() can give a tiny positive value):
-    x_pos <- x[w > 0, , drop = FALSE]
-    if (nrow(x_pos) > 0) {
-      is_const <- colSums(x_pos != rep(x_pos[1, ], each = nrow(x_pos))) == 0
-      sx[which(is_const)] <- 0
-      if (!center) {
-        # Without centering, a nonzero constant column is a regular predictor
-        # (it acts as an intercept):
-        nz_const <- which(is_const & x_pos[1, ] != 0)
-        sx[nz_const] <- abs(x_pos[1, nz_const])
-      }
+    is_const <- is_const_col(x, w)
+    sx[is_const] <- 0
+    if (!center && any(is_const)) {
+      # Without centering, a nonzero constant column is a regular predictor
+      # (it acts as an intercept):
+      x_first <- x[which(w > 0)[1], ]
+      nz_const <- which(is_const & x_first != 0)
+      sx[nz_const] <- abs(x_first[nz_const])
     }
   } else {
     sx <- rep(1, ncol(x))
   }
   return(list(shift = mx, scale = sx))
+}
+
+# Whether each column of the matrix `x` is constant over the observations with
+# positive weight. The comparison is exact, because the weighted standard
+# deviation of a constant column can have a rounding error. `FALSE` for a column
+# with missing values, and for all columns if no weight is positive.
+is_const_col <- function(x, weights) {
+  x_pos <- x[which(weights > 0), , drop = FALSE]
+  if (nrow(x_pos) == 0) {
+    return(rep(FALSE, ncol(x)))
+  }
+  n_diff <- colSums(x_pos != rep(x_pos[1, ], each = nrow(x_pos)))
+  return(unname(!is.na(n_diff) & n_diff == 0))
 }
 
 

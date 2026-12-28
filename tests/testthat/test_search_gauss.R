@@ -861,6 +861,265 @@ test_that(paste(
   ))
 })
 
+# A reference model with the numeric predictors `x1` to `x4` and the predictors
+# in the data frame `extra` (a numeric one has no effect in the reference model;
+# a factor has an effect of its level "b"). The draws are simulated (no model
+# fit is necessary). `latent = TRUE` gives a Bernoulli model for the latent
+# projection. The fold fits of K-fold CV use the data of the fold.
+refm_const_col <- function(extra, family = gaussian(), latent = FALSE,
+                           weighted = FALSE, ndraws = 60, seed = 6285) {
+  n <- nrow(extra)
+  set.seed(seed)
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = rnorm(n), x4 = rnorm(n))
+  eta <- 1 + dat$x1 - 0.6 * dat$x2 + 0.3 * dat$x3
+  for (nm in names(Filter(is.factor, extra))) {
+    eta <- eta + 1.5 * (extra[[nm]] == "b")
+  }
+  dat$y <- if (family$family == "binomial") {
+    rbinom(n, 1, plogis(eta))
+  } else {
+    eta + rnorm(n)
+  }
+  dat$w <- if (weighted) round(runif(n, 0.5, 1.5), 2) else 1
+  dat <- cbind(dat, extra)
+  noise <- matrix(rnorm(20 * ndraws, sd = 0.1), 20)
+  fml <- stats::reformulate(c(paste0("x", 1:4), names(extra)), "y")
+  is_num <- names(Filter(is.numeric, extra))
+  mm_of <- function(d) model.matrix(delete.response(terms(fml)), d)
+  draws_of <- function(d) {
+    mm <- mm_of(d)
+    has_effect <- !colnames(mm) %in% is_num
+    x <- mm[, has_effect, drop = FALSE]
+    y <- if (family$family == "binomial") 4 * d$y - 2 else d$y
+    beta <- matrix(0, ncol(mm), ndraws)
+    beta[has_effect, ] <- noise[seq_len(ncol(x)), ] +
+      drop(solve(crossprod(x, d$w * x) + diag(0.1, ncol(x)),
+                 crossprod(x, d$w * y)))
+    list(beta = beta, data = d)
+  }
+  init_const <- function(fit) {
+    suppressWarnings(init_refmodel(
+      fit, data = fit$data, formula = fml, family = family, latent = latent,
+      ref_predfun = function(fit, newdata = NULL) {
+        mm_of(if (is.null(newdata)) fit$data else newdata) %*% fit$beta
+      },
+      extract_model_data = function(object, newdata, wrhs = NULL, orhs = NULL,
+                                    extract_y = TRUE) {
+        y_wobs_offs(newdata = newdata, wrhs = wrhs %||% ~ w, orhs = orhs,
+                    resp_form = if (extract_y) ~ y else NULL)
+      },
+      dis = if (latent || family$family == "gaussian") rep(1, ndraws),
+      cvfun = function(folds) {
+        lapply(seq_len(max(folds)), function(k) draws_of(dat[folds != k, ]))
+      },
+      cvrefbuilder = init_const
+    ))
+  }
+  init_const(draws_of(dat))
+}
+
+# A numeric vector of length `n` that is `value` except for observation 3:
+const_but_3 <- function(value, n = 30) {
+  replace(rep(value, n), 3, value + 1)
+}
+
+# A factor with the levels "a" and "b", and level "c" only for observation 3:
+factor_c_3 <- function(n = 30) {
+  factor(replace(rep_len(c("a", "b"), n), 3, "c"))
+}
+
+# Expects that `vs_fun()` (a call of varsel() or cv_varsel()) uses the
+# cross-product search `n_search` times and gives the results of the search
+# with draw-wise projections. Returns the result of `vs_fun()`.
+expect_const_col_drawwise <- function(vs_fun, n_search, info) {
+  res <- with_gauss_search_count(suppressWarnings(vs_fun()))
+  expect_identical(res$n, n_search, info = info)
+  opts_old <- options(projpred.search_gauss_crossprod = FALSE)
+  on.exit(options(opts_old), add = TRUE)
+  vs_drawwise <- with_mocked_bindings(
+    suppressWarnings(vs_fun()),
+    glm_ridge_gauss_multi = function(...) NULL
+  )
+  expect_identical(ranking(res$value), ranking(vs_drawwise), info = info)
+  expect_equal(res$value$ce, vs_drawwise$ce, info = info)
+  expect_equal(res$value$summaries$sub, vs_drawwise$summaries$sub, info = info)
+  return(invisible(res$value))
+}
+
+test_that(paste(
+  "the cross-product search in the LOO CV handles a predictor that is constant",
+  "without the left-out observation"
+), {
+  skip_on_cran()
+  extras <- list(
+    `0` = data.frame(x5 = const_but_3(0)),
+    `0.1` = data.frame(x5 = const_but_3(0.1)),
+    `1/3` = data.frame(x5 = const_but_3(1 / 3)),
+    `10000.1` = data.frame(x5 = const_but_3(10000.1)),
+    factor = data.frame(x5 = factor_c_3())
+  )
+  for (nm in names(extras)) {
+    refm <- refm_const_col(extras[[nm]])
+    # One search for each fold and one for the full data:
+    cv <- expect_const_col_drawwise(function() {
+      cv_varsel(refm, nclusters = 5, nclusters_pred = 10, nterms_max = 4,
+                seed = 5821, verbose = FALSE)
+    }, n_search = 31L, info = nm)
+    if (nm != "factor") {
+      expect_false("x5" %in% ranking(cv)$foldwise[3, ], info = nm)
+    }
+  }
+})
+
+test_that(paste(
+  "the LOO CV with observation weights evaluates submodels with a predictor",
+  "that is constant without the left-out observation"
+), {
+  skip_on_cran()
+  n_eval <- 0L
+  ns <- asNamespace("projpred")
+  for (value in c(0.7, 7.7, 14.68)) {
+    # With two such predictors and `nterms_max = 5`, the last size of fold 3
+    # has one of them:
+    refm <- refm_const_col(data.frame(x5 = const_but_3(value),
+                                      x6 = const_but_3(value)),
+                           weighted = TRUE)
+    for (nterms_max in 4:5) {
+      cv <- expect_const_col_drawwise(function() {
+        cv_varsel(refm, nclusters = 5, nclusters_pred = 10,
+                  nterms_max = nterms_max, seed = 5821, verbose = FALSE)
+      }, n_search = 31L, info = paste(value, nterms_max))
+      expect_identical("x5" %in% ranking(cv)$foldwise[3, ], nterms_max == 5,
+                       info = paste(value, nterms_max))
+      expect_gt(min(unlist(lapply(cv$summaries$sub, `[[`, "lppd"))), -20)
+    }
+  }
+  # The evaluation uses the cross-products in all folds:
+  suppressMessages(trace("perf_eval_gauss", exit = function() {
+    if (!is.null(returnValue())) n_eval <<- n_eval + 1L
+  }, print = FALSE, where = ns))
+  on.exit(suppressMessages(untrace("perf_eval_gauss", where = ns)))
+  cv <- suppressWarnings(cv_varsel(
+    refm, nclusters = 5, nclusters_pred = 10, nterms_max = 5, seed = 5821,
+    verbose = FALSE
+  ))
+  expect_identical(n_eval, 30L)
+})
+
+test_that(paste(
+  "the cross-product search in the K-fold CV handles a predictor that is",
+  "constant in the training data of a fold"
+), {
+  skip_on_cran()
+  for (value in c(0, 0.1, 0.7, 12.7)) {
+    refm <- refm_const_col(data.frame(x5 = const_but_3(value)))
+    expect_const_col_drawwise(function() {
+      cv_varsel(refm, cv_method = "kfold", K = 5, nclusters = 5,
+                nclusters_pred = 10, nterms_max = 4, seed = 5821,
+                verbose = FALSE)
+    }, n_search = 6L, info = as.character(value))
+  }
+})
+
+test_that(paste(
+  "the cross-product search handles predictors that are constant in all",
+  "observations"
+), {
+  for (weighted in c(FALSE, TRUE)) {
+    refm <- refm_const_col(data.frame(x5 = rep(0.1, 30), x6 = rep(2, 30)),
+                           weighted = weighted)
+    # The ranking has all terms, also the two constant ones:
+    for (nterms_max in c(4, 6)) {
+      vs <- expect_const_col_drawwise(function() {
+        varsel(refm, nclusters = 5, nclusters_pred = 10,
+               nterms_max = nterms_max, seed = 3317, verbose = FALSE)
+      }, n_search = 1L, info = paste(weighted, nterms_max))
+      expect_setequal(ranking(vs)$fulldata,
+                      paste0("x", seq_len(nterms_max)))
+    }
+  }
+})
+
+test_that(paste(
+  "the cross-product search handles constant predictors in custom search terms"
+), {
+  skip_on_cran()
+  refm <- refm_const_col(data.frame(x5 = rep(0.1, 30), x6 = rep(2, 30),
+                                    x7 = const_but_3(0.3)), weighted = TRUE)
+  refm$wobs[3] <- 0
+  terms_list <- list(
+    c("x1 + x5", "x2", "x6", "x3 + x7", "x4"),
+    c("x1", "x2", "x5", "x1:x5", "x3", "x5:x6", "x7")
+  )
+  for (search_terms in terms_list) {
+    vs <- expect_const_col_drawwise(function() {
+      varsel(refm, search_terms = search_terms, nclusters = 5,
+             nclusters_pred = 10, seed = 3317, verbose = FALSE)
+    }, n_search = 1L, info = paste(search_terms, collapse = ", "))
+    expect_setequal(ranking(vs)$fulldata, search_terms)
+  }
+})
+
+test_that(paste(
+  "the cross-product search in the latent projection handles a predictor that",
+  "is constant without the left-out observation"
+), {
+  skip_on_cran()
+  refm <- refm_const_col(data.frame(x5 = const_but_3(0.1), f = factor_c_3()),
+                         family = binomial(), latent = TRUE)
+  expect_const_col_drawwise(function() {
+    cv_varsel(refm, nclusters = 5, nclusters_pred = 10, nterms_max = 4,
+              seed = 5821, verbose = FALSE)
+  }, n_search = 31L, info = "latent")
+})
+
+test_that(paste(
+  "`search_screen` handles a predictor that is constant without the left-out",
+  "observation"
+), {
+  skip_on_cran()
+  refm <- refm_const_col(data.frame(x5 = const_but_3(0.1, 60),
+                                    x6 = const_but_3(2, 60),
+                                    f = factor_c_3(60)),
+                         family = binomial())
+  refm$wobs[3] <- 0
+  search_terms <- c("1", paste0("x", 1:6), "f")
+  p_ref <- get_refdist(refm, nclusters = 5)
+  # With all search terms, the last steps have only constant predictors:
+  for (nterms_max in c(4, 7)) {
+    out_screen <- search_forward_screen(
+      p_ref = p_ref, refmodel = refm, nterms_max = nterms_max, verbose = FALSE,
+      search_terms = search_terms, screen_m = 3L
+    )
+    out_fwd <- search_forward(
+      p_ref = p_ref, refmodel = refm, nterms_max = nterms_max, verbose = FALSE,
+      search_terms = search_terms
+    )
+    expect_false(is.null(out_screen), info = as.character(nterms_max))
+    expect_identical(out_screen$predictor_ranking, out_fwd$predictor_ranking,
+                     info = as.character(nterms_max))
+  }
+})
+
+test_that("gauss_crossprod_design() gives a constant column to no term", {
+  refm <- refm_const_col(data.frame(x5 = const_but_3(0.1), f = factor_c_3()))
+  search_terms <- c("1", paste0("x", 1:5), "f")
+  des_full <- gauss_crossprod_design(refm, search_terms, regul = 1e-4)
+  expect_identical(unname(lengths(des_full$cols_by_term[c("x1", "x5", "f")])),
+                   c(1L, 1L, 2L))
+  refm$wobs[3] <- 0
+  des <- gauss_crossprod_design(refm, search_terms, regul = 1e-4)
+  # The terms keep their names and the columns their indices:
+  expect_identical(names(des$cols_by_term), names(des_full$cols_by_term))
+  expect_identical(des$cols_by_term$x5, integer(0))
+  expect_identical(des$cols_by_term$f, des_full$cols_by_term$f[1])
+  expect_identical(des$cols_by_term[paste0("x", 1:4)],
+                   des_full$cols_by_term[paste0("x", 1:4)])
+  # Without a positive weight, there is no design:
+  refm$wobs[] <- 0
+  expect_null(gauss_crossprod_design(refm, search_terms, regul = 1e-4))
+})
+
 # A reference model with smooth terms. The draws come from the approximate
 # posterior of a mgcv::gam() fit (no Stan fit is necessary). `latent = TRUE`
 # gives a Bernoulli model for the latent projection.
