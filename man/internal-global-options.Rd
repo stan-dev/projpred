@@ -97,8 +97,8 @@ pseudo-observations of its GLM fits in R code, not in compiled code.
 projection, \pkg{projpred} fits each draw with \code{\link[MASS:polr]{MASS::polr()}} or
 \code{\link[nnet:multinom]{nnet::multinom()}}, not all draws in one call of its compiled code.
 \item \code{projpred.lmer_shared}, \code{projpred.gam_shared}: With \code{FALSE}, for
-each draw, \code{\link[lme4:lmer]{lme4::lmer()}} or \code{\link[mgcv:gam]{mgcv::gam()}} sets up the submodel again, instead of
-one setup for all draws.
+each draw, \code{\link[lme4:lmer]{lme4::lmer()}} or \code{\link[mgcv:gam]{mgcv::gam()}} sets up the submodel again,
+instead of one setup for all draws.
 }
 \item \code{projpred.parallel_chunks_per_worker}: The number of tasks per parallel
 worker into which \pkg{projpred} splits a parallel computation (default \code{1}).

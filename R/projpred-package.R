@@ -612,8 +612,8 @@
 #'     projection, \pkg{projpred} fits each draw with [MASS::polr()] or
 #'     [nnet::multinom()], not all draws in one call of its compiled code.
 #'     + `projpred.lmer_shared`, `projpred.gam_shared`: With `FALSE`, for
-#'     each draw, [lme4::lmer()] or [mgcv::gam()] sets up the submodel again, instead of
-#'     one setup for all draws.
+#'     each draw, [lme4::lmer()] or [mgcv::gam()] sets up the submodel again,
+#'     instead of one setup for all draws.
 #' * `projpred.parallel_chunks_per_worker`: The number of tasks per parallel
 #' worker into which \pkg{projpred} splits a parallel computation (default `1`).
 #'
