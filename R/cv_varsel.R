@@ -159,7 +159,7 @@
 #'   values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 #'   projected models, you can try increasing the number of draws used for the
 #'   PSIS-LOO CV (`nclusters` or `ndraws` in case of `refit_prj = FALSE`;
-#'   `ndraws_pred` in case of `refit_prj = TRUE`). If
+#'   `nclusters_pred` or `ndraws_pred` in case of `refit_prj = TRUE`). If
 #'   increasing the number of draws does not help and if the reference model
 #'   PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 #'   and the reference model PSIS-LOO CV results change substantially when using

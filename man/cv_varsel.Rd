@@ -116,8 +116,8 @@ fold-wise predictor rankings, and 10 otherwise.}
 \item{ndraws, nclusters}{Number of (thinned) posterior draws or number of
 clusters of posterior draws used in the search part. Set only one of them.
 Without both, the search uses 20 clusters. If both are set, \code{ndraws} is
-ignored with a warning. If both are explicitly set to \code{NULL}, the search
-uses all posterior draws of the reference model. L1 search ignores both
+ignored with a warning. \code{nclusters = NULL} without \code{ndraws} uses all
+posterior draws of the reference model. L1 search ignores both
 (with a warning for \code{ndraws}), because it always uses a single cluster. See
 also section "Details" below.}
 
@@ -125,8 +125,8 @@ also section "Details" below.}
 Number of (thinned) posterior draws or number of clusters of posterior
 draws used in the evaluation part. Set only one of them. Without both, the
 evaluation uses 400 draws. If both are set, \code{ndraws_pred} is ignored with a
-warning. If both are explicitly set to \code{NULL}, the evaluation uses all
-posterior draws of the reference model. See also section "Details" below.}
+warning. \code{ndraws_pred = NULL} without \code{nclusters_pred} uses all posterior
+draws of the reference model. See also section "Details" below.}
 
 \item{refit_prj}{For the evaluation part, should the projections onto the
 submodels along the predictor ranking be performed again using \code{ndraws_pred}
@@ -422,7 +422,7 @@ Pareto-\eqn{\hat{k}} values that has values above the threshold.
 values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 projected models, you can try increasing the number of draws used for the
 PSIS-LOO CV (\code{nclusters} or \code{ndraws} in case of \code{refit_prj = FALSE};
-\code{ndraws_pred} in case of \code{refit_prj = TRUE}). If
+\code{nclusters_pred} or \code{ndraws_pred} in case of \code{refit_prj = TRUE}). If
 increasing the number of draws does not help and if the reference model
 PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 and the reference model PSIS-LOO CV results change substantially when using

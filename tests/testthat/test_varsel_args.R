@@ -78,7 +78,14 @@ test_that("varsel() and cv_varsel() use the one of `ndraws` and `nclusters`", {
       fixed = TRUE
     )
     expect_nprj(vs, "search", 5, TRUE)
-    expect_no_warning(fun(vs, refit_prj = FALSE), message = warn_any)
+    # (also a re-used search of an object with both arguments, for example from
+    # an older projpred version)
+    expect_no_warning(vs <- fun(vs, refit_prj = FALSE), message = warn_any)
+    expect_nprj(vs, "search", 5, TRUE)
+    # `nclusters` above the number of draws: all draws are used:
+    expect_warning(vs <- fun(nterms_max = 1, ndraws = 10, nclusters = 40),
+                   "(here: 40)", fixed = TRUE)
+    expect_nprj(vs, "search", S, FALSE)
     expect_warning(
       vs <- fun(nterms_max = 1, ndraws_pred = 10, nclusters_pred = 5),
       paste("`ndraws_pred` is ignored because argument `nclusters_pred` is",
@@ -86,6 +93,9 @@ test_that("varsel() and cv_varsel() use the one of `ndraws` and `nclusters`", {
       fixed = TRUE
     )
     expect_nprj(vs, "eval", 5, TRUE)
+    expect_no_warning(vs <- fun(nterms_max = 1, nclusters_pred = 40),
+                      message = warn_any)
+    expect_nprj(vs, "eval", S, FALSE)
     expect_no_warning(
       fun(nterms_max = 1, ndraws_pred = 10, nclusters_pred = 5,
           refit_prj = FALSE),
@@ -97,7 +107,75 @@ test_that("varsel() and cv_varsel() use the one of `ndraws` and `nclusters`", {
       "`ndraws` is ignored because the L1 search"
     )
     expect_nprj(vs, "search", 1, TRUE)
+    warns <- capture_warnings(
+      fun(method = "L1", ndraws = 10, nclusters = 5, nterms_max = 1)
+    )
+    expect_length(grep(warn_any, warns), 1)
   }
+  # New fold-wise searches of a `vsel` object with both arguments:
+  vs <- suppressWarnings(funs$varsel(nterms_max = 1, ndraws = 10,
+                                     nclusters = 5))
+  expect_no_warning(
+    cvvs <- cv_varsel(vs, validate_search = TRUE, nloo = 3, seed = 1,
+                      verbose = 0),
+    message = warn_any
+  )
+  expect_nprj(cvvs, "search", 5, TRUE)
+})
+
+test_that("clust_info() gives the number of draws or clusters", {
+  info <- function(ndraws, nclusters) {
+    unname(clust_info(ndraws, nclusters, S = 30))
+  }
+  expect_equal(info(400, NULL), list(FALSE, 30))
+  expect_equal(info(10, NULL), list(FALSE, 10))
+  expect_equal(info(NULL, NULL), list(FALSE, 30))
+  expect_equal(info(NULL, 5), list(TRUE, 5))
+  expect_equal(info(10, 5), list(TRUE, 5))
+  expect_equal(info(NULL, 30), list(FALSE, 30))
+  expect_equal(info(10, Inf), list(FALSE, 30))
+})
+
+test_that("a verbose K-fold CV works with all combinations of the arguments", {
+  skip_on_cran()
+  withr::local_options(projpred.mssg_ndraws = FALSE)
+  S <- 30
+  parts <- refm_args(S = S, parts = TRUE)
+  # The "refits" are the full-data fit:
+  ref <- suppressWarnings(do.call(init_refmodel, c(
+    list(parts$fit), parts$args_ref,
+    list(cvfun = function(folds) rep(list(parts$fit), max(folds)),
+         cvrefbuilder = function(cvfit) {
+           do.call(init_refmodel, c(
+             list(cvfit[c("beta", "data")]), parts$args_ref
+           ))
+         })
+  )))
+  msgs <- function(...) {
+    capture_messages(suppressWarnings(
+      cv_varsel(ref, cv_method = "kfold", K = 2, nterms_max = 1, ...,
+                verbose = 1)
+    ))
+  }
+  expect_match(msgs(nclusters_pred = S), all = FALSE,
+               "20 clusters and the performance evaluation with 30 draws")
+  expect_match(msgs(nclusters = NULL, nclusters_pred = 5), all = FALSE,
+               "30 draws and the performance evaluation with 5 clusters")
+  expect_match(msgs(ndraws = 10, ndraws_pred = NULL), all = FALSE,
+               "10 draws and the performance evaluation with 30 draws")
+})
+
+test_that("a `datafit` ignores `ndraws` without a message or a warning", {
+  withr::local_options(projpred.mssg_ndraws = TRUE)
+  dat <- refm_args(parts = TRUE)$args_ref$data
+  dfit <- suppressWarnings(init_refmodel(
+    NULL, data = dat, formula = y ~ x1 + x2, family = gaussian()
+  ))
+  expect_no_message(expect_no_warning(
+    vs <- varsel(dfit, ndraws = 10, nterms_max = 1, verbose = 0),
+    message = "is ignored"
+  ), message = "number of draws")
+  expect_equal(vs$nprjdraws_search, 1)
 })
 
 test_that("project() uses the one of `ndraws` and `nclusters` that is set", {
@@ -131,6 +209,17 @@ test_that("project() uses the one of `ndraws` and `nclusters` that is set", {
                         list(ndraws = 10, nclusters = 5)))
   ), 1)
   expect_length(p$wdraws_prj, 5)
+  # `refit_prj = FALSE` ignores both arguments, except if project() changes it
+  # to `TRUE`:
+  vs <- varsel(ref, nterms_max = 1, verbose = 0)
+  prj_vs <- function(predictor_terms) {
+    project(vs, predictor_terms = predictor_terms, refit_prj = FALSE,
+            ndraws = 10, nclusters = 5, verbose = 0)
+  }
+  expect_identical(vs$predictor_ranking, "x1")
+  expect_equal(n_warn(prj_vs("x1")), 0)
+  vs$predictor_ranking <- c("x2", "x1")
+  expect_equal(n_warn(prj_vs("x1")), 1)
   expect_equal(n_warn(proj_linpred(
     ref, predictor_terms = "x1", ndraws = 10, nclusters = 5, verbose = 0,
     allow_nonconst_wdraws_prj = TRUE

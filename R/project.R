@@ -33,9 +33,9 @@
 #' @param ndraws,nclusters Only relevant if `refit_prj` is `TRUE`. Number of
 #'   (thinned) posterior draws or number of clusters of posterior draws to be
 #'   projected. Set only one of them. Without both, 400 draws are projected. If
-#'   both are set, `ndraws` is ignored with a warning. If both are explicitly
-#'   set to `NULL`, all posterior draws of the reference model are projected.
-#'   Both are ignored if the reference model is of class `datafit` (in which
+#'   both are set, `ndraws` is ignored with a warning. `ndraws = NULL` without
+#'   `nclusters` projects all posterior draws of the reference model. Both are
+#'   ignored if the reference model is of class `datafit` (in which
 #'   case one cluster is used). See also section "Details" below.
 #' @param seed Pseudorandom number generation (PRNG) seed by which the same
 #'   results can be obtained again if needed. Passed to argument `seed` of
@@ -236,10 +236,6 @@ project <- function(
   }
   warn_old_options()
   warn_unused_dots("project()", names(formals(project)), ..., strict = FALSE)
-  # (after the call of project() above, which would give the warning again)
-  if (refit_prj) {
-    warn_ndraws_ignored(ndraws, nclusters)
-  }
 
   ## `seed` -----------------------------------------------------------------
 
@@ -291,6 +287,9 @@ project <- function(
             "ranking (from `object`), so `refit_prj` is automatically set to ",
             "`TRUE`.")
     refit_prj <- TRUE
+  }
+  if (refit_prj) {
+    warn_ndraws_ignored(ndraws, nclusters)
   }
 
   ## `predictor_terms` and `nterms` -----------------------------------------

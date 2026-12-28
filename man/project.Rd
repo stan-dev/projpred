@@ -49,9 +49,9 @@ the submodel fits from the full-data search that was run when creating
 \item{ndraws, nclusters}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of
 (thinned) posterior draws or number of clusters of posterior draws to be
 projected. Set only one of them. Without both, 400 draws are projected. If
-both are set, \code{ndraws} is ignored with a warning. If both are explicitly
-set to \code{NULL}, all posterior draws of the reference model are projected.
-Both are ignored if the reference model is of class \code{datafit} (in which
+both are set, \code{ndraws} is ignored with a warning. \code{ndraws = NULL} without
+\code{nclusters} projects all posterior draws of the reference model. Both are
+ignored if the reference model is of class \code{datafit} (in which
 case one cluster is used). See also section "Details" below.}
 
 \item{seed}{Pseudorandom number generation (PRNG) seed by which the same

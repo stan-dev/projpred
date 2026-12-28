@@ -481,10 +481,9 @@ get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
   return(nlist(y, weights))
 }
 
-# Warns if the user set both `ndraws` and `nclusters` (or, with
-# `suffix = "_pred"`, both `ndraws_pred` and `nclusters_pred`). The default of
-# one of them is `NULL` if the other one is set, so both are non-`NULL` only if
-# the user set both.
+# Warns if both `ndraws` and `nclusters` (or, with `suffix = "_pred"`, both
+# `ndraws_pred` and `nclusters_pred`) are set. The defaults of varsel(),
+# cv_varsel() and project() make at most one of them non-`NULL`.
 warn_ndraws_ignored <- function(ndraws, nclusters, suffix = "") {
   if (!is.null(ndraws) && !is.null(nclusters)) {
     warning("Argument `ndraws", suffix, "` is ignored because argument ",
@@ -985,7 +984,9 @@ draws_subsample <- function(S, ndraws) {
 # denotes the number of posterior draws in the reference model object):
 clust_info <- function(ndraws, nclusters, S) {
   clust_used_out <- !is.null(nclusters) && nclusters < S
-  nprjdraws_out <- if (clust_used_out) nclusters else ndraws
+  # (as get_refdist(): `nclusters` has precedence, at most `S`, and all draws if
+  # both are `NULL`)
+  nprjdraws_out <- min(S, nclusters %||% ndraws %||% S)
   return(list(
     clust_used = clust_used_out,
     nprjdraws = nprjdraws_out
