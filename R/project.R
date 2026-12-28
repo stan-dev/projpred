@@ -15,9 +15,9 @@
 #'   projection is performed for each element of this vector. If `NULL` (and
 #'   `is.null(predictor_terms)`), then the value suggested by [suggest_size()]
 #'   is taken (with default arguments for [suggest_size()], implying that this
-#'   suggested size is based on the ELPD). If the search stopped before the
-#'   submodel with all terms and no size meets the criterion of
-#'   [suggest_size()], the largest size of the search is taken, with a warning.
+#'   suggested size is based on the ELPD). If no size meets the criterion of
+#'   [suggest_size()], the largest size of the search is taken. A warning
+#'   appears if the search stopped before the submodel with all terms.
 #'   Note that `nterms` does not count the intercept, so use `nterms = 0` for
 #'   the intercept-only model.
 #' @param predictor_terms If not `NULL`, then this needs to be a character

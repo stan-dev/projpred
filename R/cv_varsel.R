@@ -2195,9 +2195,9 @@ kfold_varsel <- function(refmodel, method, nterms_max, ndraws, nclusters,
   return(out_list)
 }
 
-# The reference model fits for the folds `folds`, from the `cvfun` of the
-# reference model. With `verbose = 0`, the messages of `cvfun` (for example
-# "Fitting model 1 out of 5") do not appear. Its warnings appear if global option
+# Refits the reference model for the folds `folds` with its `cvfun`. With
+# `verbose = 0`, the messages of `cvfun` (for example "Fitting model 1 out of 5")
+# do not appear. The warnings of `cvfun` appear if global option
 # `projpred.warn_kfold_refits` is `TRUE`.
 refit_folds <- function(refmodel, folds, verbose) {
   cvfun <- refmodel$cvfun

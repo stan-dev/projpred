@@ -3622,10 +3622,10 @@ predictor_terms.projection <- function(object, ...) {
 #'   predictor ranking (see
 #'   [ranking()]), as in [project()] with argument `nterms`. If `NULL`, the
 #'   size that [suggest_size()] suggests with its default arguments, at most
-#'   the length of the ranking (as in [project()]). If the search stopped
-#'   before the submodel with all terms and no size meets the criterion of
-#'   [suggest_size()], this is the largest size of the search, with a warning.
-#'   For several sizes, use
+#'   the length of the ranking (as in [project()]). If no size
+#'   meets the criterion of [suggest_size()], this is the largest size of the
+#'   search. A warning appears if the search stopped before the submodel with
+#'   all terms. For several sizes, use
 #'   `lapply(sizes, function(k) formula(x, nterms = k))`.
 #' @param ... Ignored, with a warning.
 #'
