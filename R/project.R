@@ -30,16 +30,13 @@
 #'   the submodel fits from the full-data search that was run when creating
 #'   `object` (`FALSE`). For an `object` which is not of class `vsel`,
 #'   `refit_prj` must be `TRUE`. See also section "Details" below.
-#' @param ndraws Only relevant if `refit_prj` is `TRUE`. Number of posterior
-#'   draws to be projected. Ignored if `nclusters` is not `NULL` or if the
-#'   reference model is of class `datafit` (in which case one cluster is used).
-#'   If both (`nclusters` and `ndraws`) are `NULL`, the number of posterior
-#'   draws from the reference model is used for `ndraws`. See also section
-#'   "Details" below.
-#' @param nclusters Only relevant if `refit_prj` is `TRUE`. Number of clusters
-#'   of posterior draws to be projected. Ignored if the reference model is of
-#'   class `datafit` (in which case one cluster is used). For the meaning of
-#'   `NULL`, see argument `ndraws`. See also section "Details" below.
+#' @param ndraws,nclusters Only relevant if `refit_prj` is `TRUE`. Number of
+#'   (thinned) posterior draws or number of clusters of posterior draws to be
+#'   projected. Set only one of them. Without both, 400 draws are projected. If
+#'   both are set, `ndraws` is ignored with a warning. If both are explicitly
+#'   set to `NULL`, all posterior draws of the reference model are projected.
+#'   Both are ignored if the reference model is of class `datafit` (in which
+#'   case one cluster is used). See also section "Details" below.
 #' @param seed Pseudorandom number generation (PRNG) seed by which the same
 #'   results can be obtained again if needed. Passed to argument `seed` of
 #'   [set.seed()], but can also be `NA` to not call [set.seed()] at all. If not
@@ -174,7 +171,7 @@ project <- function(
     nterms = NULL,
     predictor_terms = NULL,
     refit_prj = TRUE,
-    ndraws = 400,
+    ndraws = if (is.null(nclusters)) 400,
     nclusters = NULL,
     seed = NA,
     verbose = getOption("projpred.verbose", as.integer(interactive())),
@@ -239,6 +236,10 @@ project <- function(
   }
   warn_old_options()
   warn_unused_dots("project()", names(formals(project)), ..., strict = FALSE)
+  # (after the call of project() above, which would give the warning again)
+  if (refit_prj) {
+    warn_ndraws_ignored(ndraws, nclusters)
+  }
 
   ## `seed` -----------------------------------------------------------------
 

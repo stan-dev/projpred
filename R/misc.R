@@ -481,6 +481,19 @@ get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
   return(nlist(y, weights))
 }
 
+# Warns if the user set both `ndraws` and `nclusters` (or, with
+# `suffix = "_pred"`, both `ndraws_pred` and `nclusters_pred`). The default of
+# one of them is `NULL` if the other one is set, so both are non-`NULL` only if
+# the user set both.
+warn_ndraws_ignored <- function(ndraws, nclusters, suffix = "") {
+  if (!is.null(ndraws) && !is.null(nclusters)) {
+    warning("Argument `ndraws", suffix, "` is ignored because argument ",
+            "`nclusters", suffix, "` is also set (here: ", nclusters, "). Set ",
+            "only one of them.", call. = FALSE)
+  }
+  return(invisible(NULL))
+}
+
 # Create the "reference distribution", i.e., reduce the number of posterior
 # draws from the reference model by clustering, thinning, or subsampling them
 #

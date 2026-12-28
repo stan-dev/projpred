@@ -19,58 +19,122 @@ refm_args <- function(S = 30, n = 40, seed = 4719, parts = FALSE) {
   suppressWarnings(do.call(init_refmodel, c(list(fit), args_ref)))
 }
 
-# Ignored `ndraws` --------------------------------------------------------
+# `ndraws` and `nclusters` ------------------------------------------------
 
-test_that("varsel() and cv_varsel() warn if they ignore `ndraws`", {
+# Expects the number `n` of projected draws or clusters (`clust = TRUE`) in the
+# search (`part = "search"`) or in the evaluation (`part = "eval"`) of `vs`.
+expect_nprj <- function(vs, part, n, clust) {
+  expect_equal(vs[[paste0("nprjdraws_", part)]], n)
+  expect_identical(vs[[paste0("clust_used_", part)]], clust)
+}
+
+test_that("varsel() and cv_varsel() use the one of `ndraws` and `nclusters`", {
   skip_on_cran()
   withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
   S <- 30
   ref <- refm_args(S = S)
-  warn_any <- "`ndraws` is ignored"
-  warn_ncl <- "`ndraws` is ignored because argument `nclusters` is not `NULL`"
-  warn_l1 <- "`ndraws` is ignored because the L1 search"
-  # The default `nclusters = 20` overrides `ndraws`:
-  expect_warning(
-    vs <- varsel(ref, ndraws = 10, nterms_max = 1, verbose = 0),
-    paste0(warn_ncl, " \\(here: 20\\)")
+  warn_any <- "is ignored"
+  funs <- list(
+    varsel = function(object = ref, ...) varsel(object, ..., verbose = 0),
+    cv_varsel = function(object = ref, ...) {
+      cv_varsel(object, validate_search = FALSE, ..., verbose = 0)
+    }
   )
-  expect_equal(vs$nprjdraws_search, 20)
-  expect_true(vs$clust_used_search)
-  # A re-used search gives no new warning:
-  expect_no_warning(varsel(vs, refit_prj = FALSE, verbose = 0),
-                    message = warn_any)
-  # `nclusters` above the number of draws: all draws are used:
-  expect_warning(
-    vs <- varsel(ref, ndraws = 10, nclusters = 40, nterms_max = 1,
-                 verbose = 0),
-    "(here: 40)", fixed = TRUE
-  )
-  expect_equal(vs$nprjdraws_search, S)
-  # With `nclusters = NULL`, `ndraws` takes effect:
-  expect_no_warning(
-    vs <- varsel(ref, ndraws = 10, nclusters = NULL, nterms_max = 1,
-                 verbose = 0),
-    message = warn_any
-  )
-  expect_equal(vs$nprjdraws_search, 10)
-  expect_false(vs$clust_used_search)
-  # Without `ndraws`, there is no warning:
-  expect_no_warning(varsel(ref, nterms_max = 1, verbose = 0),
-                    message = warn_any)
-  # L1 search:
-  expect_warning(
-    varsel(ref, method = "L1", ndraws = 10, nclusters = NULL, nterms_max = 1,
-           verbose = 0),
-    warn_l1
-  )
-  # cv_varsel():
-  expect_warning(
-    cvvs <- cv_varsel(ref, validate_search = FALSE, ndraws = 10,
-                      nterms_max = 1, verbose = 0),
-    warn_ncl
-  )
-  expect_no_warning(cv_varsel(cvvs, validate_search = FALSE, verbose = 0),
-                    message = warn_any)
+  for (fun in funs) {
+    # The defaults:
+    expect_no_warning(vs <- fun(nterms_max = 1), message = warn_any)
+    expect_nprj(vs, "search", 20, TRUE)
+    expect_nprj(vs, "eval", S, FALSE)
+    # Search:
+    expect_no_warning(vs <- fun(nterms_max = 1, ndraws = 10),
+                      message = warn_any)
+    expect_nprj(vs, "search", 10, FALSE)
+    # (a re-used search)
+    expect_no_warning(vs <- fun(vs, nclusters_pred = 4), message = warn_any)
+    expect_nprj(vs, "search", 10, FALSE)
+    expect_nprj(vs, "eval", 4, TRUE)
+    expect_no_warning(vs <- fun(nterms_max = 1, nclusters = 5),
+                      message = warn_any)
+    expect_nprj(vs, "search", 5, TRUE)
+    expect_no_warning(vs <- fun(nterms_max = 1, ndraws = 10, nclusters = NULL),
+                      message = warn_any)
+    expect_nprj(vs, "search", 10, FALSE)
+    expect_no_warning(vs <- fun(nterms_max = 1, nclusters = NULL),
+                      message = warn_any)
+    expect_nprj(vs, "search", S, FALSE)
+    # Evaluation:
+    expect_no_warning(vs <- fun(nterms_max = 1, ndraws_pred = 10),
+                      message = warn_any)
+    expect_nprj(vs, "eval", 10, FALSE)
+    expect_no_warning(
+      vs <- fun(nterms_max = 1, ndraws_pred = NULL, nclusters_pred = NULL),
+      message = warn_any
+    )
+    expect_nprj(vs, "eval", S, FALSE)
+    # Both set:
+    expect_warning(
+      vs <- fun(nterms_max = 1, ndraws = 10, nclusters = 5),
+      "`ndraws` is ignored because argument `nclusters` is also set (here: 5)",
+      fixed = TRUE
+    )
+    expect_nprj(vs, "search", 5, TRUE)
+    expect_no_warning(fun(vs, refit_prj = FALSE), message = warn_any)
+    expect_warning(
+      vs <- fun(nterms_max = 1, ndraws_pred = 10, nclusters_pred = 5),
+      paste("`ndraws_pred` is ignored because argument `nclusters_pred` is",
+            "also set (here: 5)"),
+      fixed = TRUE
+    )
+    expect_nprj(vs, "eval", 5, TRUE)
+    expect_no_warning(
+      fun(nterms_max = 1, ndraws_pred = 10, nclusters_pred = 5,
+          refit_prj = FALSE),
+      message = warn_any
+    )
+    # L1 search:
+    expect_warning(
+      vs <- fun(method = "L1", ndraws = 10, nterms_max = 1),
+      "`ndraws` is ignored because the L1 search"
+    )
+    expect_nprj(vs, "search", 1, TRUE)
+  }
+})
+
+test_that("project() uses the one of `ndraws` and `nclusters` that is set", {
+  withr::local_options(projpred.mssg_ndraws = FALSE)
+  S <- 30
+  parts <- refm_args(S = S, parts = TRUE)
+  ref <- refm_args(S = S)
+  prj <- function(object = ref, ...) {
+    project(object, predictor_terms = "x1", ..., verbose = 0)
+  }
+  warn_any <- "is ignored"
+  expect_no_warning(p <- prj(), message = warn_any)
+  expect_length(p$wdraws_prj, S)
+  expect_no_warning(p <- prj(nclusters = 5), message = warn_any)
+  expect_length(p$wdraws_prj, 5)
+  expect_no_warning(p <- prj(ndraws = 10), message = warn_any)
+  expect_length(p$wdraws_prj, 10)
+  expect_no_warning(p <- prj(ndraws = NULL), message = warn_any)
+  expect_length(p$wdraws_prj, S)
+  # One warning, also if project() calls itself for the reference model and if
+  # proj_linpred() calls project():
+  n_warn <- function(expr) {
+    warns <- capture_warnings(expr)
+    sum(grepl("`ndraws` is ignored because argument `nclusters` is also set",
+              warns, fixed = TRUE))
+  }
+  expect_equal(n_warn(p <- prj(ndraws = 10, nclusters = 5)), 1)
+  expect_length(p$wdraws_prj, 5)
+  expect_equal(n_warn(
+    p <- do.call(prj, c(list(parts$fit), parts$args_ref,
+                        list(ndraws = 10, nclusters = 5)))
+  ), 1)
+  expect_length(p$wdraws_prj, 5)
+  expect_equal(n_warn(proj_linpred(
+    ref, predictor_terms = "x1", ndraws = 10, nclusters = 5, verbose = 0,
+    allow_nonconst_wdraws_prj = TRUE
+  )), 1)
 })
 
 # Unused arguments in `...` -----------------------------------------------

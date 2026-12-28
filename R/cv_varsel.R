@@ -158,8 +158,8 @@
 #'   ([brms::reloo()]). If the reference model PSIS-LOO CV Pareto-\eqn{\hat{k}}
 #'   values are good, but there are high Pareto-\eqn{\hat{k}} values for the
 #'   projected models, you can try increasing the number of draws used for the
-#'   PSIS-LOO CV (`nclusters`, or `ndraws` with `nclusters = NULL`, in case of
-#'   `refit_prj = FALSE`; `ndraws_pred` in case of `refit_prj = TRUE`). If
+#'   PSIS-LOO CV (`nclusters` or `ndraws` in case of `refit_prj = FALSE`;
+#'   `ndraws_pred` in case of `refit_prj = TRUE`). If
 #'   increasing the number of draws does not help and if the reference model
 #'   PSIS-LOO CV Pareto-\eqn{\hat{k}} values are high,
 #'   and the reference model PSIS-LOO CV results change substantially when using
@@ -373,8 +373,8 @@ cv_varsel.refmodel <- function(
     method = "forward",
     cv_method = if (!inherits(object, "datafit")) "LOO" else "kfold",
     ndraws = NULL,
-    nclusters = 20,
-    ndraws_pred = 400,
+    nclusters = if (is.null(ndraws)) 20,
+    ndraws_pred = if (is.null(nclusters_pred)) 400,
     nclusters_pred = NULL,
     refit_prj = !inherits(object, "datafit"),
     nterms_max = NULL,
@@ -448,6 +448,9 @@ cv_varsel.refmodel <- function(
   )
   method <- args$method
   refit_prj <- args$refit_prj
+  if (refit_prj) {
+    warn_ndraws_ignored(ndraws_pred, nclusters_pred, suffix = "_pred")
+  }
   nterms_max <- args$nterms_max
   nclusters <- args$nclusters
   search_terms <- args$search_terms
