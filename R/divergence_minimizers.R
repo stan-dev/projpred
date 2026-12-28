@@ -1299,7 +1299,7 @@ shared_model_matrix <- function(formulas, data, mo_groups = FALSE) {
 
 # The model matrix (without the intercept column) of `~ <labels>` for the data
 # `data` (with the contrasts of the reference model set, see set_contrasts()),
-# where each of `labels` is the term label of one variable (see
+# where `labels` are the term labels of different variables (see
 # is_name_label()). It comes from the columns of `data`; model.matrix() codes
 # only the variables that are not numeric. Returns `NULL` if `data` does not
 # have a variable, for a variable of another type (for example a matrix or a
@@ -1328,7 +1328,7 @@ main_effects_x <- function(labels, data) {
               dimnames = list(as.character(attr(data, "row.names")),
                               labels[is_num]))
   assign <- which(is_num)
-  lvls <- list()
+  lvls <- setNames(list(), character())
   contrasts <- NULL
   if (any(is_cat)) {
     fr <- model.frame(stats::reformulate(labels[is_cat]),

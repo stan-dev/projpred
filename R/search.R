@@ -202,7 +202,10 @@ single_label_info <- function(term_info) {
   }, character(1), USE.NAMES = FALSE)
   out <- vapply(term_info, `[[`, character(1), "label_out",
                 USE.NAMES = FALSE)
-  lab_out <- lapply(out, labels_gauss)
+  # (a variable name is its own label; one call for all terms is faster)
+  lab_out <- as.list(out)
+  todo <- !is_name_label(out)
+  lab_out[todo] <- lapply(out[todo], labels_gauss)
   if (!identical(lengths(lab_out), as.integer(!is.na(lab))) ||
       !identical(as.character(unlist(lab_out)), lab[!is.na(lab)])) {
     return(NULL)
@@ -793,29 +796,22 @@ search_L1_surrogate <- function(p_ref, d_train, family, intercept, nterms_max,
   order_of_entered <- sort(entering_indices, index.return = TRUE)$ix
   order <- c(entered_variables[order_of_entered], notentered_variables)
 
-  ## For k = 0, ..., nvar, the point `step[k + 1]` of the L1-path where only the
-  ## k most relevant features can have nonzero coefficients, with least
-  ## regularization. The first point if there is no such point (this could be
-  ## due to one or more features having penalty = 0, so that they are always in
-  ## the model) and for k = 0. `last_rank` is the largest rank of a feature with
-  ## a nonzero coefficient, for each point:
+  # For k = 0, ..., nvar, the point `step[k + 1]` of the L1-path where only the
+  # k most relevant features can have nonzero coefficients, with least
+  # regularization. The first point if there is no such point (this could be
+  # due to one or more features having penalty = 0, so that they are always in
+  # the model) and for k = 0. `last_rank` is the largest rank of a feature with
+  # a nonzero coefficient, for each point:
   nvar <- length(order)
   nonzero <- search$beta[order, , drop = FALSE] != 0
   last_rank <- vapply(seq_len(ncol(nonzero)), function(j) {
     max(0L, which(nonzero[, j]))
-  }, numeric(1))
-  step <- numeric(nvar + 1)
+  }, integer(1))
+  step <- integer(nvar + 1)
   # (a later point replaces an earlier one with the same rank)
   step[last_rank + 1] <- seq_along(last_rank)
-  step <- pmax(cummax(step), 1)
-  step[1] <- 1
-  if (nvar < nterms_max && length(entered_variables) < nterms_max) {
-    if (length(setdiff(notentered_variables,
-                       which(penalty == Inf))) > 0) {
-      warning("Less than nterms_max variables entered L1-path. ",
-              "Try reducing lambda_min_ratio. ")
-    }
-  }
+  step <- pmax(cummax(step), 1L)
+  step[1] <- 1L
 
   return(list(predictor_ranking = order, step = step, beta0 = search$beta0,
               beta = search$beta, w = search$w))
@@ -935,6 +931,15 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
     }
   }
 
+  # The training terms (see subfit_terms_newdata()). A sum of variable names has
+  # no data-dependent basis, so the ranked terms are sufficient:
+  terms_train <- if (!is.null(des$fr)) {
+    attr(des$fr, "terms")
+  } else {
+    terms_rk <- terms(make_formula(predictor_ranking))
+    attr(terms_rk, "predvars") <- attr(terms_rk, "variables")
+    terms_rk
+  }
   outdmins <- lapply(0:length(predictor_ranking), function(nterms) {
     if (nterms == 0) {
       formula <- make_formula(c("1"))
@@ -971,15 +976,6 @@ search_L1 <- function(p_ref, refmodel, nterms_max, penalty, search_control,
       xlvls <- NULL
     }
 
-    # The training terms (see subfit_terms_newdata()). A sum of variable names
-    # has no data-dependent basis, so the terms of the submodel are sufficient:
-    terms_train <- if (!is.null(des$fr)) {
-      attr(des$fr, "terms")
-    } else {
-      terms_sub <- terms(formula)
-      attr(terms_sub, "predvars") <- attr(terms_sub, "variables")
-      terms_sub
-    }
     step <- search_path$step[nterms + 1]
     sub <- nlist(alpha = search_path$beta0[step], beta,
                  w = search_path$w[, step], formula, x, xlvls,

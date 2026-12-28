@@ -137,22 +137,27 @@ gauss_model_matrix <- function(refmodel, term_strings, data = NULL,
 }
 
 # gauss_model_matrix() for a search. The LOO folds differ only in the
-# observation weights, so they share the matrix of the last search terms (in the
-# store of the reference model, see proj_cache_store()). A large matrix is not
-# kept, because the size limit of the cache does not count it.
+# observation weights, so they share the matrix. The projection cache (see
+# proj_cache_store()) keeps only the last matrix, for the reference model with
+# the environment `anchor` of fetch_data(). It does not keep a large matrix,
+# because its size limit does not count this matrix. Without an active cache
+# (also on parallel workers), each search makes its matrix.
 gauss_model_matrix_search <- function(refmodel, search_terms) {
-  store <- proj_cache_store(refmodel)
-  key <- list(search_terms, getOption("contrasts"))
-  if (!is.null(store) && identical(store$search_x_key, key)) {
-    return(store$search_x)
+  if (is.null(proj_cache_store(refmodel))) {
+    return(gauss_model_matrix(refmodel, search_terms, for_newdata = FALSE))
   }
-  mm <- gauss_model_matrix(refmodel, search_terms, for_newdata = FALSE)
-  if (!is.null(store) &&
-      as.numeric(utils::object.size(mm)) <= proj_cache$limit / 4) {
-    store$search_x <- mm
-    store$search_x_key <- key
+  key <- list(anchor = environment(refmodel$fetch_data), search_terms,
+              getOption("contrasts"))
+  if (!identical(proj_cache$search_x$key, key)) {
+    # (first without the last matrix, so that two do not exist at the same time)
+    proj_cache$search_x <- NULL
+    mm <- gauss_model_matrix(refmodel, search_terms, for_newdata = FALSE)
+    if (as.numeric(utils::object.size(mm)) > proj_cache$limit / 4) {
+      return(mm)
+    }
+    proj_cache$search_x <- list(key = key, value = mm)
   }
-  return(mm)
+  return(proj_cache$search_x$value)
 }
 
 # The model matrix of the terms in `term_strings` (see gauss_model_matrix()),
@@ -205,17 +210,18 @@ gauss_crossprod_design <- function(refmodel, term_strings, regul,
     return(NULL)
   }
   lambda_x <- regul * sd_x^2
+  a_diag <- g_diag + lambda_x
   g_mat <- NULL
   a_full <- NULL
   if (!for_search || length(mm$mo_groups) > 0) {
     g_mat <- crossprod(x_c, x_cw)
     a_full <- g_mat
-    diag(a_full) <- diag(a_full) + lambda_x
+    diag(a_full) <- a_diag
   }
   mo_scale <- if (length(mm$mo_groups) > 0) mo_col_scale(x, weights = wobs)
   return(c(mm[names(mm) != "x"],
-           nlist(x_c, x_cw, x_means, g_mat, a_full, a_diag = g_diag + lambda_x,
-                 lambda_x, sd_x, wobs, sum_w, mo_scale)))
+           nlist(x_c, x_cw, x_means, g_mat, a_full, a_diag, lambda_x, sd_x,
+                 wobs, sum_w, mo_scale)))
 }
 
 # The search terms and the data for the cross-product search with smooth
@@ -459,9 +465,6 @@ gauss_mo_signs_fun <- function(p_ref, refmodel, divmin_args,
 labels_gauss <- function(term_string) {
   if (identical(term_string, "1")) {
     return(character(0))
-  }
-  if (is_name_label(term_string)) {
-    return(term_string)
   }
   cached_by_strings("labels_gauss", term_string, function() {
     unique(norm_term_labels(split_plus(term_string)))

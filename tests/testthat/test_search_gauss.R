@@ -1164,13 +1164,14 @@ test_that("main_effects_x() gives the model matrix of model.matrix()", {
 test_that("design_main_effects() gives the same result with main_effects_x()", {
   dat <- dat_main_effects()[c("x1", "f", "i", "l", "ch", "o")]
   dat$y <- 0
-  fml <- y ~ x1 + f + i + l + ch + o
-  des <- design_main_effects(fml, dat)
-  des_general <- with_mocked_bindings(
-    design_main_effects(fml, dat),
-    main_effects_x = function(labels, data) NULL
-  )
-  expect_identical(des, des_general)
+  for (fml in list(y ~ x1 + f + i + l + ch + o, y ~ x1 + i)) {
+    des <- design_main_effects(fml, dat)
+    des_general <- with_mocked_bindings(
+      design_main_effects(fml, dat),
+      main_effects_x = function(labels, data) NULL
+    )
+    expect_identical(des, des_general)
+  }
 })
 
 test_that(paste(
@@ -1189,7 +1190,8 @@ test_that(paste(
     nms <- c("x_c", "x_cw", "x_means", "cols_by_term", "a_diag", "lambda_x",
              "sd_x", "contrasts")
     expect_equal(des_search[nms], des[nms], tolerance = 1e-14)
-    expect_equal(unname(des$a_diag), unname(diag(des$a_full)),
+    # (`g_mat` comes from another matrix product than `a_diag`)
+    expect_equal(unname(des$a_diag), unname(diag(des$g_mat) + des$lambda_x),
                  tolerance = 1e-14)
   }
 })
@@ -1259,22 +1261,73 @@ test_that(paste(
   }
 })
 
-test_that("search_L1_surrogate() gives the points of the L1 path", {
-  refm <- refm_search_gauss(y ~ x1 + x2 + x3 + x4 + f)
+test_that("the submodels of the L1 search are points of the L1 path", {
+  refm <- refm_search_gauss(y ~ x1 + f + x2 + x3 + x4)
   p_ref <- get_refdist(refm, nclusters = 1)
-  x <- search_L1_design(refm)$x
-  # (with a zero penalty, a predictor is in the model at all points)
-  for (penalty in list(rep(1, 6), c(1, 0, 1, 1, 1, 1))) {
-    out <- search_L1_surrogate(p_ref, list(x = x, weights = refm$wobs),
-                               refm$family, TRUE, ncol(x), penalty, NULL)
-    rk <- out$predictor_ranking
+  # The columns: x1, fb, fc, x2, x3, x4. With a penalty of 0, a predictor is in
+  # the model at all points; the ranking then has no point for size 1 if two
+  # predictors have a penalty of 0:
+  first_point <- FALSE
+  apart <- FALSE
+  for (penalty in list(rep(1, 6), c(1, 1, 1, 0, 0, 1), c(1, 0, 5, 1, 1, 1))) {
+    path <- NULL
+    surrogate_orig <- search_L1_surrogate
+    out <- with_mocked_bindings(
+      search_L1(p_ref, refm, nterms_max = 5, penalty = penalty,
+                search_control = NULL),
+      search_L1_surrogate = function(...) path <<- surrogate_orig(...)
+    )
+    rk <- path$predictor_ranking
     expect_setequal(rk, 1:6)
-    step <- vapply(1:6, function(k) {
-      others <- out$beta[utils::tail(rk, 6 - k), , drop = FALSE]
-      utils::tail(c(1L, which(colSums(others != 0) == 0)), 1)
-    }, integer(1))
-    expect_equal(out$step, c(1, step))
+    apart <- apart || abs(diff(match(2:3, rk))) > 1
+    x_cols <- colnames(search_L1_design(refm)$x)
+    # The last point where only the first k columns of the ranking have nonzero
+    # coefficients (the first point if there is none, and for k = 0):
+    point <- function(k) {
+      others <- path$beta[utils::tail(rk, 6 - k), , drop = FALSE]
+      j <- if (k == 0) integer() else which(colSums(others != 0) == 0)
+      first_point <<- first_point || (k > 0 && length(j) == 0)
+      if (length(j) == 0) 1L else max(j)
+    }
+    expect_identical(path$step, vapply(0:6, point, integer(1)))
+    for (size in 0:5) {
+      fit <- out$outdmins[[size + 1]][[1]]
+      info <- paste(size, toString(penalty))
+      expect_identical(fit$alpha, path$beta0[point(size)], info = info)
+      expect_identical(fit$w, path$w[, point(size)], info = info)
+      cols <- match(colnames(fit$x), x_cols)
+      if (size > 0) {
+        expect_equal(unname(drop(fit$beta)),
+                     unname(path$beta[cols, point(max(match(cols, rk)))]),
+                     info = info)
+      }
+    }
   }
+  # The cases above contain a size without a point and a factor whose dummy
+  # columns are not next to each other in the ranking:
+  expect_true(first_point)
+  expect_true(apart)
+})
+
+test_that(paste(
+  "the K-fold CV gives the same results with and without the cached model",
+  "matrix of the search"
+), {
+  skip_on_cran()
+  refm <- refm_const_col(data.frame(x5 = const_but_3(0.1),
+                                    f = factor(rep(c("a", "b"), 15))))
+  run_cv <- function() {
+    suppressWarnings(cv_varsel(
+      refm, cv_method = "kfold", K = 3, nclusters = 3, nclusters_pred = 5,
+      nterms_max = 4, seed = 5821, verbose = FALSE
+    ))
+  }
+  cv <- run_cv()
+  expect_null(proj_cache$search_x)
+  cv_nocache <- withr::with_options(list(projpred.proj_cache = FALSE),
+                                    run_cv())
+  expect_identical(ranking(cv), ranking(cv_nocache))
+  expect_equal(cv$summaries, cv_nocache$summaries, tolerance = 1e-12)
 })
 
 # A reference model with smooth terms. The draws come from the approximate

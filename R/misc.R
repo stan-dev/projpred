@@ -1406,7 +1406,8 @@ rm_warn_headers <- function(mssgs_warns_capt) {
 # `cur` generation becomes the `old` one and the previous `old` one is dropped.
 # A hit in `old` moves the entry to `cur`, so the entries that each fold uses
 # (the small submodels, for example) stay in the cache. Thus, the cache holds
-# at most about twice the larger of this limit and the largest entry. The limit
+# at most about twice the larger of this limit and the largest entry. (For
+# `search_x`, see gauss_model_matrix_search().) The limit
 # applies to each R process; forked parallel workers have their own copy of the
 # cache.
 proj_cache <- new.env(parent = emptyenv())
@@ -1414,6 +1415,7 @@ proj_cache$depth <- 0L
 proj_cache$anchors <- list()
 proj_cache$stores <- list()
 proj_cache$bytes <- 0
+proj_cache$search_x <- NULL
 proj_cache$limit <- 512 * 2^20
 
 proj_cache_enter <- function(call = rlang::caller_env()) {
@@ -1438,6 +1440,7 @@ proj_cache_exit <- function() {
     proj_cache$anchors <- list()
     proj_cache$stores <- list()
     proj_cache$bytes <- 0
+    proj_cache$search_x <- NULL
   }
   return(invisible())
 }
