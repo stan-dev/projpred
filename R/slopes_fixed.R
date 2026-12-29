@@ -29,7 +29,8 @@
 # where b_kjs are the group-level effects of level j of term k, sigma_s is the
 # residual SD (REML) and sigma_s^2 C_kj is the covariance matrix of b_kj given
 # theta and the data (with the population-level coefficients integrated out
-# under a flat prior). C_kj is the same for all draws. lme4 reports instead
+# under a flat prior). C_kj uses theta times a scale of draw s (see
+# draw_scales()), while b_kjs is that at the shared theta. lme4 reports instead
 # sigma_s^2 Lambda_k Lambda_k', which has no stable value if the submodel
 # nearly reproduces the projected draws (then sigma_s goes to 0 and theta to
 # infinity).
@@ -344,9 +345,10 @@ slopes_fixed_design_gamm <- function(formula, projpred_formula_no_random,
 # weighted residual sum of squares of draw s. pwrss_s has a floor of 1e-10
 # times the total sum of squares of draw s: if the submodel reproduces a draw,
 # the criterion has no minimum without it. Returns `theta`, `converged`, the
-# number of evaluations `n_eval` and the matrices C_k (`cov_rel`, one for each
-# term of a grouping variable, `NULL` for the smooth terms; see the top of this
-# file). Stops if the criterion is not finite.
+# number of evaluations `n_eval` and the matrices C_k (`cov_rel`: a list with
+# one element per draw, each with one matrix for each term of a grouping
+# variable and `NULL` for the smooth terms; see the top of this file). Stops if
+# the criterion is not finite.
 slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
   n <- nrow(y)
   n_s <- ncol(y)

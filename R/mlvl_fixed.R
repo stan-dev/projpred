@@ -20,6 +20,8 @@
 # levels and by as.matrix()) is
 #   sqrt(mean(u_ks^2) + sigma_s^2 * mean(diag((X'WX + R + P)^(-1))[term k])),
 # the root mean square of the effects plus their mean conditional variance.
+# This variance uses the penalties P divided by the squared scale of draw s
+# (see draw_scales()), and u_ks the shared penalties.
 # Each draw gets an object of class `projpred_mlvl` (see mlvl_laplace()).
 # If the data give a group-level variance near 0, lambda is large and the fit
 # ends without a warning (lme4::lmer() reports a singular fit there).

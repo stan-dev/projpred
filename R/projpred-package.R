@@ -116,7 +116,9 @@
 #'     covariance matrix of the group-level effects of a term in a draw (for
 #'     new group levels and for [as.matrix.projection()]) is the mean of the
 #'     outer products of the effects of the group levels plus their mean
-#'     conditional covariance matrix, as the SD of the fits above. (The
+#'     conditional covariance matrix, as the SD of the fits above. The
+#'     conditional covariance matrix uses the shared factor times a scale that
+#'     minimizes the REML criterion of this draw. (The
 #'     covariance matrix of [lme4::VarCorr()] has no stable value if the
 #'     submodel nearly reproduces the projected draws.) \pkg{projpred} fits
 #'     each draw with [lme4::lmer()] instead if the submodel has offsets,

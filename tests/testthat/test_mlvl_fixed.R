@@ -472,14 +472,26 @@ test_that(paste(
   z <- stats::model.matrix(~ 0 + g, dat)
   xz <- cbind(dat$x1, z)
   xc <- sweep(xz, 2, colMeans(xz))
-  a_mat <- crossprod(xc) + diag(regul * diag(crossprod(xc)) / nrow(xc))
-  a_mat[-1, -1] <- a_mat[-1, -1] + diag(lam, ncol(z))
-  m_g <- mean(diag(solve(a_mat))[-1])
+  a_l <- function(l) {
+    a_mat <- crossprod(xc) + diag(regul * diag(crossprod(xc)) / nrow(xc))
+    a_mat[-1, -1] <- a_mat[-1, -1] + diag(lam / exp(2 * l), ncol(z))
+    a_mat
+  }
   for (s in 1:2) {
     f <- fits[[s]]
+    # The conditional variance is that at the scale of the draw, which
+    # minimizes its REML criterion:
+    yc <- dat[[paste0(".y.", s)]] - mean(dat[[paste0(".y.", s)]])
+    reml <- function(l) {
+      cr <- crossprod(xc, yc)
+      (nrow(xc) - 2) * log(sum(yc^2) - sum(cr * solve(a_l(l), cr))) +
+        as.numeric(determinant(a_l(l))$modulus) + 2 * l * ncol(z)
+    }
+    l_s <- stats::optimize(reml, c(-5, 5), tol = 1e-4)$minimum
+    m_g <- mean(diag(solve(a_l(l_s)))[-1])
     expect_equal(f$sd[["g"]]^2,
                  mean(f$ranef$g^2) + unname(f$optinfo$sigma2) * m_g,
-                 tolerance = 1e-8)
+                 tolerance = 2e-3)
   }
 })
 

@@ -292,7 +292,10 @@ smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
 # For smooth_to_ref_basis(): the labels of the smooth terms of the `gam` fits
 # `fits`, the positions `idxs` of their coefficients, the model matrix
 # `lp_mat` of the fits for the reference model data `data`, and `sd_fun(j)`,
-# which gives the function of smooth_map() for the SD columns of term `j`.
+# which gives the function of smooth_map() for the SD columns of term `j`. For
+# the `gam` parts of gamm4 fits at one relative covariance factor (attribute
+# `projpred_shared`), the SDs come from the coefficients, as in
+# smooth_info_fixed().
 # Returns the reason (a string) if this is not possible.
 smooth_info_gam <- function(fits, data) {
   fit_1 <- fits[[1]]

@@ -739,6 +739,28 @@ test_that(paste(
 })
 
 test_that(paste(
+  "as.matrix.projection() gives the root mean squares of the coefficients as",
+  "the smooth SDs of the gamm4 fits at one relative covariance factor"
+), {
+  skip_on_cran()
+  skip_if_not_installed("brms")
+  skip_if_not_installed("gamm4")
+  fml <- y ~ s(x) + v + (v | g)
+  fit <- brmsfit_sb(fml)
+  prj <- suppressWarnings(prj_sb(
+    fit, fml, c("s(x)", "v", "(v | g)"), eta_draws = eta_draws_g_sb,
+    ndraws = ndr_sb, fixed_basis = TRUE
+  ))
+  expect_s3_class(prj$outdmin[[1]], "gamm4")
+  expect_false(is.null(prj$outdmin[[1]]$projpred_vc))
+  m <- as.matrix(prj)
+  cols_s <- grep("^s_sx_1\\[", colnames(m))
+  expect_gt(length(cols_s), 1)
+  expect_equal(unname(m[, "sds_sx_1"]), unname(sqrt(rowMeans(m[, cols_s]^2))),
+               tolerance = 1e-10)
+})
+
+test_that(paste(
   "as.matrix.projection() maps the smooth terms if the reference model data",
   "is a model frame"
 ), {
