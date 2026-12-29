@@ -1310,6 +1310,30 @@ test_that("the submodels of the L1 search are points of the L1 path", {
 })
 
 test_that(paste(
+  "the submodels of the L1 search predict new data that has only the selected",
+  "variables"
+), {
+  refm <- refm_search_gauss(y ~ x1 + f + x2 + x3 + x4)
+  vs <- suppressWarnings(varsel(refm, method = "L1", refit_prj = FALSE,
+                                seed = 5821, verbose = FALSE))
+  rk <- ranking(vs)$fulldata
+  # (The rows and the columns have another order than in the fit.)
+  newdata <- refm$fetch_data()[c(9, 4, 17, 2, 30), ]
+  for (size in 1:4) {
+    prj <- project(vs, nterms = size, refit_prj = FALSE, verbose = FALSE)
+    vars <- rk[seq_len(size)]
+    lp <- proj_linpred(prj, newdata = newdata[c("y", rev(vars))])
+    # The predictions from the coefficients of the submodel:
+    fit <- prj$outdmin[[1]]
+    mm <- model.matrix(reformulate(vars), refm$fetch_data())
+    mm <- mm[rownames(newdata), colnames(fit$x), drop = FALSE]
+    expect_equal(unname(drop(lp$pred)),
+                 unname(drop(fit$alpha + mm %*% fit$beta)),
+                 tolerance = 1e-12, info = as.character(size))
+  }
+})
+
+test_that(paste(
   "the K-fold CV gives the same results with and without the cached model",
   "matrix of the search"
 ), {
