@@ -17,22 +17,24 @@ shape parameter of each reference model draw. For the Poisson models,
 
 \item{linkinv, linkinv_dpar}{The inverse link functions for \code{mu} (the mean of
 the Poisson or negative binomial distribution) and for the probability.
-\code{NULL} is for the log link of \code{mu} and the logit link of the probability.
-For these links, the result is also accurate for probabilities close to 0
+\code{NULL} means the log link for \code{mu} and the logit link for the probability.
+With these links, the result is also accurate for probabilities close to 0
 or 1.}
 }
 \value{
-A function for argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}. The
-submodel has the same shape parameter as the reference model.
+A function that computes the KL divergence from the reference model
+to a submodel with the same shape parameter, as described for argument
+\code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}.
 }
 \description{
-\code{latent_kl_count()} makes a function for argument \code{latent_kl_oscale} of
-\code{\link[=extend_family]{extend_family()}}. It is for zero-inflated and hurdle Poisson and negative
+\code{latent_kl_count()} returns a function for argument \code{latent_kl_oscale} of
+\code{\link[=extend_family]{extend_family()}}. Use it for zero-inflated and hurdle Poisson and negative
 binomial models with a predicted zero-inflation or hurdle probability (see
 argument \code{dpars} of \code{\link[=init_refmodel]{init_refmodel()}}).
 }
 \examples{
-# For a zero-inflated Poisson model:
+# For a zero-inflated Poisson model (with `dpars = c("mu", "zi")` in
+# init_refmodel()):
 fam <- extend_family(poisson(), latent = TRUE,
                      latent_kl_oscale = latent_kl_count("zi"))
 

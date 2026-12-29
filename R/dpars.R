@@ -489,8 +489,8 @@ stop_multi_dpar <- function(refmodel, what, call = rlang::caller_env()) {
 
 #' KL divergence for zero-inflated and hurdle count models
 #'
-#' `latent_kl_count()` makes a function for argument `latent_kl_oscale` of
-#' [extend_family()]. It is for zero-inflated and hurdle Poisson and negative
+#' `latent_kl_count()` returns a function for argument `latent_kl_oscale` of
+#' [extend_family()]. Use it for zero-inflated and hurdle Poisson and negative
 #' binomial models with a predicted zero-inflation or hurdle probability (see
 #' argument `dpars` of [init_refmodel()]).
 #'
@@ -502,15 +502,17 @@ stop_multi_dpar <- function(refmodel, what, call = rlang::caller_env()) {
 #'   `NULL`.
 #' @param linkinv,linkinv_dpar The inverse link functions for `mu` (the mean of
 #'   the Poisson or negative binomial distribution) and for the probability.
-#'   `NULL` is for the log link of `mu` and the logit link of the probability.
-#'   For these links, the result is also accurate for probabilities close to 0
+#'   `NULL` means the log link for `mu` and the logit link for the probability.
+#'   With these links, the result is also accurate for probabilities close to 0
 #'   or 1.
 #'
-#' @return A function for argument `latent_kl_oscale` of [extend_family()]. The
-#'   submodel has the same shape parameter as the reference model.
+#' @return A function that computes the KL divergence from the reference model
+#'   to a submodel with the same shape parameter, as described for argument
+#'   `latent_kl_oscale` of [extend_family()].
 #'
 #' @examples
-#' # For a zero-inflated Poisson model:
+#' # For a zero-inflated Poisson model (with `dpars = c("mu", "zi")` in
+#' # init_refmodel()):
 #' fam <- extend_family(poisson(), latent = TRUE,
 #'                      latent_kl_oscale = latent_kl_count("zi"))
 #'
