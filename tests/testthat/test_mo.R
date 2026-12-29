@@ -1813,6 +1813,358 @@ test_that(paste(
   }
 })
 
+# Data for the monotonic fits of submodels with smooth terms and group-level
+# slopes: three draws `.y.1`, `.y.2`, `.y.3` with a non-monotonic effect of `x`.
+dat_mo_slopes <- function(n = 200) {
+  withr::local_seed(14)
+  dat <- data.frame(x = sample(0:4, n, TRUE), z = rnorm(n),
+                    w = runif(n, -2, 2),
+                    f = factor(sample(c("a", "b"), n, TRUE)),
+                    g = factor(sample(paste0("gr", 1:8), n, TRUE)))
+  eta <- c(0, 1, 0.4, 1.3, 2)[dat$x + 1] + 0.3 * dat$z + sin(1.5 * dat$w) +
+    rnorm(8, sd = 0.7)[dat$g] + rnorm(8, sd = 0.5)[dat$g] * dat$z
+  for (s in 1:3) dat[[paste0(".y.", s)]] <- eta + rnorm(n, sd = 0.4)
+  dat
+}
+divmin_mo_slopes <- function(rhs, dat, signs = NULL, w = rep(1, nrow(dat)),
+                             ...) {
+  muffle_warning(divmin(
+    formula = mo_formula_env(as.formula(paste("cbind(.y.1, .y.2, .y.3) ~",
+                                              rhs))),
+    data = dat, family = extend_family(gaussian()), weights = w,
+    projpred_var = matrix(NA, nrow(dat), 3),
+    projpred_ws_aug = matrix(NA, nrow(dat), 3), verbose_divmin = FALSE,
+    projpred_mo_signs = signs, ...
+  ), "CHOLMOD warning")
+}
+# (`signs` of divmin() without signs from a full model:)
+no_mo_signs <- matrix(numeric(), 3, 0)
+
+test_that(paste(
+  "the monotonic fits of submodels with smooth terms and group-level slopes",
+  "satisfy the KKT conditions at the shared relative covariance factor"
+), {
+  skip_on_cran()
+  skip_if_not_installed("gamm4")
+  dat <- dat_mo_slopes()
+  dat_neg <- dat
+  dat_neg[paste0(".y.", 1:3)] <- -dat[paste0(".y.", 1:3)]
+  w_0 <- rep(c(1, 2, 0.5, 3), length.out = nrow(dat))
+  w_0[c(3, 40)] <- 0
+  # A draw with a monotonic effect:
+  dat_mono <- dat
+  dat_mono$.y.2 <- dat$.y.2 + 1.5 * dat$x
+  cases <- list(
+    slopes = list(rhs = "mo(x) + z + s(w) + (z | g)", dat = dat),
+    mono_draw = list(rhs = "mo(x) + z + s(w) + (z | g)", dat = dat_mono),
+    neg_w = list(rhs = "mo(x) + z + s(w) + (z | g)", dat = dat_neg, w = w_0),
+    inter = list(rhs = "mo(x) * f + s(w) + (z | g)", dat = dat),
+    by = list(rhs = "mo(x) + f + s(w, by = f) + (1 | g) + (0 + z | g)",
+              dat = dat),
+    t2 = list(rhs = "mo(x) + t2(z, w) + (1 | g)", dat = dat)
+  )
+  for (nm in names(cases)) {
+    cs <- cases[[nm]]
+    w <- cs$w %||% rep(1, nrow(dat))
+    keep <- w > 0
+    fits_unc <- divmin_mo_slopes(cs$rhs, cs$dat, w = w)
+    fits <- divmin_mo_slopes(cs$rhs, cs$dat, w = w, signs = no_mo_signs)
+    prd <- subprd(fits, cs$dat)
+    n_bound <- 0
+    for (s in 1:3) {
+      info <- paste(nm, s)
+      expect_true(inherits(fits[[s]], "gamm4"), info = info)
+      expect_false(is.null(fits[[s]]$projpred_vc), info = info)
+      mer <- fits[[s]]$mer
+      expect_identical(lme4::getME(mer, "theta"),
+                       lme4::getME(fits_unc[[s]]$mer, "theta"), info = info)
+      x_mat <- lme4::getME(mer, "X")
+      z_lam <- as.matrix(Matrix::crossprod(lme4::getME(mer, "Zt"),
+                                           lme4::getME(mer, "Lambda")))
+      b <- lme4::fixef(mer)
+      u <- lme4::getME(mer, "u")
+      b_unc <- lme4::fixef(fits_unc[[s]]$mer)
+      # The sign of each sign group is that of the sum of its coefficients:
+      grp <- ifelse(grepl("^Xmo\\(x\\)", names(b)),
+                    sub("[0-9]+", "", names(b)), NA)
+      sgn <- rep(0, length(b))
+      for (gr in unique(grp[!is.na(grp)])) {
+        sgn[grp %in% gr] <- sign(sum(b_unc[grp %in% gr]))
+      }
+      binding <- any(sgn * b_unc < -1e-8)
+      expect_identical(binding, !(nm == "mono_draw" && s == 2), info = info)
+      expect_all_true_tst(sgn * b >= 0, info = info)
+      if (!binding) {
+        expect_identical(b, b_unc, info = info)
+        expect_identical(fits[[s]]$gam$coefficients,
+                         fits_unc[[s]]$gam$coefficients, info = info)
+      }
+      y <- cs$dat[[paste0(".y.", s)]][keep]
+      eta <- drop(x_mat %*% b + z_lam %*% u)
+      r <- y - eta
+      grad_b <- drop(crossprod(x_mat, w[keep] * r))
+      grad_u <- drop(crossprod(z_lam, w[keep] * r)) - u
+      scl <- max(abs(crossprod(x_mat, w[keep] * y)))
+      bound <- sgn != 0 & abs(b) < 1e-12
+      n_bound <- n_bound + sum(bound)
+      expect_lt(max(abs(grad_b[!bound])) / scl, 1e-8)
+      expect_lt(max(abs(grad_u)) / scl, 1e-8)
+      expect_all_true_tst(sgn[bound] * grad_b[bound] / scl < 1e-8,
+                          info = info)
+      # The other parts of the fit belong to this solution:
+      expect_equal(unname(stats::fitted(mer)), unname(eta), tolerance = 1e-10,
+                   info = info)
+      expect_equal(unname(prd[keep, s]), unname(eta), tolerance = 1e-8,
+                   info = info)
+      expect_equal(stats::sigma(mer)^2,
+                   (sum(w[keep] * r^2) + sum(u^2)) / (sum(keep) - length(b)),
+                   tolerance = 1e-8, info = info)
+      expect_equal(fits[[s]]$gam$sig2, stats::sigma(mer)^2, tolerance = 1e-8,
+                   info = info)
+      expect_equal(unname(fits[[s]]$gam$residuals),
+                   unname(stats::residuals(mer)), tolerance = 1e-8,
+                   info = info)
+      expect_identical(names(mo_fit_coefs(fits[[s]])),
+                       names(mo_fit_coefs(fits_unc[[s]])), info = info)
+      # The REML criterion at the constrained solution (sum of the log
+      # determinants and the term of the residual variance):
+      cmp <- mer@devcomp$cmp
+      df_res <- sum(keep) - length(b)
+      expect_equal(
+        lme4::REMLcrit(mer),
+        lme4::REMLcrit(fits_unc[[s]]$mer) +
+          df_res * log(cmp[["pwrss"]] /
+                         fits_unc[[s]]$mer@devcomp$cmp[["pwrss"]]),
+        tolerance = 1e-8, info = info
+      )
+    }
+    expect_gt(n_bound, 0)
+  }
+  # The signs from the full model:
+  key <- matrix(-1, 3, 1, dimnames = list(NULL, "mo(x)#"))
+  fits_s <- divmin_mo_slopes(cases$slopes$rhs, dat, signs = key)
+  b_s <- vapply(fits_s, function(fit) mo_fit_coefs(fit)[paste0("mo(x)", 1:4)],
+                numeric(4))
+  expect_all_true_tst(b_s <= 0)
+})
+
+test_that(paste(
+  "the monotonic fits at one relative covariance factor give the fits on the",
+  "fixed basis for random intercepts"
+), {
+  skip_on_cran()
+  skip_if_not_installed("gamm4")
+  dat <- dat_mo_slopes()
+  rhs <- "mo(x) + z + s(w) + (1 | g)"
+  fits_b <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs, regul = 1e-6)
+  expect_s3_class(fits_b[[1]], "projpred_gamm_fixed")
+  local_mocked_bindings(divmin_gamm_fixed = function(...) NULL)
+  fits <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs, regul = 1e-6)
+  expect_s3_class(fits[[1]], "gamm4")
+  expect_equal(unname(subprd(fits, dat)), unname(subprd(fits_b, dat)),
+               tolerance = 1e-3)
+})
+
+test_that(paste(
+  "a submodel with smooth terms and group-level slopes gets the unconstrained",
+  "projection with a message if the constrained solution is not possible"
+), {
+  skip_on_cran()
+  skip_if_not_installed("gamm4")
+  dat <- dat_mo_slopes()
+  rhs <- "mo(x) + z + s(w) + (z | g)"
+  msg <- "no constrained fit: `mo(x) + z + s(w) + (z | g)`"
+  coefs <- function(fits) vapply(fits, mo_fit_coefs, mo_fit_coefs(fits[[1]]))
+  b_unc <- coefs(divmin_mo_slopes(rhs, dat))
+  mo_fallback_message(start = TRUE)
+  local({
+    local_mocked_bindings(slopes_fixed_mo_sol = function(...) stop("A test."))
+    fits <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs)
+    expect_identical(coefs(fits), b_unc)
+    expect_message(mo_fallback_message(), msg, fixed = TRUE)
+    withr::local_options(projpred.mo_monotone = TRUE)
+    expect_error(divmin_mo_slopes(rhs, dat, signs = no_mo_signs),
+                 "which has no constrained fit")
+  })
+  # An internal error is not hidden:
+  local({
+    local_mocked_bindings(slopes_fixed_mo_sol = function(...) {
+      stop("Internal error: a test.")
+    })
+    expect_error(divmin_mo_slopes(rhs, dat, signs = no_mo_signs),
+                 "Internal error")
+  })
+  # Without the shared factor, `projpred_coefs_only` gives the fits:
+  withr::with_options(list(projpred.smooth_fixed_basis = FALSE), {
+    fits_dw <- divmin_mo_slopes(rhs, dat, projpred_coefs_only = TRUE)
+  })
+  expect_s3_class(fits_dw[[1]], "gamm4")
+  # Parallel workers (here par_lapply() runs the tasks in this R session):
+  local({
+    par_lapply_orig <- par_lapply
+    n_par <- 0
+    local_mocked_bindings(
+      par_backend = function(...) "future",
+      par_lapply = function(..., .backend) {
+        n_par <<- n_par + 1
+        par_lapply_orig(..., .backend = NULL)
+      }
+    )
+    b_seq <- coefs(divmin_mo_slopes(rhs, dat, signs = no_mo_signs))
+    withr::local_options(projpred.parallel_proj_trigger = 1)
+    b_par <- coefs(divmin_mo_slopes(rhs, dat, signs = no_mo_signs))
+    expect_identical(n_par, 1)
+    expect_identical(b_par, b_seq)
+  })
+  # The fit of one draw at the shared factor fails, so this draw has a fit at
+  # another factor:
+  fit_orig <- fit_gamm_callback
+  local_mocked_bindings(fit_gamm_callback = function(formula, ..., start) {
+    if (!missing(start)) {
+      if (identical(formula[[2]], as.name(".y.2"))) {
+        stop("A test error.")
+      }
+      return(fit_orig(formula = formula, ..., start = start))
+    }
+    fit_orig(formula = formula, ...)
+  })
+  expect_warning(
+    fits <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs,
+                             do_check_conv = TRUE),
+    "1 out of 3 projected draws failed"
+  )
+  expect_identical(coefs(fits)[, c(1, 3)], b_unc[, c(1, 3)])
+  expect_message(mo_fallback_message(), msg, fixed = TRUE)
+  withr::with_options(list(projpred.mo_monotone = TRUE), {
+    expect_error(divmin_mo_slopes(rhs, dat, signs = no_mo_signs,
+                                  do_check_conv = FALSE),
+                 "which has no constrained fit")
+  })
+  # If this draw is monotonic, the other draws get the constrained solutions:
+  dat$.y.2 <- dat$.y.2 + 1.5 * dat$x
+  fits <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs,
+                           do_check_conv = FALSE)
+  expect_no_message(mo_fallback_message())
+  b_mo <- coefs(fits)[paste0("mo(x)", 1:4), ]
+  expect_all_true_tst(b_mo >= 0)
+  expect_true(any(b_mo[, 1] == 0))
+})
+
+test_that(paste(
+  "reference models with mo() terms, smooth terms and group-level slopes give",
+  "monotonic projections without a message, and the signs from the full model",
+  "need no gamm4::gamm4() fit for each draw"
+), {
+  skip_on_cran()
+  skip_if_not_installed("gamm4")
+  withr::local_options(projpred.warn_additive_experimental = FALSE,
+                       projpred.warn_instable_projections = FALSE,
+                       projpred.warn_psis = FALSE,
+                       projpred.mo_monotone = NULL)
+  cols_x <- paste0("mo(x)", 1:4)
+  coefs_x <- function(prj) {
+    t(vapply(prj$outdmin, function(o) mo_fit_coefs(o)[cols_x], numeric(4)))
+  }
+  quiet <- function(expr) {
+    muffle_warning(muffle_warning(muffle_warning(
+      expr, "CHOLMOD warning"
+    ), "Not enough tail samples"), "Pareto k diagnostic")
+  }
+  expect_no_mo_message <- function(expr) {
+    expect_no_message(expr, message = "not constrained to be monotonic")
+  }
+  # `w` has a group-level slope:
+  refm <- mo_nonmono_refm(fml = y ~ mo(x) + s(z) + w + (w | g), sd_g = 0.7,
+                          c_h = 0.3)
+  trms <- c("mo(x)", "s(z)", "w", "(w | g)")
+  expect_no_mo_message(prj <- quiet(project(
+    refm, predictor_terms = trms, ndraws = 6, verbose = FALSE
+  )))
+  expect_s3_class(prj$outdmin[[1]], "gamm4")
+  expect_all_true_tst(is_mono(coefs_x(prj)))
+  withr::with_options(list(projpred.mo_monotone = FALSE), {
+    prj_unc <- quiet(project(refm, predictor_terms = trms, ndraws = 6,
+                             verbose = FALSE))
+  })
+  expect_false(all(is_mono(coefs_x(prj_unc))))
+  # as.matrix() has the constrained coefficients, and mo_effects() works:
+  mat <- as.matrix(prj)
+  expect_identical(colnames(mat), colnames(as.matrix(prj_unc)))
+  expect_equal(unname(mat[, cols_x]), unname(coefs_x(prj)),
+               tolerance = 1e-12)
+  me <- mo_effects(prj)
+  expect_all_true_tst(me[, grepl("^simo_", colnames(me))] >= -1e-8)
+  # New data give the predictions of the same training rows:
+  nd <- refm$fetch_data()[1:7, ]
+  expect_equal(unname(proj_linpred(prj, newdata = nd)$pred),
+               unname(proj_linpred(prj)$pred[, 1:7]), tolerance = 1e-8)
+
+  # The signs of the full model: one gamm4::gamm4() fit (the design) for all
+  # draws, with the coefficients of the fits of the draws:
+  p_ref <- get_refdist(refm, ndraws = 6)
+  p_ref$mo_cache <- NULL
+  args_dm <- list(formula = refm$formula, data = refm$fetch_data(),
+                  family = refm$family, weights = refm$wobs,
+                  projpred_var = p_ref$var,
+                  projpred_ws_aug = p_ref$mu, verbose_divmin = FALSE)
+  cnt <- count_calls(quiet(mo_full_signs(p_ref, refm, args_dm)),
+                     "fit_gamm_callback")
+  expect_identical(cnt$n_all, 1)
+  dm_orig <- refm$div_minimizer
+  refm_fits <- refm
+  refm_fits$div_minimizer <- structure(
+    function(..., projpred_coefs_only) dm_orig(...),
+    projpred_default = attr(dm_orig, "projpred_default")
+  )
+  cnt_fits <- count_calls(quiet(mo_full_signs(p_ref, refm_fits, args_dm)),
+                          "fit_gamm_callback")
+  expect_identical(cnt_fits$n_all, 7)
+  expect_identical(cnt$value, cnt_fits$value)
+  dat <- dat_mo_slopes()
+  rhs <- "mo(x) * f + z + s(w) + (z | g)"
+  b_only <- divmin_mo_slopes(rhs, dat, projpred_coefs_only = TRUE)
+  fits <- divmin_mo_slopes(rhs, dat)
+  for (s in 1:3) {
+    nms_mo <- grep("mo(", names(mo_fit_coefs(fits[[s]])), fixed = TRUE,
+                   value = TRUE)
+    expect_equal(mo_fit_coefs(b_only[[s]])[nms_mo],
+                 mo_fit_coefs(fits[[s]])[nms_mo], tolerance = 1e-8, info = s)
+  }
+
+  # LOO CV with validated search and K-fold CV, also in the latent projection:
+  expect_no_mo_message(cvvs <- quiet(cv_varsel(
+    refm, cv_method = "LOO", validate_search = TRUE, nloo = 2,
+    nclusters = 1, nclusters_pred = 2, seed = 3906, verbose = FALSE
+  )))
+  expect_setequal(ranking(cvvs)$fulldata, c("z", "(1 | g)", trms))
+  sim <- mo_sim(n = 90, S = 20)
+  refm_l <- mo_refm(sim, y_binom ~ mo(x) + z + s(w) + (z | g),
+                    family = binomial(), latent = TRUE)
+  expect_no_mo_message(prj_l <- quiet(project(
+    refm_l, predictor_terms = c("mo(x)", "z", "s(w)", "(z | g)"),
+    ndraws = 4, verbose = FALSE
+  )))
+  expect_s3_class(prj_l$outdmin[[1]], "gamm4")
+  expect_all_true_tst(is_mono(coefs_x(prj_l)))
+  refm_k <- mo_refm(sim, y_gauss ~ mo(x) + z + s(w) + (z | g))
+  expect_no_mo_message(cvvs_k <- quiet(cv_varsel(
+    refm_k, cv_method = "kfold", K = 2, nclusters = 1, nclusters_pred = 2,
+    seed = 3906, verbose = FALSE
+  )))
+  expect_identical(nrow(ranking(cvvs_k)$foldwise), 2L)
+
+  # A row with weight 0 has the only value 4 of `x` (as in a LOO fold):
+  dat$x[dat$x == 4] <- 3
+  dat$x[5] <- 4
+  w <- rep(1, nrow(dat))
+  w[5] <- 0
+  fits_w <- divmin_mo_slopes("mo(x) + z + s(w) + (z | g)", dat, w = w,
+                             signs = no_mo_signs)
+  b_w <- mo_fit_coefs(fits_w[[1]])
+  expect_all_true_tst(b_w[grepl("mo(", names(b_w), fixed = TRUE)] >= 0)
+  expect_identical(sum(grepl("mo(", names(b_w), fixed = TRUE)), 3L)
+})
+
 test_that(paste(
   "monotonic projections of additive submodels handle a dropped column, a",
   "penalty at its bound, non-Gaussian families and the search with smooth",
@@ -1959,9 +2311,11 @@ test_that(paste(
   })
   expect_identical(ranking(cnt$value)$fulldata, ranking(vs_dw)$fulldata)
 
-  # The fallback message of a t2() GAMM: one message for each call that
-  # projects, none for project() with the fits of the search and none for
+  # The fallback message of a GAMM without a constrained fit (here because of
+  # the draw-wise gamm4::gamm4() fits of an option): one message for each call
+  # that projects, none for project() with the fits of the search and none for
   # submodels without mo() terms:
+  withr::local_options(projpred.mlvl_fixed_basis = FALSE)
   refm_t <- mo_nonmono_refm(fml = y ~ mo(x) + t2(z, w) + (1 | g), sd_g = 0.7)
   trms_t <- c("mo(x)", "t2(z, w)", "(1 | g)")
   withr::with_options(list(projpred.full_size_ref = FALSE), {
@@ -2278,12 +2632,13 @@ test_that(paste(
 test_that(paste(
   "with the default of global option `projpred.mo_monotone`, reference",
   "models with smooth terms give monotonic projections, and additive",
-  "submodels without a fit on the fixed basis give one message per call"
+  "submodels without a constrained fit give one message per call"
 ), {
   skip_on_cran()
   opts_old <- options(projpred.warn_additive_experimental = FALSE,
                       projpred.warn_instable_projections = FALSE,
                       projpred.warn_psis = FALSE,
+                      projpred.mlvl_fixed_basis = NULL,
                       projpred.mo_monotone = NULL)
   on.exit(options(opts_old), add = TRUE)
   msg <- "not constrained to be monotonic"
@@ -2395,15 +2750,22 @@ test_that(paste(
   expect_all_true_tst(is_mono(coefs_x(out_ml$value)))
   expect_all_true_tst(is.finite(proj_linpred(out_ml$value)$pred))
 
-  # A t2() term in a GAMM has no fit on the fixed basis: the default gives the
-  # unconstrained projection and one message that names the submodel (also
-  # for a search over several such submodels), `TRUE` gives an error:
+  # A GAMM with a t2() term has constrained fits at one relative covariance
+  # factor:
   refm_t <- mo_nonmono_refm(fml = y ~ mo(x) + t2(z, w) + (1 | g), sd_g = 0.7)
   trms_t <- c("mo(x)", "t2(z, w)", "(1 | g)")
   prj_t <- function() {
     muffle_chol(project(refm_t, predictor_terms = trms_t, nclusters = 4,
                         verbose = FALSE))
   }
+  out_t1 <- n_msg(prj_t())
+  expect_identical(out_t1$n, 0L)
+  expect_s3_class(out_t1$value$outdmin[[1]], "gamm4")
+  expect_all_true_tst(is_mono(coefs_x(out_t1$value)))
+  # With draw-wise gamm4::gamm4() fits, it has no constrained fit: the default
+  # gives the unconstrained projection and one message that names the submodel
+  # (also for a search over several such submodels), `TRUE` gives an error:
+  options(projpred.mlvl_fixed_basis = FALSE)
   msgs_t <- character()
   out_t <- withCallingHandlers(prj_t(), message = function(m) {
     msgs_t <<- c(msgs_t, conditionMessage(m))
@@ -2423,8 +2785,8 @@ test_that(paste(
   })
   expect_identical(out_vs_t$n, 1L)
   options(projpred.mo_monotone = TRUE)
-  expect_error(prj_t(), "which has no constrained fit on a fixed basis")
-  options(projpred.mo_monotone = NULL)
+  expect_error(prj_t(), "which has no constrained fit")
+  options(projpred.mo_monotone = NULL, projpred.mlvl_fixed_basis = NULL)
 
   # mo_effects() for the projections with smooth terms (GAM and GAMM):
   vars_me <- c("bsp_mox", paste0("simo_mox1[", 1:4, "]"))

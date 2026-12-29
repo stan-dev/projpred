@@ -104,13 +104,16 @@ slopes_fixed_control <- function(gamm = FALSE) {
 #
 # Monotonic projection of mo() terms (only with smooth terms): `mo_signs` as in
 # divmin_gamm_fixed(). theta comes from the unconstrained REML criterion, and
-# slopes_fixed_mo_fix() then solves the draws with a binding constraint again.
-# In this case, the function also returns `NULL` if the constrained solution is
-# not possible.
+# slopes_fixed_mo_sol() then solves the draws with a binding constraint again
+# (element `mo_sol` of the output; `NULL` if this is not possible, see
+# mo_smooth_fallback()). Element `coefs` (only with smooth terms) has the
+# unconstrained population-level coefficients of the draws, one column per
+# draw.
 slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
                                projpred_random, dot_args, has_add,
                                wdraws = NULL, do_check_conv = TRUE,
                                mo_signs = NULL) {
+  stopifnot(has_add || is.null(mo_signs))
   if (!slopes_fixed_ok(formulas[[1]], dot_args, has_add = has_add)) {
     return(NULL)
   }
@@ -171,13 +174,10 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
   mo_sol <- NULL
   if (!is.null(mo_signs)) {
     mo_sol <- tryCatch(
-      slopes_fixed_mo_sol(des, f = fit$f, y = y, w = w, formula = formulas[[1]],
+      slopes_fixed_mo_sol(des, f = fit$f, w = w, formula = formulas[[1]],
                           data = data, mo_signs = mo_signs),
       error = null_unless_internal
     )
-    if (is.null(mo_sol)) {
-      return(NULL)
-    }
   }
   if (do_check_conv && !fit$converged) {
     warning(
@@ -207,7 +207,12 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
   return(list(sdivmin = sdivmin, theta = fit$theta, cov_rel = fit$cov_rel,
               cnms = des$cnms, Gp = des$Gp, is_grp = des$is_grp,
               do_check_conv = do_check_conv, formula = formulas[[1]],
-              mo_sol = mo_sol))
+              mo_sol = mo_sol,
+              coefs = if (has_add) {
+                # (gamm4::gamm4() adds the prefix "X" to the column names.)
+                matrix(fit$f$beta, ncol = ncol(y),
+                       dimnames = list(sub("^X", "", colnames(des$X)), NULL))
+              }))
 }
 
 # The constrained solutions of the monotonic projection of mo() terms at the
@@ -220,20 +225,29 @@ slopes_fixed_setup <- function(formulas, projpred_formulas_no_random,
 # step). Then u = P' L^-T (c_u - R_ZX beta). `formula` is the formula of one
 # draw, and `mo_signs` are the signs from the full model (see
 # mo_full_signs()). Returns a list with the indices `binding` of these draws
-# and, for all draws, the matrices `beta` and `u` and the penalized residual
-# sums of squares `pwrss`; `z_sm` is the design of the penalized coefficients
-# of the smooth terms (times Lambda), for slopes_fixed_mo_attach().
-slopes_fixed_mo_sol <- function(des, f, y, w, formula, data, mo_signs) {
-  # The sign groups from the parametric part of the formula. In the model
-  # matrix of gamm4::gamm4(), its columns have the prefix "X":
+# and, with one column (or element) per such draw, the matrices `beta` and `u`,
+# the penalized residual sums of squares `pwrss`, and the changes `d_coef` of
+# the coefficients of the `gam` part and `d_eta` of its linear predictor.
+# `groups` and `sd_k` are the sign groups and the scales of the columns, for
+# mo_binding(). Stops if the model matrix of the `gam` part does not have full
+# rank.
+slopes_fixed_mo_sol <- function(des, f, w, formula, data, mo_signs) {
+  # The sign groups from the parametric part of the formula (model.frame()
+  # cannot evaluate s() and t2()). In the model matrix of gamm4::gamm4(), its
+  # columns have the prefix "X":
   trms <- extract_terms_response(reformulas::nobars(formula))
-  par_trms <- c(trms$individual_terms, trms$interaction_terms)
-  fml_par <- stats::as.formula(paste("~", paste(c("1", par_trms),
-                                                collapse = " + ")),
-                               env = environment(formula))
+  fml_par <- stats::as.formula(
+    paste("~", paste(c(if (isTRUE(trms$global_intercept)) "1" else "0",
+                       trms$individual_terms, trms$interaction_terms),
+                     collapse = " + ")),
+    env = environment(formula)
+  )
   fr <- stats::model.frame(fml_par, data = data, drop.unused.levels = TRUE)
   mm <- stats::model.matrix(fml_par, data = fr)
   groups <- mo_sign_groups(fr, mm)
+  if (length(groups) == 0) {
+    return(list(binding = integer()))
+  }
   keys <- attr(groups, "keys")
   groups <- lapply(groups, function(g) {
     match(paste0("X", colnames(mm)[g]), colnames(des$X))
@@ -242,95 +256,99 @@ slopes_fixed_mo_sol <- function(des, f, y, w, formula, data, mo_signs) {
     stop("Internal error: the columns of the mo() terms are not in the model ",
          "matrix of the submodel. Please notify the package maintainer.")
   }
-  beta <- f$beta
-  u <- f$u
-  pwrss <- f$pwrss
-  binding <- integer()
-  if (length(groups) > 0) {
-    a_mat <- crossprod(f$rx)
-    c_mat <- a_mat %*% beta
-    sd_k <- sqrt(pmax(colSums(des$X^2 * w) / sum(w) -
-                        (colSums(des$X * w) / sum(w))^2, 0))
-    f_mo <- mlvl_fixed_mo_fix(
-      list(b = beta, dpen = pwrss, a_mat = a_mat), mo_groups = groups,
-      keys = keys, mo_signs = mo_signs, c_mat = c_mat,
-      yy = pwrss + colSums(beta * c_mat), sd_k = sd_k
-    )
-    binding <- which(colSums(f_mo$b != beta) > 0)
-    if (length(binding) > 0) {
-      beta <- f_mo$b
-      pwrss <- f_mo$dpen
-      u[, binding] <- f$solve_u(beta[, binding, drop = FALSE], binding)
-    }
+  a_mat <- crossprod(f$rx)
+  c_mat <- a_mat %*% f$beta
+  x_means <- colSums(des$X * w) / sum(w)
+  sd_k <- sqrt(pmax(colSums(des$X^2 * w) / sum(w) - x_means^2, 0))
+  f_mo <- mlvl_fixed_mo_fix(
+    list(b = f$beta, dpen = f$pwrss, a_mat = a_mat), mo_groups = groups,
+    keys = keys, mo_signs = mo_signs, c_mat = c_mat,
+    yy = f$pwrss + colSums(f$beta * c_mat), sd_k = sd_k
+  )
+  binding <- which(colSums(f_mo$b != f$beta) > 0)
+  if (length(binding) == 0) {
+    return(nlist(binding, groups, sd_k))
   }
+  beta <- f_mo$b[, binding, drop = FALSE]
+  u <- f$solve_u(beta, binding)
+  # The `gam` part has its coefficients in the basis of mgcv. They change by
+  # the coefficients that reproduce the change of the linear predictor:
   sm_rows <- unlist(lapply(which(!des$is_grp), function(k) {
     (des$Gp[k] + 1L):des$Gp[k + 1L]
   }))
-  z_sm <- as.matrix(Matrix::crossprod(
-    des$Zt, Matrix::t(f$lt[sm_rows, , drop = FALSE])
-  ))
-  return(list(binding = binding, beta = beta, u = u, pwrss = pwrss,
-              n = nrow(y), y = y, w = w, z_sm = z_sm, sm_rows = sm_rows))
+  d_u <- u - f$u[, binding, drop = FALSE]
+  d_eta <- des$X %*% (beta - f$beta[, binding, drop = FALSE]) +
+    as.matrix(Matrix::crossprod(
+      des$Zt[sm_rows, , drop = FALSE],
+      Matrix::crossprod(f$lt[sm_rows, sm_rows, drop = FALSE],
+                        d_u[sm_rows, , drop = FALSE])
+    ))
+  x_gam <- stats::predict(des$gam, type = "lpmatrix")
+  # (qr() with columns of the same norm, so that the scales of the predictors
+  # do not matter for the rank.)
+  norms <- sqrt(colSums(x_gam^2))
+  qr_gam <- qr(sweep(x_gam, 2, norms, "/"))
+  if (qr_gam$rank < ncol(x_gam)) {
+    stop("The model matrix of the smooth terms does not have full rank.")
+  }
+  d_coef <- qr.coef(qr_gam, d_eta) / norms
+  if (max(abs(x_gam %*% d_coef - d_eta)) > 1e-6 * max(abs(d_eta))) {
+    stop("The `gam` part does not reproduce the constrained solution.")
+  }
+  return(nlist(binding, groups, sd_k, beta = unname(beta), u,
+               pwrss = f_mo$dpen[binding], d_coef, d_eta))
 }
 
 # Puts the constrained solutions `sol` (see slopes_fixed_mo_sol()) into the
-# gamm4::gamm4() fits `outdmin` of the draws `sol$binding`. The coefficients of
-# the `gam` part are in the basis of mgcv, so they change by the coefficients
-# that reproduce the change of the linear predictor (the `gam` model matrix has
-# full rank, otherwise the function stops).
+# gamm4::gamm4() fits `outdmin` of the draws `sol$binding`. These fits must be
+# at the theta of `sol`. The covariance matrices `Vp` and `Ve` and the effective
+# degrees of freedom of the `gam` part stay those of the unconstrained fit
+# (projpred does not use them).
 slopes_fixed_mo_attach <- function(outdmin, sol) {
-  if (length(sol$binding) == 0) {
-    return(outdmin)
-  }
-  x_gam <- NULL
-  for (s in sol$binding) {
-    fit <- outdmin[[s]]
+  # (`NA`: a draw that keeps its fit, see slopes_fixed_attach().)
+  for (j in which(!is.na(sol$binding))) {
+    fit <- outdmin[[sol$binding[j]]]
     mer <- fit$mer
-    if (is.null(x_gam)) {
-      x_gam <- stats::predict(fit$gam, type = "lpmatrix")
-      qr_gam <- qr(x_gam)
-      if (qr_gam$rank < ncol(x_gam)) {
-        stop("The model matrix of the smooth terms does not have full rank.")
-      }
-      x_mer <- lme4::getME(mer, "X")
-    }
-    beta <- sol$beta[, s]
-    u <- sol$u[, s]
-    d_eta <- drop(x_mer %*% (beta - mer@beta)) +
-      drop(sol$z_sm %*% (u - mer@u)[sol$sm_rows])
-    d_coef <- qr.coef(qr_gam, d_eta)
-    if (max(abs(x_gam %*% d_coef - d_eta)) >
-          1e-6 * max(abs(d_eta), .Machine$double.eps)) {
-      stop("The `gam` part does not reproduce the constrained solution.")
-    }
-    # The lme4 part, as in mo_lmer_cons():
-    mer@beta <- unname(beta)
+    beta <- sol$beta[, j]
+    u <- sol$u[, j]
+    x <- lme4::getME(mer, "X")
+    b <- Matrix::crossprod(lme4::getME(mer, "Lambdat"), u)
+    # As in mo_lmer_cons(): the predictor and response modules are reference
+    # objects, so update copies:
+    mer@beta <- beta
     mer@u <- u
     pp <- mer@pp$copy()
     pp$setDelu(u - pp$u0)
-    pp$setDelb(unname(beta) - pp$beta0)
-    b <- drop(as.matrix(Matrix::crossprod(lme4::getME(mer, "Lambdat"), u)))
-    mu <- drop(x_mer %*% beta) +
-      drop(as.matrix(Matrix::crossprod(lme4::getME(mer, "Zt"), b)))
+    pp$setDelb(beta - pp$beta0)
     resp <- mer@resp$copy()
-    resp$updateMu(mu)
+    resp$updateMu(drop(x %*% beta) + as.vector(
+      Matrix::crossprod(lme4::getME(mer, "Zt"), b)
+    ))
     mer@pp <- pp
     mer@resp <- resp
+    df_res <- nrow(x) - ncol(x)
     cmp <- mer@devcomp$cmp
+    cmp[["REML"]] <- cmp[["REML"]] +
+      df_res * log(sol$pwrss[j] / cmp[["pwrss"]])
     cmp[["ussq"]] <- sum(u^2)
-    cmp[["pwrss"]] <- sol$pwrss[s]
-    cmp[["wrss"]] <- sol$pwrss[s] - sum(u^2)
-    cmp[["sigmaML"]] <- sqrt(sol$pwrss[s] / sol$n)
-    cmp[["sigmaREML"]] <- sqrt(sol$pwrss[s] / (sol$n - length(beta)))
+    cmp[["pwrss"]] <- sol$pwrss[j]
+    cmp[["wrss"]] <- max(sol$pwrss[j] - sum(u^2), 0)
+    cmp[["sigmaML"]] <- sqrt(sol$pwrss[j] / nrow(x))
+    cmp[["sigmaREML"]] <- sqrt(sol$pwrss[j] / df_res)
     mer@devcomp$cmp <- cmp
     fit$mer <- mer
-    fit$gam$coefficients <- fit$gam$coefficients + d_coef
+    # (`[]` keeps the attributes: gamm4::gamm4() gives a matrix with names for
+    # some smooth terms. The parametric columns come first in both parts. The
+    # coefficients of the sign groups are copied from the lme4 part, so that
+    # those at a bound are exactly 0.)
+    fit$gam$coefficients[] <- as.vector(fit$gam$coefficients) + sol$d_coef[, j]
+    fit$gam$coefficients[unlist(sol$groups)] <- beta[unlist(sol$groups)]
     for (el in c("linear.predictors", "fitted.values")) {
-      fit$gam[[el]] <- fit$gam[[el]] + d_eta
+      fit$gam[[el]] <- fit$gam[[el]] + sol$d_eta[, j]
     }
-    fit$gam$residuals <- fit$gam$residuals - d_eta
+    fit$gam$residuals <- stats::residuals(mer)
     fit$gam$sig2 <- stats::sigma(mer)^2
-    outdmin[[s]] <- fit
+    outdmin[[sol$binding[j]]] <- fit
   }
   return(outdmin)
 }
@@ -474,7 +492,7 @@ slopes_fixed_design_gamm <- function(formula, projpred_formula_no_random,
               Lambdat = lambdat, Lind = lind, theta = theta,
               lower = lme4::getME(mer, "lower"), cnms = cnms,
               Gp = lme4::getME(mer, "Gp"),
-              is_grp = !names(cnms) %in% sm_nms))
+              is_grp = !names(cnms) %in% sm_nms, gam = fit$gam))
 }
 
 # The theta that minimizes the REML criterion of lme4 summed over the draws `y`
@@ -488,9 +506,10 @@ slopes_fixed_design_gamm <- function(formula, projpred_formula_no_random,
 # weighted residual sum of squares of draw s. pwrss_s has a floor of 1e-10
 # times the total sum of squares of draw s: if the submodel reproduces a draw,
 # the criterion has no minimum without it. Returns `theta`, `converged`, the
-# number of evaluations `n_eval` and the matrices C_k (`cov_rel`, one for each
-# term of a grouping variable, `NULL` for the smooth terms; see the top of this
-# file). Stops if the criterion is not finite.
+# number of evaluations `n_eval`, the output `f` of solve_theta() at `theta`
+# (with the coefficients of the draws) and the matrices C_k (`cov_rel`, one for
+# each term of a grouping variable, `NULL` for the smooth terms; see the top of
+# this file). Stops if the criterion is not finite.
 slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
   n <- nrow(y)
   n_s <- ncol(y)
@@ -652,26 +671,41 @@ slopes_fixed_cov_rel <- function(des, f) {
 # `projpred_vc` of an `lmerMod` fit, element `projpred_vc` of a `gamm4` fit. A
 # fit at another theta (after an error, the draw-wise fit of lme4::lmer() or
 # gamm4::gamm4()) keeps the covariance matrices of lme4; with
-# `setup$do_check_conv`, a warning gives the number of such fits.
+# `setup$do_check_conv`, a warning gives the number of such fits. For the
+# monotonic projection of mo() terms (`setup$mo_sol`), the constrained
+# solutions are put into the fits first (see slopes_fixed_mo_attach()). If a
+# draw with a fit at another theta violates the constraint, all draws keep
+# their unconstrained fits (see mo_smooth_fallback()).
 slopes_fixed_attach <- function(outdmin, setup) {
-  if (!is.null(setup$mo_sol)) {
-    outdmin <- slopes_fixed_mo_attach(outdmin, setup$mo_sol)
-  }
-  n_own <- 0L
-  out <- lapply(outdmin, function(fit) {
-    is_gamm <- inherits(fit, "gamm4")
-    mer <- if (is_gamm) fit$mer else fit
+  at_theta <- vapply(outdmin, function(fit) {
+    mer <- if (inherits(fit, "gamm4")) fit$mer else fit
     if (!inherits(mer, "merMod") || !identical(mer@cnms, setup$cnms)) {
-      n_own <<- n_own + 1L
-      return(fit)
+      return(FALSE)
     }
     theta <- lme4::getME(mer, "theta")
-    if (length(theta) != length(setup$theta) ||
-        any(abs(theta - setup$theta) >
-              1e-10 * pmax(abs(setup$theta), 1))) {
-      n_own <<- n_own + 1L
+    length(theta) == length(setup$theta) &&
+      all(abs(theta - setup$theta) <= 1e-10 * pmax(abs(setup$theta), 1))
+  }, logical(1))
+  n_own <- sum(!at_theta)
+  mo_sol <- setup$mo_sol
+  if (!is.null(mo_sol)) {
+    viol_own <- vapply(outdmin[!at_theta], function(fit) {
+      mo_binding(lme4::fixef(fit$mer), x = NULL, groups = mo_sol$groups,
+                 scale = mo_sol$sd_k)
+    }, logical(1))
+    if (any(viol_own)) {
+      mo_smooth_fallback(setup$formula)
+    } else {
+      mo_sol$binding[!at_theta[mo_sol$binding]] <- NA
+      outdmin <- slopes_fixed_mo_attach(outdmin, mo_sol)
+    }
+  }
+  out <- Map(function(fit, ok) {
+    if (!ok) {
       return(fit)
     }
+    is_gamm <- inherits(fit, "gamm4")
+    mer <- if (is_gamm) fit$mer else fit
     b <- as.vector(lme4::getME(mer, "b"))
     sig2 <- stats::sigma(mer)^2
     vc <- lapply(seq_along(setup$cnms), function(k) {
@@ -688,7 +722,7 @@ slopes_fixed_attach <- function(outdmin, setup) {
       attr(fit, "projpred_vc") <- vc
     }
     return(fit)
-  })
+  }, outdmin, at_theta)
   if (n_own > 0 && isTRUE(setup$do_check_conv)) {
     warning(
       "The multilevel submodel fits of ", n_own, " out of ", length(out),

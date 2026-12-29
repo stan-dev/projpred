@@ -392,9 +392,8 @@ mo_monotone_opt <- function(call = rlang::caller_env()) {
 
 # Are the projections of the mo() terms of `refmodel` monotonic (global option
 # `projpred.mo_monotone`, value `opt`)? With the default `NA`, they are
-# monotonic; an additive submodel without a constrained fit on a fixed basis
-# then gets the unconstrained projection and a message (see
-# mo_smooth_fallback()).
+# monotonic; an additive submodel without a constrained fit then gets the
+# unconstrained projection and a message (see mo_smooth_fallback()).
 mo_monotone <- function(refmodel, opt = mo_monotone_opt(call = NULL)) {
   # (`refmodel` is evaluated so that a call without it fails in all tests.)
   force(refmodel)
@@ -470,6 +469,10 @@ mo_full_signs <- function(p_ref, refmodel, args_divmin) {
   args_divmin$formula <- fml_full
   args_divmin$data <- subset$data
   args_divmin$projpred_mo_signs <- NULL
+  if (uses_divmin(refmodel)) {
+    # (The signs need only the population-level coefficients.)
+    args_divmin$projpred_coefs_only <- TRUE
+  }
   outdmin <- tryCatch(
     if (nb_alt) {
       nb_alternate(args_divmin, p_ref = p_ref, refmodel = refmodel)
@@ -722,8 +725,8 @@ n_mo_calls <- function(expr) {
 mo_fallback_env <- new.env(parent = emptyenv())
 
 # The fallback of divmin() for a monotonic projection onto the additive
-# submodel `formula` that has no constrained fit on the fixed basis (see
-# divmin_smooth() and divmin_gamm_fixed()): with global option
+# submodel `formula` that has no constrained fit (see divmin_smooth(),
+# divmin_gamm_fixed() and slopes_fixed_mo_sol()): with global option
 # `projpred.mo_monotone = TRUE` an error, otherwise (default) the
 # unconstrained projection, and the submodel is recorded for one message at
 # the end of the call. The record of a parallel worker does not reach the main
@@ -735,8 +738,7 @@ mo_smooth_fallback <- function(formula) {
   rhs <- deparse_combine(formula[[length(formula)]])
   if (isTRUE(mo_monotone_opt(call = NULL))) {
     stop_mo_unsupported(paste0(
-      "the additive submodel `", rhs, "`, which has no constrained fit on a ",
-      "fixed basis"
+      "the additive submodel `", rhs, "`, which has no constrained fit"
     ), call = NULL)
   }
   mo_fallback_record(rhs)
@@ -752,9 +754,9 @@ mo_smooth_fallback <- function(formula) {
   return(NULL)
 }
 
-# Can the additive submodel `formula` get a fit on a fixed basis with the
-# arguments `args` of divmin() (`has_grp`: group-level terms; see
-# smooth_fit_ok() and gamm_fixed_ok())? `FALSE` means that the monotonic
+# Can the additive submodel `formula` get a constrained fit with the arguments
+# `args` of divmin() (`has_grp`: group-level terms; see smooth_fit_ok(),
+# gamm_fixed_ok() and slopes_fixed_ok())? `FALSE` means that the monotonic
 # projection falls back to the unconstrained one. `TRUE` does not exclude a
 # fallback in divmin() (for example if the optimization fails).
 mo_additive_fixed_ok <- function(formula, args, has_grp) {
@@ -794,7 +796,7 @@ mo_fallback_message <- function(start = FALSE) {
   }
   message("The projected effects of the mo() terms are not constrained to ",
           "be monotonic in the following additive submodel(s), which have ",
-          "no constrained fit on a fixed basis: ",
+          "no constrained fit: ",
           paste0("`", rhs, "`", collapse = ", "), ".")
   return(invisible(NULL))
 }
@@ -851,7 +853,7 @@ has_nested_mo <- function(expr) {
 # search method (`NULL` for project()). For a search, the check is
 # conservative: a group term with a non-Gaussian family stops it also if no
 # submodel combines the group term with a mo() term. Additive submodels are
-# not checked here: without a constrained fit on a fixed basis, they get the
+# not checked here: without a constrained fit, they get the
 # unconstrained projection and a message (see mo_smooth_fallback()). For
 # project(), `nterms` gives the sizes of the projected submodels (the first
 # elements of `terms_`; `NULL`: all of `terms_`), and the stop for group

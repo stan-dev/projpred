@@ -72,8 +72,8 @@ mlvl_uses_lmer <- function(predictor_terms, refmodel) {
   # Monotonic projections of mo() terms are on the fixed basis only for random
   # intercepts (see divmin_mlvl_fixed() and divmin_gamm_fixed()). Without
   # smooth terms, other group-level terms give the constrained lmer() fits;
-  # with smooth terms, they give the unconstrained fits at one relative
-  # covariance factor (see mo_smooth_fallback()).
+  # with smooth terms, they give the fits at one relative covariance factor
+  # (see slopes_fixed_mo_sol()).
   if (!getOption("projpred.mlvl_fixed_basis", TRUE) ||
       (has_add && !getOption("projpred.smooth_fixed_basis", TRUE)) ||
       getOption("projpred.PQL", FALSE) ||

@@ -221,7 +221,10 @@ intercept or more than 500 group levels in total, or if \code{regul} is below
 one relative covariance factor for all draws, as for the submodels without
 additive terms above, and each draw gets the fit of \code{\link[gamm4:gamm4]{gamm4::gamm4()}} at
 this factor (the returned objects inherit from class \code{gamm4}; the
-covariance matrices of the group-level effects are those above).
+covariance matrices of the group-level effects are those above). In the
+monotonic projection of \code{mo()} terms, \pkg{projpred} replaces the
+coefficients of a draw that violates the constraint by the constrained
+solution at this factor.
 \pkg{projpred} fits each draw with \code{\link[gamm4:gamm4]{gamm4::gamm4()}} instead if the
 submodel has offsets, missing values, a rank-deficient
 unpenalized part (the parametric terms and the null spaces of the smooth
@@ -343,9 +346,8 @@ are shown in the main R session.
 Global option \code{projpred.mo_monotone} (\code{NA}, \code{TRUE}, or \code{FALSE}; default
 \code{NA}) controls whether the projected effects of monotonic terms \code{mo()} are
 monotonic. With the default, they are monotonic; an additive submodel
-without a constrained fit on a fixed basis gets an unconstrained projection
-and a message. See section "Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and
-\code{\link[=mo_effects]{mo_effects()}}.
+without a constrained fit gets an unconstrained projection and a message. See
+section "Monotonic terms" in \code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=mo_effects]{mo_effects()}}.
 }
 
 \section{Multilevel models: "Integrating out" group-level effects}{
