@@ -3285,8 +3285,13 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     # gamm4::gamm4() (0.3-0) sets the smoothing parameter of a variance
     # component of 0 in the lme4 part to 1e10; attribute `projpred_sp_zero`
     # tells smooth_sds() that such a smoothing parameter means an SD of 0:
+    # With one relative covariance factor for all draws (see
+    # slopes_fixed_setup()), the smooth SDs come from the coefficients:
+    shared <- any(!vapply(x$outdmin, function(fit_s) {
+      is.null(fit_s$projpred_vc)
+    }, logical(1)))
     gam_fits <- lapply(x$outdmin, function(fit_s) {
-      structure(fit_s$gam, projpred_sp_zero = 1e10)
+      structure(fit_s$gam, projpred_sp_zero = 1e10, projpred_shared = shared)
     })
   } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
              all(vapply(x$outdmin, inherits, logical(1),

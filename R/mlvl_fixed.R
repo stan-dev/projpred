@@ -384,8 +384,16 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
   coefs[keep, ] <- f$b
   sigma2 <- f$dpen / (n - p0)
   u <- lapply(blocks, function(bk) coefs[bk, , drop = FALSE])
+  # The conditional variances at the scale of each draw (see draw_scales()):
+  l_s <- draw_scales(function(l) {
+    f_l <- solve_rho(best$par - 2 * l, with_b = FALSE)
+    (n - p0) * log(f_l$dpen) + f_l$logdet - sum(q_k * (best$par - 2 * l))
+  }, n_s)
+  ainv <- do.call(cbind, lapply(draw_scales_cov(function(l) {
+    list(solve_rho(best$par - 2 * l, with_inv = TRUE, with_b = FALSE)$ainv)
+  }, l_s), `[[`, 1L))
   tau2 <- do.call(rbind, lapply(seq_along(blocks), function(k) {
-    colMeans(u[[k]]^2) + sigma2 * f$ainv[k]
+    colMeans(u[[k]]^2) + sigma2 * ainv[k, ]
   }))
   alpha <- y_means - drop(x_means %*% coefs)
   return(list(

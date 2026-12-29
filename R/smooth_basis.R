@@ -320,6 +320,9 @@ smooth_info_gam <- function(fits, data) {
     idxs = lapply(fit_1$smooth, function(sm) sm$first.para:sm$last.para),
     lp_mat = lp_mat,
     sd_fun = function(j) {
+      if (isTRUE(attr(fit_1, "projpred_shared"))) {
+        return(smooth_sds_coef)
+      }
       function(cols, qr_B1, tgt, tol) {
         smooth_sds(setup, j = j, fits = fits, qr_B1 = qr_B1, tgt = tgt,
                    tol = tol)
