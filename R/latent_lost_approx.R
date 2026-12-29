@@ -5,9 +5,7 @@
 #' each projected draw over the lost signal \eqn{e \sim N(0, d^2)} on the
 #' latent scale. `latent_lost_approx()` changes each projected draw so that a
 #' response-scale model without the lost signal approximates this integrated
-#' predictive distribution. It is meant for packages that convert a projection
-#' into a fit of their own model class (for example \pkg{brms}). Its interface
-#' can change.
+#' predictive distribution. as_brmsfit() will use it.
 #'
 #' @param object An object of class `projection` (returned by [project()]) of
 #'   the latent projection.
@@ -101,7 +99,7 @@
 #'   approximation for draws with a lost signal (then `a`, `b`, `dis` and
 #'   `sbhaz` do not change the draws, and `sd` is 0).
 #'
-#' @export
+#' @noRd
 latent_lost_approx <- function(object, type, draw_ids = NULL, trials = NULL,
                                dis_ref = NULL, thres = NULL, bhaz = NULL) {
   if (!inherits(object, "projection")) {

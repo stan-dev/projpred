@@ -3209,12 +3209,10 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   Column `sigma` contains it, but response-scale models such as the
 #'   Poisson or the Bernoulli model do not use `sigma`. So a response-scale
 #'   model with the parameters of the matrix gives another predictive
-#'   distribution. [latent_lost_approx()] gives the changes of the projected
-#'   draws for a response-scale model that approximates the integrated
-#'   predictive distribution. With `latent_lost = "none"` (the
-#'   default for an original Gaussian, log-normal or Student-t family with the
-#'   identity link), the response-scale results do not integrate over the lost
-#'   signal, and column `sigma` holds it.
+#'   distribution. With `latent_lost = "none"` (the default for an original
+#'   Gaussian, log-normal or Student-t family with the identity link), the
+#'   response-scale results do not integrate over the lost signal, and column
+#'   `sigma` holds it.
 #'
 #' @return An \eqn{S_{\mathrm{prj}} \times Q}{S_prj x Q} matrix of projected
 #'   draws, with \eqn{S_{\mathrm{prj}}}{S_prj} denoting the number of projected
