@@ -92,7 +92,23 @@ test_that("draw_scales_cov() interpolates between the grid points", {
   # interpolation uses three different grid points:
   covs <- draw_scales_cov(cov_err, list(l = 0.7 * draw_scales_step,
                                         sig2_ratio = 1))
-  expect_equal(covs[[1]], cov_fun(0.7 * draw_scales_step), tolerance = 0.02)
+  expect_equal(covs[[1]], cov_fun(0.7 * draw_scales_step), tolerance = 0.005)
+  # An error only at the grid point 3, and only at the grid points -1 and 1:
+  cov_err_at <- function(l_err) {
+    function(l) {
+      if (any(abs(l - l_err) < 1e-9)) stop("a test")
+      cov_fun(l)
+    }
+  }
+  covs <- draw_scales_cov(cov_err_at(3 * draw_scales_step),
+                          list(l = draw_scales_step * c(2.8, 3, 1.8),
+                               sig2_ratio = c(1, 1, 1)))
+  expect_equal(covs[[1]], cov_fun(2 * draw_scales_step), tolerance = 1e-12)
+  expect_equal(covs[[2]], cov_fun(2 * draw_scales_step), tolerance = 1e-12)
+  expect_equal(covs[[3]], cov_fun(1.8 * draw_scales_step), tolerance = 0.02)
+  covs <- draw_scales_cov(cov_err_at(draw_scales_step * c(-1, 1)),
+                          list(l = 0.2 * draw_scales_step, sig2_ratio = 1))
+  expect_equal(covs[[1]], cov_fun(0), tolerance = 1e-12)
   # No calls outside of the grid:
   l_max <- draw_scales_step * draw_scales_max
   calls <- numeric()

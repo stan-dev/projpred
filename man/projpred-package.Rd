@@ -113,9 +113,9 @@ outer products of the effects of the group levels plus their mean
 conditional covariance matrix, as the SD of the fits above. The
 conditional covariance matrix uses the shared factor times a scale that
 minimizes the REML criterion of this draw, and the residual variance at
-this scale. (The
-covariance matrix of \code{\link[lme4:VarCorr]{lme4::VarCorr()}} has no stable value if the
-submodel nearly reproduces the projected draws.) \pkg{projpred} fits
+this scale. (The covariance matrix of \code{\link[lme4:VarCorr]{lme4::VarCorr()}} has no stable
+value if the submodel nearly reproduces the projected draws.)
+\pkg{projpred} fits
 each draw with \code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has offsets,
 missing values, more than 3000 group-level coefficients or the
 monotonic projection of \code{mo()} terms, if \code{...} contains arguments of

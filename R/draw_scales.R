@@ -16,7 +16,8 @@
 # projected coefficients and their residual SD stay those at the shared factor.
 
 # The step of the grid of l_s and the largest number of steps from l = 0 (the
-# shared factor), for residual SDs that differ by a factor of up to exp(7):
+# shared factor), for draws whose ratio of the group-level SDs to the residual
+# SD differs from the shared one by a factor of up to about exp(6):
 draw_scales_step <- 0.5
 draw_scales_max <- 14L
 
@@ -30,12 +31,12 @@ draw_scales_max <- 14L
 # finite, and an error, exclude the grid point. The grid starts at two steps on
 # both sides of 0 and grows until each draw has two grid points on both sides of
 # its minimum, at most to `draw_scales_max` steps from 0 and not beyond a grid
-# point that is excluded for all draws. l_s is the minimum of a spline through
-# the criteria at the grid points. A draw without finite values, or with a
-# criterion that does not depend on l (for example with a factor of 0), keeps
-# the shared factor. Returns a list with the vectors `l` (l_s) and `sig2_ratio`,
-# the residual variance of the draw at exp(l_s) divided by that at the shared
-# factor.
+# point that is excluded for all these draws. l_s is the minimum of a spline
+# through the criteria at the grid points. A draw without finite values, or with
+# a criterion that does not depend on l (for example with a factor of 0), keeps
+# the shared factor and does not make the grid grow. Returns a list with the
+# vectors `l` (l_s) and `sig2_ratio`, the residual variance of the draw at
+# exp(l_s) divided by that at the shared factor.
 draw_scales <- function(eval_l, df, n_s, add = 0) {
   add <- rep_len(add, n_s)
   if (n_s == 1L && add == 0) {
@@ -64,12 +65,13 @@ draw_scales <- function(eval_l, df, n_s, add = 0) {
     length(v) == 0 || max(v) - min(v) <= 1e-8 * max(1, abs(min(v)))
   }
   repeat {
-    i_min <- apply(vals[!apply(vals, 1, is_flat), , drop = FALSE], 1, which.min)
+    vals_l <- vals[!apply(vals, 1, is_flat), , drop = FALSE]
+    i_min <- apply(vals_l, 1, which.min)
     n_i <- length(idx)
     lower <- any(i_min <= 2L) && idx[1] > -draw_scales_max &&
-      any(is.finite(vals[, 1]))
+      any(is.finite(vals_l[, 1]))
     upper <- any(i_min >= n_i - 1L) && idx[n_i] < draw_scales_max &&
-      any(is.finite(vals[, n_i]))
+      any(is.finite(vals_l[, n_i]))
     if (!lower && !upper) {
       break
     }
@@ -112,7 +114,7 @@ draw_scales <- function(eval_l, df, n_s, add = 0) {
 # at the shared factor, they give the conditional covariance matrices.
 # `cov_fun(l)` gives them for the shared factor times exp(l), as a list with one
 # element per term: a covariance matrix, a vector of variances, or `NULL`. They
-# are interpolated between three grid points of draw_scales() (see
+# are interpolated between three points of the grid of l (see
 # draw_scales_interp()). If `cov_fun` stops at a grid point, the three points
 # move towards 0, and a scale beyond them uses the last of them. Returns a list
 # with one element per draw, each a list as from `cov_fun`.
@@ -136,14 +138,15 @@ draw_scales_cov <- function(cov_fun, scales) {
   Map(function(l, ratio) {
     pos <- l / draw_scales_step
     i <- round(pos)
-    out <- if (abs(pos - i) < 1e-9) cov_i(i)
+    out <- if (abs(pos - i) < 1e-9) cov_i(i) else NULL
     if (is.null(out)) {
-      while (i != 0 && is.null(cov_i(i + sign(i)))) {
-        i <- i - sign(i)
-      }
       covs_3 <- lapply(i + (-1:1), cov_i)
+      while (i != 0 && any(vapply(covs_3, is.null, logical(1)))) {
+        i <- i - sign(i)
+        covs_3 <- lapply(i + (-1:1), cov_i)
+      }
       out <- if (any(vapply(covs_3, is.null, logical(1)))) {
-        cov_i(i)
+        cov_i(0)
       } else {
         d <- min(max(pos - i, -1), 1)
         lapply(seq_along(covs_3[[1]]), function(k) {
@@ -169,7 +172,7 @@ draw_scales_interp <- function(ms, d) {
   wts <- c(d * (d - 1) / 2, 1 - d^2, d * (d + 1) / 2)
   mix <- function(vs) {
     vs <- do.call(cbind, vs)
-    pos <- rowSums(vs <= 0) == 0
+    pos <- rowSums(!(vs > 0)) == 0
     out <- numeric(nrow(vs))
     out[pos] <- exp(drop(log(vs[pos, , drop = FALSE]) %*% wts))
     out
