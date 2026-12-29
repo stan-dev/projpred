@@ -18,7 +18,7 @@
 #'   `prj`, `p_loo` (or `p_kfold`) is `NA`.
 #' @param nterms If `prj` is `NULL`: the submodel size (the submodel has the
 #'   first `nterms` terms of the predictor ranking). If `NULL`,
-#'   [suggest_size()] gives it.
+#'   [suggest_size()] gives it, as in [project()].
 #' @param mcse `NULL` or a numeric vector with a Monte Carlo standard error
 #'   (MCSE) of the elpd for each observation, for example from a PSIS-LOO CV
 #'   of the submodel without validated search. Only subsampled LOO CV uses it.

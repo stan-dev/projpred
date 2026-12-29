@@ -2452,7 +2452,9 @@ suggest_size.vsel <- function(
               "Investigate plot.vsel() to identify if the search was ",
               "terminated too early or the criterion is too strict. ",
               "If this is the case, run variable selection with ",
-              "larger value for `nterms_max` or use less strict criterion.")
+              "larger value for `nterms_max` or use less strict criterion. ",
+              "suggest_size() returns the largest size of the search (",
+              suggested_size, ").")
     }
   } else {
     suggested_size <- min(res)
@@ -3620,7 +3622,10 @@ predictor_terms.projection <- function(object, ...) {
 #'   predictor ranking (see
 #'   [ranking()]), as in [project()] with argument `nterms`. If `NULL`, the
 #'   size that [suggest_size()] suggests with its default arguments, at most
-#'   the length of the ranking (as in [project()]). For several sizes, use
+#'   the length of the ranking (as in [project()]). If no size
+#'   meets the criterion of [suggest_size()], this is the largest size of the
+#'   search. A warning appears if the search stopped before the submodel with
+#'   all terms. For several sizes, use
 #'   `lapply(sizes, function(k) formula(x, nterms = k))`.
 #' @param ... Ignored, with a warning.
 #'

@@ -388,3 +388,47 @@ test_that(paste(
     "print() ignores `foo`", fixed = TRUE
   )
 })
+
+# Messages of the reference model refits ----------------------------------
+
+test_that("`verbose = 0` stops the messages of `cvfun`, not its warnings", {
+  withr::local_options(projpred.mssg_ndraws = FALSE,
+                       projpred.mssg_cut_search = FALSE,
+                       projpred.warn_kfold_refits = TRUE)
+  parts <- refm_args(parts = TRUE)
+  refm_cvfun <- function(cvfun) {
+    suppressWarnings(do.call(
+      init_refmodel, c(list(parts$fit), parts$args_ref, list(cvfun = cvfun))
+    ))
+  }
+  ref <- refm_cvfun(function(folds) {
+    message("Fitting model 1 out of 2")
+    warning("refit warning")
+    list(1, 2)
+  })
+  for (verbose_off in list(0, FALSE)) {
+    expect_no_message(expect_warning(
+      fits <- run_cvfun(ref, K = 2, verbose = verbose_off), "refit warning"
+    ))
+    expect_identical(fits, list(1, 2), ignore_attr = "folds")
+  }
+  expect_message(expect_warning(run_cvfun(ref, K = 2, verbose = 1),
+                                "refit warning"), "Fitting model 1")
+  withr::local_options(projpred.verbose = 0)
+  expect_no_message(suppressWarnings(run_cvfun(ref, K = 2)))
+  withr::local_options(projpred.warn_kfold_refits = FALSE)
+  expect_no_warning(run_cvfun(ref, K = 2))
+  # cv_varsel() (`cvfun` stops, so no refits are necessary):
+  ref_stop <- refm_cvfun(function(folds) {
+    message("Fitting model 1 out of 2")
+    stop("end of the refits")
+  })
+  msgs_kfold <- function(verbose) {
+    capture_messages(expect_error(
+      cv_varsel(ref_stop, cv_method = "kfold", K = 2, verbose = verbose),
+      "end of the refits"
+    ))
+  }
+  expect_length(msgs_kfold(0), 0)
+  expect_match(msgs_kfold(1), "Fitting model 1", all = FALSE)
+})

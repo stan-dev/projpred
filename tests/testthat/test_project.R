@@ -371,6 +371,50 @@ test_that("vsel_nterms() checks `nterms` and uses suggest_size()", {
   )
 })
 
+test_that(paste(
+  "project(), formula() and submodel_cv() with `nterms = NULL` keep the",
+  "warning of suggest_size() if no size of a shorter search meets the criterion"
+), {
+  withr::local_seed(8215)
+  n <- 40
+  dat <- as.data.frame(matrix(rnorm(n * 4), n, dimnames = list(
+    NULL, paste0("x", 1:4)
+  )))
+  noise <- rnorm(n, sd = 0.1)
+  # The search for a reference model with the coefficients `b`:
+  vs_b <- function(b, nterms_max = NULL) {
+    dat$y <- drop(as.matrix(dat) %*% b) + noise
+    ref <- suppressWarnings(init_refmodel(
+      list(beta = b + matrix(rnorm(4 * 30, sd = 0.02), 4)), data = dat,
+      formula = y ~ x1 + x2 + x3 + x4, family = gaussian(),
+      dis = rep(0.1, 30),
+      ref_predfun = function(fit, newdata = NULL) {
+        nd <- if (is.null(newdata)) dat else newdata
+        as.matrix(nd[paste0("x", 1:4)]) %*% fit$beta
+      }
+    ))
+    varsel(ref, nterms_max = nterms_max, nclusters = 2, nclusters_pred = 2,
+           verbose = 0)
+  }
+  vs <- vs_b(rep(1, 4), nterms_max = 2)
+  msg <- "Could not suggest submodel size.*largest size of the search \\(2\\)"
+  expect_warning(size <- suggest_size(vs), msg)
+  expect_identical(as.integer(size), 2L)
+  expect_warning(fml <- formula(vs), msg)
+  expect_equal(fml, formula(vs, nterms = 2))
+  expect_warning(prj <- project(vs, nclusters = 2, verbose = 0), msg)
+  expect_length(predictor_terms(prj), 2)
+  expect_warning(submodel_cv(vs), msg)
+  # No warning with `nterms`:
+  expect_no_warning(formula(vs, nterms = 1))
+  expect_no_warning(project(vs, nterms = 1, nclusters = 2, verbose = 0))
+  # No warning if a size meets the criterion:
+  expect_no_warning(fml_x1 <- formula(vs_b(c(1, 0, 0, 0), nterms_max = 2)))
+  expect_equal(fml_x1, y ~ x1, ignore_formula_env = TRUE)
+  # No warning if the search has all terms:
+  expect_no_warning(formula(vs_b(rep(1, 4))))
+})
+
 # seed --------------------------------------------------------------------
 
 # Smooth terms ------------------------------------------------------------

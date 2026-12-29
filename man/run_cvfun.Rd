@@ -15,6 +15,7 @@ run_cvfun(object, ...)
   K = if (!inherits(object, "datafit")) 5 else 10,
   folds = NULL,
   seed = NA,
+  verbose = getOption("projpred.verbose", as.integer(interactive())),
   ...
 )
 }
@@ -23,8 +24,9 @@ run_cvfun(object, ...)
 \code{\link[=init_refmodel]{init_refmodel()}}) or an object that can be passed to argument \code{object} of
 \code{\link[=get_refmodel]{get_refmodel()}}.}
 
-\item{...}{For \code{\link[=run_cvfun.default]{run_cvfun.default()}}: Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}}.
-For \code{\link[=run_cvfun.refmodel]{run_cvfun.refmodel()}}: ignored. A name close to an argument of
+\item{...}{For \code{\link[=run_cvfun.default]{run_cvfun.default()}}: Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}}
+and to \code{\link[=run_cvfun.refmodel]{run_cvfun.refmodel()}} (for example \code{K}, \code{seed} or \code{verbose}). For
+\code{\link[=run_cvfun.refmodel]{run_cvfun.refmodel()}}: ignored. A name close to an argument of
 \code{\link[=run_cvfun]{run_cvfun()}} (a misspelled argument) gives a warning.}
 
 \item{K}{Number of folds. Must be at least 2 and not exceed the number of
@@ -40,6 +42,11 @@ results can be obtained again if needed. Passed to argument \code{seed} of
 \code{\link[=set.seed]{set.seed()}}, but can also be \code{NA} to not call \code{\link[=set.seed]{set.seed()}} at all. If not
 \code{NA}, then the PRNG state is reset (to the state before calling
 \code{\link[=run_cvfun]{run_cvfun()}}) upon exiting \code{\link[=run_cvfun]{run_cvfun()}}.}
+
+\item{verbose}{A single logical value or a single whole number larger than or
+equal to 0. With \code{FALSE} or \code{0}, the messages of the reference model's
+\code{cvfun} (for example "Fitting model 1 out of 5") do not appear. With other
+values, they appear.}
 }
 \value{
 An object that can be used as input for \code{\link[=cv_varsel.refmodel]{cv_varsel.refmodel()}}'s

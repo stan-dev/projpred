@@ -28,7 +28,7 @@ approach (latent, augmented-data or traditional) of \code{object}. Without
 
 \item{nterms}{If \code{prj} is \code{NULL}: the submodel size (the submodel has the
 first \code{nterms} terms of the predictor ranking). If \code{NULL},
-\code{\link[=suggest_size]{suggest_size()}} gives it.}
+\code{\link[=suggest_size]{suggest_size()}} gives it, as in \code{\link[=project]{project()}}.}
 
 \item{mcse}{\code{NULL} or a numeric vector with a Monte Carlo standard error
 (MCSE) of the elpd for each observation, for example from a PSIS-LOO CV
