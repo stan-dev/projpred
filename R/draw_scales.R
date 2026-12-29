@@ -19,7 +19,7 @@ draw_scales_grid <- 0.7 * (-7:7)
 
 # The scales of the draws. `crit(l)` gives the REML criteria of the `n_s` draws
 # for the shared factor times exp(l) (`Inf` if they are not finite). Returns
-# l_s, refined by a parabola through the three grid points around the minimum.
+# l_s, the minimum of a spline through the criteria at the grid points.
 draw_scales <- function(crit, n_s) {
   if (n_s == 1L) {
     # The shared factor is that of the draw.
@@ -42,11 +42,9 @@ draw_scales <- function(crit, n_s) {
     if (i == 1L || i == length(v) || any(!is.finite(v[i + c(-1, 1)]))) {
       return(grid[i])
     }
-    curv <- v[i - 1L] - 2 * v[i] + v[i + 1L]
-    if (curv <= 0) {
-      return(grid[i])
-    }
-    grid[i] + 0.5 * (v[i - 1L] - v[i + 1L]) / curv * (grid[2] - grid[1])
+    ok <- is.finite(v)
+    stats::optimize(stats::splinefun(grid[ok], v[ok], method = "natural"),
+                    grid[i + c(-1, 1)], tol = 1e-3)$minimum
   })
 }
 
