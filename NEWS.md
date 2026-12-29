@@ -27,6 +27,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `cv_varsel()` with `cv_method = "LOO"` and `validate_search = TRUE` computes the PSIS-LOO results of the reference model once instead of twice. (GitHub: #743)
 * With the latent projection and a lost signal, the parallel `cv_varsel()` with PSIS-LOO CV also computes the response-scale results along the full-data predictor ranking on the workers. The integration over the lost signal stops for each observation separately, so its results change slightly. (GitHub: #744)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
+* The help page `?projpred-package` now has a table of the global options for users, and `?internal-global-options` now describes five internal options that had no documentation. (GitHub: #754)
 
 ## Bug fixes
 

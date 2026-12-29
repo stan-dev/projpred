@@ -192,7 +192,7 @@
 #' family and the identity link (also in the latent projection), without
 #' offsets or arguments for [mgcv::gam()] in `...`:
 #' \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
-#' global option `projpred.smooth_fixed_basis` in section "Global options"),
+#' global option `projpred.smooth_fixed_basis` in [internal-global-options]),
 #' for all projected draws at once (class `subfit_smooth`; argument `regul`
 #' as for the GLM submodels). A `regul` below `1e-6` or a missing value in
 #' the projected responses gives fits of [mgcv::gam()] instead.
@@ -436,6 +436,45 @@
 #' option `projpred.proj_cache` to `FALSE` switches the cache off. The cache
 #' changes only the runtime, not the results.
 #'
+#' # Global options
+#'
+#' This table lists the global options for users. Set them with [options()], for
+#' example `options(projpred.verbose = 0)`. The other sections of this page and
+#' the help pages of the functions in the table describe each option. For the
+#' internal options, see [internal-global-options].
+#'
+#' | Global option | Default | Controls |
+#' | :-- | :-- | :-- |
+#' | `projpred.verbose` | `as.integer(interactive())` | argument `verbose` of the main functions |
+#' | `projpred.digits` | `2` | argument `digits` of the `print()` methods |
+#' | `projpred.plot_vsel_<argument>` | see [plot.vsel()] | this argument of [plot.vsel()] |
+#' | `projpred.plot_cv_proportions_text_angle` | `NULL` | argument `text_angle` of [plot.cv_proportions()] |
+#' | `projpred.warn_proj_drawwise` | `TRUE` | messages and warnings of the draw-wise projections |
+#' | `projpred.check_convergence` | `TRUE` | convergence check of the draw-wise projections |
+#' | `projpred.warn_psis` | `TRUE` | PSIS warnings of [cv_varsel()] |
+#' | `projpred.warn_L1_interactions` | `TRUE` | warning for interactions in an L1 search |
+#' | `projpred.parallel_cv` | `FALSE` | argument `parallel` of [cv_varsel()] |
+#' | `projpred.parallel_proj_trigger` | `Inf` | number of draws that starts parallel projections |
+#' | `projpred.export_to_workers` | `character()` | global objects that the parallel workers receive |
+#' | `projpred.use_progressr` | see "Parallelization" | progress updates with \pkg{progressr} |
+#' | `projpred.mo_monotone` | `NA` | monotonic projections of `mo()` terms |
+#' | `projpred.mlvl_pred_new` | `FALSE` | new group levels at prediction time |
+#' | `projpred.mlvl_proj_ref_new` | `FALSE` | new group levels at projection time |
+#' | `projpred.mlvl_fixed_basis` | `TRUE` | fast fits of Gaussian multilevel submodels |
+#' | `projpred.mlvl_laplace` | `TRUE` | \pkg{projpred}'s Laplace fits of multilevel submodels |
+#' | `projpred.full_size_ref` | `TRUE` | reference model results at the full size |
+#' | `projpred.latent_lost` | `"draws"` | argument `latent_lost` of [extend_family()] |
+#' | `projpred.latent_lost_nodes` | `10` | quadrature nodes for the lost signal |
+#' | `projpred.proj_cache` | `TRUE` | cache of submodel formulas and model matrices |
+#' | `projpred.proj_cache_mb` | `512` | size limit of this cache (in 2^20 bytes) |
+#' | `projpred.run_gc` | `FALSE` | calls of [gc()] that free memory |
+#'
+#' In `projpred.plot_vsel_<argument>`, `<argument>` is one of `point_size`,
+#' `bar_thickness`, `ranking_nterms_max`, `ranking_abbreviate`,
+#' `ranking_abbreviate_args`, `ranking_repel`, `ranking_repel_args`,
+#' `ranking_colored`, `show_cv_proportions`, `text_angle`, `size_position`,
+#' `show_fulldata_path` and `show_subtitle`.
+#'
 #' # Other notes
 #'
 #' Global option `projpred.digits` controls arguments `digits` of
@@ -562,6 +601,21 @@
 #' shape of the negative binomial family. `"quadrature"` sums the probabilities
 #' exactly for y < 100 and uses a quadrature for larger y. `"exact"` sums the
 #' probabilities of all y up to an upper tail probability of 1e-17.
+#' * `projpred.glm_native`, `projpred.augdat_native`, `projpred.lmer_shared`,
+#' `projpred.gam_shared`: A single logical value indicating whether to use a
+#' faster implementation of the submodel fits (default `TRUE`). With `FALSE`,
+#' \pkg{projpred} uses the slower implementation, for example to compare the
+#' results of both implementations:
+#'     + `projpred.glm_native`: With `FALSE`, \pkg{projpred} computes the
+#'     pseudo-observations of its GLM fits in R code, not in compiled code.
+#'     + `projpred.augdat_native`: With `FALSE`, in the augmented-data
+#'     projection, \pkg{projpred} fits each draw with [MASS::polr()] or
+#'     [nnet::multinom()], not all draws in one call of its compiled code.
+#'     + `projpred.lmer_shared`, `projpred.gam_shared`: With `FALSE`, for
+#'     each draw, [lme4::lmer()] or [mgcv::gam()] sets up the submodel again,
+#'     instead of one setup for all draws.
+#' * `projpred.parallel_chunks_per_worker`: The number of tasks per parallel
+#' worker into which \pkg{projpred} splits a parallel computation (default `1`).
 #'
 #' @name internal-global-options
 #' @keywords internal

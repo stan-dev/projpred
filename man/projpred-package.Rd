@@ -187,7 +187,7 @@ uses the other of these two links. For the \code{\link[brms:categorical]{brms::c
 family and the identity link (also in the latent projection), without
 offsets or arguments for \code{\link[mgcv:gam]{mgcv::gam()}} in \code{...}:
 \pkg{projpred}'s own penalized least-squares fit on a fixed basis (see
-global option \code{projpred.smooth_fixed_basis} in section "Global options"),
+global option \code{projpred.smooth_fixed_basis} in \link{internal-global-options}),
 for all projected draws at once (class \code{subfit_smooth}; argument \code{regul}
 as for the GLM submodels). A \code{regul} below \code{1e-6} or a missing value in
 the projected responses gives fits of \code{\link[mgcv:gam]{mgcv::gam()}} instead.
@@ -431,6 +431,45 @@ at most about twice this limit. The limit applies to each \R process, so
 forked parallel workers can each have a cache of this size. Setting global
 option \code{projpred.proj_cache} to \code{FALSE} switches the cache off. The cache
 changes only the runtime, not the results.
+}
+
+\section{Global options}{
+This table lists the global options for users. Set them with \code{\link[=options]{options()}}, for
+example \code{options(projpred.verbose = 0)}. The other sections of this page and
+the help pages of the functions in the table describe each option. For the
+internal options, see \link{internal-global-options}.\tabular{lll}{
+   Global option \tab Default \tab Controls \cr
+   \code{projpred.verbose} \tab \code{as.integer(interactive())} \tab argument \code{verbose} of the main functions \cr
+   \code{projpred.digits} \tab \code{2} \tab argument \code{digits} of the \code{print()} methods \cr
+   \verb{projpred.plot_vsel_<argument>} \tab see \code{\link[=plot.vsel]{plot.vsel()}} \tab this argument of \code{\link[=plot.vsel]{plot.vsel()}} \cr
+   \code{projpred.plot_cv_proportions_text_angle} \tab \code{NULL} \tab argument \code{text_angle} of \code{\link[=plot.cv_proportions]{plot.cv_proportions()}} \cr
+   \code{projpred.warn_proj_drawwise} \tab \code{TRUE} \tab messages and warnings of the draw-wise projections \cr
+   \code{projpred.check_convergence} \tab \code{TRUE} \tab convergence check of the draw-wise projections \cr
+   \code{projpred.warn_psis} \tab \code{TRUE} \tab PSIS warnings of \code{\link[=cv_varsel]{cv_varsel()}} \cr
+   \code{projpred.warn_L1_interactions} \tab \code{TRUE} \tab warning for interactions in an L1 search \cr
+   \code{projpred.parallel_cv} \tab \code{FALSE} \tab argument \code{parallel} of \code{\link[=cv_varsel]{cv_varsel()}} \cr
+   \code{projpred.parallel_proj_trigger} \tab \code{Inf} \tab number of draws that starts parallel projections \cr
+   \code{projpred.export_to_workers} \tab \code{character()} \tab global objects that the parallel workers receive \cr
+   \code{projpred.use_progressr} \tab see "Parallelization" \tab progress updates with \pkg{progressr} \cr
+   \code{projpred.mo_monotone} \tab \code{NA} \tab monotonic projections of \code{mo()} terms \cr
+   \code{projpred.mlvl_pred_new} \tab \code{FALSE} \tab new group levels at prediction time \cr
+   \code{projpred.mlvl_proj_ref_new} \tab \code{FALSE} \tab new group levels at projection time \cr
+   \code{projpred.mlvl_fixed_basis} \tab \code{TRUE} \tab fast fits of Gaussian multilevel submodels \cr
+   \code{projpred.mlvl_laplace} \tab \code{TRUE} \tab \pkg{projpred}'s Laplace fits of multilevel submodels \cr
+   \code{projpred.full_size_ref} \tab \code{TRUE} \tab reference model results at the full size \cr
+   \code{projpred.latent_lost} \tab \code{"draws"} \tab argument \code{latent_lost} of \code{\link[=extend_family]{extend_family()}} \cr
+   \code{projpred.latent_lost_nodes} \tab \code{10} \tab quadrature nodes for the lost signal \cr
+   \code{projpred.proj_cache} \tab \code{TRUE} \tab cache of submodel formulas and model matrices \cr
+   \code{projpred.proj_cache_mb} \tab \code{512} \tab size limit of this cache (in 2^20 bytes) \cr
+   \code{projpred.run_gc} \tab \code{FALSE} \tab calls of \code{\link[=gc]{gc()}} that free memory \cr
+}
+
+
+In \verb{projpred.plot_vsel_<argument>}, \verb{<argument>} is one of \code{point_size},
+\code{bar_thickness}, \code{ranking_nterms_max}, \code{ranking_abbreviate},
+\code{ranking_abbreviate_args}, \code{ranking_repel}, \code{ranking_repel_args},
+\code{ranking_colored}, \code{show_cv_proportions}, \code{text_angle}, \code{size_position},
+\code{show_fulldata_path} and \code{show_subtitle}.
 }
 
 \section{Other notes}{
