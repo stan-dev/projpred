@@ -249,7 +249,8 @@
 #' # Verbosity, messages, warnings, errors
 #'
 #' Global option `projpred.verbose` may be used for specifying the value passed
-#' to argument `verbose` of [project()], [varsel()], and [cv_varsel()].
+#' to argument `verbose` of [project()], [varsel()], [cv_varsel()], and
+#' [run_cvfun()].
 #'
 #' By default, \pkg{projpred} catches messages and warnings from the draw-wise
 #' divergence minimizers and throws their unique collection after performing all

@@ -245,7 +245,8 @@ the offsets there. All offsets must be finite.
 
 \section{Verbosity, messages, warnings, errors}{
 Global option \code{projpred.verbose} may be used for specifying the value passed
-to argument \code{verbose} of \code{\link[=project]{project()}}, \code{\link[=varsel]{varsel()}}, and \code{\link[=cv_varsel]{cv_varsel()}}.
+to argument \code{verbose} of \code{\link[=project]{project()}}, \code{\link[=varsel]{varsel()}}, \code{\link[=cv_varsel]{cv_varsel()}}, and
+\code{\link[=run_cvfun]{run_cvfun()}}.
 
 By default, \pkg{projpred} catches messages and warnings from the draw-wise
 divergence minimizers and throws their unique collection after performing all
