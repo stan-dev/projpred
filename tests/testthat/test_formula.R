@@ -1039,3 +1039,77 @@ test_that(paste(
   fit$glmod <- NULL
   expect_identical(formula(fit), y ~ x + s(z))
 })
+
+# Sums of variable names --------------------------------------------------
+
+test_that(paste(
+  "the formula functions give the same results with and without the fast path",
+  "for a sum of variable names"
+), {
+  # Element `plain` of each case: the expected labels of plain_sum_labels():
+  cases <- list(
+    list(y ~ a, "a"),
+    list(~ a + b, c("a", "b")),
+    list(y ~ 1 + b + a + b, c("b", "a")),
+    list(. ~ a + b, c("a", "b")),
+    list(cbind(y, n - y) ~ b + a, c("b", "a")),
+    list(log(y) ~ `a b` + a + `if`, c("`a b`", "a", "`if`")),
+    list(y ~ .a + T, c(".a", "T")),
+    list(y ~ (a + b), NULL),
+    list(y ~ a + y, NULL),
+    list(y ~ 0 + a, NULL),
+    list(y ~ a - 1, NULL),
+    list(y ~ 1, NULL),
+    list(y ~ a + a:b, NULL),
+    list(y ~ `a:b` + a, NULL),
+    list(y ~ a + log(b), NULL),
+    list(y ~ a + (1 | b), NULL),
+    list(y ~ a + offset(b), NULL)
+  )
+  expect_null(plain_sum_labels(y ~ .))
+  dat <- data.frame(y = 1:3, a = 1:3, b = 1:3)
+  responses <- c("y", ".y", "cbind(a, b)")
+  run <- function(fml) {
+    list(extract_terms_response_uncached(fml),
+         norm_group_bars(fml),
+         expand_formula(fml, dat),
+         rm_group_ids(fml),
+         lapply(responses, update_response, formula = fml))
+  }
+  for (cs in cases) {
+    info <- paste(deparse(cs[[1]]), collapse = " ")
+    expect_identical(plain_sum_labels(cs[[1]]), cs[[2]], info = info)
+    expect_identical(
+      run(cs[[1]]),
+      with_mocked_bindings(run(cs[[1]]),
+                           plain_sum_labels = function(formula) NULL,
+                           has_bar = function(formula) TRUE),
+      info = info
+    )
+  }
+})
+
+test_that(paste(
+  "the search-term functions give the same results with and without the fast",
+  "path for variable names"
+), {
+  expect_identical(
+    is_name_label(c("a", ".a", "`a b`", "1", "`a`", "a b", "a:b", "`a:b`",
+                    "log(a)", ".", "...", "if", "a + b")),
+    rep(c(TRUE, FALSE), c(3, 10))
+  )
+  terms_list <- list(c("1", "a", "b"), c("a", "`a b`", "1", "a"), "1",
+                     c("a + b", "c"), c("a", "a:b"), c("mo(a)", "a"))
+  run <- function(search_terms) {
+    list(search_term_info_uncached(search_terms),
+         as.numeric(nterms_search_all(search_terms)))
+  }
+  for (search_terms in terms_list) {
+    expect_identical(
+      run(search_terms),
+      with_mocked_bindings(run(search_terms),
+                           is_name_label = function(x) rep(FALSE, length(x))),
+      info = paste(search_terms, collapse = ", ")
+    )
+  }
+})

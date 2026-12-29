@@ -94,6 +94,10 @@ makepredictcall.mo_basis <- function(var, call) {
 
 # Does the expression `expr` contain a call of mo()?
 has_mo_call <- function(expr) {
+  # (all.names() is fast also for a formula with thousands of terms)
+  if (!"mo" %in% all.names(expr)) {
+    return(FALSE)
+  }
   # A loop with a stack of calls, not recursion: the call tree of a long `+`
   # chain (a formula with many terms) is deep.
   stack <- if (is.call(expr)) list(expr) else list()

@@ -65,7 +65,8 @@ search_forward_screen <- function(p_ref, refmodel, nterms_max, verbose,
   # The model matrix of all search terms (centered columns; the centering does
   # not change the score statistic of a submodel with an intercept). `regul`
   # only sets the unused `lambda_x`:
-  des <- gauss_crossprod_design(refmodel, search_terms, regul = 1)
+  des <- gauss_crossprod_design(refmodel, search_terms, regul = 1,
+                                for_search = TRUE)
   if (is.null(des)) {
     return(NULL)
   }

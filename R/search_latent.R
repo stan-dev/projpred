@@ -70,7 +70,8 @@ search_forward_latent_cum <- function(p_ref, refmodel, nterms_max, verbose,
       !isTRUE(screen_m >= 1L)) {
     return(NULL)
   }
-  des <- gauss_crossprod_design(refmodel, search_terms, regul = 1)
+  des <- gauss_crossprod_design(refmodel, search_terms, regul = 1,
+                                for_search = TRUE)
   if (is.null(des) || any(lengths(des$cols_by_term) != 1L)) {
     return(NULL)
   }
