@@ -760,7 +760,8 @@ mo_smooth_fallback <- function(formula) {
 mo_additive_fixed_ok <- function(formula, args, has_grp) {
   dot_args <- args[setdiff(names(args), "formula")]
   if (has_grp) {
-    return(gamm_fixed_ok(formula, dot_args))
+    return(gamm_fixed_ok(formula, dot_args) ||
+             slopes_fixed_ok(formula, dot_args, has_add = TRUE))
   }
   return(smooth_fit_ok(dot_args))
 }
