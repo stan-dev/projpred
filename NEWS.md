@@ -27,7 +27,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 * `cv_varsel()` with `cv_method = "LOO"` and `validate_search = TRUE` computes the PSIS-LOO results of the reference model once instead of twice. (GitHub: #743)
 * With the latent projection and a lost signal, the parallel `cv_varsel()` with PSIS-LOO CV also computes the response-scale results along the full-data predictor ranking on the workers. The integration over the lost signal stops for each observation separately, so its results change slightly. (GitHub: #744)
 * The documentation of `extend_family()` and `init_refmodel()` describes argument `cvrefbuilder` of `brms::get_refmodel.brmsfit()` (**brms** 2.24.0 or later). The latent-projection vignette has a K-fold CV example for a **brms** reference model with custom response-scale functions and argument `dis`. (GitHub: #734)
-* `varsel()` and `cv_varsel()` are faster and need less memory for reference models with many linear predictor terms. For example, `cv_varsel()` with `validate_search = TRUE` for 72 observations and 7129 predictors (latent projection) is about 90 times faster.
+* `varsel()` and `cv_varsel()` are faster and need less memory for reference models with many linear predictor terms. For example, `cv_varsel()` with `validate_search = TRUE` for 72 observations and 7129 predictors (latent projection) is about 90 times faster. (GitHub: #756)
 
 ## Bug fixes
 
