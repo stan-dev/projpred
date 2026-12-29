@@ -1992,6 +1992,28 @@ test_that(paste(
     expect_error(divmin_mo_slopes(rhs, dat, signs = no_mo_signs),
                  "which has no constrained fit")
   })
+  # The coefficients of the smooth terms: rounding errors in the columns of the
+  # lme4 part do not matter, larger differences stop:
+  fml <- mo_formula_env(as.formula(paste(".y.1 ~", rhs)))
+  sp <- split_formula_random_gamm4(fml)
+  des <- muffle_warning(slopes_fixed_design_gamm(
+    fml, projpred_formula_no_random = sp$formula, projpred_random = sp$random,
+    dot_args = list(data = dat, family = extend_family(gaussian()),
+                    weights = rep(1, nrow(dat))),
+    ctrl = slopes_fixed_control(gamm = TRUE)
+  ), "CHOLMOD warning")
+  withr::local_seed(3)
+  d_beta <- matrix(rnorm(ncol(des$X)))
+  d_b <- matrix(rnorm(nrow(des$Zt)))
+  z_orig <- des$Zt
+  noise <- rnorm(length(z_orig@x))
+  chg <- slopes_fixed_gam_change(des, d_beta = d_beta, d_b = d_b)
+  des$Zt@x <- z_orig@x * (1 + 1e-7 * noise)
+  expect_equal(slopes_fixed_gam_change(des, d_beta = d_beta, d_b = d_b), chg,
+               tolerance = 1e-5)
+  des$Zt@x <- z_orig@x * (1 + 1e-3 * noise)
+  expect_error(slopes_fixed_gam_change(des, d_beta = d_beta, d_b = d_b),
+               "does not reproduce")
   # An internal error is not hidden:
   local({
     local_mocked_bindings(slopes_fixed_mo_sol = function(...) {

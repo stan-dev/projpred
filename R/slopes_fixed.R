@@ -320,8 +320,10 @@ slopes_fixed_gam_change <- function(des, d_beta, d_b) {
         stop("The model matrix of a smooth term does not have full rank.")
       }
       coefs <- qr.coef(qr_x, d_eta_sm) / norms
+      # (The prediction matrix of mgcv and the columns of the lme4 part can
+      # differ by more than 1e-8 of their size.)
       list(coefs = coefs, ok = max(abs(x %*% coefs - d_eta_sm)) <=
-             1e-8 * max(abs(d_eta_sm), .Machine$double.xmin))
+             1e-6 * max(abs(d_eta_sm), .Machine$double.xmin))
     }
     sol <- solve_sm(x_gam[, idx, drop = FALSE])
     if (!sol$ok && identical(colnames(x_gam)[1], "(Intercept)")) {
