@@ -16,9 +16,9 @@
 # projected coefficients and their residual SD stay those at the shared factor.
 
 # The step of the grid of l_s and the largest number of steps from l = 0 (the
-# shared factor):
+# shared factor), for residual SDs that differ by a factor of up to exp(7):
 draw_scales_step <- 0.5
-draw_scales_max <- 10L
+draw_scales_max <- 14L
 
 # The scales l_s of the `n_s` draws. `eval_l(l)` gives, for the shared factor
 # times exp(l), a list with the penalized residual sums of squares `pwrss` of
@@ -27,11 +27,15 @@ draw_scales_max <- 10L
 # (up to a constant). `add` is added to `pwrss`: the increase of `pwrss` by a
 # binding constraint (monotonic projection of mo() terms) at the shared factor,
 # which stands for the increase at the other factors. Values that are not
-# finite, and an error, exclude the grid point. The grid starts around 0 and
-# grows until each draw has two grid points on both sides of its minimum. l_s
-# is the minimum of a spline through the criteria at the grid points. Returns a
-# list with the vectors `l` (l_s) and `sig2_ratio`, the residual variance of
-# the draw at exp(l_s) divided by that at the shared factor.
+# finite, and an error, exclude the grid point. The grid starts at two steps on
+# both sides of 0 and grows until each draw has two grid points on both sides of
+# its minimum, at most to `draw_scales_max` steps from 0 and not beyond a grid
+# point that is excluded for all draws. l_s is the minimum of a spline through
+# the criteria at the grid points. A draw without finite values, or with a
+# criterion that does not depend on l (for example with a factor of 0), keeps
+# the shared factor. Returns a list with the vectors `l` (l_s) and `sig2_ratio`,
+# the residual variance of the draw at exp(l_s) divided by that at the shared
+# factor.
 draw_scales <- function(eval_l, df, n_s, add = 0) {
   add <- rep_len(add, n_s)
   if (n_s == 1L && add == 0) {
@@ -54,8 +58,13 @@ draw_scales <- function(eval_l, df, n_s, add = 0) {
   }
   idx <- -2:2
   for (i in idx) add_col(i)
+  # Whether the criterion `v` of a draw does not determine l_s:
+  is_flat <- function(v) {
+    v <- v[is.finite(v)]
+    length(v) == 0 || max(v) - min(v) <= 1e-8 * max(1, abs(min(v)))
+  }
   repeat {
-    i_min <- apply(vals, 1, which.min)
+    i_min <- apply(vals[!apply(vals, 1, is_flat), , drop = FALSE], 1, which.min)
     n_i <- length(idx)
     lower <- any(i_min <= 2L) && idx[1] > -draw_scales_max &&
       any(is.finite(vals[, 1]))
@@ -77,9 +86,7 @@ draw_scales <- function(eval_l, df, n_s, add = 0) {
   l_s <- vapply(seq_len(n_s), function(s) {
     v <- vals[s, ]
     ok <- is.finite(v)
-    # (A criterion that does not depend on l, for example with a factor of 0,
-    # keeps the shared factor.)
-    if (!any(ok) || max(v[ok]) - min(v[ok]) <= 1e-8 * max(1, abs(min(v[ok])))) {
+    if (is_flat(v)) {
       return(0)
     }
     i <- which.min(v)
@@ -105,49 +112,61 @@ draw_scales <- function(eval_l, df, n_s, add = 0) {
 # at the shared factor, they give the conditional covariance matrices.
 # `cov_fun(l)` gives them for the shared factor times exp(l), as a list with one
 # element per term: a covariance matrix, a vector of variances, or `NULL`. They
-# are interpolated between the grid points of draw_scales() (see
-# draw_scales_interp()). If `cov_fun` stops at a grid point, the next grid point
-# towards 0 is used instead. Returns a list with one element per draw, each a
-# list as from `cov_fun`.
+# are interpolated between three grid points of draw_scales() (see
+# draw_scales_interp()). If `cov_fun` stops at a grid point, the three points
+# move towards 0, and a scale beyond them uses the last of them. Returns a list
+# with one element per draw, each a list as from `cov_fun`.
 draw_scales_cov <- function(cov_fun, scales) {
   covs <- list()
+  # `NULL` at a grid point with an error and outside of the grid:
   cov_i <- function(i) {
+    if (abs(i) > draw_scales_max) {
+      return(NULL)
+    }
     key <- as.character(i)
     if (is.null(covs[[key]])) {
-      out <- if (i == 0) {
+      covs[[key]] <<- list(if (i == 0) {
         cov_fun(0)
       } else {
         tryCatch(cov_fun(i * draw_scales_step), error = function(e) NULL)
-      }
-      covs[[key]] <<- out %||% cov_i(i - sign(i))
+      })
     }
-    covs[[key]]
+    covs[[key]][[1]]
   }
   Map(function(l, ratio) {
-    i <- round(l / draw_scales_step)
-    d <- l / draw_scales_step - i
-    out <- if (abs(d) < 1e-9) {
-      cov_i(i)
-    } else {
+    pos <- l / draw_scales_step
+    i <- round(pos)
+    out <- if (abs(pos - i) < 1e-9) cov_i(i)
+    if (is.null(out)) {
+      while (i != 0 && is.null(cov_i(i + sign(i)))) {
+        i <- i - sign(i)
+      }
       covs_3 <- lapply(i + (-1:1), cov_i)
-      wts <- c(d * (d - 1) / 2, 1 - d^2, d * (d + 1) / 2)
-      lapply(seq_along(covs_3[[1]]), function(k) {
-        draw_scales_interp(lapply(covs_3, `[[`, k), wts = wts)
-      })
+      out <- if (any(vapply(covs_3, is.null, logical(1)))) {
+        cov_i(i)
+      } else {
+        d <- min(max(pos - i, -1), 1)
+        lapply(seq_along(covs_3[[1]]), function(k) {
+          draw_scales_interp(lapply(covs_3, `[[`, k), d = d)
+        })
+      }
     }
     lapply(out, function(m) if (is.null(m)) NULL else ratio * m)
   }, scales$l, scales$sig2_ratio)
 }
 
 # Interpolates between the covariance matrices (or vectors of variances) `ms` of
-# three grid points with the weights `wts` (sum 1) of a parabola: on the scale
-# of the log variances and of the correlations. The variances grow with exp(2 l)
-# for a small factor and reach a constant if the data dominate, so their logs
-# are close to linear in l in both cases.
-draw_scales_interp <- function(ms, wts) {
+# three grid points at the position `d` (from -1 to 1, 0 is the middle point)
+# with a parabola: on the scale of the log variances and of the correlations.
+# The variances grow with exp(2 l) for a small factor and reach a constant if
+# the data dominate, so their logs are close to linear in l in both cases. If
+# the parabola does not give a correlation matrix, the correlations are
+# interpolated linearly.
+draw_scales_interp <- function(ms, d) {
   if (is.null(ms[[1]])) {
     return(NULL)
   }
+  wts <- c(d * (d - 1) / 2, 1 - d^2, d * (d + 1) / 2)
   mix <- function(vs) {
     vs <- do.call(cbind, vs)
     pos <- rowSums(vs <= 0) == 0
@@ -162,11 +181,14 @@ draw_scales_interp <- function(ms, wts) {
   cors <- lapply(ms, function(m) {
     s <- sqrt(diag(m))
     s[s == 0] <- 1
-    m / tcrossprod(s)
+    m <- m / tcrossprod(s)
+    diag(m) <- 1
+    m
   })
-  out <- Reduce(`+`, Map(`*`, cors, wts))
-  diag(out) <- 1
-  # (The parabola can give a correlation just outside of [-1, 1].)
-  out[] <- pmin(pmax(out, -1), 1)
+  mix_cors <- function(wts) Reduce(`+`, Map(`*`, cors, wts))
+  out <- mix_cors(wts)
+  if (min(eigen(out, symmetric = TRUE, only.values = TRUE)$values) < 0) {
+    out <- mix_cors(c(max(-d, 0), 1 - abs(d), max(d, 0)))
+  }
   out * tcrossprod(sds)
 }

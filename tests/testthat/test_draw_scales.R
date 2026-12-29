@@ -38,6 +38,15 @@ test_that("draw_scales() finds the minima of the criteria", {
   scales <- draw_scales(function(l) list(pwrss = c(Inf, NaN, 3), logdet = 0),
                         df = 1, n_s = 3L)
   expect_identical(scales, list(l = c(0, 0, 0), sig2_ratio = c(1, 1, 1)))
+  # These draws do not make the grid grow for the other draws:
+  l_true <- 0.1
+  n_eval <- 0L
+  scales <- draw_scales(function(l) {
+    e <- eval_l(l)
+    list(pwrss = c(e$pwrss, Inf, exp(-e$logdet)), logdet = e$logdet)
+  }, df = 1, n_s = 3L)
+  expect_lt(max(abs(scales$l - c(0.1, 0, 0))), 0.02)
+  expect_identical(n_eval, 5L)
   # Grid points with an error are left out:
   l_true <- c(-2.3, 0.02, 1.7, 2.5)
   eval_err <- function(l) if (l > 4) stop("a test") else eval_l(l)
@@ -79,10 +88,35 @@ test_that("draw_scales_cov() interpolates between the grid points", {
                                         sig2_ratio = c(1, 1)))
   expect_equal(covs[[1]], cov_fun(draw_scales_step), tolerance = 1e-12)
   expect_equal(covs[[2]], cov_fun(draw_scales_step), tolerance = 1e-12)
+  # Between the last grid point without an error and the one before, the
+  # interpolation uses three different grid points:
+  covs <- draw_scales_cov(cov_err, list(l = 0.7 * draw_scales_step,
+                                        sig2_ratio = 1))
+  expect_equal(covs[[1]], cov_fun(0.7 * draw_scales_step), tolerance = 0.02)
+  # No calls outside of the grid:
+  l_max <- draw_scales_step * draw_scales_max
+  calls <- numeric()
+  covs <- draw_scales_cov(function(l) {
+    calls <<- c(calls, l)
+    cov_fun(l)
+  }, list(l = c(-1, 1) * (l_max - 0.1), sig2_ratio = c(1, 1)))
+  expect_lte(max(abs(calls)), l_max)
+  expect_equal(covs[[1]], cov_fun(0.1 - l_max), tolerance = 0.02)
+  expect_equal(covs[[2]], cov_fun(l_max - 0.1), tolerance = 0.02)
   # A variance of 0:
-  expect_equal(draw_scales_interp(rep(list(diag(c(0, 1))), 3),
-                                  wts = c(-0.08, 0.96, 0.12)),
+  expect_equal(draw_scales_interp(rep(list(diag(c(0, 1))), 3), d = 0.2),
                diag(c(0, 1)), tolerance = 1e-12)
+  # The parabola gives a matrix that is not positive semidefinite, so the
+  # correlations are interpolated linearly:
+  cor_3 <- function(r) {
+    m <- matrix(r, 3, 3)
+    m[2, 3] <- m[3, 2] <- -r
+    diag(m) <- 1
+    m
+  }
+  m <- draw_scales_interp(list(cor_3(0), cor_3(0.49), cor_3(0.5)), d = 0.5)
+  expect_equal(m, cor_3(0.495), tolerance = 1e-12)
+  expect_gte(min(eigen(m, only.values = TRUE)$values), 0)
 })
 
 test_that(paste(
@@ -132,7 +166,12 @@ test_that(paste(
       sds_dw <- sds(fit())
     })
     expect_identical(rownames(sds_shared), rownames(sds_dw), info = nm)
-    expect_all_true_tst(abs(sds_shared / sds_dw - 1) < 0.1, info = nm)
+    # (The columns are the draws. In the first draw, the ridge `regul` is larger
+    # than the penalties of the group-level effects. In the last draw, the
+    # effects are shrunk less than in its own fit.)
+    diffs <- abs(sds_shared / sds_dw - 1)
+    expect_all_true_tst(diffs[, c(1, 3)] < 0.1, info = nm)
+    expect_all_true_tst(diffs[, 2] < 0.05, info = nm)
   }
 })
 
@@ -146,7 +185,7 @@ test_that(paste(
   dat <- data.frame(x = sample(0:3, n, TRUE), x2 = runif(n, -2, 2),
                     g = factor(sample(paste0("g", 1:10), n, TRUE)))
   eta <- c(0, 0.8, 0, 0.9)[dat$x + 1] + rnorm(10, 0, 0.6)[dat$g]
-  noise <- c(0.01, 0.1, 0.3)
+  noise <- c(0.001, 0.1, 0.3)
   fit <- function(rhs, resp) {
     divmin(formula = mo_formula_env(as.formula(paste(resp, "~", rhs))),
            data = dat, family = extend_family(gaussian()), weights = rep(1, n),

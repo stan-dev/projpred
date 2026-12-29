@@ -49,7 +49,8 @@ deviation of a projected draw is the root mean square of its group-level
 effects plus their mean conditional variance. For Gaussian submodels with
 other group-level terms, the covariance matrix is computed in the same
 way. The conditional variance uses the ratio of the group-level and the
-residual standard deviation that fits this draw.
+residual standard deviation that fits this draw, and the residual variance
+at this ratio.
 
 In case of the augmented-data projection for a multilevel submodel
 of a \code{\link[brms:categorical]{brms::categorical()}} reference model, the multilevel parameters (and
