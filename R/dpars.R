@@ -486,3 +486,111 @@ stop_multi_dpar <- function(refmodel, what, call = rlang::caller_env()) {
   }
   return(invisible(NULL))
 }
+
+#' KL divergence for zero-inflated and hurdle count models
+#'
+#' `latent_kl_count()` makes a function for argument `latent_kl_oscale` of
+#' [extend_family()]. It is for zero-inflated and hurdle Poisson and negative
+#' binomial models with a predicted zero-inflation or hurdle probability (see
+#' argument `dpars` of [init_refmodel()]).
+#'
+#' @param dpar The name of the probability in argument `dpars` of
+#'   [init_refmodel()]: `"zi"` for a zero-inflated model or `"hu"` for a hurdle
+#'   model.
+#' @param shape For the negative binomial models, the shape parameter of each
+#'   reference model draw. For the Poisson models, `NULL`.
+#' @param linkinv,linkinv_dpar The inverse link functions for `mu` and for the
+#'   probability. `NULL` is for the log link of `mu` and the logit link of the
+#'   probability. For these links, the result is also accurate for
+#'   probabilities close to 0 or 1.
+#'
+#' @return A function for argument `latent_kl_oscale` of [extend_family()].
+#'
+#' @export
+latent_kl_count <- function(dpar = c("zi", "hu"), shape = NULL, linkinv = NULL,
+                            linkinv_dpar = NULL) {
+  dpar <- rlang::arg_match(dpar)
+  if (!is.null(shape) && !is.numeric(shape)) {
+    rlang::stop_input_type(shape, "a numeric vector", allow_null = TRUE)
+  }
+  check_functions_or_null(list(linkinv = linkinv, linkinv_dpar = linkinv_dpar))
+  return(function(lpreds_ref, lpreds_sub, cl_ref,
+                  wdraws_ref = rep(1, length(cl_ref))) {
+    used <- which(!is.na(cl_ref))
+    cl <- cl_ref[used]
+    wdraws <- wdraws_ref[used]
+    lpreds <- list(
+      ref = lapply(lpreds_ref, function(x) x[used, , drop = FALSE]),
+      sub = lapply(lpreds_sub, function(x) x[cl, , drop = FALSE])
+    )
+    parts <- lapply(lpreds, kl_count_parts, dpar = dpar, shape = shape[used],
+                    linkinv = linkinv, linkinv_dpar = linkinv_dpar)
+    kl <- kl_count(parts$ref, parts$sub, hurdle = dpar == "hu")
+    return(unname(rowsum(kl * wdraws, cl) / as.vector(rowsum(wdraws, cl))))
+  })
+}
+
+# The quantities of a zero-inflated or hurdle count distribution for kl_count(),
+# from the named list `lpreds` of the matrices of the latent predictors: the
+# mean `mu` of the counts, the logs `lp` and `l1p` of the probability `dpar` and
+# of its complement, the log probability `lp0` of a zero count, and the
+# coefficient `coef` of the response in the log probability of a count. `shape`
+# has one element per row (or is `NULL`). For the other arguments, see
+# latent_kl_count().
+kl_count_parts <- function(lpreds, dpar, shape, linkinv, linkinv_dpar) {
+  if (is.null(linkinv)) {
+    mu <- exp(lpreds$mu)
+    lmu <- lpreds$mu
+  } else {
+    mu <- linkinv(lpreds$mu)
+    lmu <- log(mu)
+  }
+  if (is.null(linkinv_dpar)) {
+    lp <- plogis(lpreds[[dpar]], log.p = TRUE)
+    l1p <- plogis(lpreds[[dpar]], lower.tail = FALSE, log.p = TRUE)
+  } else {
+    lp <- log(linkinv_dpar(lpreds[[dpar]]))
+    l1p <- log1p(-linkinv_dpar(lpreds[[dpar]]))
+  }
+  if (is.null(shape)) {
+    lp0 <- -mu
+    coef <- lmu
+  } else {
+    lp0 <- -shape * log1p(mu / shape)
+    # log(mu / (mu + shape)) without cancellation
+    coef <- ifelse(mu < shape, lmu - log(shape) - log1p(mu / shape),
+                   -log1p(shape / mu))
+  }
+  return(list(mu = mu, lp = lp, l1p = l1p, lp0 = lp0, coef = coef))
+}
+
+# The KL divergence between two zero-inflated or hurdle (`hurdle = TRUE`) count
+# distributions with the same shape. `ref` and `sub` are the outputs of
+# kl_count_parts() for the first and for the second distribution. The log ratio
+# of the probabilities of a count is linear in the count, so the probability of
+# zero and the mean are sufficient.
+kl_count <- function(ref, sub, hurdle) {
+  # p * log(p / q), which is 0 for p = 0:
+  plogpq <- function(lp, lq) {
+    ifelse(lp == -Inf, 0, exp(lp) * (lp - lq))
+  }
+  lratio0 <- ref$lp0 - sub$lp0
+  coef <- ref$coef - sub$coef
+  # The probability of a positive count:
+  ppos <- -expm1(ref$lp0)
+  if (hurdle) {
+    # The mean of the positive counts is 1 in the limit of `mu` 0:
+    mu_pos <- ifelse(ppos > 0, ref$mu / ppos, 1)
+    zero <- plogpq(ref$lp, sub$lp) + plogpq(ref$l1p, sub$l1p)
+    count <- lratio0 + coef * mu_pos - log(ppos) + log(-expm1(sub$lp0))
+  } else {
+    # The log probability of a zero response:
+    lzero <- function(x) {
+      l0 <- x$l1p + x$lp0
+      pmax(x$lp, l0) + log1p(exp(-abs(x$lp - l0)))
+    }
+    zero <- plogpq(lzero(ref), lzero(sub))
+    count <- ppos * (ref$l1p - sub$l1p + lratio0) + coef * ref$mu
+  }
+  return(zero + ifelse(ref$l1p == -Inf, 0, exp(ref$l1p) * count))
+}

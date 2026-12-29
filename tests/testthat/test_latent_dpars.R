@@ -388,6 +388,55 @@ refm_zip <- function(latent_lost = "draws", obs = NULL) {
                 })
 }
 
+test_that("latent_kl_count() gives the KL divergence of count models", {
+  # The KL divergence as the sum over the counts:
+  y <- 0:3000
+  lpmf <- function(mu, p, shape, hurdle) {
+    lp <- if (is.null(shape)) dpois(y, mu, log = TRUE) else
+      dnbinom(y, size = shape, mu = mu, log = TRUE)
+    if (hurdle) {
+      return(c(log(p), log1p(-p) + lp[-1] - log1p(-exp(lp[1]))))
+    }
+    c(log(p + (1 - p) * exp(lp[1])), log1p(-p) + lp[-1])
+  }
+  ref <- list(mu = matrix(c(1, 2, -1, 0.3, 1.5, 0), 3),
+              p = matrix(c(-1, 0.5, 2, -3, 0, 1), 3))
+  sub <- list(mu = matrix(c(0.5, 2.5, 1, -0.2), 2),
+              p = matrix(c(0.3, -2, -1, 0), 2))
+  cl <- c(1, 2, 2)
+  w <- c(0.2, 0.5, 0.3)
+  links <- list(list(NULL, NULL), list(function(x) x^2 + 0.1, pnorm))
+  for (dpar in c("zi", "hu")) for (shape in list(NULL, c(5, 0.7, 40))) {
+    names(ref)[2] <- names(sub)[2] <- dpar
+    for (lnk in links) {
+      ilink <- lnk[[1]] %||% exp
+      ilink_p <- lnk[[2]] %||% plogis
+      kl_draws <- outer(1:3, 1:2, Vectorize(function(s, i) {
+        lr <- lpmf(ilink(ref$mu[s, i]), ilink_p(ref[[dpar]][s, i]), shape[s],
+                   dpar == "hu")
+        ls <- lpmf(ilink(sub$mu[cl[s], i]), ilink_p(sub[[dpar]][cl[s], i]),
+                   shape[s], dpar == "hu")
+        sum((exp(lr) * (lr - ls))[lr > -700])
+      }))
+      kl_fun <- latent_kl_count(dpar, shape = shape, linkinv = lnk[[1]],
+                                linkinv_dpar = lnk[[2]])
+      expect_equal(kl_fun(ref, sub, cl_ref = cl, wdraws_ref = w),
+                   rbind(kl_draws[1, ],
+                         colSums(kl_draws[2:3, ] * w[2:3]) / sum(w[2:3])),
+                   tolerance = 1e-10, info = paste(dpar, length(shape)))
+      # The third draw is in no cluster:
+      expect_equal(kl_fun(ref, sub, cl_ref = c(1, 2, NA)), kl_draws[1:2, ],
+                   tolerance = 1e-10, info = paste(dpar, length(shape)))
+    }
+    kl_fun <- latent_kl_count(dpar, shape = shape)
+    # Probabilities close to 0 and 1:
+    ref_lim <- ref
+    ref_lim[[dpar]][] <- c(-40, 40)
+    expect_equal(kl_fun(ref_lim, ref_lim, cl_ref = 1:3), matrix(0, 3, 2))
+  }
+  expect_error(latent_kl_count("mu"), "`dpar` must be one of")
+})
+
 test_that("extend_family() checks argument `latent_kl_oscale`", {
   expect_error(extend_family(poisson(), latent = TRUE, latent_kl_oscale = 1),
                "must be a function or `NULL`")

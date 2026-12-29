@@ -91,8 +91,10 @@
 #'   [init_refmodel()]), in which case [varsel()] and [cv_varsel()] need it.
 #'   `NULL` (the default) or the function computing the response-scale
 #'   Kullback-Leibler (KL) divergence from the reference model to a submodel.
-#'   The search uses it as the criterion that compares the submodels. See
-#'   section "More than one predicted distributional parameter" below.
+#'   The search uses it as the criterion that compares the submodels.
+#'   [latent_kl_count()] gives this function for zero-inflated and hurdle count
+#'   models. See section "More than one predicted distributional parameter"
+#'   below.
 #' @param augdat_y_unqs Only relevant for augmented-data projection, in which
 #'   case this needs to be the character vector of unique response values (which
 #'   will be assigned to `family$cats` internally) or may be left at `NULL` if

@@ -111,8 +111,10 @@ than one predicted distributional parameter (argument \code{dpars} of
 \code{\link[=init_refmodel]{init_refmodel()}}), in which case \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} need it.
 \code{NULL} (the default) or the function computing the response-scale
 Kullback-Leibler (KL) divergence from the reference model to a submodel.
-The search uses it as the criterion that compares the submodels. See
-section "More than one predicted distributional parameter" below.}
+The search uses it as the criterion that compares the submodels.
+\code{\link[=latent_kl_count]{latent_kl_count()}} gives this function for zero-inflated and hurdle count
+models. See section "More than one predicted distributional parameter"
+below.}
 
 \item{augdat_y_unqs}{Only relevant for augmented-data projection, in which
 case this needs to be the character vector of unique response values (which
