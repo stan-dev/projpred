@@ -481,6 +481,18 @@ get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
   return(nlist(y, weights))
 }
 
+# Warns if both `ndraws` and `nclusters` (or, with `suffix = "_pred"`, both
+# `ndraws_pred` and `nclusters_pred`) are set. The defaults of varsel(),
+# cv_varsel() and project() make at most one of them non-`NULL`.
+warn_ndraws_ignored <- function(ndraws, nclusters, suffix = "") {
+  if (!is.null(ndraws) && !is.null(nclusters)) {
+    warning("Argument `ndraws", suffix, "` is ignored because argument ",
+            "`nclusters", suffix, "` is also set (here: ", nclusters, "). Set ",
+            "only one of them.", call. = FALSE)
+  }
+  return(invisible(NULL))
+}
+
 # Create the "reference distribution", i.e., reduce the number of posterior
 # draws from the reference model by clustering, thinning, or subsampling them
 #
@@ -972,7 +984,9 @@ draws_subsample <- function(S, ndraws) {
 # denotes the number of posterior draws in the reference model object):
 clust_info <- function(ndraws, nclusters, S) {
   clust_used_out <- !is.null(nclusters) && nclusters < S
-  nprjdraws_out <- if (clust_used_out) nclusters else ndraws
+  # (The same rule as in get_refdist(): `nclusters` has precedence over `ndraws`,
+  # the result is at most `S`, and both `NULL` means all draws.)
+  nprjdraws_out <- min(S, nclusters %||% ndraws %||% S)
   return(list(
     clust_used = clust_used_out,
     nprjdraws = nprjdraws_out

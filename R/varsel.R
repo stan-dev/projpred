@@ -23,24 +23,21 @@
 #' draws or `nclusters_pred` clusters (`TRUE`) or should their projections from
 #' the search part, which used `ndraws` draws or `nclusters` clusters, be re-used
 #' (`FALSE`)?
-#' @param ndraws Number of posterior draws used in the search part. Ignored
-#'   with a warning if `nclusters` is not `NULL` (the default is 20) or in case
-#'   of L1 search (because L1 search always uses a single cluster). To use
-#'   `ndraws`, set `nclusters = NULL`. If both (`nclusters` and `ndraws`) are
-#'   `NULL`, the number of posterior draws from the reference model is used for
-#'   `ndraws`. See also section "Details" below.
-#' @param nclusters Number of clusters of posterior draws used in the search
-#'   part. Ignored in case of L1 search (because L1 search always uses a single
-#'   cluster). For the meaning of `NULL`, see argument `ndraws`. See also
-#'   section "Details" below.
-#' @param ndraws_pred Only relevant if `refit_prj` is `TRUE`. Number of
-#'   posterior draws used in the evaluation part. Ignored if `nclusters_pred` is
-#'   not `NULL`. If both (`nclusters_pred` and `ndraws_pred`) are `NULL`, the
-#'   number of posterior draws from the reference model is used for
-#'   `ndraws_pred`. See also section "Details" below.
-#' @param nclusters_pred Only relevant if `refit_prj` is `TRUE`. Number of
-#'   clusters of posterior draws used in the evaluation part. For the meaning of
-#'   `NULL`, see argument `ndraws_pred`. See also section "Details" below.
+#' @param ndraws,nclusters Number of (thinned) posterior draws or number of
+#'   clusters of posterior draws used in the search part. Set only one of them.
+#'   If you set neither, the search uses 20 clusters. If both are set, `ndraws`
+#'   is ignored with a warning. If both are `NULL` (for example,
+#'   `nclusters = NULL` without `ndraws`), the search uses all posterior draws
+#'   of the reference model. The L1 search always uses a single cluster, so it
+#'   ignores both arguments and warns if `ndraws` is set. See also section
+#'   "Details" below.
+#' @param ndraws_pred,nclusters_pred Only relevant if `refit_prj` is `TRUE`.
+#'   Number of (thinned) posterior draws or number of clusters of posterior
+#'   draws used in the evaluation part. Set only one of them. If you set
+#'   neither, the evaluation uses 400 draws. If both are set, `ndraws_pred` is
+#'   ignored with a warning. If both are `NULL` (for example,
+#'   `ndraws_pred = NULL` without `nclusters_pred`), the evaluation uses all
+#'   posterior draws of the reference model. See also section "Details" below.
 #' @param nterms_max Maximum submodel size (number of predictor terms) up to
 #'   which the search is continued. If `NULL`, then `min(19, D)` is used where
 #'   `D` is the number of terms in the reference model (or in `search_terms`, if
@@ -327,8 +324,8 @@ varsel.refmodel <- function(
     d_test = NULL,
     method = "forward",
     ndraws = NULL,
-    nclusters = 20,
-    ndraws_pred = 400,
+    nclusters = if (is.null(ndraws)) 20,
+    ndraws_pred = if (is.null(nclusters_pred)) 400,
     nclusters_pred = NULL,
     refit_prj = !inherits(object, "datafit"),
     nterms_max = NULL,
@@ -388,6 +385,9 @@ varsel.refmodel <- function(
   )
   method <- args$method
   refit_prj <- args$refit_prj
+  if (refit_prj) {
+    warn_ndraws_ignored(ndraws_pred, nclusters_pred, suffix = "_pred")
+  }
   nterms_max <- args$nterms_max
   nclusters <- args$nclusters
   search_terms <- args$search_terms
@@ -857,14 +857,13 @@ parse_args_varsel <- function(refmodel, method, refit_prj, nterms_max,
     if (method == "L1") {
       warning("Argument `ndraws` is ignored because the L1 search always ",
               "uses a single cluster.", call. = FALSE)
-    } else if (!is.null(nclusters)) {
-      warning("Argument `ndraws` is ignored because argument `nclusters` is ",
-              "not `NULL` (here: ", nclusters, "). To use `ndraws` draws in ",
-              "the search, set `nclusters = NULL`.", call. = FALSE)
+    } else {
+      warn_ndraws_ignored(ndraws, nclusters)
     }
   }
 
-  if (method == "L1") {
+  if (method == "L1" ||
+      (inherits(refmodel, "datafit") && is.null(nclusters))) {
     nclusters <- 1
   }
 

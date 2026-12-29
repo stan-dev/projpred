@@ -30,16 +30,14 @@
 #'   the submodel fits from the full-data search that was run when creating
 #'   `object` (`FALSE`). For an `object` which is not of class `vsel`,
 #'   `refit_prj` must be `TRUE`. See also section "Details" below.
-#' @param ndraws Only relevant if `refit_prj` is `TRUE`. Number of posterior
-#'   draws to be projected. Ignored if `nclusters` is not `NULL` or if the
-#'   reference model is of class `datafit` (in which case one cluster is used).
-#'   If both (`nclusters` and `ndraws`) are `NULL`, the number of posterior
-#'   draws from the reference model is used for `ndraws`. See also section
-#'   "Details" below.
-#' @param nclusters Only relevant if `refit_prj` is `TRUE`. Number of clusters
-#'   of posterior draws to be projected. Ignored if the reference model is of
-#'   class `datafit` (in which case one cluster is used). For the meaning of
-#'   `NULL`, see argument `ndraws`. See also section "Details" below.
+#' @param ndraws,nclusters Only relevant if `refit_prj` is `TRUE`. Number of
+#'   (thinned) posterior draws or number of clusters of posterior draws to be
+#'   projected. Set only one of them. If you set neither, 400 draws are
+#'   projected. If both are set, `ndraws` is ignored with a warning. If both are
+#'   `NULL` (for example, `ndraws = NULL` without `nclusters`), all posterior
+#'   draws of the reference model are projected. If the reference model is of
+#'   class `datafit`, one cluster is used, whatever the two arguments are. See
+#'   also section "Details" below.
 #' @param seed Pseudorandom number generation (PRNG) seed by which the same
 #'   results can be obtained again if needed. Passed to argument `seed` of
 #'   [set.seed()], but can also be `NA` to not call [set.seed()] at all. If not
@@ -174,7 +172,7 @@ project <- function(
     nterms = NULL,
     predictor_terms = NULL,
     refit_prj = TRUE,
-    ndraws = 400,
+    ndraws = if (is.null(nclusters)) 400,
     nclusters = NULL,
     seed = NA,
     verbose = getOption("projpred.verbose", as.integer(interactive())),
@@ -290,6 +288,9 @@ project <- function(
             "ranking (from `object`), so `refit_prj` is automatically set to ",
             "`TRUE`.")
     refit_prj <- TRUE
+  }
+  if (refit_prj) {
+    warn_ndraws_ignored(ndraws, nclusters)
   }
 
   ## `predictor_terms` and `nterms` -----------------------------------------

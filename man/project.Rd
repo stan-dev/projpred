@@ -9,7 +9,7 @@ project(
   nterms = NULL,
   predictor_terms = NULL,
   refit_prj = TRUE,
-  ndraws = 400,
+  ndraws = if (is.null(nclusters)) 400,
   nclusters = NULL,
   seed = NA,
   verbose = getOption("projpred.verbose", as.integer(interactive())),
@@ -46,17 +46,14 @@ the submodel fits from the full-data search that was run when creating
 \code{object} (\code{FALSE}). For an \code{object} which is not of class \code{vsel},
 \code{refit_prj} must be \code{TRUE}. See also section "Details" below.}
 
-\item{ndraws}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of posterior
-draws to be projected. Ignored if \code{nclusters} is not \code{NULL} or if the
-reference model is of class \code{datafit} (in which case one cluster is used).
-If both (\code{nclusters} and \code{ndraws}) are \code{NULL}, the number of posterior
-draws from the reference model is used for \code{ndraws}. See also section
-"Details" below.}
-
-\item{nclusters}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of clusters
-of posterior draws to be projected. Ignored if the reference model is of
-class \code{datafit} (in which case one cluster is used). For the meaning of
-\code{NULL}, see argument \code{ndraws}. See also section "Details" below.}
+\item{ndraws, nclusters}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of
+(thinned) posterior draws or number of clusters of posterior draws to be
+projected. Set only one of them. If you set neither, 400 draws are
+projected. If both are set, \code{ndraws} is ignored with a warning. If both are
+\code{NULL} (for example, \code{ndraws = NULL} without \code{nclusters}), all posterior
+draws of the reference model are projected. If the reference model is of
+class \code{datafit}, one cluster is used, whatever the two arguments are. See
+also section "Details" below.}
 
 \item{seed}{Pseudorandom number generation (PRNG) seed by which the same
 results can be obtained again if needed. Passed to argument \code{seed} of

@@ -18,8 +18,8 @@ varsel(object, ...)
   d_test = NULL,
   method = "forward",
   ndraws = NULL,
-  nclusters = 20,
-  ndraws_pred = 400,
+  nclusters = if (is.null(ndraws)) 20,
+  ndraws_pred = if (is.null(nclusters_pred)) 400,
   nclusters_pred = NULL,
   refit_prj = !inherits(object, "datafit"),
   nterms_max = NULL,
@@ -56,27 +56,22 @@ the training data is used.}
 \code{"forward"} for forward search and \code{"L1"} for L1 search. See also section
 "Details" below.}
 
-\item{ndraws}{Number of posterior draws used in the search part. Ignored
-with a warning if \code{nclusters} is not \code{NULL} (the default is 20) or in case
-of L1 search (because L1 search always uses a single cluster). To use
-\code{ndraws}, set \code{nclusters = NULL}. If both (\code{nclusters} and \code{ndraws}) are
-\code{NULL}, the number of posterior draws from the reference model is used for
-\code{ndraws}. See also section "Details" below.}
+\item{ndraws, nclusters}{Number of (thinned) posterior draws or number of
+clusters of posterior draws used in the search part. Set only one of them.
+If you set neither, the search uses 20 clusters. If both are set, \code{ndraws}
+is ignored with a warning. If both are \code{NULL} (for example,
+\code{nclusters = NULL} without \code{ndraws}), the search uses all posterior draws
+of the reference model. The L1 search always uses a single cluster, so it
+ignores both arguments and warns if \code{ndraws} is set. See also section
+"Details" below.}
 
-\item{nclusters}{Number of clusters of posterior draws used in the search
-part. Ignored in case of L1 search (because L1 search always uses a single
-cluster). For the meaning of \code{NULL}, see argument \code{ndraws}. See also
-section "Details" below.}
-
-\item{ndraws_pred}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of
-posterior draws used in the evaluation part. Ignored if \code{nclusters_pred} is
-not \code{NULL}. If both (\code{nclusters_pred} and \code{ndraws_pred}) are \code{NULL}, the
-number of posterior draws from the reference model is used for
-\code{ndraws_pred}. See also section "Details" below.}
-
-\item{nclusters_pred}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of
-clusters of posterior draws used in the evaluation part. For the meaning of
-\code{NULL}, see argument \code{ndraws_pred}. See also section "Details" below.}
+\item{ndraws_pred, nclusters_pred}{Only relevant if \code{refit_prj} is \code{TRUE}.
+Number of (thinned) posterior draws or number of clusters of posterior
+draws used in the evaluation part. Set only one of them. If you set
+neither, the evaluation uses 400 draws. If both are set, \code{ndraws_pred} is
+ignored with a warning. If both are \code{NULL} (for example,
+\code{ndraws_pred = NULL} without \code{nclusters_pred}), the evaluation uses all
+posterior draws of the reference model. See also section "Details" below.}
 
 \item{refit_prj}{For the evaluation part, should the projections onto the
 submodels along the predictor ranking be performed again using \code{ndraws_pred}

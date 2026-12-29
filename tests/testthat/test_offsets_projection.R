@@ -259,7 +259,7 @@ test_that("additive submodels with offsets give the KL projection", {
   for (ndr in c(2, 1)) {
     prj <- suppressWarnings(project(
       ref$refm, predictor_terms = c("x2", "s(x1)"),
-      ndraws = 2, nclusters = if (ndr == 1) 1, verbose = FALSE
+      ndraws = if (ndr == 2) 2, nclusters = if (ndr == 1) 1, verbose = FALSE
     ))
     mu_offs <- if (ndr == 1) rowMeans(ref$mu_offs) else ref$mu_offs
     mu_offs <- as.matrix(mu_offs)
