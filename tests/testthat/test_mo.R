@@ -1861,7 +1861,13 @@ test_that(paste(
     inter = list(rhs = "mo(x) * f + s(w) + (z | g)", dat = dat),
     by = list(rhs = "mo(x) + f + s(w, by = f) + (1 | g) + (0 + z | g)",
               dat = dat),
-    t2 = list(rhs = "mo(x) + t2(z, w) + (1 | g)", dat = dat)
+    t2 = list(rhs = "mo(x) + t2(z, w) + (1 | g)", dat = dat),
+    # (A factor smooth contains the constant.)
+    fs = list(rhs = "mo(x) + z + s(w, f, bs = \"fs\", k = 5) + (z | g)",
+              dat = dat),
+    # (gamm4::gamm4() uses the prefix "X" for its columns.)
+    name_x = list(rhs = "mo(x) + X + s(w) + (X | g)",
+                  dat = stats::setNames(dat, sub("^z$", "X", names(dat))))
   )
   for (nm in names(cases)) {
     cs <- cases[[nm]]
@@ -1885,8 +1891,8 @@ test_that(paste(
       u <- lme4::getME(mer, "u")
       b_unc <- lme4::fixef(fits_unc[[s]]$mer)
       # The sign of each sign group is that of the sum of its coefficients:
-      grp <- ifelse(grepl("^Xmo\\(x\\)", names(b)),
-                    sub("[0-9]+", "", names(b)), NA)
+      grp <- ifelse(grepl("mo(x)", names(b), fixed = TRUE),
+                    sub("(mo\\(x\\))[0-9]+", "\\1", names(b)), NA)
       sgn <- rep(0, length(b))
       for (gr in unique(grp[!is.na(grp)])) {
         sgn[grp %in% gr] <- sign(sum(b_unc[grp %in% gr]))
@@ -2040,14 +2046,26 @@ test_that(paste(
                                   do_check_conv = FALSE),
                  "which has no constrained fit")
   })
-  # If this draw is monotonic, the other draws get the constrained solutions:
-  dat$.y.2 <- dat$.y.2 + 1.5 * dat$x
+  # If the own fit of this draw is monotonic (here because of other data), the
+  # other draws get the constrained solutions:
+  local_mocked_bindings(fit_gamm_callback = function(formula, data, ...,
+                                                     start) {
+    if (!missing(start)) {
+      if (identical(formula[[2]], as.name(".y.2"))) {
+        stop("A test error.")
+      }
+      return(fit_orig(formula = formula, data = data, ..., start = start))
+    }
+    data$.y.2 <- data$.y.2 + 1.5 * data$x
+    fit_orig(formula = formula, data = data, ...)
+  })
   fits <- divmin_mo_slopes(rhs, dat, signs = no_mo_signs,
                            do_check_conv = FALSE)
   expect_no_message(mo_fallback_message())
   b_mo <- coefs(fits)[paste0("mo(x)", 1:4), ]
   expect_all_true_tst(b_mo >= 0)
-  expect_true(any(b_mo[, 1] == 0))
+  expect_all_true_tst(b_mo[, 2] > 0)
+  expect_true(any(b_mo[, 1] == 0) && any(b_mo[, 3] == 0))
 })
 
 test_that(paste(

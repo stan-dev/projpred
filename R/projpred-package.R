@@ -229,7 +229,8 @@
 #' covariance matrices of the group-level effects are those above). In the
 #' monotonic projection of `mo()` terms, \pkg{projpred} replaces the
 #' coefficients of a draw that violates the constraint by the constrained
-#' solution at this factor.
+#' solution at this factor. If this is not possible, the projection is not
+#' constrained (see section "Monotonic terms" in [init_refmodel()]).
 #' \pkg{projpred} fits each draw with [gamm4::gamm4()] instead if the
 #' submodel has offsets, missing values, a rank-deficient
 #' unpenalized part (the parametric terms and the null spaces of the smooth

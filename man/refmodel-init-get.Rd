@@ -377,9 +377,9 @@ residual variance (see section "Draw-wise divergence minimizers" in
 augmented-data projection, custom divergence minimizers, multilevel
 submodels without smooth terms with another family, terms with more than
 one \code{mo()} call, and \code{mo()} calls inside other calls. An additive submodel
-without a constrained fit gets the unconstrained projection. These are the
-submodels with another family, and the submodels whose draws do not share
-the smoothing parameters (for example because of a global option). With
+without a constrained fit gets the unconstrained projection. Examples are
+the submodels with another family, and the submodels whose draws do not
+share the smoothing parameters (for example because of a global option). With
 group-level terms and another family than \code{\link[=gaussian]{gaussian()}} (not in the latent
 projection), \code{\link[=varsel]{varsel()}} and \code{\link[=cv_varsel]{cv_varsel()}} stop, because the search can reach
 a multilevel submodel without smooth terms; \code{\link[=project]{project()}} stops only if it
