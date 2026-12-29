@@ -287,6 +287,7 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
     stop("The REML criterion is not finite.")
   }
   f <- solve_rho(best$par, with_inv = TRUE)
+  dpen_unc <- f$dpen
   # Convergence as in mlvl_fixed_pls(), except that a smooth term may have its
   # penalty at the upper bound (a smooth term that is linear in the projected
   # draws), as in smooth_pls():
@@ -316,15 +317,15 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
   }
   sigma2 <- f$dpen / (n - p0)
   grp_pens <- utils::tail(pens, n_grp_pens)
-  # The conditional variances at the scale of each draw (see draw_scales();
-  # for a draw with a binding constraint, the scale of its unconstrained fit):
-  l_s <- draw_scales(function(l) {
+  # The conditional variances at the scale of each draw (see draw_scales()):
+  scales <- draw_scales(function(l) {
     f_l <- solve_rho(best$par - 2 * l, with_b = FALSE)
-    (n - p0) * log(f_l$dpen) + f_l$logdet - sum(ranks * (best$par - 2 * l))
-  }, n_s)
+    list(pwrss = f_l$dpen,
+         logdet = f_l$logdet - sum(ranks * (best$par - 2 * l)))
+  }, df = n - p0, n_s = n_s, add = pmax(f$dpen - dpen_unc, 0))
   d_inv <- do.call(cbind, lapply(draw_scales_cov(function(l) {
     list(solve_rho(best$par - 2 * l, with_inv = TRUE, with_b = FALSE)$d_inv)
-  }, l_s), `[[`, 1L))
+  }, scales), `[[`, 1L))
   tau2 <- do.call(rbind, lapply(grp_pens, function(pen) {
     bk <- which(diag(pen) > 0)
     colMeans(f$b[bk, , drop = FALSE]^2) +

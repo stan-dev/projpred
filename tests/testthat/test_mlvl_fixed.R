@@ -482,15 +482,16 @@ test_that(paste(
     # The conditional variance is that at the scale of the draw, which
     # minimizes its REML criterion:
     yc <- dat[[paste0(".y.", s)]] - mean(dat[[paste0(".y.", s)]])
+    cr <- crossprod(xc, yc)
+    dpen <- function(l) sum(yc^2) - sum(cr * solve(a_l(l), cr))
     reml <- function(l) {
-      cr <- crossprod(xc, yc)
-      (nrow(xc) - 2) * log(sum(yc^2) - sum(cr * solve(a_l(l), cr))) +
+      (nrow(xc) - 2) * log(dpen(l)) +
         as.numeric(determinant(a_l(l))$modulus) + 2 * l * ncol(z)
     }
     l_s <- stats::optimize(reml, c(-5, 5), tol = 1e-4)$minimum
     m_g <- mean(diag(solve(a_l(l_s)))[-1])
     expect_equal(f$sd[["g"]]^2,
-                 mean(f$ranef$g^2) + unname(f$optinfo$sigma2) * m_g,
+                 mean(f$ranef$g^2) + dpen(l_s) / (nrow(xc) - 2) * m_g,
                  tolerance = 2e-3)
   }
 })

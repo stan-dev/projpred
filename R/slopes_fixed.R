@@ -29,8 +29,9 @@
 # where b_kjs are the group-level effects of level j of term k, sigma_s is the
 # residual SD (REML) and sigma_s^2 C_kj is the covariance matrix of b_kj given
 # theta and the data (with the population-level coefficients integrated out
-# under a flat prior). C_kj uses theta times a scale of draw s (see
-# draw_scales()), while b_kjs is that at the shared theta. lme4 reports instead
+# under a flat prior). The second term uses theta times a scale of draw s, also
+# for sigma_s (see draw_scales()), while b_kjs is that at the shared theta.
+# lme4 reports instead
 # sigma_s^2 Lambda_k Lambda_k', which has no stable value if the submodel
 # nearly reproduces the projected draws (then sigma_s goes to 0 and theta to
 # infinity).
@@ -401,7 +402,7 @@ slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
                                              sqrt = TRUE)$modulus) +
       2 * sum(log(abs(diag(rx))))
     out <- list(crit = ld + (n - p) * sum(wd * log(pwrss)) / n_s,
-                crit_s = ld + (n - p) * log(pwrss))
+                logdet = ld, pwrss = pwrss)
     if (full) {
       out <- c(out, list(solve_l = solve_l, lt = lt, rzx = rzx, rx = rx))
     }
@@ -452,10 +453,11 @@ slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
     any(vapply(steps, crit, numeric(1)) < opt$fval - 0.01)
   # The matrices C_k of each draw, at the scale of the draw (see
   # draw_scales()):
-  l_s <- draw_scales(function(l) solve_theta(exp(l) * opt$par)$crit_s, n_s)
+  scales <- draw_scales(function(l) solve_theta(exp(l) * opt$par), df = n - p,
+                        n_s = n_s)
   cov_rel <- draw_scales_cov(function(l) {
     slopes_fixed_cov_rel(des, solve_theta(exp(l) * opt$par, full = TRUE))
-  }, l_s)
+  }, scales)
   return(list(theta = opt$par, converged = opt$conv == 0 && !lower_found,
               n_eval = n_eval, cov_rel = cov_rel))
 }

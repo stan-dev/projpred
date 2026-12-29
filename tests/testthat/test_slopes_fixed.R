@@ -40,8 +40,9 @@ local_slopes_count <- function(env = parent.frame()) {
 # The covariance matrix of the group-level effects of term k of the lme4 fit
 # `mer` at its theta (see the top of R/slopes_fixed.R), from a dense solve:
 # the mean of b b' over the levels plus sigma^2 times the mean conditional
-# covariance of the effects of a level. The conditional covariance is that for
-# theta times the scale of the draw, which minimizes its REML criterion.
+# covariance of the effects of a level. sigma and the conditional covariance
+# are those for theta times the scale of the draw, which minimizes its REML
+# criterion.
 dense_vc <- function(mer, k) {
   x <- lme4::getME(mer, "X")
   z <- t(as.matrix(lme4::getME(mer, "Zt")))
@@ -56,7 +57,12 @@ dense_vc <- function(mer, k) {
       as.numeric(determinant(crossprod(x, v_x))$modulus) +
       (length(y) - ncol(x)) * log(sum(r * solve(v, r)))
   }
-  lam <- lam * exp(stats::optimize(reml, c(-5, 5), tol = 1e-4)$minimum)
+  l_s <- stats::optimize(reml, c(-5, 5), tol = 1e-4)$minimum
+  lam <- lam * exp(l_s)
+  # The residual variance for this scale:
+  v <- diag(1 / w) + tcrossprod(z %*% lam)
+  r <- y - x %*% solve(crossprod(x, solve(v, x)), crossprod(x, solve(v, y)))
+  sig2 <- sum(r * solve(v, r)) / (length(y) - ncol(x))
   p <- ncol(x)
   q <- ncol(z)
   iz <- p + seq_len(q)
@@ -73,7 +79,7 @@ dense_vc <- function(mer, k) {
     cc <- cols[(j - 1) * nc + seq_len(nc)]
     m <- m + cb[cc, cc]
   }
-  (tcrossprod(bm) + stats::sigma(mer)^2 * m) / n_lvl
+  (tcrossprod(bm) + sig2 * m) / n_lvl
 }
 
 test_that(paste(
