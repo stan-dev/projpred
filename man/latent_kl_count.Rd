@@ -4,32 +4,36 @@
 \alias{latent_kl_count}
 \title{KL divergence for zero-inflated and hurdle count models}
 \usage{
-latent_kl_count(
-  dpar = c("zi", "hu"),
-  shape = NULL,
-  linkinv = NULL,
-  linkinv_dpar = NULL
-)
+latent_kl_count(dpar, shape = NULL, linkinv = NULL, linkinv_dpar = NULL)
 }
 \arguments{
 \item{dpar}{The name of the probability in argument \code{dpars} of
 \code{\link[=init_refmodel]{init_refmodel()}}: \code{"zi"} for a zero-inflated model or \code{"hu"} for a hurdle
 model.}
 
-\item{shape}{For the negative binomial models, the shape parameter of each
-reference model draw. For the Poisson models, \code{NULL}.}
+\item{shape}{For the negative binomial models, a numeric vector with the
+shape parameter of each reference model draw. For the Poisson models,
+\code{NULL}.}
 
-\item{linkinv, linkinv_dpar}{The inverse link functions for \code{mu} and for the
-probability. \code{NULL} is for the log link of \code{mu} and the logit link of the
-probability. For these links, the result is also accurate for
-probabilities close to 0 or 1.}
+\item{linkinv, linkinv_dpar}{The inverse link functions for \code{mu} (the mean of
+the Poisson or negative binomial distribution) and for the probability.
+\code{NULL} is for the log link of \code{mu} and the logit link of the probability.
+For these links, the result is also accurate for probabilities close to 0
+or 1.}
 }
 \value{
-A function for argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}.
+A function for argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}}. The
+submodel has the same shape parameter as the reference model.
 }
 \description{
 \code{latent_kl_count()} makes a function for argument \code{latent_kl_oscale} of
 \code{\link[=extend_family]{extend_family()}}. It is for zero-inflated and hurdle Poisson and negative
 binomial models with a predicted zero-inflation or hurdle probability (see
 argument \code{dpars} of \code{\link[=init_refmodel]{init_refmodel()}}).
+}
+\examples{
+# For a zero-inflated Poisson model:
+fam <- extend_family(poisson(), latent = TRUE,
+                     latent_kl_oscale = latent_kl_count("zi"))
+
 }

@@ -388,53 +388,85 @@ refm_zip <- function(latent_lost = "draws", obs = NULL) {
                 })
 }
 
-test_that("latent_kl_count() gives the KL divergence of count models", {
-  # The KL divergence as the sum over the counts:
+# The KL divergence between two zero-inflated or hurdle (`hurdle = TRUE`) count
+# distributions as the sum over the counts. `ref` and `sub` have the mean `mu`
+# of the counts and the logs `lp` and `l1p` of the probability and of its
+# complement.
+kl_sum <- function(ref, sub, shape, hurdle) {
   y <- 0:3000
-  lpmf <- function(mu, p, shape, hurdle) {
-    lp <- if (is.null(shape)) dpois(y, mu, log = TRUE) else
-      dnbinom(y, size = shape, mu = mu, log = TRUE)
-    if (hurdle) {
-      return(c(log(p), log1p(-p) + lp[-1] - log1p(-exp(lp[1]))))
+  lpmf <- function(x) {
+    lp <- if (is.null(shape)) {
+      dpois(y, x$mu, log = TRUE)
+    } else {
+      dnbinom(y, size = shape, mu = x$mu, log = TRUE)
     }
-    c(log(p + (1 - p) * exp(lp[1])), log1p(-p) + lp[-1])
+    if (hurdle) {
+      return(c(x$lp, x$l1p + lp[-1] - log1p(-exp(lp[1]))))
+    }
+    c(log1p(exp(x$l1p) * expm1(lp[1])), x$l1p + lp[-1])
   }
-  ref <- list(mu = matrix(c(1, 2, -1, 0.3, 1.5, 0), 3),
-              p = matrix(c(-1, 0.5, 2, -3, 0, 1), 3))
-  sub <- list(mu = matrix(c(0.5, 2.5, 1, -0.2), 2),
-              p = matrix(c(0.3, -2, -1, 0), 2))
+  lr <- lpmf(ref)
+  sum(ifelse(lr < -700, 0, exp(lr) * (lr - lpmf(sub))))
+}
+
+test_that("latent_kl_count() gives the KL divergence of count models", {
+  ref <- list(mu = matrix(c(1, 2, -1)), p = matrix(c(-1, 0.5, 2)))
+  sub <- list(mu = matrix(c(0.5, 2.5)), p = matrix(c(0.3, -2)))
   cl <- c(1, 2, 2)
   w <- c(0.2, 0.5, 0.3)
-  links <- list(list(NULL, NULL), list(function(x) x^2 + 0.1, pnorm))
-  for (dpar in c("zi", "hu")) for (shape in list(NULL, c(5, 0.7, 40))) {
+  ilinks <- list(NULL, function(x) x^2 + 0.1)
+  ilinks_p <- list(NULL, pnorm)
+  cases <- expand.grid(dpar = c("zi", "hu"), nb = c(FALSE, TRUE), link = 1:2,
+                       stringsAsFactors = FALSE)
+  for (k in seq_len(nrow(cases))) {
+    dpar <- cases$dpar[k]
+    shape <- if (cases$nb[k]) c(5, 0.7, 40)
+    ilink <- ilinks[[cases$link[k]]]
+    ilink_p <- ilinks_p[[cases$link[k]]]
     names(ref)[2] <- names(sub)[2] <- dpar
-    for (lnk in links) {
-      ilink <- lnk[[1]] %||% exp
-      ilink_p <- lnk[[2]] %||% plogis
-      kl_draws <- outer(1:3, 1:2, Vectorize(function(s, i) {
-        lr <- lpmf(ilink(ref$mu[s, i]), ilink_p(ref[[dpar]][s, i]), shape[s],
-                   dpar == "hu")
-        ls <- lpmf(ilink(sub$mu[cl[s], i]), ilink_p(sub[[dpar]][cl[s], i]),
-                   shape[s], dpar == "hu")
-        sum((exp(lr) * (lr - ls))[lr > -700])
-      }))
-      kl_fun <- latent_kl_count(dpar, shape = shape, linkinv = lnk[[1]],
-                                linkinv_dpar = lnk[[2]])
-      expect_equal(kl_fun(ref, sub, cl_ref = cl, wdraws_ref = w),
-                   rbind(kl_draws[1, ],
-                         colSums(kl_draws[2:3, ] * w[2:3]) / sum(w[2:3])),
-                   tolerance = 1e-10, info = paste(dpar, length(shape)))
-      # The third draw is in no cluster:
-      expect_equal(kl_fun(ref, sub, cl_ref = c(1, 2, NA)), kl_draws[1:2, ],
-                   tolerance = 1e-10, info = paste(dpar, length(shape)))
+    parts <- function(x, s) {
+      p <- (ilink_p %||% plogis)(x[[dpar]][s])
+      list(mu = (ilink %||% exp)(x$mu[s]), lp = log(p), l1p = log1p(-p))
     }
-    kl_fun <- latent_kl_count(dpar, shape = shape)
-    # Probabilities close to 0 and 1:
-    ref_lim <- ref
-    ref_lim[[dpar]][] <- c(-40, 40)
-    expect_equal(kl_fun(ref_lim, ref_lim, cl_ref = 1:3), matrix(0, 3, 2))
+    kl_draws <- vapply(1:3, function(s) {
+      kl_sum(parts(ref, s), parts(sub, cl[s]), shape[s], hurdle = dpar == "hu")
+    }, numeric(1))
+    kl_fun <- latent_kl_count(dpar, shape = shape, linkinv = ilink,
+                              linkinv_dpar = ilink_p)
+    expect_equal(kl_fun(ref, sub, cl_ref = cl, wdraws_ref = w),
+                 matrix(c(kl_draws[1], weighted.mean(kl_draws[2:3], w[2:3]))),
+                 tolerance = 1e-10, info = paste(cases[k, ], collapse = " "))
+    # The third draw is in no cluster:
+    expect_equal(kl_fun(ref, sub, cl_ref = c(1, 2, NA)), matrix(kl_draws[1:2]),
+                 tolerance = 1e-10, info = paste(cases[k, ], collapse = " "))
   }
+})
+
+test_that("latent_kl_count() is accurate for probabilities close to 0 or 1", {
+  # 1 - plogis(40) is 0 in double precision:
+  parts <- function(eta, zeta) {
+    list(mu = exp(eta), lp = plogis(zeta, log.p = TRUE),
+         l1p = plogis(-zeta, log.p = TRUE))
+  }
+  for (dpar in c("zi", "hu")) for (zeta in c(-40, 40)) {
+    ref <- setNames(list(matrix(1), matrix(zeta)), c("mu", dpar))
+    sub <- setNames(list(matrix(3), matrix(zeta - 2)), c("mu", dpar))
+    kl <- latent_kl_count(dpar)(ref, sub, cl_ref = 1)
+    kl_ref <- kl_sum(parts(1, zeta), parts(3, zeta - 2), NULL, dpar == "hu")
+    expect_gt(kl_ref, 0)
+    # (the ratio, because the values can be smaller than the tolerance)
+    expect_equal(as.vector(kl) / kl_ref, 1, tolerance = 1e-6,
+                 info = paste(dpar, zeta))
+  }
+})
+
+test_that("latent_kl_count() checks its arguments", {
+  lpreds <- list(mu = matrix(1, 2, 1), zi = matrix(0, 2, 1))
   expect_error(latent_kl_count("mu"), "`dpar` must be one of")
+  expect_error(latent_kl_count("zi", shape = "a"), "must be a numeric vector")
+  expect_error(latent_kl_count("zi", linkinv = "log"), "must be a function")
+  expect_error(latent_kl_count("zi", shape = 5)(lpreds, lpreds, cl_ref = 1:2),
+               "one element per reference model draw")
 })
 
 test_that("extend_family() checks argument `latent_kl_oscale`", {

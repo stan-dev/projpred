@@ -497,25 +497,37 @@ stop_multi_dpar <- function(refmodel, what, call = rlang::caller_env()) {
 #' @param dpar The name of the probability in argument `dpars` of
 #'   [init_refmodel()]: `"zi"` for a zero-inflated model or `"hu"` for a hurdle
 #'   model.
-#' @param shape For the negative binomial models, the shape parameter of each
-#'   reference model draw. For the Poisson models, `NULL`.
-#' @param linkinv,linkinv_dpar The inverse link functions for `mu` and for the
-#'   probability. `NULL` is for the log link of `mu` and the logit link of the
-#'   probability. For these links, the result is also accurate for
-#'   probabilities close to 0 or 1.
+#' @param shape For the negative binomial models, a numeric vector with the
+#'   shape parameter of each reference model draw. For the Poisson models,
+#'   `NULL`.
+#' @param linkinv,linkinv_dpar The inverse link functions for `mu` (the mean of
+#'   the Poisson or negative binomial distribution) and for the probability.
+#'   `NULL` is for the log link of `mu` and the logit link of the probability.
+#'   For these links, the result is also accurate for probabilities close to 0
+#'   or 1.
 #'
-#' @return A function for argument `latent_kl_oscale` of [extend_family()].
+#' @return A function for argument `latent_kl_oscale` of [extend_family()]. The
+#'   submodel has the same shape parameter as the reference model.
+#'
+#' @examples
+#' # For a zero-inflated Poisson model:
+#' fam <- extend_family(poisson(), latent = TRUE,
+#'                      latent_kl_oscale = latent_kl_count("zi"))
 #'
 #' @export
-latent_kl_count <- function(dpar = c("zi", "hu"), shape = NULL, linkinv = NULL,
+latent_kl_count <- function(dpar, shape = NULL, linkinv = NULL,
                             linkinv_dpar = NULL) {
-  dpar <- rlang::arg_match(dpar)
+  dpar <- rlang::arg_match(dpar, values = c("zi", "hu"))
   if (!is.null(shape) && !is.numeric(shape)) {
     rlang::stop_input_type(shape, "a numeric vector", allow_null = TRUE)
   }
   check_functions_or_null(list(linkinv = linkinv, linkinv_dpar = linkinv_dpar))
   return(function(lpreds_ref, lpreds_sub, cl_ref,
                   wdraws_ref = rep(1, length(cl_ref))) {
+    if (!is.null(shape) && length(shape) != length(cl_ref)) {
+      rlang::abort(paste("Argument `shape` of latent_kl_count() must have one",
+                         "element per reference model draw."))
+    }
     used <- which(!is.na(cl_ref))
     cl <- cl_ref[used]
     wdraws <- wdraws_ref[used]
