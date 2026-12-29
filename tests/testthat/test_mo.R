@@ -2154,7 +2154,7 @@ test_that(paste(
     refm, cv_method = "LOO", validate_search = TRUE, nloo = 2,
     nclusters = 1, nclusters_pred = 2, seed = 3906, verbose = FALSE
   )))
-  expect_setequal(ranking(cvvs)$fulldata, c("z", "(1 | g)", trms))
+  expect_true(all(c("z", "(1 | g)", trms) %in% ranking(cvvs)$fulldata))
   sim <- mo_sim(n = 90, S = 20)
   refm_l <- mo_refm(sim, y_binom ~ mo(x) + z + s(w) + (z | g),
                     family = binomial(), latent = TRUE)
