@@ -1313,23 +1313,26 @@ test_that(paste(
   "the submodels of the L1 search predict new data that has only the selected",
   "variables"
 ), {
-  refm <- refm_search_gauss(y ~ x1 + f + x2 + x3 + x4)
-  vs <- suppressWarnings(varsel(refm, method = "L1", refit_prj = FALSE,
-                                seed = 5821, verbose = FALSE))
-  rk <- ranking(vs)$fulldata
-  # (The rows and the columns have another order than in the fit.)
-  newdata <- refm$fetch_data()[c(9, 4, 17, 2, 30), ]
-  for (size in 1:4) {
-    prj <- project(vs, nterms = size, refit_prj = FALSE, verbose = FALSE)
-    vars <- rk[seq_len(size)]
-    lp <- proj_linpred(prj, newdata = newdata[c("y", rev(vars))])
-    # The predictions from the coefficients of the submodel:
-    fit <- prj$outdmin[[1]]
-    mm <- model.matrix(reformulate(vars), refm$fetch_data())
-    mm <- mm[rownames(newdata), colnames(fit$x), drop = FALSE]
-    expect_equal(unname(drop(lp$pred)),
-                 unname(drop(fit$alpha + mm %*% fit$beta)),
-                 tolerance = 1e-12, info = as.character(size))
+  # (`poly()` has a basis that depends on the data of the fit.)
+  for (fml in list(y ~ x1 + f + x2 + x3 + x4, y ~ x1 + f + poly(x3, 2) + x4)) {
+    refm <- refm_search_gauss(fml)
+    vs <- suppressWarnings(varsel(refm, method = "L1", refit_prj = FALSE,
+                                  seed = 5821, verbose = FALSE))
+    rk <- ranking(vs)$fulldata
+    # (The rows and the columns have another order than in the fit.)
+    newdata <- refm$fetch_data()[c(9, 4, 17, 2, 30), ]
+    for (size in seq_len(length(rk) - 1)) {
+      prj <- project(vs, nterms = size, refit_prj = FALSE, verbose = FALSE)
+      fml_sub <- reformulate(rk[seq_len(size)])
+      lp <- proj_linpred(prj, newdata = newdata[c("y", rev(all.vars(fml_sub)))])
+      # The predictions from the coefficients of the submodel:
+      fit <- prj$outdmin[[1]]
+      mm <- model.matrix(fml_sub, refm$fetch_data())
+      mm <- mm[rownames(newdata), colnames(fit$x), drop = FALSE]
+      expect_equal(unname(drop(lp$pred)),
+                   unname(drop(fit$alpha + mm %*% fit$beta)),
+                   tolerance = 1e-12, info = toString(rk[seq_len(size)]))
+    }
   }
 })
 
