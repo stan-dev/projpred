@@ -1,30 +1,69 @@
 # The scales of the draws for the SDs of the group-level effects (see
 # draw_scales()).
 
-test_that("draw_scales() finds the minima and draw_scales_cov() interpolates", {
+test_that("draw_scales() finds the minima of the criteria", {
   l_true <- c(-2.3, 0.02, 1.7, 3.33)
-  crit <- function(l) 5 * (exp(l - l_true) - (l - l_true))
+  n_eval <- 0L
+  crit <- function(l) {
+    n_eval <<- n_eval + 1L
+    5 * (exp(l - l_true) - (l - l_true))
+  }
   expect_equal(draw_scales(crit, 4L), l_true, tolerance = 0.02)
+  # If the scales are close to 0, the grid does not grow:
+  l_true <- c(-0.1, 0, 0.05, 0.1)
+  n_eval <- 0L
+  expect_lt(max(abs(draw_scales(crit, 4L) - l_true)), 0.02)
+  expect_identical(n_eval, 5L)
   # One draw: the shared factor is that of the draw:
   expect_identical(draw_scales(function(l) stop("not used"), 1L), 0)
-  # A minimum outside of the grid gives the end of the grid, and a criterion
-  # that is not finite gives the shared factor:
-  expect_identical(draw_scales(function(l) c(l, -l), 2L),
-                   range(draw_scales_grid))
-  expect_identical(draw_scales(function(l) c(Inf, NaN), 2L), c(0, 0))
+  # A minimum outside of the grid gives the end of the grid. A criterion that
+  # is not finite or does not depend on l gives the shared factor:
+  l_max <- draw_scales_step * draw_scales_max
+  expect_equal(draw_scales(function(l) c(l, -l), 2L), c(-l_max, l_max))
+  expect_identical(draw_scales(function(l) c(Inf, NaN, 3), 3L), c(0, 0, 0))
   # Grid points with an error are left out:
-  crit_err <- function(l) if (l > 4.5) stop("a test") else crit(l)
+  l_true <- c(-2.3, 0.02, 1.7, 2.5)
+  crit_err <- function(l) if (l > 4) stop("a test") else crit(l)
   expect_equal(draw_scales(crit_err, 4L), l_true, tolerance = 0.02)
-  # C(l) = exp(2 l) (a + b exp(-l)), and a term without a matrix:
+})
+
+test_that("draw_scales_cov() interpolates between the grid points", {
+  # One level with n_j = 1 and a ratio of 1 has C = exp(2 l) / (exp(2 l) + 1):
+  v <- function(l) exp(2 * l) / (exp(2 * l) + 1)
   cov_fun <- function(l) {
-    list(exp(2 * l) * (diag(2) + 0.2 * exp(-l)), NULL)
+    m <- diag(c(v(l), 4 * v(l + 1)))
+    m[1, 2] <- m[2, 1] <- 0.5 / (1 + exp(l)) * sqrt(m[1, 1] * m[2, 2])
+    list(m, NULL, c(v(l), 0))
   }
-  covs <- draw_scales_cov(cov_fun, l_true)
+  l_s <- c(-2.3, 0.35, 0.02, 1.7)
+  covs <- draw_scales_cov(cov_fun, l_s)
   for (s in 1:4) {
+    expect_length(covs[[s]], 3)
     expect_null(covs[[s]][[2]])
-    expect_equal(covs[[s]][[1]], cov_fun(l_true[s])[[1]], tolerance = 0.05)
+    expect_equal(covs[[s]][[1]], cov_fun(l_s[s])[[1]], tolerance = 0.02)
+    expect_equal(covs[[s]][[3]], cov_fun(l_s[s])[[3]], tolerance = 0.02)
   }
-  expect_identical(draw_scales_cov(cov_fun, 0), list(cov_fun(0)))
+  # Exact at the grid points, without calls at other points:
+  l_grid <- draw_scales_step * c(0, 1, -2)
+  calls <- numeric()
+  covs <- draw_scales_cov(function(l) {
+    calls <<- c(calls, l)
+    cov_fun(l)
+  }, l_grid)
+  expect_equal(calls, l_grid)
+  expect_equal(covs, lapply(l_grid, cov_fun), tolerance = 1e-12)
+  # After an error, the next grid point towards 0:
+  cov_err <- function(l) {
+    if (l > 1.5 * draw_scales_step) stop("a test")
+    cov_fun(l)
+  }
+  covs <- draw_scales_cov(cov_err, draw_scales_step * c(3, 2.4))
+  expect_equal(covs[[1]], cov_fun(draw_scales_step), tolerance = 1e-12)
+  expect_equal(covs[[2]], cov_fun(draw_scales_step), tolerance = 1e-12)
+  # A variance of 0:
+  expect_equal(draw_scales_interp(rep(list(diag(c(0, 1))), 3),
+                                  wts = c(-0.08, 0.96, 0.12)),
+               diag(c(0, 1)), tolerance = 1e-12)
 })
 
 test_that(paste(
@@ -73,6 +112,6 @@ test_that(paste(
       sds_dw <- sds(fit())
     })
     expect_identical(rownames(sds_shared), rownames(sds_dw), info = nm)
-    expect_lt(max(abs(sds_shared / sds_dw - 1)), 0.05)
+    expect_all_true_tst(abs(sds_shared / sds_dw - 1) < 0.05, info = nm)
   }
 })

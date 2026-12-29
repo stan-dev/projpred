@@ -509,6 +509,7 @@ slopes_fixed_cov_rel <- function(des, f) {
 # `setup$do_check_conv`, a warning gives the number of such fits.
 slopes_fixed_attach <- function(outdmin, setup) {
   n_own <- 0L
+  stopifnot(length(outdmin) == length(setup$cov_rel))
   out <- Map(function(fit, cov_rel) {
     is_gamm <- inherits(fit, "gamm4")
     mer <- if (is_gamm) fit$mer else fit

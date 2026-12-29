@@ -386,7 +386,8 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
   coefs[keep, ] <- f$b
   sigma2 <- f$dpen / (n - p0)
   u <- lapply(blocks, function(bk) coefs[bk, , drop = FALSE])
-  # The conditional variances at the scale of each draw (see draw_scales()):
+  # The conditional variances at the scale of each draw (see draw_scales();
+  # for a draw with a binding constraint, the scale of its unconstrained fit):
   l_s <- draw_scales(function(l) {
     f_l <- solve_rho(best$par - 2 * l, with_b = FALSE)
     (n - p0) * log(f_l$dpen) + f_l$logdet - sum(q_k * (best$par - 2 * l))

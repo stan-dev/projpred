@@ -3197,10 +3197,10 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
 #'   submodel, and the group-level columns are as for a multilevel submodel.
 #'   The SD columns of the smooth terms are the SDs of the variance components
-#'   of the smooth terms in the \pkg{lme4} part of the `gamm4()` fit. For the
-#'   [gaussian()] family, where the projected draws share the smoothing
-#'   parameters, they are root mean squares of the coefficients, as for the
-#'   fits on the fixed basis.
+#'   of the smooth terms in the \pkg{lme4} part of the `gamm4()` fit. If the
+#'   projected draws share one relative covariance factor (see section
+#'   "Draw-wise divergence minimizers" of [projpred-package]), they are root
+#'   mean squares of the coefficients, as for the fits on the fixed basis.
 #'
 #'   For the latent projection, column `sigma` contains the projected latent
 #'   dispersion. If `<refmodel>$dis` consists of only `NA`s (see argument `dis`
@@ -3290,9 +3290,10 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     # The smooth terms of the `gam` parts (see get_subparams.gamm4()).
     # gamm4::gamm4() (0.3-0) sets the smoothing parameter of a variance
     # component of 0 in the lme4 part to 1e10; attribute `projpred_sp_zero`
-    # tells smooth_sds() that such a smoothing parameter means an SD of 0:
-    # With one relative covariance factor for all draws (see
-    # slopes_fixed_setup()), the smooth SDs come from the coefficients:
+    # tells smooth_sds() that such a smoothing parameter means an SD of 0. With
+    # one relative covariance factor for the draws (see slopes_fixed_setup();
+    # also if single draws have their own fit), the smooth SDs come from the
+    # coefficients (attribute `projpred_shared`):
     shared <- any(!vapply(x$outdmin, function(fit_s) {
       is.null(fit_s$projpred_vc)
     }, logical(1)))

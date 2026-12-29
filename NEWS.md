@@ -11,7 +11,6 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Minor changes
 
-* For Gaussian submodels (also in the latent projection) that nearly reproduce the reference model, the projected group-level SDs and the SDs of smooth terms next to group-level slopes were too large. This changes `as.matrix.projection()` and predictions for new group levels, not the predictor ranking. (GitHub: #NNN)
 * New function `submodel_cv()`. For one submodel of the output of `cv_varsel()` with `validate_search = TRUE`, it gives the cross-validation results as an object of the **loo** package: the validated elpd for LOO CV (also subsampled) and K-fold CV, `p_loo` from the in-sample lpd of a projection, the Pareto k values of the reference model, and the search overfit. Other packages, for example **brms**, can store these results with a submodel fit. (GitHub: #745)
 * In `plot.cv_proportions()` and `plot.ranking()`, the size of the text in the tiles follows the font size of the **ggplot2** theme (70% of it). With the default theme, the text is 2.7 mm instead of 3 mm. (GitHub: #740)
 * projpred needs **ggplot2** 4.0.0 or later. (GitHub: #740)
@@ -31,6 +30,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
+* For Gaussian submodels (also in the latent projection) that nearly reproduce the reference model, the projected group-level SDs and the SDs of smooth terms next to group-level slopes were too large. This changes `as.matrix.projection()` and predictions for new group levels, not the predictor ranking. (GitHub: #NNN)
 * For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. Merged group terms of one grouping factor, such as `(x | g) + (0 + z | g)`, now keep the group-level intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub: #435, #739)
 * The exported functions (for example `varsel()`, `project()`, `summary.vsel()` and `init_refmodel()`) check their arguments and give an error that names the argument. Before, `alpha` of `summary.vsel()` outside of (0, 1) gave wrong uncertainty intervals. An invalid `type` of `summary.vsel()` gave an error from `[.data.frame`. An unknown name in `stats` (or in `stat` of `suggest_size()`) now gives an error that lists the allowed names. (GitHub: #741)
 

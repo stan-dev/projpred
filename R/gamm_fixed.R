@@ -316,7 +316,8 @@ gamm_fixed_pls <- function(x, y, w, pens, ranks, n_grp_pens, regul,
   }
   sigma2 <- f$dpen / (n - p0)
   grp_pens <- utils::tail(pens, n_grp_pens)
-  # The conditional variances at the scale of each draw (see draw_scales()):
+  # The conditional variances at the scale of each draw (see draw_scales();
+  # for a draw with a binding constraint, the scale of its unconstrained fit):
   l_s <- draw_scales(function(l) {
     f_l <- solve_rho(best$par - 2 * l, with_b = FALSE)
     (n - p0) * log(f_l$dpen) + f_l$logdet - sum(ranks * (best$par - 2 * l))

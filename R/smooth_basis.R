@@ -33,10 +33,11 @@
 #    model exactly), the SD is not identified and is `NA`. A smoothing
 #    parameter equal to attribute `projpred_sp_zero` of the fit gives an SD of
 #    0 for each block that its penalty acts on.
-# For the fits on the fixed basis, step 3 is not used: the SD of a block is the
-# root mean square of the coefficients of the block in the target basis, in
+# For the fits on the fixed basis and the gamm4 fits at one relative covariance
+# factor (see slopes_fixed_setup()), step 3 is not used: the SD of a block is
+# the root mean square of the coefficients of the block in the target basis, in
 # each draw (smooth_sds_coef()). One smoothing parameter serves all draws
-# there, so an SD from it would not vary over the draws.
+# there, so an SD from it would vary only with the residual SD of the draws.
 
 # The bases of the smooth terms of the reference model fit for naming scheme
 # `nm_scheme`, or `NULL` if the fit does not give them. The output is a list
