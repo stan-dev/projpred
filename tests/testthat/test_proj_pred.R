@@ -1798,3 +1798,27 @@ test_that("`return_draws_matrix` causes a conversion of the output type", {
     }
   }
 })
+
+test_that("proj_predict() draws from the clusters with their weights", {
+  # A reference model with simulated draws (no model fit is necessary): 10 draws
+  # with an intercept near 0 and 90 draws with an intercept near 10, so the two
+  # clusters have the weights 0.1 and 0.9:
+  dat_cl <- withr::with_seed(seed_tst, data.frame(x1 = rnorm(20)))
+  icpts <- withr::with_seed(
+    seed2_tst, rnorm(100, mean = rep(c(0, 10), c(10, 90)), sd = 0.01)
+  )
+  dat_cl$y <- dat_cl$x1 + mean(icpts)
+  refm <- init_refmodel(
+    list(icpts = icpts), data = dat_cl, formula = y ~ x1, family = gaussian(),
+    ref_predfun = function(fit, newdata = NULL) {
+      outer((newdata %||% dat_cl)$x1, fit$icpts, "+")
+    },
+    dis = rep(0.1, 100), cvfun = function(folds) NULL
+  )
+  prj <- project(refm, predictor_terms = "x1", nclusters = 2, seed = seed_tst,
+                 verbose = FALSE)
+  expect_equal(sort(prj$wdraws_prj), c(0.1, 0.9))
+  pp <- proj_predict(prj, nresample_clusters = 2000, .seed = seed2_tst)
+  # The standard error of the proportion is below 0.007:
+  expect_equal(mean(rowMeans(pp) > 5), 0.9, tolerance = 0.03)
+})
