@@ -29,7 +29,9 @@
 # where b_kjs are the group-level effects of level j of term k, sigma_s is the
 # residual SD (REML) and sigma_s^2 C_kj is the covariance matrix of b_kj given
 # theta and the data (with the population-level coefficients integrated out
-# under a flat prior). C_kj is the same for all draws. lme4 reports instead
+# under a flat prior). The second term uses theta times a scale of draw s, also
+# for sigma_s (see draw_scales()), while b_kjs is that at the shared theta.
+# lme4 reports instead
 # sigma_s^2 Lambda_k Lambda_k', which has no stable value if the submodel
 # nearly reproduces the projected draws (then sigma_s goes to 0 and theta to
 # infinity).
@@ -344,9 +346,10 @@ slopes_fixed_design_gamm <- function(formula, projpred_formula_no_random,
 # weighted residual sum of squares of draw s. pwrss_s has a floor of 1e-10
 # times the total sum of squares of draw s: if the submodel reproduces a draw,
 # the criterion has no minimum without it. Returns `theta`, `converged`, the
-# number of evaluations `n_eval` and the matrices C_k (`cov_rel`, one for each
-# term of a grouping variable, `NULL` for the smooth terms; see the top of this
-# file). Stops if the criterion is not finite.
+# number of evaluations `n_eval` and the matrices C_k (`cov_rel`: a list with
+# one element per draw, each with one matrix for each term of a grouping
+# variable and `NULL` for the smooth terms; see the top of this file). Stops if
+# the criterion is not finite.
 slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
   n <- nrow(y)
   n_s <- ncol(y)
@@ -398,7 +401,8 @@ slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
     ld <- 2 * as.numeric(Matrix::determinant(l_fac, logarithm = TRUE,
                                              sqrt = TRUE)$modulus) +
       2 * sum(log(abs(diag(rx))))
-    out <- list(crit = ld + (n - p) * sum(wd * log(pwrss)) / n_s)
+    out <- list(crit = ld + (n - p) * sum(wd * log(pwrss)) / n_s,
+                logdet = ld, pwrss = pwrss)
     if (full) {
       out <- c(out, list(solve_l = solve_l, lt = lt, rzx = rzx, rx = rx))
     }
@@ -447,10 +451,15 @@ slopes_fixed_theta <- function(des, y, w, wd = rep(1, ncol(y))) {
   }), recursive = FALSE)
   lower_found <- length(steps) > 0 &&
     any(vapply(steps, crit, numeric(1)) < opt$fval - 0.01)
-  f <- solve_theta(opt$par, full = TRUE)
+  # The matrices C_k of each draw, at the scale of the draw (see
+  # draw_scales()):
+  scales <- draw_scales(function(l) solve_theta(exp(l) * opt$par), df = n - p,
+                        n_s = n_s)
+  cov_rel <- draw_scales_cov(function(l) {
+    slopes_fixed_cov_rel(des, solve_theta(exp(l) * opt$par, full = TRUE))
+  }, scales)
   return(list(theta = opt$par, converged = opt$conv == 0 && !lower_found,
-              n_eval = n_eval,
-              cov_rel = slopes_fixed_cov_rel(des, f)))
+              n_eval = n_eval, cov_rel = cov_rel))
 }
 
 # The matrices C_k of the terms of grouping variables (see the top of this
@@ -502,7 +511,8 @@ slopes_fixed_cov_rel <- function(des, f) {
 # `setup$do_check_conv`, a warning gives the number of such fits.
 slopes_fixed_attach <- function(outdmin, setup) {
   n_own <- 0L
-  out <- lapply(outdmin, function(fit) {
+  stopifnot(length(outdmin) == length(setup$cov_rel))
+  out <- Map(function(fit, cov_rel) {
     is_gamm <- inherits(fit, "gamm4")
     mer <- if (is_gamm) fit$mer else fit
     if (!inherits(mer, "merMod") || !identical(mer@cnms, setup$cnms)) {
@@ -524,7 +534,7 @@ slopes_fixed_attach <- function(outdmin, setup) {
       }
       bm <- matrix(b[(setup$Gp[k] + 1L):setup$Gp[k + 1L]],
                    nrow = length(setup$cnms[[k]]))
-      tcrossprod(bm) / ncol(bm) + sig2 * setup$cov_rel[[k]]
+      tcrossprod(bm) / ncol(bm) + sig2 * cov_rel[[k]]
     })
     if (is_gamm) {
       fit$projpred_vc <- vc
@@ -532,7 +542,7 @@ slopes_fixed_attach <- function(outdmin, setup) {
       attr(fit, "projpred_vc") <- vc
     }
     return(fit)
-  })
+  }, outdmin, setup$cov_rel)
   if (n_own > 0 && isTRUE(setup$do_check_conv)) {
     warning(
       "The multilevel submodel fits of ", n_own, " out of ", length(out),

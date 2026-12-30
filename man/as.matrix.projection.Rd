@@ -51,7 +51,11 @@ group-level standard deviations and correlations. For the fits of
 Gaussian submodels with random intercepts on a fixed basis (see section
 "Draw-wise divergence minimizers" of \link{projpred-package}), the standard
 deviation of a projected draw is the root mean square of its group-level
-effects plus their mean conditional variance.
+effects plus their mean conditional variance. For Gaussian submodels with
+other group-level terms, the covariance matrix is computed in the same
+way. The conditional variance uses the ratio of the group-level and the
+residual standard deviation that fits this draw, and the residual variance
+at this ratio.
 
 In case of the augmented-data projection for a multilevel submodel
 of a \code{\link[brms:categorical]{brms::categorical()}} reference model, the multilevel parameters (and
@@ -82,7 +86,10 @@ For a submodel with smooth and group-level terms (fitted with
 \code{\link[gamm4:gamm4]{gamm4::gamm4()}}), the columns of the smooth terms are as for a \code{gam()}
 submodel, and the group-level columns are as for a multilevel submodel.
 The SD columns of the smooth terms are the SDs of the variance components
-of the smooth terms in the \pkg{lme4} part of the \code{gamm4()} fit.
+of the smooth terms in the \pkg{lme4} part of the \code{gamm4()} fit. If the
+projected draws share one relative covariance factor (see section
+"Draw-wise divergence minimizers" of \link{projpred-package}), they are root
+mean squares of the coefficients, as for the fits on the fixed basis.
 
 For the latent projection, column \code{sigma} contains the projected latent
 dispersion. If \verb{<refmodel>$dis} consists of only \code{NA}s (see argument \code{dis}

@@ -33,10 +33,11 @@
 #    model exactly), the SD is not identified and is `NA`. A smoothing
 #    parameter equal to attribute `projpred_sp_zero` of the fit gives an SD of
 #    0 for each block that its penalty acts on.
-# For the fits on the fixed basis, step 3 is not used: the SD of a block is the
-# root mean square of the coefficients of the block in the target basis, in
+# For the fits on the fixed basis and the gamm4 fits at one relative covariance
+# factor (see slopes_fixed_setup()), step 3 is not used: the SD of a block is
+# the root mean square of the coefficients of the block in the target basis, in
 # each draw (smooth_sds_coef()). One smoothing parameter serves all draws
-# there, so an SD from it would not vary over the draws.
+# there, so an SD from it would vary only with the residual SD of the draws.
 
 # The bases of the smooth terms of the reference model fit for naming scheme
 # `nm_scheme`, or `NULL` if the fit does not give them. The output is a list
@@ -292,7 +293,10 @@ smooth_to_ref_basis <- function(res, fits, refmodel, nm_scheme, warn_no_basis) {
 # For smooth_to_ref_basis(): the labels of the smooth terms of the `gam` fits
 # `fits`, the positions `idxs` of their coefficients, the model matrix
 # `lp_mat` of the fits for the reference model data `data`, and `sd_fun(j)`,
-# which gives the function of smooth_map() for the SD columns of term `j`.
+# which gives the function of smooth_map() for the SD columns of term `j`. For
+# the `gam` parts of gamm4 fits at one relative covariance factor (attribute
+# `projpred_shared`), the SDs come from the coefficients, as in
+# smooth_info_fixed().
 # Returns the reason (a string) if this is not possible.
 smooth_info_gam <- function(fits, data) {
   fit_1 <- fits[[1]]
@@ -320,6 +324,9 @@ smooth_info_gam <- function(fits, data) {
     idxs = lapply(fit_1$smooth, function(sm) sm$first.para:sm$last.para),
     lp_mat = lp_mat,
     sd_fun = function(j) {
+      if (isTRUE(attr(fit_1, "projpred_shared"))) {
+        return(smooth_sds_coef)
+      }
       function(cols, qr_B1, tgt, tol) {
         smooth_sds(setup, j = j, fits = fits, qr_B1 = qr_B1, tgt = tgt,
                    tol = tol)

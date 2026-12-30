@@ -3162,7 +3162,11 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   Gaussian submodels with random intercepts on a fixed basis (see section
 #'   "Draw-wise divergence minimizers" of [projpred-package]), the standard
 #'   deviation of a projected draw is the root mean square of its group-level
-#'   effects plus their mean conditional variance.
+#'   effects plus their mean conditional variance. For Gaussian submodels with
+#'   other group-level terms, the covariance matrix is computed in the same
+#'   way. The conditional variance uses the ratio of the group-level and the
+#'   residual standard deviation that fits this draw, and the residual variance
+#'   at this ratio.
 #'
 #'   In case of the augmented-data projection for a multilevel submodel
 #'   of a [brms::categorical()] reference model, the multilevel parameters (and
@@ -3194,7 +3198,10 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   [gamm4::gamm4()]), the columns of the smooth terms are as for a `gam()`
 #'   submodel, and the group-level columns are as for a multilevel submodel.
 #'   The SD columns of the smooth terms are the SDs of the variance components
-#'   of the smooth terms in the \pkg{lme4} part of the `gamm4()` fit.
+#'   of the smooth terms in the \pkg{lme4} part of the `gamm4()` fit. If the
+#'   projected draws share one relative covariance factor (see section
+#'   "Draw-wise divergence minimizers" of [projpred-package]), they are root
+#'   mean squares of the coefficients, as for the fits on the fixed basis.
 #'
 #'   For the latent projection, column `sigma` contains the projected latent
 #'   dispersion. If `<refmodel>$dis` consists of only `NA`s (see argument `dis`
@@ -3284,9 +3291,15 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     # The smooth terms of the `gam` parts (see get_subparams.gamm4()).
     # gamm4::gamm4() (0.3-0) sets the smoothing parameter of a variance
     # component of 0 in the lme4 part to 1e10; attribute `projpred_sp_zero`
-    # tells smooth_sds() that such a smoothing parameter means an SD of 0:
+    # tells smooth_sds() that such a smoothing parameter means an SD of 0. With
+    # one relative covariance factor for the draws (see slopes_fixed_setup();
+    # also if single draws have their own fit), the smooth SDs come from the
+    # coefficients (attribute `projpred_shared`):
+    shared <- any(!vapply(x$outdmin, function(fit_s) {
+      is.null(fit_s$projpred_vc)
+    }, logical(1)))
     gam_fits <- lapply(x$outdmin, function(fit_s) {
-      structure(fit_s$gam, projpred_sp_zero = 1e10)
+      structure(fit_s$gam, projpred_sp_zero = 1e10, projpred_shared = shared)
     })
   } else if (all(vapply(x$outdmin, inherits, logical(1), what = "gam")) ||
              all(vapply(x$outdmin, inherits, logical(1),

@@ -110,20 +110,20 @@ this factor (the returned objects inherit from class \code{lmerMod}). The
 covariance matrix of the group-level effects of a term in a draw (for
 new group levels and for \code{\link[=as.matrix.projection]{as.matrix.projection()}}) is the mean of the
 outer products of the effects of the group levels plus their mean
-conditional covariance matrix, as the SD of the fits above. (The
-covariance matrix of \code{\link[lme4:VarCorr]{lme4::VarCorr()}} has no stable value if the
-submodel nearly reproduces the projected draws.) \pkg{projpred} fits
-each draw with \code{\link[lme4:lmer]{lme4::lmer()}} instead if the submodel has offsets,
-missing values, more than 3000 group-level coefficients or the
-monotonic projection of \code{mo()} terms, if \code{...} contains arguments of
-\code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{lme4} stops for the design of the submodel
-(for example for a grouping variable with a level for each
-observation), if the shared fit fails, or if global option
+conditional covariance matrix, as the SD of the fits above. The
+conditional covariance matrix uses the shared factor times a scale that
+minimizes the REML criterion of this draw, and the residual variance at
+this scale. \pkg{projpred} fits each draw with \code{\link[lme4:lmer]{lme4::lmer()}} instead if
+the submodel has offsets, missing values, more than 3000 group-level
+coefficients or the monotonic projection of \code{mo()} terms, if \code{...}
+contains arguments of \code{\link[lme4:lmer]{lme4::lmer()}}, if \pkg{lme4} stops for the design
+of the submodel (for example for a grouping variable with a level for
+each observation), if the shared fit fails, or if global option
 \code{projpred.mlvl_fixed_basis} is \code{FALSE} (or global option \code{projpred.PQL}
 is \code{TRUE} or global option \code{projpred.gaussian_not_as_generalized} is
-\code{FALSE}). The sums over the projected draws (here, in the fits on a
-fixed basis above and in the fits of additive submodels below) weight
-each draw by its weight (for clustered draws, the cluster weight).
+\code{FALSE}). The sums over the projected draws (here, in the fits on a fixed
+basis above and in the fits of additive submodels below) weight each draw
+by its weight (for clustered draws, the cluster weight).
 Exception also for
 the
 \code{\link[=binomial]{binomial()}} family with the logit link and the \code{\link[=poisson]{poisson()}} family with

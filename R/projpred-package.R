@@ -116,20 +116,20 @@
 #'     covariance matrix of the group-level effects of a term in a draw (for
 #'     new group levels and for [as.matrix.projection()]) is the mean of the
 #'     outer products of the effects of the group levels plus their mean
-#'     conditional covariance matrix, as the SD of the fits above. (The
-#'     covariance matrix of [lme4::VarCorr()] has no stable value if the
-#'     submodel nearly reproduces the projected draws.) \pkg{projpred} fits
-#'     each draw with [lme4::lmer()] instead if the submodel has offsets,
-#'     missing values, more than 3000 group-level coefficients or the
-#'     monotonic projection of `mo()` terms, if `...` contains arguments of
-#'     [lme4::lmer()], if \pkg{lme4} stops for the design of the submodel
-#'     (for example for a grouping variable with a level for each
-#'     observation), if the shared fit fails, or if global option
+#'     conditional covariance matrix, as the SD of the fits above. The
+#'     conditional covariance matrix uses the shared factor times a scale that
+#'     minimizes the REML criterion of this draw, and the residual variance at
+#'     this scale. \pkg{projpred} fits each draw with [lme4::lmer()] instead if
+#'     the submodel has offsets, missing values, more than 3000 group-level
+#'     coefficients or the monotonic projection of `mo()` terms, if `...`
+#'     contains arguments of [lme4::lmer()], if \pkg{lme4} stops for the design
+#'     of the submodel (for example for a grouping variable with a level for
+#'     each observation), if the shared fit fails, or if global option
 #'     `projpred.mlvl_fixed_basis` is `FALSE` (or global option `projpred.PQL`
 #'     is `TRUE` or global option `projpred.gaussian_not_as_generalized` is
-#'     `FALSE`). The sums over the projected draws (here, in the fits on a
-#'     fixed basis above and in the fits of additive submodels below) weight
-#'     each draw by its weight (for clustered draws, the cluster weight).
+#'     `FALSE`). The sums over the projected draws (here, in the fits on a fixed
+#'     basis above and in the fits of additive submodels below) weight each draw
+#'     by its weight (for clustered draws, the cluster weight).
 #'     Exception also for
 #'     the
 #'     [binomial()] family with the logit link and the [poisson()] family with

@@ -20,6 +20,8 @@
 # levels and by as.matrix()) is
 #   sqrt(mean(u_ks^2) + sigma_s^2 * mean(diag((X'WX + R + P)^(-1))[term k])),
 # the root mean square of the effects plus their mean conditional variance.
+# This variance uses the penalties P divided by the squared scale of draw s,
+# also for sigma_s (see draw_scales()), and u_ks the shared penalties.
 # Each draw gets an object of class `projpred_mlvl` (see mlvl_laplace()).
 # If the data give a group-level variance near 0, lambda is large and the fit
 # ends without a warning (lme4::lmer() reports a singular fit there).
@@ -360,6 +362,7 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
     stop("The REML criterion is not finite.")
   }
   f <- solve_rho(best$par, with_inv = TRUE)
+  dpen_unc <- f$dpen
   # Convergence: no log(lambda) at a bound, and no step of 0.5 in one
   # log(lambda) (within the bounds) lowers the mean REML deviance of the draws
   # by more than 0.01. nlminb() reports "false convergence" also in flat parts
@@ -384,8 +387,17 @@ mlvl_fixed_pls <- function(des, y, regul, wd = rep(1, ncol(y)),
   coefs[keep, ] <- f$b
   sigma2 <- f$dpen / (n - p0)
   u <- lapply(blocks, function(bk) coefs[bk, , drop = FALSE])
+  # The conditional variances at the scale of each draw (see draw_scales()):
+  scales <- draw_scales(function(l) {
+    f_l <- solve_rho(best$par - 2 * l, with_b = FALSE)
+    list(pwrss = f_l$dpen,
+         logdet = f_l$logdet - sum(q_k * (best$par - 2 * l)))
+  }, df = n - p0, n_s = n_s, add = pmax(f$dpen - dpen_unc, 0))
+  ainv <- do.call(cbind, lapply(draw_scales_cov(function(l) {
+    list(solve_rho(best$par - 2 * l, with_inv = TRUE, with_b = FALSE)$ainv)
+  }, scales), `[[`, 1L))
   tau2 <- do.call(rbind, lapply(seq_along(blocks), function(k) {
-    colMeans(u[[k]]^2) + sigma2 * f$ainv[k]
+    colMeans(u[[k]]^2) + sigma2 * ainv[k, ]
   }))
   alpha <- y_means - drop(x_means %*% coefs)
   return(list(

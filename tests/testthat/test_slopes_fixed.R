@@ -40,12 +40,29 @@ local_slopes_count <- function(env = parent.frame()) {
 # The covariance matrix of the group-level effects of term k of the lme4 fit
 # `mer` at its theta (see the top of R/slopes_fixed.R), from a dense solve:
 # the mean of b b' over the levels plus sigma^2 times the mean conditional
-# covariance of the effects of a level.
+# covariance of the effects of a level. sigma and the conditional covariance
+# are those for theta times the scale of the draw, which minimizes its REML
+# criterion.
 dense_vc <- function(mer, k) {
   x <- lme4::getME(mer, "X")
   z <- t(as.matrix(lme4::getME(mer, "Zt")))
   lam <- t(as.matrix(lme4::getME(mer, "Lambdat")))
   w <- stats::weights(mer)
+  y <- lme4::getME(mer, "y")
+  reml <- function(l) {
+    v <- diag(1 / w) + exp(2 * l) * tcrossprod(z %*% lam)
+    v_x <- solve(v, x)
+    r <- y - x %*% solve(crossprod(x, v_x), crossprod(v_x, y))
+    as.numeric(determinant(v)$modulus) +
+      as.numeric(determinant(crossprod(x, v_x))$modulus) +
+      (length(y) - ncol(x)) * log(sum(r * solve(v, r)))
+  }
+  l_s <- stats::optimize(reml, c(-5, 5), tol = 1e-4)$minimum
+  lam <- lam * exp(l_s)
+  # The residual variance for this scale:
+  v <- diag(1 / w) + tcrossprod(z %*% lam)
+  r <- y - x %*% solve(crossprod(x, solve(v, x)), crossprod(x, solve(v, y)))
+  sig2 <- sum(r * solve(v, r)) / (length(y) - ncol(x))
   p <- ncol(x)
   q <- ncol(z)
   iz <- p + seq_len(q)
@@ -62,7 +79,7 @@ dense_vc <- function(mer, k) {
     cc <- cols[(j - 1) * nc + seq_len(nc)]
     m <- m + cb[cc, cc]
   }
-  (tcrossprod(bm) + stats::sigma(mer)^2 * m) / n_lvl
+  (tcrossprod(bm) + sig2 * m) / n_lvl
 }
 
 test_that(paste(
@@ -189,9 +206,9 @@ test_that(paste(
       vc <- dense_vc(mer, k)
       sp <- get_subparams(fit, nm_scheme = "brms")
       expect_equal(unname(sp[c("sd_g__Intercept", "sd_g__x1")]),
-                   unname(sqrt(diag(vc))), tolerance = 1e-8, info = info)
+                   unname(sqrt(diag(vc))), tolerance = 2e-3, info = info)
       expect_equal(unname(sp[["cor_g__Intercept__x1"]]),
-                   vc[1, 2] / sqrt(vc[1, 1] * vc[2, 2]), tolerance = 1e-8,
+                   vc[1, 2] / sqrt(vc[1, 1] * vc[2, 2]), tolerance = 2e-3,
                    info = info)
       # Not the values of lme4:
       vc_lme4 <- lme4::VarCorr(mer)$g
@@ -199,7 +216,7 @@ test_that(paste(
                                     unname(attr(vc_lme4, "stddev")[2]))))
       sp_r <- get_subparams(fit, nm_scheme = "rstanarm")
       expect_equal(unname(sp_r[["Sigma[g:x1,(Intercept)]"]]), vc[2, 1],
-                   tolerance = 1e-8, info = info)
+                   tolerance = 5e-3, info = info)
     }
   }
 })
