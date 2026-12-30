@@ -762,13 +762,22 @@ test_that(paste(
   "interaction of group-level slopes"
 ), {
   skip_on_cran()
+  # (Few draws, so PSIS-LOO gives warnings about the Pareto k values.)
+  withr::local_options(projpred.warn_psis = FALSE)
   refm <- refm_ids(y ~ x + z + (x * z | g))
   grp_term <- "(x + z + x:z | g)"
-  cvvs <- suppressWarnings(cv_varsel(
-    refm, method = "forward", cv_method = "LOO", validate_search = TRUE,
-    nloo = 3, nclusters = 1, nclusters_pred = 1, seed = 1, verbose = 0,
-    search_terms = force_search_terms("(x * z | g)", c("x", "z"))
-  ))
+  cvvs <- withCallingHandlers(
+    cv_varsel(
+      refm, method = "forward", cv_method = "LOO", validate_search = TRUE,
+      nloo = 3, nclusters = 1, nclusters_pred = 1, seed = 1, verbose = 0,
+      search_terms = force_search_terms("(x * z | g)", c("x", "z"))
+    ),
+    warning = function(w) {
+      if (grepl("Not enough tail samples", conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
   rk <- ranking(cvvs)
   expect_identical(rk$fulldata[1], grp_term)
   expect_setequal(rk$fulldata, c(grp_term, "x", "z"))

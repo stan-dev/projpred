@@ -1987,8 +1987,8 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
 
 # The candidates `cands` (search terms) without the group terms that the
 # chosen terms `chosen` already contain. The comparison uses flattened terms,
-# because the chosen terms are flattened: the search term
-# `x + (a * b | g)` gives the chosen term `(a + b + a:b | g)`, and
+# because the chosen terms are flattened: the group term `(a * b | g)` of a
+# search term gives `(a + b + a:b | g)` in the chosen terms, and
 # `(a | g) + (b | g)` gives `(a + b | g)`. terms() takes such pairs as different
 # terms.
 drop_chosen_group_terms <- function(cands, chosen) {
@@ -1997,13 +1997,17 @@ drop_chosen_group_terms <- function(cands, chosen) {
   }
   pieces <- lapply(cands, split_plus)
   pieces_grp <- Filter(function(piece) {
-    startsWith(piece, "(") && grepl("|", piece, fixed = TRUE)
+    grepl("|", piece, fixed = TRUE) &&
+      identical(as.list(str2lang(piece))[[1]], as.name("("))
   }, unique(unlist(pieces)))
   lbls_chosen <- flat_term_labels(chosen)
   is_chosen <- vapply(pieces_grp, function(piece) {
     setequal(flat_term_labels(c(chosen, piece)), lbls_chosen)
   }, logical(1))
   pieces_drop <- pieces_grp[is_chosen]
+  if (length(pieces_drop) == 0) {
+    return(cands)
+  }
   return(unlist(lapply(seq_along(cands), function(i) {
     keep <- !pieces[[i]] %in% pieces_drop
     if (all(keep) || !any(keep)) {

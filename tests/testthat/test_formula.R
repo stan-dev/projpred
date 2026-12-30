@@ -388,6 +388,14 @@ test_that(paste(
                                c("1", "(a | g)", "(a * b | g)"), size = 5),
     "(a + b + a:b | g)"
   )
+  # A chosen group term contains one of the group terms of a search term:
+  expect_identical(
+    select_possible_terms_size(
+      c("1", "(a | g)"), c("1", "(a | g)", "x1 + (0 + a | g) + (1 | h)"),
+      size = 5
+    ),
+    "x1 + (1 | h)"
+  )
 })
 
 test_that(paste(
