@@ -33,8 +33,8 @@ jobs:
           - {os: ubuntu-latest,   r: 'oldrel-1', label: ', CRAN mode', not-cran: 'false'}
           # The lowest R version in DESCRIPTION:
           - {os: ubuntu-latest,   r: '4.4'}
-          # Only this job builds the vignettes (with all model fits), and it
-          # does not run the check:
+          # Only this job builds the vignettes (with all model fits). It does not
+          # run the tests and the examples:
           - {os: ubuntu-latest,   r: 'release', label: ', vignettes', vignettes: true}
 
     env:
@@ -82,7 +82,7 @@ jobs:
       # vignettes do not use these fits.
       - name: Set the directory and the cache key of the brms fits
         id: bfits
-        if: ${{ !matrix.config.vignettes && !matrix.config.not-cran }}
+        if: ${{ !matrix.config.vignettes && matrix.config.not-cran != 'false' }}
         shell: bash
         run: |
           echo "PROJPRED_TESTS_BFITS=$RUNNER_TEMP/bfits" >> "$GITHUB_ENV"
@@ -90,7 +90,7 @@ jobs:
           echo "key=bfits-${ImageOS:-$RUNNER_OS}-$RUNNER_ARCH-$pkgs" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v6
-        if: ${{ !matrix.config.vignettes && !matrix.config.not-cran }}
+        if: ${{ !matrix.config.vignettes && matrix.config.not-cran != 'false' }}
         with:
           path: ${{ runner.temp }}/bfits
           key: ${{ steps.bfits.outputs.key }}-${{ hashFiles('tests/testthat/setup.R', 'tests/testthat/helpers/*.R', 'tests/testthat/helper*.R') }}
@@ -102,6 +102,9 @@ jobs:
           build_args: 'c("--no-manual", "--no-build-vignettes")'
           args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
 
-      - name: Build the package with the vignettes
+      # `--no-vignettes`: R CMD build has run the code of the vignettes, so the
+      # check does not run it again.
+      - uses: r-lib/actions/check-r-package@v2
         if: ${{ matrix.config.vignettes }}
-        run: R CMD build .
+        with:
+          args: 'c("--no-manual", "--as-cran", "--no-tests", "--no-examples", "--no-vignettes")'
