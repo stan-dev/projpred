@@ -114,6 +114,72 @@ cvvs_par <- function(tstsetup_ref, cv_meth, parallel = TRUE) {
   ))
 }
 
+# A small latent zero-inflated Poisson reference model with the predicted
+# distributional parameters `mu` and `zi` (no Stan fit). Its functions are
+# closures, so the parallel K-fold CV sends them to the workers. The
+# criterion `latent_kl_oscale` is the sum of the squared latent differences,
+# which is sufficient here.
+refm_dpar_par <- function(latent_lost = "none") {
+  withr::local_seed(seed_tst)
+  n <- 30L
+  ndr <- 20L
+  dat <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  dat$y <- rpois(n, exp(0.3 + 0.4 * dat$x1))
+  b_mu <- matrix(rnorm(3 * ndr, sd = 0.05), ndr) + rep(c(0.3, 0.4, 0),
+                                                       each = ndr)
+  b_zi <- matrix(rnorm(3 * ndr, sd = 0.1), ndr) + rep(c(-1, 0, 0.5),
+                                                      each = ndr)
+  ilink <- function(lpreds, cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    (1 - plogis(lpreds$zi)) * exp(lpreds$mu)
+  }
+  ll <- function(ilpreds, dis = NULL, y_oscale, wobs = 1, cens = NULL,
+                 cl_ref, wdraws_ref = rep(1, length(cl_ref))) {
+    lam <- exp(ilpreds$mu)
+    pz <- plogis(ilpreds$zi)
+    y <- matrix(y_oscale, nrow(lam), ncol(lam), byrow = TRUE)
+    ifelse(y == 0, log(pz + (1 - pz) * exp(-lam)),
+           log1p(-pz) + dpois(y, lam, log = TRUE))
+  }
+  kl <- function(lpreds_ref, lpreds_sub, cl_ref,
+                 wdraws_ref = rep(1, length(cl_ref))) {
+    used <- which(!is.na(cl_ref))
+    cl <- cl_ref[used]
+    d2 <- (lpreds_ref$mu[used, , drop = FALSE] -
+             lpreds_sub$mu[cl, , drop = FALSE])^2 +
+      (lpreds_ref$zi[used, , drop = FALSE] -
+         lpreds_sub$zi[cl, , drop = FALSE])^2
+    w <- wdraws_ref[used]
+    rowsum(d2 * w, cl, reorder = TRUE) /
+      as.vector(rowsum(w, cl, reorder = TRUE))
+  }
+  make_refm <- function(obs) {
+    d <- dat[obs, , drop = FALSE]
+    init_refmodel(
+      object = list(), data = d, formula = y ~ x1 + x2, family = poisson(),
+      ref_predfun = function(fit, newdata = NULL) {
+        x <- cbind(1, as.matrix((newdata %||% d)[c("x1", "x2")]))
+        list(mu = x %*% t(b_mu), zi = x %*% t(b_zi))
+      },
+      extract_model_data = function(object, newdata = NULL, wrhs = NULL,
+                                    orhs = NULL, extract_y = TRUE) {
+        nd <- newdata %||% d
+        list(y = if (extract_y) nd$y, weights = rep(1, nrow(nd)),
+             offset = rep(0, nrow(nd)))
+      },
+      cvfun = NULL, latent = TRUE, latent_lost = latent_lost,
+      latent_ilink = ilink, latent_ll_oscale = ll,
+      latent_ppd_oscale = function(ilpreds_resamp, dis_resamp, wobs, cl_ref,
+                                   wdraws_ref, idxs_prjdraws) NULL,
+      latent_kl_oscale = kl, dpars = c("mu", "zi"),
+      cvrefbuilder = function(cvfit) {
+        make_refm(setdiff(seq_len(n), cvfit$omitted))
+      }
+    )
+  }
+  withr::with_options(list(projpred.warn_cvrefbuilder_NULL = FALSE),
+                      make_refm(seq_len(n)))
+}
+
 # par_lapply() ------------------------------------------------------------
 
 test_that(paste(
@@ -406,6 +472,20 @@ test_that(paste(
     ))
   }
   cvvs_seq <- cvvs_custom(FALSE)
+  # A small latent reference model with two predicted distributional
+  # parameters (see `R/dpars.R`) and functions that are closures of this test
+  # block, for K-fold CV with the same workers:
+  refm_dpar <- refm_dpar_par()
+  cvvs_dpar <- function(parallel) {
+    suppressWarnings(cv_varsel(
+      refm_dpar, cv_method = "kfold",
+      cvfits = structure(list(list(), list()),
+                         folds = rep(1:2, length.out = refm_dpar$nobs)),
+      nclusters = 2, nclusters_pred = 3, nterms_max = 1, parallel = parallel,
+      seed = seed_tst, verbose = FALSE
+    ))
+  }
+  cvvs_dpar_seq <- cvvs_dpar(FALSE)
   for (backend in par_backends_tst) {
     local({
       local_par_workers(backend)
@@ -413,6 +493,8 @@ test_that(paste(
       expect_identical(ranking(cvvs)[["foldwise"]],
                        ranking(cvvs_seq)[["foldwise"]], info = backend)
       expect_equal(cvvs$summaries, cvvs_seq$summaries, info = backend)
+      cvvs_d <- cvvs_dpar(TRUE)
+      expect_equal(cvvs_d$summaries, cvvs_dpar_seq$summaries, info = backend)
       # Without the export, the function fails on the workers:
       withr::with_options(
         list(projpred.export_to_workers = FALSE),
@@ -803,6 +885,29 @@ test_that(paste(
       expect_equal(cvvs_par, cvvs_seq, info = case_nm)
     })
   }
+  # The same with two predicted distributional parameters (see `R/dpars.R`),
+  # where each block holds the predictions of both, for the validated search
+  # only (it reaches loo_oscale_blocks() in both loo_varsel() calls):
+  refm_d <- refm_dpar_par(latent_lost = "draws")
+  cvvs_d <- function(parallel) {
+    suppressWarnings(do.call(cv_varsel, c(
+      list(refm_d, nclusters = 2, nclusters_pred = 3, nterms_max = 1,
+           parallel = parallel, seed = seed_tst, verbose = FALSE),
+      cases[["subsampled"]]
+    )))
+  }
+  n_blocks <- 0L
+  cvvs_d_seq <- cvvs_d(FALSE)
+  expect_identical(n_blocks, 0L)
+  local({
+    local_par_workers(par_backends_tst[1])
+    withr::local_options(projpred.parallel_chunks_per_worker = 3L)
+    cvvs_d_par <- cvvs_d(TRUE)
+    expect_identical(n_blocks, 6L)
+    expect_identical(cvvs_d_par$summaries, cvvs_d_seq$summaries)
+    expect_identical(cvvs_d_par$summaries_fast, cvvs_d_seq$summaries_fast)
+    expect_equal(cvvs_d_par, cvvs_d_seq)
+  })
 })
 
 test_that(paste(

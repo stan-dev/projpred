@@ -87,6 +87,16 @@ of the smooth terms in the \pkg{lme4} part of the \code{gamm4()} fit.
 For the latent projection, column \code{sigma} contains the projected latent
 dispersion. If \verb{<refmodel>$dis} consists of only \code{NA}s (see argument \code{dis}
 of \code{\link[=init_refmodel]{init_refmodel()}}), there is no column \code{sigma}.
+
+With more than one predicted distributional parameter (argument \code{dpars}
+of \code{\link[=init_refmodel]{init_refmodel()}}), the columns of \code{mu} come first, then those of each
+other parameter. For a parameter such as \code{zi}, the names have the prefix
+\code{zi_} with \code{nm_scheme = "rstanarm"}, and the \pkg{brms} names with
+\code{nm_scheme = "brms"} (for example \code{b_zi_x1}, \code{sd_g__zi_Intercept} and
+\code{r_g__zi[a,Intercept]}). Smooth terms are supported only for \code{mu}. There
+are no columns for the centered intercepts of \pkg{brms} (such as
+\code{Intercept_zi}), and none for correlations of group-level effects across
+the parameters, because the projection fits each parameter on its own.
 }
 \examples{
 \dontshow{if (requireNamespace("rstanarm", quietly = TRUE)) withAutoprint(\{ # examplesIf}

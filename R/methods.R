@@ -187,6 +187,13 @@
 #'   each submodel (the names of this `list` being the numbers of predictor
 #'   terms of the submodels when counting the intercept, too).
 #'
+#'   For a reference model with more than one predicted distributional
+#'   parameter (argument `dpars` of [init_refmodel()]), [proj_linpred()] with
+#'   `transform = FALSE` returns `pred` and `lpd` as named `list`s with one
+#'   element (as described above) for each distributional parameter. The
+#'   element of `lpd` is `NULL` for the parameters other than `mu`. With
+#'   `transform = TRUE`, the structure is the one described above.
+#'
 #' @examplesIf requireNamespace("rstanarm", quietly = TRUE)
 #' # Data:
 #' dat_gauss <- data.frame(y = df_gaussian$y, df_gaussian$x)
@@ -401,6 +408,22 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
                              allow_nonconst_wdraws_prj = return_draws_matrix,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
+  if (n_dpars(proj$refmodel) > 1L && !transform) {
+    # One latent-scale result per predicted dpar (see `R/dpars.R`):
+    outs <- lapply(setNames(nm = proj$refmodel$dpars), function(dpar) {
+      # (The latent response belongs to `mu`, so the other dpars get no
+      # `lpd`.)
+      proj_linpred_aux(
+        proj_dpar(proj, dpar), newdata = newdata, offsetnew = offsetnew,
+        weightsnew = weightsnew, transform = FALSE, integrated = integrated,
+        extract_y_ind = extract_y_ind && dpar == "mu",
+        allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj,
+        return_draws_matrix = return_draws_matrix, ..., call = call
+      )
+    })
+    return(list(pred = lapply(outs, "[[", "pred"),
+                lpd = lapply(outs, "[[", "lpd")))
+  }
   if (!proj[["const_wdraws_prj"]] && !allow_nonconst_wdraws_prj &&
       !integrated) {
     rlang::abort(paste0(
@@ -424,12 +447,25 @@ proj_linpred_aux <- function(proj, newdata, offsetnew, weightsnew,
   if (proj$refmodel$family$for_latent && transform) {
     # (latent predictions for the lost signal, see latent_ll_lost())
     lpreds_sub <- t(pred_sub)
+    if (n_dpars(proj$refmodel) > 1L) {
+      # The latent predictions and the lost signals of all predicted dpars
+      # (see `R/latent_dpars.R`); only `mu` has offsets:
+      projs_dpar <- lapply(setNames(nm = proj$refmodel$dpars), proj_dpar,
+                           proj = proj)
+      lpreds_sub <- c(list(mu = lpreds_sub), lapply(
+        projs_dpar[-1], function(proj_d) {
+          t(proj_mu(proj_d, newdata = newdata,
+                    offset = rep(0, length(offset)), transform = FALSE))
+        }
+      ))
+      proj$lost_sd <- lapply(projs_dpar, "[[", "lost_sd")
+    }
     data_oscale <- latent_oscale_data(proj$refmodel$family,
                                       newdata %||% proj$refmodel$fetch_data(),
                                       call = call)
     pred_sub <- call_oscale(
       proj$refmodel$family$latent_ilink,
-      t(pred_sub), cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
+      lpreds_sub, cl_ref = proj$cl_ref, wdraws_ref = proj$wdraws_ref,
       data_oscale = data_oscale
     )
     if (length(dim(pred_sub)) < 2) {
@@ -671,6 +707,11 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
                              nresample_clusters = 1000, resp_oscale = TRUE,
                              return_draws_matrix = FALSE,
                              ..., call = rlang::caller_env()) {
+  if (!resp_oscale) {
+    # (The latent scale belongs to the `mu` dpar.)
+    stop_multi_dpar(proj$refmodel, "`proj_predict(resp_oscale = FALSE)`",
+                    call = call)
+  }
   if (!proj$refmodel$family$for_latent && !resp_oscale) {
     rlang::abort(paste0(
       "`resp_oscale = FALSE` can only be used in case of the latent ",
@@ -696,18 +737,37 @@ proj_predict_aux <- function(proj, newdata, offsetnew, weightsnew,
     data_oscale <- latent_oscale_data(proj$refmodel$family,
                                       newdata %||% proj$refmodel$fetch_data(),
                                       call = call)
-    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, t(mu),
+    lpreds <- t(mu)
+    if (n_dpars(proj$refmodel) > 1L) {
+      # The latent predictions and the lost signals of all predicted dpars
+      # (see `R/latent_dpars.R`); only `mu` has offsets:
+      projs_dpar <- lapply(setNames(nm = proj$refmodel$dpars), proj_dpar,
+                           proj = proj)
+      lpreds <- c(list(mu = lpreds), lapply(projs_dpar[-1], function(proj_d) {
+        t(proj_mu(proj_d, newdata = newdata, offset = rep(0, length(offset)),
+                  transform = FALSE))
+      }))
+    }
+    mu_oscale <- call_oscale(proj$refmodel$family$latent_ilink, lpreds,
                              cl_ref = proj$cl_ref,
                              wdraws_ref = proj$wdraws_ref,
                              data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
-    mu_oscale_resamp <- latent_ilink_resamp_lost(
-      proj$refmodel$family, lpreds = t(mu), ilpreds = mu_oscale,
-      lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
-      wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
-    )
+    if (is.list(lpreds)) {
+      # (`latent_ppd_oscale` gets the resampled latent predictions)
+      mu_oscale_resamp <- latent_lpreds_resamp_lost(
+        lpreds, lost_sd = lapply(projs_dpar, "[[", "lost_sd"),
+        draw_inds = draw_inds
+      )
+    } else {
+      mu_oscale_resamp <- latent_ilink_resamp_lost(
+        proj$refmodel$family, lpreds = lpreds, ilpreds = mu_oscale,
+        lost_sd = proj$lost_sd, draw_inds = draw_inds, cl_ref = proj$cl_ref,
+        wdraws_ref = proj$wdraws_ref, data_oscale = data_oscale
+      )
+    }
     pppd_out <- call_oscale(
       proj$refmodel$family$latent_ppd_oscale,
       mu_oscale_resamp, dis_resamp = proj$dis[draw_inds], wobs = weights,
@@ -3200,6 +3260,16 @@ get_subparams.mmblogit <- function(x, ...) {
 #'   dispersion. If `<refmodel>$dis` consists of only `NA`s (see argument `dis`
 #'   of [init_refmodel()]), there is no column `sigma`.
 #'
+#'   With more than one predicted distributional parameter (argument `dpars`
+#'   of [init_refmodel()]), the columns of `mu` come first, then those of each
+#'   other parameter. For a parameter such as `zi`, the names have the prefix
+#'   `zi_` with `nm_scheme = "rstanarm"`, and the \pkg{brms} names with
+#'   `nm_scheme = "brms"` (for example `b_zi_x1`, `sd_g__zi_Intercept` and
+#'   `r_g__zi[a,Intercept]`). Smooth terms are supported only for `mu`. There
+#'   are no columns for the centered intercepts of \pkg{brms} (such as
+#'   `Intercept_zi`), and none for correlations of group-level effects across
+#'   the parameters, because the projection fits each parameter on its own.
+#'
 #' @return An \eqn{S_{\mathrm{prj}} \times Q}{S_prj x Q} matrix of projected
 #'   draws, with \eqn{S_{\mathrm{prj}}}{S_prj} denoting the number of projected
 #'   draws and \eqn{Q} the number of parameters. If `allow_nonconst_wdraws_prj`
@@ -3272,12 +3342,20 @@ as.matrix.projection <- function(x, nm_scheme = NULL,
     nm_scheme <- rlang::arg_match(nm_scheme, c("rstanarm", "brms"))
   }
   nm_scheme_given <- !is.null(nm_scheme)
+  nm_scheme_arg <- nm_scheme
   if (is.null(nm_scheme)) {
     if (inherits(x$refmodel$fit, "brmsfit")) {
       nm_scheme <- "brms"
     } else {
       nm_scheme <- "rstanarm"
     }
+  }
+  if (n_dpars(x$refmodel) > 1L) {
+    # (more than one predicted dpar, see `R/dpars.R`)
+    return(as_matrix_dpars(
+      x, nm_scheme_arg = nm_scheme_arg, nm_scheme = nm_scheme,
+      allow_nonconst_wdraws_prj = allow_nonconst_wdraws_prj
+    ))
   }
   res <- do.call(rbind, lapply(x$outdmin, get_subparams, nm_scheme = nm_scheme))
   if (all(vapply(x$outdmin, inherits, logical(1), what = "gamm4"))) {

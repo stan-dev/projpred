@@ -312,6 +312,10 @@ validate_vsel_object_stats <- function(object, stats, resp_oscale = TRUE,
       "projection."
     ), call = call)
   }
+  if (!resp_oscale) {
+    # (The latent-scale statistics use only the `mu` dpar.)
+    stop_multi_dpar(object$refmodel, "`resp_oscale = FALSE`", call = call)
+  }
   resp_oscale <- object$refmodel$family$for_latent && resp_oscale
 
   trad_stats_binom_only <- c("acc", "pctcorr", "auc")
@@ -537,10 +541,12 @@ get_standard_y <- function(y, weights, fam, call = rlang::caller_env()) {
 #   * `clust_used`: A single logical value indicating whether clustering (i.e.,
 #   get_p_clust(), with the possibility that its output element `clust_used` is
 #   overwritten by its argument `clust_used_forced`) has been used.
+# Argument `ndraws_kl` goes to p_ref_add_dpars().
 get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
                         thinning = TRUE,
                         throw_mssg_ndraws = getOption("projpred.mssg_ndraws",
-                                                      TRUE)) {
+                                                      TRUE),
+                        ndraws_kl = NULL) {
   # Number of draws in the reference model:
   S <- NCOL(refmodel$mu)
 
@@ -550,7 +556,7 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
     if (nclusters == S) {
       # number of clusters equal to the number of draws, so return the draws
       return(get_refdist(refmodel, ndraws = nclusters,
-                         throw_mssg_ndraws = FALSE))
+                         throw_mssg_ndraws = FALSE, ndraws_kl = ndraws_kl))
     } else if (nclusters == 1) {
       # special case, only one cluster
       p_ref <- get_p_clust(family = refmodel$family, eta = refmodel$eta,
@@ -558,8 +564,10 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
                            dis = refmodel$dis, wobs = refmodel$wobs,
                            cl = rep(1, S))
     } else {
-      # several clusters
-      p_ref <- get_p_clust(family = refmodel$family, eta = refmodel$eta,
+      # several clusters (with more than one predicted dpar, the clustering
+      # uses the latent predictors of all of them, see eta_cluster())
+      p_ref <- get_p_clust(family = refmodel$family,
+                           eta = eta_cluster(refmodel),
                            mu = refmodel$mu, mu_offs = refmodel$mu_offs,
                            dis = refmodel$dis, wobs = refmodel$wobs,
                            nclusters = nclusters)
@@ -606,7 +614,8 @@ get_refdist <- function(refmodel, ndraws = NULL, nclusters = NULL,
     }
   }
 
-  return(mo_add_cache(p_ref, refmodel))
+  return(p_ref_add_dpars(mo_add_cache(p_ref, refmodel), refmodel,
+                         ndraws_kl = ndraws_kl))
 }
 
 # Returns the draws (columns) of `eta` as an S x r matrix of coordinates in an

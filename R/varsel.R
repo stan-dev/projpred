@@ -37,7 +37,12 @@
 #'   posterior draws used in the evaluation part. Ignored if `nclusters_pred` is
 #'   not `NULL`. If both (`nclusters_pred` and `ndraws_pred`) are `NULL`, the
 #'   number of posterior draws from the reference model is used for
-#'   `ndraws_pred`. See also section "Details" below.
+#'   `ndraws_pred`. See also section "Details" below. For a latent reference
+#'   model with more than one predicted distributional parameter (argument
+#'   `dpars` of [init_refmodel()]), the search and the evaluation also use
+#'   `ndraws_pred` for the number of reference model draws of the KL criterion
+#'   (see argument `latent_kl_oscale` of [extend_family()]), also if
+#'   `refit_prj` is `FALSE` or `nclusters_pred` is not `NULL`.
 #' @param nclusters_pred Only relevant if `refit_prj` is `TRUE`. Number of
 #'   clusters of posterior draws used in the evaluation part. For the meaning of
 #'   `NULL`, see argument `ndraws_pred`. See also section "Details" below.
@@ -376,6 +381,8 @@ varsel.refmodel <- function(
   check_d_test(d_test, refmodel = object)
 
   refmodel <- object
+  # (more than one predicted dpar, see `R/dpars.R`)
+  check_multi_dpar_search(refmodel, method = method, d_test = d_test)
 
   # Parse arguments:
   args <- parse_args_varsel(
@@ -484,7 +491,8 @@ varsel.refmodel <- function(
       verbose = verbose, search_control = search_control,
       search_terms = search_terms,
       search_terms_was_null = search_terms_was_null,
-      search_screen = search_screen, skip_full = full_ref, ...
+      search_screen = search_screen, skip_full = full_ref,
+      ndraws_kl = ndraws_pred, ...
     ))
   }
   full_ref <- full_ref &&
@@ -522,16 +530,34 @@ varsel.refmodel <- function(
       ref$oscale <- list(mu = mu_oscale, lppd = ref$lppd)
     }
   } else {
+    # With more than one predicted dpar (only for the training data, see
+    # check_multi_dpar_search()), the latent predictions of all of them:
+    mu_dpars_test <- NULL
     if (d_test$type == "train") {
       if (formula_contains_group_terms(refmodel$formula) &&
           getOption("projpred.mlvl_pred_new", FALSE)) {
         # Need to use `mlvl_allrandom = TRUE` (`refmodel$mu_offs` is based on
-        # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`):
-        eta_test <- refmodel$ref_predfun(refmodel$fit, excl_offs = FALSE)
+        # `mlvl_allrandom = getOption("projpred.mlvl_proj_ref_new", FALSE)`).
+        # Each call draws new group-level effects, so all dpars come from one
+        # call:
+        eta_test <- refmodel$ref_predfun(
+          refmodel$fit, excl_offs = FALSE,
+          dpar = if (n_dpars(refmodel) > 1L) "all" else "mu"
+        )
+        if (is.list(eta_test)) {
+          mu_dpars_test <- eta_test
+          eta_test <- eta_test[["mu"]]
+        }
         mu_test <- refmodel$family$linkinv(eta_test)
       } else {
         mu_test <- refmodel$mu_offs
         eta_test <- ref_eta_offs(refmodel)
+        if (n_dpars(refmodel) > 1L) {
+          mu_dpars_test <- lapply(dpar_preds_all(refmodel), "[[", "mu_offs")
+        }
+      }
+      if (!is.null(mu_dpars_test)) {
+        mu_dpars_test[["mu"]] <- mu_test
       }
     } else {
       newdata_for_ref <- d_test$data
@@ -557,7 +583,7 @@ varsel.refmodel <- function(
       dis = refmodel$dis, cl_ref = seq_along(refmodel$wdraws_ref),
       # The linear predictor gives the exact log-likelihood where the inverse
       # link clamps `mu_test` (as in loo_varsel()):
-      eta = eta_test
+      eta = eta_test, mu_dpars = mu_dpars_test
     )
   }
   sub <- perf_eval_out[["sub_summaries"]]
@@ -643,12 +669,15 @@ varsel.refmodel <- function(
 #   `outdmins` is `NULL`). The caller sets this if `nterms_max` is the size of
 #   that submodel and the submodel gets the results of the reference model (see
 #   full_size_ref_ok()).
+# @param ndraws_kl For more than one predicted dpar, the number of reference
+#   model draws for the KL criterion of the search (the callers pass
+#   `ndraws_pred`, see latent_kl_ce()), or `NULL` for all draws.
 .select <- function(refmodel, ndraws, nclusters, reweighting_args = NULL,
                     method, nterms_max, penalty, verbose,
                     verbose_line_length = 5, verbose_txt_add = "",
                     search_control, return_outdmins = TRUE,
                     search_screen = NULL, skip_full = FALSE,
-                    ..., call = rlang::caller_env()) {
+                    ndraws_kl = NULL, ..., call = rlang::caller_env()) {
   if (is.null(reweighting_args)) {
     if (!is.null(refmodel$draws_shift)) {
       # The shifted draws of perturb_refmodel(), which checked that they are
@@ -657,11 +686,14 @@ varsel.refmodel <- function(
       stopifnot(!is.null(refmodel))
       refmodel$draws_shift <- NULL
     }
-    p_sel <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters)
+    p_sel <- get_refdist(refmodel, ndraws = ndraws, nclusters = nclusters,
+                         ndraws_kl = ndraws_kl)
   } else {
     # Reweight the clusters (or thinned draws) according to the PSIS weights.
     # With `draws_shift` (see perturb_refmodel()), get_p_clust() shifts the
-    # draws:
+    # draws. (The perturbation is off for more than one predicted dpar, see
+    # loo_varsel().)
+    stopifnot(n_dpars(refmodel) == 1L || is.null(refmodel$draws_shift))
     p_sel <- get_p_clust(
       family = refmodel$family, eta = refmodel$eta, mu = refmodel$mu,
       mu_offs = refmodel$mu_offs, dis = refmodel$dis,
@@ -673,7 +705,9 @@ varsel.refmodel <- function(
       )[["clust_used"]],
       draws_shift = refmodel$draws_shift
     )
-    p_sel <- mo_add_cache(p_sel, refmodel)
+    # (the draws of the other dpars with the same weights, see `R/dpars.R`)
+    p_sel <- p_ref_add_dpars(mo_add_cache(p_sel, refmodel), refmodel,
+                             ndraws_kl = ndraws_kl)
   }
 
   verb_out(rep("-", verbose_line_length), "\nRunning ", method, " search ",
@@ -978,6 +1012,10 @@ check_fold_full <- function(full_ref, ranking, search_terms) {
 # themselves, as init_submodl() computes it for a submodel fit. It is the `ce` of
 # the submodel with all terms of the reference model (see full_size_ref_ok()).
 ce_ref_self <- function(p_ref, refmodel) {
+  if (n_dpars(refmodel) > 1L) {
+    # (the KL criterion, see `R/dpars.R`)
+    return(latent_kl_ce_self(p_ref, refmodel))
+  }
   p_ref$mu <- p_ref$mu_offs
   ce <- refmodel$family$ce(p_ref, nlist(weights = refmodel$wobs),
                            list(mu = p_ref$mu_offs, dis = p_ref$dis))

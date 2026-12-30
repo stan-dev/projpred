@@ -411,8 +411,9 @@ does not predict, as Gaussian noise on the latent scale (see argument
 \code{latent_lost} of \code{\link[=extend_family]{extend_family()}}). Global option \code{projpred.latent_lost}
 sets the default of that argument (\code{"draws"}, \code{"mean"} or \code{"none"}; default
 \code{"draws"}). The reference model object keeps the setting. Global option
-\code{projpred.latent_lost_nodes} (default \code{10}) sets the number of nodes of the
-Gauss-Hermite quadrature.
+\code{projpred.latent_lost_nodes} sets the number of nodes of the Gauss-Hermite
+quadrature per lost signal (default \code{10} for one lost signal and \code{7} for
+each of two lost signals, that is, a product of 7 x 7 nodes).
 }
 
 \section{Memory usage}{

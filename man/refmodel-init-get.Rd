@@ -44,6 +44,7 @@ init_refmodel(
   dis = NULL,
   cvrefbuilder = NULL,
   called_from_cvrefbuilder = FALSE,
+  dpars = NULL,
   ...
 )
 }
@@ -191,6 +192,32 @@ that \code{cvfits} takes precedence over \code{cvfun}, i.e., if both are provide
 model objects because it is sufficient to throw them for the original
 reference model object only). This argument is mainly for internal use, but
 may also be helpful for users with a custom \code{cvrefbuilder} function.}
+
+\item{dpars}{For the latent projection only. A character vector with the
+names of the predicted distributional parameters (for example \code{c("mu", "zi")} for a zero-inflated model with predictors for the zero-inflation
+probability), or \code{NULL} (the same as \code{"mu"}). The first element must be
+\code{"mu"}. With more than one element, \code{ref_predfun} must return a named list
+with one matrix of latent predictors for each element of \code{dpars} (see
+section "Arguments \code{ref_predfun}, \code{proj_predfun}, and \code{div_minimizer}"
+below), and the submodels have the same predictor terms for each
+distributional parameter. Only \code{mu} can have offsets, and argument \code{dis}
+belongs to \code{mu}. The response-scale functions of \code{\link[=extend_family]{extend_family()}} get the
+latent predictors of all distributional parameters, and the search of
+\code{\link[=varsel]{varsel()}} needs argument \code{latent_kl_oscale} of \code{\link[=extend_family]{extend_family()}} (see
+section "More than one predicted distributional parameter" in
+\code{\link[=extend_family]{extend_family()}}). With a lost signal (see argument \code{latent_lost} of
+\code{\link[=extend_family]{extend_family()}}), \code{dpars} can have at most two elements. Currently,
+\code{\link[=as.matrix.projection]{as.matrix.projection()}}, \code{\link[=as_draws_matrix.projection]{as_draws_matrix.projection()}}, \code{\link[=mo_effects]{mo_effects()}},
+\code{\link[=predict.refmodel]{predict.refmodel()}}, the L1 search, argument \code{d_test} of \code{\link[=varsel]{varsel()}},
+\code{resp_oscale = FALSE} of \code{\link[=summary.vsel]{summary.vsel()}}, \code{\link[=plot.vsel]{plot.vsel()}} and
+\code{\link[=proj_predict]{proj_predict()}}, and \code{\link[=cv_varsel]{cv_varsel()}} with global option
+\code{projpred.mlvl_pred_new = TRUE} do not support more than one element. In
+\code{\link[=cv_varsel]{cv_varsel()}} with LOO CV, the perturbation of the PSIS-LOO weights
+(argument \code{loo_perturb_alpha}) is not used with more than one element. For
+\eqn{K}-fold CV, the reference model objects of the folds must have the
+same \code{dpars} (see argument \code{cvrefbuilder}).
+\code{\link[=proj_linpred]{proj_linpred()}} with \code{transform = FALSE} returns one result for each
+element (see its section "Value").}
 }
 \value{
 An object that can be passed to all the functions that take the
@@ -493,6 +520,9 @@ x N x C_lat} array (the only exception is the augmented-data projection for
 the \code{\link[=binomial]{binomial()}} family in which case \code{ref_predfun} needs to return an \eqn{N
 \times S_{\mathrm{ref}}}{N x S_ref} matrix just like for the traditional
 projection because the array is constructed by an internal wrapper function).
+For the latent projection with more than one element in argument \code{dpars}, a
+named \code{list} with one \eqn{N \times S_{\mathrm{ref}}}{N x S_ref} matrix for
+each element of \code{dpars}.
 \item \code{proj_predfun}: for the traditional or the latent projection, an \eqn{N
 \times S_{\mathrm{prj}}}{N x S_prj} matrix; for the augmented-data
 projection, an \eqn{N \times C_{\mathrm{lat}} \times S_{\mathrm{prj}}}{N x

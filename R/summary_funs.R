@@ -32,14 +32,19 @@
 #   passed to `family$ll_fun()`.
 # @param lost_sd For the latent projection, the SDs of the lost signal (one per
 #   column of `mu`; see latent_lost_sd()), or `0` (no lost signal, for
-#   example for the reference model).
+#   example for the reference model). With `mu_dpars`, a named list with one
+#   such vector per dpar, or `0`.
+# @param mu_dpars For the latent projection with more than one predicted dpar
+#   (see `R/dpars.R`), the named list of the matrices of the latent
+#   predictions of all dpars (each like `mu`; the element `mu` is `mu`).
+#   `NULL` otherwise.
 #
 # @return A `list` with elements `mu` and `lppd` which are both vectors
 #   containing the values for the quantities from the description above.
 weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
                                    mu, dis, cl_ref,
                                    wdraws_ref = rep(1, length(cl_ref)),
-                                   eta = NULL, lost_sd = 0) {
+                                   eta = NULL, lost_sd = 0, mu_dpars = NULL) {
   if (!is.matrix(mu) || any(dim(mu) == 0)) {
     stop("Unexpected structure for `mu`. Do the return values of ",
          "`proj_predfun` and `ref_predfun` have the correct structure?")
@@ -58,13 +63,15 @@ weighted_summary_means <- function(y_wobs_test, data_aux_test, family, wdraws,
   )
   if (family$for_latent) {
     data_oscale <- latent_oscale_data(family, data_aux_test, call = NULL)
-    mu_oscale <- call_oscale(family$latent_ilink, t(mu), cl_ref = cl_ref,
+    # (with more than one predicted dpar, a list, see `R/latent_dpars.R`)
+    lpreds <- if (is.null(mu_dpars)) t(mu) else lapply(mu_dpars, t)
+    mu_oscale <- call_oscale(family$latent_ilink, lpreds, cl_ref = cl_ref,
                              wdraws_ref = wdraws_ref, data_oscale = data_oscale)
     if (length(dim(mu_oscale)) < 2) {
       stop("Unexpected structure for the output of `latent_ilink`.")
     }
     oscale_out <- latent_oscale_lost(
-      family, lpreds = t(mu), ilpreds = mu_oscale, lost_sd = lost_sd,
+      family, lpreds = lpreds, ilpreds = mu_oscale, lost_sd = lost_sd,
       dis = dis, y_oscale = y_wobs_test$y_oscale, wobs = y_wobs_test$wobs,
       cens = eval_el2_not_null(attr(family$latent_ll_oscale, "cens_var"),
                                data_aux_test),

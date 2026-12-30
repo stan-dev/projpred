@@ -28,8 +28,10 @@
 gauss_crossprod_regul <- function(refmodel, divmin_args) {
   fam <- refmodel$family
   glm_fitter <- getOption("projpred.glm_fitter", "fit_glm_ridge_callback")
+  # (With more than one predicted dpar, the criterion is the KL divergence of
+  # all dpars, see `R/dpars.R`.)
   if (fam$family != "gaussian" || fam$link != "identity" ||
-      isTRUE(fam$for_augdat) ||
+      isTRUE(fam$for_augdat) || n_dpars(refmodel) > 1L ||
       !uses_divmin(refmodel) ||
       !identical(glm_fitter, "fit_glm_ridge_callback") ||
       any(refmodel$offset != 0)) {

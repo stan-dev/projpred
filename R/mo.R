@@ -962,6 +962,7 @@ mo_effects_one <- function(object, call = rlang::caller_env()) {
     )
   }
   stop_ref_draws(object, "mo_effects()", call = call)
+  stop_multi_dpar(object$refmodel, "mo_effects()", call = call)
   refm <- object$refmodel
   if (refm$family$for_augdat) {
     rlang::abort("mo_effects() does not support the augmented-data projection.",

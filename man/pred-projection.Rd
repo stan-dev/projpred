@@ -219,6 +219,13 @@ If the prediction is done for more than one submodel, the output from above
 is returned for each submodel, giving a named \code{list} with one element for
 each submodel (the names of this \code{list} being the numbers of predictor
 terms of the submodels when counting the intercept, too).
+
+For a reference model with more than one predicted distributional
+parameter (argument \code{dpars} of \code{\link[=init_refmodel]{init_refmodel()}}), \code{\link[=proj_linpred]{proj_linpred()}} with
+\code{transform = FALSE} returns \code{pred} and \code{lpd} as named \code{list}s with one
+element (as described above) for each distributional parameter. The
+element of \code{lpd} is \code{NULL} for the parameters other than \code{mu}. With
+\code{transform = TRUE}, the structure is the one described above.
 }
 \description{
 The \code{\link[=proj_predict]{proj_predict()}} function draws from the projected posterior

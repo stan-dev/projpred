@@ -51,7 +51,12 @@ draws to be projected. Ignored if \code{nclusters} is not \code{NULL} or if the
 reference model is of class \code{datafit} (in which case one cluster is used).
 If both (\code{nclusters} and \code{ndraws}) are \code{NULL}, the number of posterior
 draws from the reference model is used for \code{ndraws}. See also section
-"Details" below.}
+"Details" below. For a latent reference model with more than one
+predicted distributional parameter (argument \code{dpars} of
+\code{\link[=init_refmodel]{init_refmodel()}}), \code{ndraws} also sets the number of reference model
+draws of the KL criterion (see argument \code{latent_kl_oscale} of
+\code{\link[=extend_family]{extend_family()}}), also if \code{nclusters} is not \code{NULL} (except for the
+submodel with all terms of the reference model).}
 
 \item{nclusters}{Only relevant if \code{refit_prj} is \code{TRUE}. Number of clusters
 of posterior draws to be projected. Ignored if the reference model is of
