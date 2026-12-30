@@ -1967,6 +1967,7 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
   valid_sub_trm_combs <- unlist(
     valid_sub_trm_combs[!is.na(valid_sub_trm_combs)]
   )
+  valid_sub_trm_combs <- drop_chosen_group_terms(valid_sub_trm_combs, chosen)
   if (length(chosen) > 0) {
     add_chosen <- paste0(" + ", paste(chosen, collapse = "+"))
     # (The parts of the chosen terms at their top level: a `+` inside a term,
@@ -1982,6 +1983,38 @@ select_possible_terms_size_uncached <- function(chosen, terms, size,
     )))
   })))
   return(valid_sub_trm_combs)
+}
+
+# The candidates `cands` (search terms) without the group terms that the
+# chosen terms `chosen` already contain. The comparison uses flattened terms,
+# because the chosen terms are flattened: the group term `(a * b | g)` of a
+# search term gives `(a + b + a:b | g)` in the chosen terms, and
+# `(a | g) + (b | g)` gives `(a + b | g)`. terms() takes such pairs as different
+# terms.
+drop_chosen_group_terms <- function(cands, chosen) {
+  if (length(chosen) == 0 || !any(grepl("|", chosen, fixed = TRUE))) {
+    return(cands)
+  }
+  pieces <- lapply(cands, split_plus)
+  pieces_grp <- Filter(function(piece) {
+    grepl("|", piece, fixed = TRUE) &&
+      identical(as.list(str2lang(piece))[[1]], as.name("("))
+  }, unique(unlist(pieces)))
+  lbls_chosen <- flat_term_labels(chosen)
+  is_chosen <- vapply(pieces_grp, function(piece) {
+    setequal(flat_term_labels(c(chosen, piece)), lbls_chosen)
+  }, logical(1))
+  pieces_drop <- pieces_grp[is_chosen]
+  if (length(pieces_drop) == 0) {
+    return(cands)
+  }
+  return(unlist(lapply(seq_along(cands), function(i) {
+    keep <- !pieces[[i]] %in% pieces_drop
+    if (all(keep) || !any(keep)) {
+      return(cands[i])
+    }
+    return(paste(pieces[[i]][keep], collapse = " + "))
+  })))
 }
 
 ## Cast a right hand side formula to a character vector.
