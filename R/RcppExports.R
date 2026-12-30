@@ -2,50 +2,50 @@
 # Generator token: 10BE3573-1514-4C36-9D1C-5A225CD40393
 
 categ_fit_multi_c <- function(x, w_all, ncat, icpt, thresh, maxit) {
-    .Call('_projpred_categ_fit_multi_c', PACKAGE = 'projpred', x, w_all, ncat, icpt, thresh, maxit)
+    .Call(`_projpred_categ_fit_multi_c`, x, w_all, ncat, icpt, thresh, maxit)
 }
 
 clust_moments_c <- function(mu, mu_offs, dis, wn, cl, nclusters, need_var) {
-    .Call('_projpred_clust_moments_c', PACKAGE = 'projpred', mu, mu_offs, dis, wn, cl, nclusters, need_var)
+    .Call(`_projpred_clust_moments_c`, mu, mu_offs, dis, wn, cl, nclusters, need_var)
 }
 
 cumul_fit_multi_c <- function(x, w_all, ncat, offset, link, thresh, maxit) {
-    .Call('_projpred_cumul_fit_multi_c', PACKAGE = 'projpred', x, w_all, ncat, offset, link, thresh, maxit)
+    .Call(`_projpred_cumul_fit_multi_c`, x, w_all, ncat, offset, link, thresh, maxit)
 }
 
 glm_elnet_c <- function(x, pseudo_obs, lambda, alpha, intercept, penalty, thresh, qa_updates_max, pmax, pmax_strict, beta, beta0, w0, as_updates_max = 50L) {
-    .Call('_projpred_glm_elnet_c', PACKAGE = 'projpred', x, pseudo_obs, lambda, alpha, intercept, penalty, thresh, qa_updates_max, pmax, pmax_strict, beta, beta0, w0, as_updates_max)
+    .Call(`_projpred_glm_elnet_c`, x, pseudo_obs, lambda, alpha, intercept, penalty, thresh, qa_updates_max, pmax, pmax_strict, beta, beta0, w0, as_updates_max)
 }
 
 bls_c <- function(Q, q, cons, b_init) {
-    .Call('_projpred_bls_c', PACKAGE = 'projpred', Q, q, cons, b_init)
+    .Call(`_projpred_bls_c`, Q, q, cons, b_init)
 }
 
 glm_ridge_c <- function(x, pseudo_obs, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max = 100L, debug = FALSE, cons_cols = as.integer( c()), cons_signs = as.numeric( c())) {
-    .Call('_projpred_glm_ridge_c', PACKAGE = 'projpred', x, pseudo_obs, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug, cons_cols, cons_signs)
+    .Call(`_projpred_glm_ridge_c`, x, pseudo_obs, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug, cons_cols, cons_signs)
 }
 
 glm_ridge_native_c <- function(x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max = 100L, debug = FALSE) {
-    .Call('_projpred_glm_ridge_native_c', PACKAGE = 'projpred', x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug)
+    .Call(`_projpred_glm_ridge_native_c`, x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug)
 }
 
 glm_ridge_native_multi_c <- function(x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max = 100L, debug = FALSE) {
-    .Call('_projpred_glm_ridge_native_multi_c', PACKAGE = 'projpred', x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug)
+    .Call(`_projpred_glm_ridge_native_multi_c`, x, y, weights, offset, family_code, link_code, lambda, intercept, penalty, beta_init, w_init, thresh, qa_updates_max, ls_iter_max, debug)
 }
 
 mlvl_cumul_c <- function(alpha, beta, tau, x, grp, nlev, y, w, offset, u, link, want_grad, tol = 1e-10, maxit = 50L) {
-    .Call('_projpred_mlvl_cumul_c', PACKAGE = 'projpred', alpha, beta, tau, x, grp, nlev, y, w, offset, u, link, want_grad, tol, maxit)
+    .Call(`_projpred_mlvl_cumul_c`, alpha, beta, tau, x, grp, nlev, y, w, offset, u, link, want_grad, tol, maxit)
 }
 
 mlvl_laplace_c <- function(theta, beta, x, grp, nlev, y, w, offset, u, fam, want_grad, tol = 1e-10, maxit = 50L) {
-    .Call('_projpred_mlvl_laplace_c', PACKAGE = 'projpred', theta, beta, x, grp, nlev, y, w, offset, u, fam, want_grad, tol, maxit)
+    .Call(`_projpred_mlvl_laplace_c`, theta, beta, x, grp, nlev, y, w, offset, u, fam, want_grad, tol, maxit)
 }
 
 nb_gsum_c <- function(mu, shape, w, v, y0, c_bin, tail, method) {
-    .Call('_projpred_nb_gsum_c', PACKAGE = 'projpred', mu, shape, w, v, y0, c_bin, tail, method)
+    .Call(`_projpred_nb_gsum_c`, mu, shape, w, v, y0, c_bin, tail, method)
 }
 
 wcol_moments_c <- function(mu, idx, scale, wobs, sum_w) {
-    .Call('_projpred_wcol_moments_c', PACKAGE = 'projpred', mu, idx, scale, wobs, sum_w)
+    .Call(`_projpred_wcol_moments_c`, mu, idx, scale, wobs, sum_w)
 }
 
