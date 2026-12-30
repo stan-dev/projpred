@@ -93,6 +93,23 @@ get_dat <- function(tstsetup, dat_crr = dat, offs_ylat = offs_tst, ...) {
   return(dat_crr)
 }
 
+# A function to get the dataset for a test with the columns `wobs_nm` and
+# `offs_nm` of `dat_args` as observation weights and offsets. brms ignores
+# `weightsnew` and `offsetnew` and takes these columns under the names from the
+# model formula, so only a brms test setup gets these names, too:
+get_dat_wobs_offs <- function(tstsetup, wobs_nm, offs_nm) {
+  args_prj_i <- args_prj[[tstsetup]]
+  is_brms <- args_prj_i$pkg_nm == "brms"
+  get_dat(
+    tstsetup, dat_args,
+    offs_ylat = dat_args[[offs_nm]],
+    add_offs_dummy = args_prj_i$prj_nm == "latent" && !is_brms &&
+      grepl("\\.with_offs\\.", tstsetup),
+    wobs_brms = if (is_brms) dat_args[[wobs_nm]],
+    offs_brms = if (is_brms) dat_args[[offs_nm]]
+  )
+}
+
 # A function to get the elements which may be supplied to argument `penalty`:
 get_penal_possbl <- function(formul_crr) {
   return(setdiff(colnames(model.matrix(formul_crr, data = dat)), "(Intercept)"))

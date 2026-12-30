@@ -388,13 +388,7 @@ test_that("a bare family object with the brms name works", {
 test_that("a brms reference model with the shape draws as `dis` works", {
   skip_on_cran()
   skip_if_not_installed("brms")
-  set.seed(6)
-  dat <- data.frame(x1 = rnorm(80), x2 = rnorm(80))
-  dat$y <- rnbinom(80, size = 2, mu = exp(1 + 0.6 * dat$x1))
-  fit <- suppressWarnings(suppressMessages(brms::brm(
-    y ~ x1 + x2, family = brms::negbinomial(), data = dat, chains = 1,
-    iter = 400, seed = 1141, refresh = 0
-  )))
+  fit <- get_bfit_nb()
   shape <- as.data.frame(fit)$shape
   refm <- get_refmodel(fit, dis = shape)
   expect_identical(refm$family$family, "negbinomial")
