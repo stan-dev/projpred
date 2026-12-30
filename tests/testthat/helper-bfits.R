@@ -11,8 +11,9 @@ bfits_dir <- function() {
   return(dir_bfits)
 }
 
-# The negative binomial brms fit of test_negbinomial_proj.R (here and not in
-# the test file, because the key of the GitHub CI cache has the helper files):
+# The negative binomial brms fit of test_negbinomial_proj.R. It is in this file
+# because the key of the GitHub CI cache has a hash of the helper files, but not
+# of the test files:
 get_bfit_nb <- function() {
   dat <- withr::with_seed(6, {
     dat <- data.frame(x1 = rnorm(80), x2 = rnorm(80))

@@ -1348,9 +1348,9 @@ test_that("`weightsnew` and `offsetnew` work", {
     ppo <- pp_wobs_offs(wobs_nm, "offs_col_new")
     if (is_brms && !has_offs) {
       expect_equal(ppo, pp_orig, info = tstsetup)
-    } else {
-      expect_false(isTRUE(all.equal(ppo, pp_orig)), info = tstsetup)
+      next
     }
+    expect_false(isTRUE(all.equal(ppo, pp_orig)), info = tstsetup)
     if (args_prj_i$fam_nm == "gauss") {
       # An easy check because of the identity link:
       expect_equal(t(ppo) - dat_args$offs_col_new,

@@ -502,6 +502,37 @@ test_that("`x` of class `vsel` (created by cv_varsel()) works", {
   }
 })
 
+test_that("arguments without an effect do not change the plot", {
+  skip_if_not(run_vs)
+  skip_if_not_installed("ggrepel")
+  for (tstsetup in kept_tst("vs", names(args_vs), 1)) {
+    # The data of all layers and the labels of the x-axis:
+    plot_content <- function(...) {
+      built <- ggplot2::ggplot_build(plot(get_vs(tstsetup), ...))
+      list(data = built$data,
+           x_labels = built$layout$panel_params[[1]]$x$get_labels(),
+           x_title = built$plot$labels$x)
+    }
+    # varsel() output has no CV ranking proportions:
+    expect_equal(
+      plot_content(show_cv_proportions = TRUE, ranking_colored = TRUE,
+                   cumulate = TRUE),
+      plot_content(), info = tstsetup
+    )
+    # Without the predictor ranking, its format does not matter:
+    expect_equal(
+      plot_content(ranking_nterms_max = NA, size_position = "primary_x_bottom",
+                   ranking_abbreviate = TRUE, ranking_repel = "text"),
+      plot_content(ranking_nterms_max = NA, size_position = "primary_x_bottom"),
+      info = tstsetup
+    )
+    expect_false(isTRUE(all.equal(
+      plot_content(ranking_nterms_max = NA, size_position = "primary_x_bottom"),
+      plot_content()
+    )), info = tstsetup)
+  }
+})
+
 test_that("invalid `baseline` fails", {
   skip_if_not(run_vs)
   for (tstsetup in kept_tst("vs", names(args_vs), 1)) {

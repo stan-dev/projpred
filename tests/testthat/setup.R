@@ -1073,9 +1073,10 @@ if (run_prj) {
   args_prj <- unlist_cust(args_prj)
 
   # The test setups for the tests of the arguments of the prediction functions
-  # (`newdata`, `weightsnew`, `offsetnew`, `.seed`, `return_draws_matrix`), which
-  # need many calls: one projection for each reference model (with the most
-  # predictor terms), alternately clustered and not clustered.
+  # (for example `newdata`, `weightsnew`, `offsetnew`), which need many calls:
+  # one projection for each reference model (with the most predictor terms). It
+  # is clustered, or not clustered for every second reference model that has
+  # such a projection.
   if (run_more) {
     tstsetups_prj_args <- names(args_prj)
   } else {
@@ -1093,6 +1094,8 @@ if (run_prj) {
       tstsetups_by_ref,
       rep_len(c("\\.clust$", "\\.noclust$"), length(tstsetups_by_ref))
     )))
+    stopifnot(!anyNA(tstsetups_prj_args))
+    rm(tstsetups_by_ref)
   }
 }
 
@@ -1469,14 +1472,16 @@ cre_args_plot_vsel <- function(args_obj) {
     }
   )
   args_out <- unlist_cust(args_out)
-  # The "empty_size" setup has the full grid of the arguments. Keep only the
-  # rows that pairwise_rows() picks, starting with the default arguments (for
-  # all levels of `deltas`):
+  # The "empty_size" setup has the full grid of the arguments (`deltas` is the
+  # last one, and the first row has the default arguments). Keep only the rows
+  # that pairwise_rows() picks, starting with the default arguments for all
+  # levels of `deltas`:
   nms_grid <- grep("\\.empty_size\\.", names(args_out), value = TRUE)
   if (!run_more && length(nms_grid) > 0) {
     grid <- do.call(rbind, strsplit(sub(".*\\.empty_size\\.", "", nms_grid),
                                     ".", fixed = TRUE))
     is_dflt <- startsWith(nms_grid, sub("[^.]*$", "", nms_grid[1]))
+    stopifnot(!anyDuplicated(grid), sum(is_dflt) == length(deltas_tst_plot))
     nms_keep <- nms_grid[pairwise_rows(grid, start = which(is_dflt))]
     args_out <- args_out[setdiff(names(args_out), setdiff(nms_grid, nms_keep))]
   }
