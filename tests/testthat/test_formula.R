@@ -354,6 +354,43 @@ test_that(paste(
 })
 
 test_that(paste(
+  "select_possible_terms_size() does not repeat a forced group term in the",
+  "later candidates"
+), {
+  optional <- paste0("x", 1:3)
+  forced_out <- c(
+    "(a * b | g)" = "(a + b + a:b | g)",
+    "(a + b + a:b | g)" = "(a + b + a:b | g)",
+    "(a + b | g)" = "(a + b | g)",
+    "(a | g)" = "(a | g)",
+    "(0 + a * b | g)" = "(0 + a + b + a:b | g)",
+    "(a | g) + (b | g)" = "(a + b | g)",
+    "(a * b || g)" = "(a + b + a:b || g)"
+  )
+  for (forced in names(forced_out)) {
+    allterms <- c("1", force_search_terms(forced, optional))
+    chosen <- "1"
+    size <- count_terms_chosen(forced)
+    cands <- select_possible_terms_size(chosen, allterms, size = size,
+                                        use_term_info = TRUE)
+    expect_identical(cands, forced_out[[forced]], info = forced)
+    chosen <- c(chosen, cands)
+    for (j in seq_along(optional)) {
+      cands <- select_possible_terms_size(chosen, allterms, size = size + j,
+                                          use_term_info = TRUE)
+      expect_identical(cands, optional[j:3], info = paste(forced, j))
+      chosen <- c(chosen, cands[1])
+    }
+  }
+  # Only a part of the group term is chosen:
+  expect_identical(
+    select_possible_terms_size(c("1", "(a | g)"),
+                               c("1", "(a | g)", "(a * b | g)"), size = 5),
+    "(a + b + a:b | g)"
+  )
+})
+
+test_that(paste(
   "select_possible_terms_size() adds a smooth term only after the linear",
   "terms of its variables that are search terms"
 ), {

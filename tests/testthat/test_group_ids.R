@@ -756,3 +756,24 @@ test_that(paste(
   # Draws, observations and latent categories:
   expect_identical(dim(pl$pred), c(2L, 3L, 3L))
 })
+
+test_that(paste(
+  "the predictor rankings do not repeat a forced group term with an",
+  "interaction of group-level slopes"
+), {
+  skip_on_cran()
+  refm <- refm_ids(y ~ x + z + (x * z | g))
+  grp_term <- "(x + z + x:z | g)"
+  cvvs <- suppressWarnings(cv_varsel(
+    refm, method = "forward", cv_method = "LOO", validate_search = TRUE,
+    nloo = 3, nclusters = 1, nclusters_pred = 1, seed = 1, verbose = 0,
+    search_terms = force_search_terms("(x * z | g)", c("x", "z"))
+  ))
+  rk <- ranking(cvvs)
+  expect_identical(rk$fulldata[1], grp_term)
+  expect_setequal(rk$fulldata, c(grp_term, "x", "z"))
+  rk_folds <- rk$foldwise[!is.na(rk$foldwise[, 1]), , drop = FALSE]
+  expect_gt(nrow(rk_folds), 0)
+  expect_setequal(rk_folds, c(grp_term, "x", "z"))
+  expect_setequal(colnames(cv_proportions(rk)), c(grp_term, "x", "z"))
+})
