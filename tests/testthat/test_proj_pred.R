@@ -1819,6 +1819,7 @@ test_that("proj_predict() draws from the clusters with their weights", {
                  verbose = FALSE)
   expect_equal(sort(prj$wdraws_prj), c(0.1, 0.9))
   pp <- proj_predict(prj, nresample_clusters = 2000, .seed = seed2_tst)
+  expect_identical(nrow(pp), 2000L)
   # The standard error of the proportion is below 0.007:
-  expect_equal(mean(rowMeans(pp) > 5), 0.9, tolerance = 0.03)
+  expect_lt(abs(mean(rowMeans(pp) > 5) - 0.9), 0.03)
 })
