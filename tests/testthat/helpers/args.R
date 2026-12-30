@@ -89,3 +89,26 @@ ndr_pp_out <- function(args_i, prj_out,
   }
   return(nprjdraws_out)
 }
+
+# A helper function for a small set of test setups from a full grid of argument
+# levels (pairwise testing): each combination of the levels of any two arguments
+# occurs in at least one picked row.
+#
+# @param grid A character matrix with one row per test setup and one column per
+#   argument.
+# @param start The indices of the rows which are always picked.
+#
+# @return The indices of the picked rows.
+pairwise_rows <- function(grid, start) {
+  prs <- utils::combn(ncol(grid), 2)
+  combs <- apply(prs, 2, function(j) {
+    paste(j[1], j[2], grid[, j[1]], grid[, j[2]])
+  })
+  rows <- start
+  repeat {
+    n_new <- rowSums(array(!combs %in% combs[rows, ], dim = dim(combs)))
+    if (all(n_new == 0)) break
+    rows <- c(rows, which.max(n_new))
+  }
+  return(sort(rows))
+}

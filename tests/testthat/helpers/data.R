@@ -205,21 +205,16 @@ if (ncol(s_mat) == 1) {
 
 ## Modified datasets ------------------------------------------------------
 
-dat_wobs_ones <- within(dat, {
+# For the tests of `weightsnew` and `offsetnew`: the observation weights and the
+# offsets have other column names, so that a use of the original columns fails.
+dat_args <- within(dat, {
   wobs_col <- NULL
   wobs_col_ones <- rep_len(1, length.out = nobsv)
-})
-dat_wobs_new <- within(dat, {
-  wobs_col <- NULL
+  wobs_col_orig <- wobs_tst
   wobs_col_new <- rep_len(2:5, length.out = nobsv)
-})
-
-dat_offs_zeros <- within(dat, {
   offs_col <- NULL
   offs_col_zeros <- rep_len(0, length.out = nobsv)
-})
-dat_offs_new <- within(dat, {
-  offs_col <- NULL
+  offs_col_orig <- offs_tst
   offs_col_new <- seq(-2, 2, length.out = nobsv)
 })
 

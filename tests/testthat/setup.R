@@ -173,15 +173,8 @@ if (run_brms && !requireNamespace("brms", quietly = TRUE)) {
 }
 if (run_brms) {
   pkg_nms <- c(pkg_nms, "brms")
-  # For storing `brmsfit`s locally. With the environment variable
-  # `PROJPRED_TESTS_BFITS` (an absolute path), they go to that directory
-  # (GitHub CI keeps it between runs, so that most runs do not compile the
-  # brms models). For a stored fit, brms compares the data, the Stan code and
-  # the algorithm, so delete the stored fits after a change of the seed or of
-  # the number of chains or iterations:
-  file_pth <- Sys.getenv("PROJPRED_TESTS_BFITS")
-  if (!nzchar(file_pth)) file_pth <- testthat::test_path("bfits")
-  if (!dir.exists(file_pth)) dir.create(file_pth, recursive = TRUE)
+  # For storing `brmsfit`s locally:
+  file_pth <- bfits_dir()
   # Backend:
   if (identical(Sys.getenv("TESTS_BRMS_BACKEND"), "cmdstanr") &&
       requireNamespace("cmdstanr", quietly = TRUE) &&
@@ -1078,6 +1071,29 @@ if (run_prj) {
     })
   })
   args_prj <- unlist_cust(args_prj)
+
+  # The test setups for the tests of the arguments of the prediction functions
+  # (`newdata`, `weightsnew`, `offsetnew`, `.seed`, `return_draws_matrix`), which
+  # need many calls: one projection for each reference model (with the most
+  # predictor terms), alternately clustered and not clustered.
+  if (run_more) {
+    tstsetups_prj_args <- names(args_prj)
+  } else {
+    tstsetups_by_ref <- lapply(tstsetups_prj_ref, function(tstsetup_ref) {
+      nms <- names(args_prj)[
+        sapply(args_prj, "[[", "tstsetup_ref") == tstsetup_ref
+      ]
+      n_trms <- lengths(lapply(args_prj[nms], "[[", "predictor_terms"))
+      nms[n_trms == max(n_trms)]
+    })
+    tstsetups_prj_args <- unname(unlist(Map(
+      function(nms, sfx) {
+        c(grep(sfx, nms, value = TRUE), grep("\\.clust$", nms, value = TRUE))[1]
+      },
+      tstsetups_by_ref,
+      rep_len(c("\\.clust$", "\\.noclust$"), length(tstsetups_by_ref))
+    )))
+  }
 }
 
 ### From `vsel` -----------------------------------------------------------
@@ -1453,6 +1469,17 @@ cre_args_plot_vsel <- function(args_obj) {
     }
   )
   args_out <- unlist_cust(args_out)
+  # The "empty_size" setup has the full grid of the arguments. Keep only the
+  # rows that pairwise_rows() picks, starting with the default arguments (for
+  # all levels of `deltas`):
+  nms_grid <- grep("\\.empty_size\\.", names(args_out), value = TRUE)
+  if (!run_more && length(nms_grid) > 0) {
+    grid <- do.call(rbind, strsplit(sub(".*\\.empty_size\\.", "", nms_grid),
+                                    ".", fixed = TRUE))
+    is_dflt <- startsWith(nms_grid, sub("[^.]*$", "", nms_grid[1]))
+    nms_keep <- nms_grid[pairwise_rows(grid, start = which(is_dflt))]
+    args_out <- args_out[setdiff(names(args_out), setdiff(nms_grid, nms_keep))]
+  }
   args_out <- args_out[c(
     grep("\\.cumul|\\.empty_size", names(args_out), value = TRUE),
     do.call(c, lapply(

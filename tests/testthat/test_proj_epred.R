@@ -128,7 +128,7 @@ test_that("pe: equivalent to proj_linpred(transform = TRUE)$pred", {
 
 test_that("pe: `newdata` works", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("prj", names(args_prj))) {
+  for (tstsetup in kept_tst("prj", tstsetups_prj_args)) {
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
     if (!has_const_wdr_prj(get_prj(tstsetup))) {
       wdr_crr <- get_prj(tstsetup)[["wdraws_prj"]]

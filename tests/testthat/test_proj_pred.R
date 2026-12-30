@@ -306,7 +306,7 @@ test_that("invalid `newdata` fails", {
 
 test_that("`newdata` and `integrated` work (even in edge cases)", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("prj", names(args_prj))) {
+  for (tstsetup in kept_tst("prj", tstsetups_prj_args)) {
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
     if (!has_const_wdr_prj(get_prj(tstsetup))) {
       wdr_crr <- get_prj(tstsetup)[["wdraws_prj"]]
@@ -383,7 +383,7 @@ test_that("`newdata` and `integrated` work (even in edge cases)", {
 
 test_that("`newdata` set to the original dataset doesn't change results", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pl", names(args_prj))) {
+  for (tstsetup in kept_tst("pl", tstsetups_prj_args)) {
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
     dat_crr <- get_dat(tstsetup)
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
@@ -489,267 +489,105 @@ test_that(paste(
   }
 })
 
-## weightsnew -------------------------------------------------------------
+## weightsnew and offsetnew ------------------------------------------------
 
-test_that("`weightsnew` works", {
+test_that("`weightsnew` and `offsetnew` work", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pl", names(args_prj))) {
-    ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
+  for (tstsetup in kept_tst("pl", tstsetups_prj_args)) {
+    args_prj_i <- args_prj[[tstsetup]]
+    is_brms <- args_prj_i$pkg_nm == "brms"
+    is_latent <- args_prj_i$prj_nm == "latent"
+    is_augdat <- args_prj_i$prj_nm == "augdat"
+    has_wobs <- grepl("\\.with_wobs|\\.binom", tstsetup)
+    has_offs <- grepl("\\.with_offs", tstsetup)
+    ndr_ncl <- ndr_ncl_dtls(args_prj_i)
     if (!has_const_wdr_prj(get_prj(tstsetup))) {
       wdr_crr <- get_prj(tstsetup)[["wdraws_prj"]]
     } else {
       wdr_crr <- NULL
     }
-    if (grepl("\\.with_offs", tstsetup)) {
-      offs_crr <- offs_tst
-    } else {
-      offs_crr <- NULL
-    }
-    if (args_prj[[tstsetup]]$prj_nm == "augdat") {
+    if (is_augdat) {
       ncats_nlats_expected_crr <- length(
-        get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
+        get_ref(args_prj_i$tstsetup_ref)$family$cats
       ) - 1L
     } else {
       ncats_nlats_expected_crr <- integer()
     }
-    pl_orig <- get_pl(tstsetup)
-    expect_warning_all(
-      pl_ones <- proj_linpred(
-        get_prj(tstsetup),
-        newdata = get_dat(tstsetup, dat_wobs_ones,
-                          wobs_brms = 1),
-        weightsnew = ~ wobs_col_ones,
-        offsetnew = offs_crr,
-        allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-        .seed = seed2_tst
-      ),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col_ones,
-                         offsetnew = offs_crr),
-      info = tstsetup
-    )
-    pl_tester(pl_ones,
-              nprjdraws_expected = ndr_ncl$nprjdraws,
-              wdraws_prj_expected = wdr_crr,
-              ncats_nlats_expected = list(ncats_nlats_expected_crr),
-              info_str = tstsetup)
-    if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
+    pl_wobs_offs <- function(wobs_nm, offs_nm) {
+      wrhs <- as.formula(paste("~", wobs_nm))
+      orhs <- as.formula(paste("~", offs_nm))
       expect_warning_all(
-        pl <- proj_linpred(get_prj(tstsetup),
-                           newdata = get_dat(tstsetup, dat,
-                                             wobs_brms = dat$wobs_col),
-                           weightsnew = ~ wobs_col,
-                           offsetnew = offs_crr,
-                           allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-                           .seed = seed2_tst),
-        get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col,
-                           offsetnew = offs_crr),
+        pl <- proj_linpred(
+          get_prj(tstsetup),
+          newdata = get_dat_wobs_offs(tstsetup, wobs_nm, offs_nm),
+          weightsnew = wrhs,
+          offsetnew = orhs,
+          allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
+          .seed = seed2_tst
+        ),
+        get_warn_wrhs_orhs(tstsetup, weightsnew = wrhs, offsetnew = orhs),
         info = tstsetup
       )
       pl_tester(pl,
                 nprjdraws_expected = ndr_ncl$nprjdraws,
                 wdraws_prj_expected = wdr_crr,
                 ncats_nlats_expected = list(ncats_nlats_expected_crr),
-                info_str = tstsetup)
-      expect_warning_all(
-        plw <- proj_linpred(get_prj(tstsetup),
-                            newdata = get_dat(
-                              tstsetup,
-                              dat_wobs_new,
-                              wobs_brms = dat_wobs_new$wobs_col_new
-                            ),
-                            weightsnew = ~ wobs_col_new,
-                            offsetnew = offs_crr,
-                            allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-                            .seed = seed2_tst),
-        get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col_new,
-                           offsetnew = offs_crr),
-        info = tstsetup
-      )
-      pl_tester(plw,
-                nprjdraws_expected = ndr_ncl$nprjdraws,
-                wdraws_prj_expected = wdr_crr,
-                ncats_nlats_expected = list(ncats_nlats_expected_crr),
-                info_str = tstsetup)
+                info_str = paste(tstsetup, wobs_nm, offs_nm, sep = "__"))
+      return(pl)
     }
-    expect_equal(pl_ones$pred, pl_orig$pred, info = tstsetup)
-    if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-      expect_equal(pl$pred, pl_orig$pred, info = tstsetup)
-      expect_equal(plw$pred, pl_orig$pred, info = tstsetup)
-    }
-    if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
-      expect_false(isTRUE(all.equal(pl_ones$lpd, pl_orig$lpd)), info = tstsetup)
-      if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-        expect_equal(pl$lpd, pl_orig$lpd, info = tstsetup)
-        expect_false(isTRUE(all.equal(plw$lpd, pl_ones$lpd)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plw$lpd, pl$lpd)), info = tstsetup)
-      }
-    } else {
-      expect_equal(pl_ones$lpd, pl_orig$lpd, info = tstsetup)
-      if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-        if (args_prj[[tstsetup]]$pkg_nm == "rstanarm") {
-          expect_false(isTRUE(all.equal(pl$lpd, pl_orig$lpd)), info = tstsetup)
-          expect_false(isTRUE(all.equal(plw$lpd, pl_orig$lpd)), info = tstsetup)
-          expect_false(isTRUE(all.equal(plw$lpd, pl$lpd)), info = tstsetup)
-        } else if (args_prj[[tstsetup]]$pkg_nm == "brms") {
-          expect_equal(pl$lpd, pl_orig$lpd, info = tstsetup)
-          expect_equal(plw$lpd, pl_orig$lpd, info = tstsetup)
-        }
-      }
-    }
-  }
-})
-
-## offsetnew --------------------------------------------------------------
-
-test_that("`offsetnew` works", {
-  skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pl", names(args_prj))) {
-    ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
-    if (!has_const_wdr_prj(get_prj(tstsetup))) {
-      wdr_crr <- get_prj(tstsetup)[["wdraws_prj"]]
-    } else {
-      wdr_crr <- NULL
-    }
-    if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
-      wobs_crr <- wobs_tst
-    } else {
-      wobs_crr <- NULL
-    }
-    if (args_prj[[tstsetup]]$prj_nm == "augdat") {
-      ncats_nlats_expected_crr <- length(
-        get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
-      ) - 1L
-    } else {
-      ncats_nlats_expected_crr <- integer()
-    }
+    wobs_nm <- if (has_wobs) "wobs_col_orig" else "wobs_col_ones"
+    offs_nm <- if (has_offs) "offs_col_orig" else "offs_col_zeros"
     pl_orig <- get_pl(tstsetup)
-    add_offs_crr <- args_prj[[tstsetup]]$prj_nm == "latent" &&
-      args_prj[[tstsetup]]$pkg_nm == "rstanarm" &&
-      grepl("\\.with_offs\\.", tstsetup)
-    expect_warning_all(
-      pl_zeros <- proj_linpred(
-        get_prj(tstsetup),
-        newdata = get_dat(tstsetup, dat_offs_zeros,
-                          offs_ylat = 0,
-                          add_offs_dummy = add_offs_crr,
-                          offs_brms = 0),
-        weightsnew = wobs_crr,
-        offsetnew = ~ offs_col_zeros,
-        allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-        .seed = seed2_tst
-      ),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col_zeros),
-      info = tstsetup
-    )
-    pl_tester(pl_zeros,
-              nprjdraws_expected = ndr_ncl$nprjdraws,
-              wdraws_prj_expected = wdr_crr,
-              ncats_nlats_expected = list(ncats_nlats_expected_crr),
-              info_str = tstsetup)
-    expect_warning_all(
-      pl <- proj_linpred(get_prj(tstsetup),
-                         newdata = get_dat(tstsetup, dat),
-                         weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col,
-                         allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-                         .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col),
-      info = tstsetup
-    )
-    pl_tester(pl,
-              nprjdraws_expected = ndr_ncl$nprjdraws,
-              wdraws_prj_expected = wdr_crr,
-              ncats_nlats_expected = list(ncats_nlats_expected_crr),
-              info_str = tstsetup)
-    expect_warning_all(
-      plo <- proj_linpred(get_prj(tstsetup),
-                          newdata = get_dat(
-                            tstsetup, dat_offs_new,
-                            offs_ylat = dat_offs_new$offs_col_new,
-                            add_offs_dummy = add_offs_crr,
-                            offs_brms = dat_offs_new$offs_col_new
-                          ),
-                          weightsnew = wobs_crr,
-                          offsetnew = ~ offs_col_new,
-                          allow_nonconst_wdraws_prj = ndr_ncl$clust_used_gt1,
-                          .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col_new),
-      info = tstsetup
-    )
-    pl_tester(plo,
-              nprjdraws_expected = ndr_ncl$nprjdraws,
-              wdraws_prj_expected = wdr_crr,
-              ncats_nlats_expected = list(ncats_nlats_expected_crr),
-              info_str = tstsetup)
-    pred_pl <- pl$pred
-    pred_pl_orig <- pl_orig$pred
+
+    # The original weights and offsets:
+    expect_equal(pl_wobs_offs(wobs_nm, offs_nm), pl_orig, info = tstsetup)
+
+    # New weights, original offsets (the latent and the augmented-data
+    # projection do not support weights):
+    if (!is_latent && !is_augdat) {
+      plw <- pl_wobs_offs("wobs_col_new", offs_nm)
+      expect_equal(plw$pred, pl_orig$pred, info = tstsetup)
+      if (is_brms && !has_wobs) {
+        expect_equal(plw$lpd, pl_orig$lpd, info = tstsetup)
+      } else {
+        expect_false(isTRUE(all.equal(plw$lpd, pl_orig$lpd)), info = tstsetup)
+      }
+    }
+
+    # Original weights, new offsets:
+    plo <- pl_wobs_offs(wobs_nm, "offs_col_new")
+    if (is_brms && !has_offs) {
+      expect_equal(plo, pl_orig, info = tstsetup)
+      next
+    }
+    expect_false(isTRUE(all.equal(plo$pred, pl_orig$pred)), info = tstsetup)
+    if (is_latent && has_offs) {
+      # The reference model's latent predictions (i.e., the artificial latent
+      # response `ynew` recomputed inside of proj_linpred_aux()) are shifted by
+      # the same offsets as the submodel's predictions, so the log predictive
+      # values are unchanged:
+      expect_equal(plo$lpd, pl_orig$lpd, info = tstsetup)
+    } else {
+      expect_false(isTRUE(all.equal(plo$lpd, pl_orig$lpd)), info = tstsetup)
+    }
+    # The predictions without the offsets are the same:
+    pred_orig <- pl_orig$pred
     pred_plo <- plo$pred
-    if (args_prj[[tstsetup]]$prj_nm == "augdat") {
-      pred_pl <- t(arr2augmat(pred_pl, margin_draws = 1))
-      pred_pl_orig <- t(arr2augmat(pred_pl_orig, margin_draws = 1))
+    if (is_augdat) {
+      pred_orig <- t(arr2augmat(pred_orig, margin_draws = 1))
       pred_plo <- t(arr2augmat(pred_plo, margin_draws = 1))
     }
-    if (grepl("\\.with_offs", tstsetup)) {
-      expect_equal(pl, pl_orig, info = tstsetup)
-      expect_false(isTRUE(all.equal(pl_zeros, pl)), info = tstsetup)
-      expect_false(isTRUE(all.equal(plo, pl)), info = tstsetup)
-      if (args_prj[[tstsetup]]$prj_nm != "latent") {
-        expect_false(isTRUE(all.equal(pl_zeros$pred, pl$pred)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plo$pred, pl$pred)), info = tstsetup)
-        expect_false(isTRUE(all.equal(pl_zeros$lpd, pl$lpd)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plo$lpd, pl$lpd)), info = tstsetup)
-      } else {
-        # Latent projection is an exception because the reference model's
-        # latent predictions (i.e., the artificial latent response `ynew`
-        # recomputed inside of proj_linpred_aux()) are shifted by the same
-        # offsets as the submodel's predictions (i.e., the mean values for the
-        # latent Gaussian distributions), so the log predictive values are
-        # unchanged:
-        expect_false(isTRUE(all.equal(pl_zeros$pred, pl$pred)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plo$pred, pl$pred)), info = tstsetup)
-        expect_equal(pl_zeros$lpd, pl$lpd, info = tstsetup)
-        expect_equal(plo$lpd, pl$lpd, info = tstsetup)
-      }
-    } else {
-      expect_equal(pl_zeros, pl_orig, info = tstsetup)
-      if (args_prj[[tstsetup]]$pkg_nm == "rstanarm") {
-        expect_false(isTRUE(all.equal(plo, pl)), info = tstsetup)
-        if (args_prj[[tstsetup]]$fam_nm %in% c("brnll", "binom")) {
-          # To avoid failing tests due to numerical inaccuracies for extreme
-          # values:
-          is_extreme <- which(abs(pred_pl_orig) > f_binom$linkfun(1 - 1e-12),
-                              arr.ind = TRUE)
-          pred_pl_orig[is_extreme] <- NA
-          pred_pl[is_extreme] <- NA
-          pred_plo[is_extreme] <- NA
-        }
-        pred_pl_no_offs <- t(pred_pl)
-        if (args_prj[[tstsetup]]$prj_nm == "augdat" &&
-            get_fam_long(args_prj[[tstsetup]]$fam_nm) %in% fams_neg_linpred()) {
-          pred_pl_no_offs <- pred_pl_no_offs + dat$offs_col
-        } else {
-          pred_pl_no_offs <- pred_pl_no_offs - dat$offs_col
-        }
-        expect_equal(pred_pl_no_offs, t(pred_pl_orig), info = tstsetup)
-        pred_plo_no_offs <- t(pred_plo)
-        if (args_prj[[tstsetup]]$prj_nm == "augdat" &&
-            get_fam_long(args_prj[[tstsetup]]$fam_nm) %in% fams_neg_linpred()) {
-          pred_plo_no_offs <- pred_plo_no_offs + dat_offs_new$offs_col_new
-        } else {
-          pred_plo_no_offs <- pred_plo_no_offs - dat_offs_new$offs_col_new
-        }
-        expect_equal(pred_plo_no_offs, t(pred_pl_orig), info = tstsetup)
-        expect_false(isTRUE(all.equal(pl$lpd, pl_orig$lpd)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plo$lpd, pl_orig$lpd)), info = tstsetup)
-        expect_false(isTRUE(all.equal(plo$lpd, pl$lpd)), info = tstsetup)
-      } else if (args_prj[[tstsetup]]$pkg_nm == "brms") {
-        expect_equal(pl, pl_orig, info = tstsetup)
-        expect_equal(plo, pl_orig, info = tstsetup)
-      }
+    if (args_prj_i$fam_nm %in% c("brnll", "binom")) {
+      # To avoid failing tests due to numerical inaccuracies for extreme values:
+      is_extreme <- which(abs(pred_orig) > f_binom$linkfun(1 - 1e-12),
+                          arr.ind = TRUE)
+      pred_orig[is_extreme] <- NA
+      pred_plo[is_extreme] <- NA
     }
+    sgn <- if (is_augdat && get_fam_long(args_prj_i$fam_nm) %in%
+               fams_neg_linpred()) -1 else 1
+    expect_equal(t(pred_plo) - sgn * dat_args$offs_col_new,
+                 t(pred_orig) - sgn * dat_args[[offs_nm]], info = tstsetup)
   }
 })
 
@@ -1017,7 +855,7 @@ test_that(paste(
   "posterior::weight_draws()"
 ), {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pl", names(args_prj))) {
+  for (tstsetup in kept_tst("pl", tstsetups_prj_args)) {
     ndr_ncl <- ndr_ncl_dtls(args_prj[[tstsetup]])
     for (transf_crr in c(FALSE, TRUE)) {
       for (intgr_crr in c(FALSE, TRUE)) {
@@ -1068,7 +906,7 @@ test_that(paste(
 
 test_that("`.seed` works (and restores the RNG state afterwards)", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pp", names(args_prj))) {
+  for (tstsetup in kept_tst("pp", tstsetups_prj_args)) {
     pp_orig <- get_pp(tstsetup)
     rand_orig <- runif(1) # Just to advance `.Random.seed[2]`.
     .Random.seed_new1 <- .Random.seed
@@ -1352,7 +1190,7 @@ test_that("invalid `newdata` fails", {
 
 test_that("`newdata` and `nresample_clusters` work (even in edge cases)", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("prj", names(args_prj))) {
+  for (tstsetup in kept_tst("prj", tstsetups_prj_args)) {
     for (nobsv_crr in nobsv_tst) {
       if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
         wobs_crr <- head(get_prj(tstsetup)$refmodel$wobs, nobsv_crr)
@@ -1394,7 +1232,7 @@ test_that("`newdata` and `nresample_clusters` work (even in edge cases)", {
 
 test_that("`newdata` set to the original dataset doesn't change results", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pp", names(args_prj))) {
+  for (tstsetup in kept_tst("pp", tstsetups_prj_args)) {
     if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
       wobs_crr <- wobs_tst
     } else {
@@ -1453,204 +1291,70 @@ test_that(paste(
   }
 })
 
-## weightsnew -------------------------------------------------------------
+## weightsnew and offsetnew ------------------------------------------------
 
-test_that("`weightsnew` works", {
+test_that("`weightsnew` and `offsetnew` work", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pp", names(args_prj))) {
-    nprjdraws_out_crr <- ndr_pp_out(args_prj[[tstsetup]],
-                                    prj_out = get_prj(tstsetup))
-    if (grepl("\\.with_offs", tstsetup)) {
-      offs_crr <- offs_tst
-    } else {
-      offs_crr <- NULL
-    }
-    pp_orig <- get_pp(tstsetup)
-    expect_warning_all(
-      pp_ones <- proj_predict(get_prj(tstsetup),
-                              newdata = get_dat(tstsetup, dat_wobs_ones,
-                                                wobs_brms = 1),
-                              weightsnew = ~ wobs_col_ones,
-                              offsetnew = offs_crr,
-                              .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col_ones,
-                         offsetnew = offs_crr),
-      info = tstsetup
-    )
-    pp_tester(pp_ones,
-              nprjdraws_out_expected = nprjdraws_out_crr,
-              cats_expected = list(
-                get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
-              ),
-              info_str = tstsetup)
-    if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
+  for (tstsetup in kept_tst("pp", tstsetups_prj_args)) {
+    args_prj_i <- args_prj[[tstsetup]]
+    is_brms <- args_prj_i$pkg_nm == "brms"
+    has_wobs <- grepl("\\.with_wobs|\\.binom", tstsetup)
+    has_offs <- grepl("\\.with_offs", tstsetup)
+    pp_wobs_offs <- function(wobs_nm, offs_nm) {
+      wrhs <- as.formula(paste("~", wobs_nm))
+      orhs <- as.formula(paste("~", offs_nm))
       expect_warning_all(
-        pp <- proj_predict(get_prj(tstsetup),
-                           newdata = get_dat(tstsetup, dat,
-                                             wobs_brms = dat$wobs_col),
-                           weightsnew = ~ wobs_col,
-                           offsetnew = offs_crr,
-                           .seed = seed2_tst),
-        get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col,
-                           offsetnew = offs_crr),
+        pp <- proj_predict(
+          get_prj(tstsetup),
+          newdata = get_dat_wobs_offs(tstsetup, wobs_nm, offs_nm),
+          weightsnew = wrhs,
+          offsetnew = orhs,
+          .seed = seed2_tst
+        ),
+        get_warn_wrhs_orhs(tstsetup, weightsnew = wrhs, offsetnew = orhs),
         info = tstsetup
       )
       pp_tester(pp,
-                nprjdraws_out_expected = nprjdraws_out_crr,
-                cats_expected = list(
-                  get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
+                nprjdraws_out_expected = ndr_pp_out(
+                  args_prj_i, prj_out = get_prj(tstsetup)
                 ),
-                info_str = tstsetup)
-      expect_warning_all(
-        ppw <- proj_predict(get_prj(tstsetup),
-                            newdata = get_dat(
-                              tstsetup,
-                              dat_wobs_new,
-                              wobs_brms = dat_wobs_new$wobs_col_new
-                            ),
-                            weightsnew = ~ wobs_col_new,
-                            offsetnew = offs_crr,
-                            .seed = seed2_tst),
-        get_warn_wrhs_orhs(tstsetup, weightsnew = ~ wobs_col_new,
-                           offsetnew = offs_crr),
-        info = tstsetup
-      )
-      pp_tester(ppw,
-                nprjdraws_out_expected = nprjdraws_out_crr,
                 cats_expected = list(
-                  get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
+                  get_ref(args_prj_i$tstsetup_ref)$family$cats
                 ),
-                info_str = tstsetup)
+                info_str = paste(tstsetup, wobs_nm, offs_nm, sep = "__"))
+      return(pp)
     }
-    # Weights are only relevant for the binomial() family:
-    if (!args_prj[[tstsetup]]$fam_nm %in% c("brnll", "binom")) {
-      expect_equal(pp_ones, pp_orig, info = tstsetup)
-      if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-        expect_equal(pp, pp_orig, info = tstsetup)
+    wobs_nm <- if (has_wobs) "wobs_col_orig" else "wobs_col_ones"
+    offs_nm <- if (has_offs) "offs_col_orig" else "offs_col_zeros"
+    pp_orig <- get_pp(tstsetup)
+
+    # The original weights and offsets:
+    expect_equal(pp_wobs_offs(wobs_nm, offs_nm), pp_orig, info = tstsetup)
+
+    # New weights, original offsets (the latent and the augmented-data
+    # projection do not support weights). Weights are only relevant for the
+    # binomial() family:
+    if (!args_prj_i$prj_nm %in% c("latent", "augdat")) {
+      ppw <- pp_wobs_offs("wobs_col_new", offs_nm)
+      if (args_prj_i$fam_nm == "binom" ||
+          (args_prj_i$fam_nm == "brnll" && !is_brms)) {
+        expect_false(isTRUE(all.equal(ppw, pp_orig)), info = tstsetup)
+      } else {
         expect_equal(ppw, pp_orig, info = tstsetup)
       }
-    } else if (args_prj[[tstsetup]]$fam_nm == "brnll") {
-      expect_equal(pp_ones, pp_orig, info = tstsetup)
-      if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-        if (args_prj[[tstsetup]]$pkg_nm == "rstanarm") {
-          expect_false(isTRUE(all.equal(pp, pp_orig)), info = tstsetup)
-          expect_false(isTRUE(all.equal(ppw, pp_orig)), info = tstsetup)
-          expect_false(isTRUE(all.equal(ppw, pp)), info = tstsetup)
-        } else if (args_prj[[tstsetup]]$pkg_nm == "brms") {
-          expect_equal(pp, pp_orig, info = tstsetup)
-          expect_equal(ppw, pp_orig, info = tstsetup)
-        }
-      }
-    } else if (args_prj[[tstsetup]]$fam_nm == "binom") {
-      expect_false(isTRUE(all.equal(pp_ones, pp_orig)), info = tstsetup)
-      if (!args_prj[[tstsetup]]$prj_nm %in% c("latent", "augdat")) {
-        expect_equal(pp, pp_orig, info = tstsetup)
-        expect_false(isTRUE(all.equal(ppw, pp_orig)), info = tstsetup)
-        expect_false(isTRUE(all.equal(ppw, pp_ones)), info = tstsetup)
-      }
     }
-  }
-})
 
-## offsetnew --------------------------------------------------------------
-
-test_that("`offsetnew` works", {
-  skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pp", names(args_prj))) {
-    nprjdraws_out_crr <- ndr_pp_out(args_prj[[tstsetup]],
-                                    prj_out = get_prj(tstsetup))
-    if (grepl("\\.with_wobs|\\.binom", tstsetup)) {
-      wobs_crr <- wobs_tst
+    # Original weights, new offsets:
+    ppo <- pp_wobs_offs(wobs_nm, "offs_col_new")
+    if (is_brms && !has_offs) {
+      expect_equal(ppo, pp_orig, info = tstsetup)
     } else {
-      wobs_crr <- NULL
-    }
-    pp_orig <- get_pp(tstsetup)
-    add_offs_crr <- args_prj[[tstsetup]]$prj_nm == "latent" &&
-      args_prj[[tstsetup]]$pkg_nm == "rstanarm" &&
-      grepl("\\.with_offs\\.", tstsetup)
-    expect_warning_all(
-      pp_zeros <- proj_predict(get_prj(tstsetup),
-                               newdata = get_dat(tstsetup, dat_offs_zeros,
-                                                 add_offs_dummy = add_offs_crr,
-                                                 offs_brms = 0),
-                               weightsnew = wobs_crr,
-                               offsetnew = ~ offs_col_zeros,
-                               .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col_zeros),
-      info = tstsetup
-    )
-    pp_tester(pp_zeros,
-              nprjdraws_out_expected = nprjdraws_out_crr,
-              cats_expected = list(
-                get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
-              ),
-              info_str = tstsetup)
-    expect_warning_all(
-      pp <- proj_predict(get_prj(tstsetup),
-                         newdata = dat,
-                         weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col,
-                         .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col),
-      info = tstsetup
-    )
-    pp_tester(pp,
-              nprjdraws_out_expected = nprjdraws_out_crr,
-              cats_expected = list(
-                get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
-              ),
-              info_str = tstsetup)
-    expect_warning_all(
-      ppo <- proj_predict(get_prj(tstsetup),
-                          newdata = get_dat(
-                            tstsetup, dat_offs_new,
-                            offs_ylat = dat_offs_new$offs_col_new,
-                            add_offs_dummy = add_offs_crr,
-                            offs_brms = dat_offs_new$offs_col_new
-                          ),
-                          weightsnew = wobs_crr,
-                          offsetnew = ~ offs_col_new,
-                          .seed = seed2_tst),
-      get_warn_wrhs_orhs(tstsetup, weightsnew = wobs_crr,
-                         offsetnew = ~ offs_col_new),
-      info = tstsetup
-    )
-    pp_tester(ppo,
-              nprjdraws_out_expected = nprjdraws_out_crr,
-              cats_expected = list(
-                get_ref(args_prj[[tstsetup]]$tstsetup_ref)$family$cats
-              ),
-              info_str = tstsetup)
-    if (grepl("\\.with_offs", tstsetup)) {
-      expect_equal(pp, pp_orig, info = tstsetup)
-      expect_false(isTRUE(all.equal(pp_zeros, pp_orig)), info = tstsetup)
       expect_false(isTRUE(all.equal(ppo, pp_orig)), info = tstsetup)
-      # For the gaussian() family, we can perform an easy check (because of
-      # the identity link):
-      if (args_prj[[tstsetup]]$fam_nm == "gauss") {
-        expect_equal(t(pp) - dat$offs_col, t(pp_zeros), info = tstsetup)
-        expect_equal(t(ppo) - dat_offs_new$offs_col_new, t(pp_zeros),
-                     info = tstsetup)
-      }
-    } else {
-      if (args_prj[[tstsetup]]$pkg_nm == "rstanarm") {
-        expect_equal(pp_zeros, pp_orig, info = tstsetup)
-        expect_false(isTRUE(all.equal(pp, pp_orig)), info = tstsetup)
-        # For the gaussian() family, we can perform an easy check (because of
-        # the identity link):
-        if (args_prj[[tstsetup]]$fam_nm == "gauss") {
-          expect_equal(t(pp) - dat$offs_col, t(pp_orig), info = tstsetup)
-          expect_equal(t(ppo) - dat_offs_new$offs_col_new, t(pp_orig),
-                       info = tstsetup)
-        } else {
-          expect_false(isTRUE(all.equal(ppo, pp_orig)), info = tstsetup)
-          expect_false(isTRUE(all.equal(ppo, pp)), info = tstsetup)
-        }
-      } else if (args_prj[[tstsetup]]$pkg_nm == "brms") {
-        expect_equal(pp, pp_orig, info = tstsetup)
-      }
+    }
+    if (args_prj_i$fam_nm == "gauss") {
+      # An easy check because of the identity link:
+      expect_equal(t(ppo) - dat_args$offs_col_new,
+                   t(pp_orig) - dat_args[[offs_nm]], info = tstsetup)
     }
   }
 })
@@ -1778,7 +1482,7 @@ test_that(paste(
 
 test_that("`return_draws_matrix` causes a conversion of the output type", {
   skip_if_not(run_prj)
-  for (tstsetup in kept_tst("pp", names(args_prj))) {
+  for (tstsetup in kept_tst("pp", tstsetups_prj_args)) {
     for (r_oscale_crr in c(FALSE, TRUE)) {
       if (!r_oscale_crr && args_prj[[tstsetup]]$prj_nm != "latent") next
       if (r_oscale_crr) {
