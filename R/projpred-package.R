@@ -226,7 +226,11 @@
 #' one relative covariance factor for all draws, as for the submodels without
 #' additive terms above, and each draw gets the fit of [gamm4::gamm4()] at
 #' this factor (the returned objects inherit from class `gamm4`; the
-#' covariance matrices of the group-level effects are those above).
+#' covariance matrices of the group-level effects are those above). In the
+#' monotonic projection of `mo()` terms, \pkg{projpred} replaces the
+#' coefficients of a draw that violates the constraint by the constrained
+#' solution at this factor. If this is not possible, the projection is not
+#' constrained (see section "Monotonic terms" in [init_refmodel()]).
 #' \pkg{projpred} fits each draw with [gamm4::gamm4()] instead if the
 #' submodel has offsets, missing values, a rank-deficient
 #' unpenalized part (the parametric terms and the null spaces of the smooth
@@ -347,9 +351,8 @@
 #' Global option `projpred.mo_monotone` (`NA`, `TRUE`, or `FALSE`; default
 #' `NA`) controls whether the projected effects of monotonic terms `mo()` are
 #' monotonic. With the default, they are monotonic; an additive submodel
-#' without a constrained fit on a fixed basis gets an unconstrained projection
-#' and a message. See section "Monotonic terms" in [init_refmodel()] and
-#' [mo_effects()].
+#' without a constrained fit gets an unconstrained projection and a message. See
+#' section "Monotonic terms" in [init_refmodel()] and [mo_effects()].
 #'
 #' # Multilevel models: "Integrating out" group-level effects
 #'

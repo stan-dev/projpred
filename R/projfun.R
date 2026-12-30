@@ -141,7 +141,7 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
       }
       trms_sub <- extract_terms_response(fml_divmin)
       has_grp <- length(trms_sub$group_terms) > 0
-      # (Additive submodels: divmin() uses the fits on the fixed basis or the
+      # (Additive submodels: divmin() uses the constrained fits or the
       # unconstrained projection, see mo_smooth_fallback().)
       if (length(trms_sub$additive_terms) == 0 &&
           ((has_grp && !mo_lmm_supported(refmodel$family)) ||
@@ -155,8 +155,8 @@ proj_to_submodl <- function(predictor_terms, p_ref, refmodel,
       }
       if (length(trms_sub$additive_terms) > 0 &&
           !mo_additive_fixed_ok(fml_divmin, args_divmin, has_grp)) {
-        # No constrained fit on a fixed basis for this additive submodel (for
-        # example for another family): the unconstrained projection, without
+        # No constrained fit for this additive submodel (for example for
+        # another family): the unconstrained projection, without
         # the projection onto the full model (see mo_smooth_fallback()):
         mo_smooth_fallback(fml_divmin)
       } else {

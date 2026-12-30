@@ -12,8 +12,12 @@ divmin <- function(
     projpred_mo_signs = NULL,
     projpred_mo_force = NULL,
     projpred_wdraws = NULL,
+    projpred_coefs_only = FALSE,
     ...
 ) {
+  # `projpred_coefs_only = TRUE` (see mo_full_signs()): submodels with
+  # group-level and smooth terms that slopes_fixed_setup() covers return only
+  # the population-level coefficients of the draws, without the fits.
   trms_all <- extract_terms_response(formula)
   has_grp <- length(trms_all$group_terms) > 0
   has_add <- length(trms_all$additive_terms) > 0
@@ -56,8 +60,7 @@ divmin <- function(
     )
     projpred_random <- formula_random$random
   }
-  # (Additive submodels get the monotonic projection on the fixed basis, see
-  # below.)
+  # (Additive submodels get the monotonic projection below.)
   if (!is.null(projpred_mo_signs) && !has_add &&
       !identical(sdivmin, fit_glm_ridge_callback) &&
       !(identical(sdivmin, fit_glmer_callback) &&
@@ -294,25 +297,33 @@ divmin <- function(
       attr(outdmin, "projpred_lost_lvls") <- lost_lvls
       return(outdmin)
     }
-    if (!is.null(projpred_mo_signs)) {
-      # No constrained fit on the fixed basis: the unconstrained projection (see
-      # mo_smooth_fallback()):
-      projpred_mo_signs <- mo_smooth_fallback(formula)
-      mo_args <- vector("list", length(formulas))
-    }
   }
   # Other Gaussian multilevel submodels (for example with group-level slopes),
   # with or without smooth terms: one relative covariance factor for all draws,
   # and the fit of lme4::lmer() or gamm4::gamm4() at this factor for each draw
   # (see slopes_fixed_setup()):
   slopes_setup <- NULL
-  if (has_grp && is.null(projpred_mo_signs)) {
+  if (has_grp && (has_add || is.null(projpred_mo_signs))) {
     slopes_setup <- slopes_fixed_setup(
       formulas, projpred_formulas_no_random = projpred_formulas_no_random,
       projpred_random = projpred_random, dot_args = dot_args,
       has_add = has_add, wdraws = projpred_wdraws,
-      do_check_conv = do_check_conv
+      do_check_conv = do_check_conv, mo_signs = projpred_mo_signs
     )
+    if (projpred_coefs_only && !is.null(slopes_setup$coefs)) {
+      return(lapply(seq_along(formulas), function(s) {
+        list(coefficients = slopes_setup$coefs[, s])
+      }))
+    }
+    if (!is.null(projpred_mo_signs)) {
+      # The draw-wise fits are unconstrained; slopes_fixed_attach() puts the
+      # constrained solutions into them. Without these solutions, the
+      # projection is unconstrained (see mo_smooth_fallback()):
+      mo_args <- vector("list", length(formulas))
+      if (is.null(slopes_setup$mo_sol)) {
+        projpred_mo_signs <- mo_smooth_fallback(formula)
+      }
+    }
     if (!is.null(slopes_setup)) {
       sdivmin <- slopes_setup$sdivmin
     }
