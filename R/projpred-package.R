@@ -1,6 +1,6 @@
 #' Projection predictive feature selection
 #'
-#' @useDynLib projpred
+#' @useDynLib projpred, .registration = TRUE
 #' @importFrom Rcpp sourceCpp
 #'
 #' @import stats
