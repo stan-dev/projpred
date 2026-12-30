@@ -30,7 +30,7 @@ If you read this from a place other than <https://mc-stan.org/projpred/news/inde
 
 ## Bug fixes
 
-* For Gaussian submodels (also in the latent projection) that nearly reproduce the reference model, the projected group-level SDs and the SDs of smooth terms next to group-level slopes were too large. This changes `as.matrix.projection()` and predictions for new group levels, not the predictor ranking. (GitHub: #NNN)
+* For Gaussian submodels (also in the latent projection) that nearly reproduce the reference model, the projected group-level SDs and the SDs of smooth terms next to group-level slopes were too large. This changes `as.matrix.projection()` and predictions for new group levels, not the predictor ranking. (GitHub: #757)
 * For a group term without a group-level intercept, such as `(0 + x | g)`, the submodel size no longer counts a group-level intercept, and the forward search no longer offers a selected group term again. This changes the sizes and the search candidates of reference models with such terms. Merged group terms of one grouping factor, such as `(x | g) + (0 + z | g)`, now keep the group-level intercept (`(x + z | g)`; before, `(0 + x + z | g)`). (GitHub: #435, #739)
 * The exported functions (for example `varsel()`, `project()`, `summary.vsel()` and `init_refmodel()`) check their arguments and give an error that names the argument. Before, `alpha` of `summary.vsel()` outside of (0, 1) gave wrong uncertainty intervals. An invalid `type` of `summary.vsel()` gave an error from `[.data.frame`. An unknown name in `stats` (or in `stat` of `suggest_size()`) now gives an error that lists the allowed names. (GitHub: #741)
 
