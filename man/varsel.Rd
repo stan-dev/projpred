@@ -49,8 +49,8 @@ and none of the submodel fitters of \pkg{projpred} uses it (for example
 a misspelled argument). An argument of \code{\link[=get_refmodel]{get_refmodel()}},
 \code{\link[=init_refmodel]{init_refmodel()}} or \code{\link[=extend_family]{extend_family()}} (for example \code{latent}) also gives
 a warning if \code{object} has a reference model already. With a custom
-\code{div_minimizer}, only a name close to the name of a known argument gives
-a warning.}
+\code{div_minimizer}, which can use any name, an unknown name gives a warning
+only if it is close to the name of a known argument.}
 
 \item{d_test}{A \code{list} of the structure outlined in section "Argument
 \code{d_test}" below, providing test data for evaluating the predictive

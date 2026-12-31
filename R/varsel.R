@@ -149,8 +149,8 @@
 #'   a misspelled argument). An argument of [get_refmodel()],
 #'   [init_refmodel()] or [extend_family()] (for example `latent`) also gives
 #'   a warning if `object` has a reference model already. With a custom
-#'   `div_minimizer`, only a name close to the name of a known argument gives
-#'   a warning.
+#'   `div_minimizer`, which can use any name, an unknown name gives a warning
+#'   only if it is close to the name of a known argument.
 #'
 #' @details
 #'
@@ -292,7 +292,8 @@ varsel.default <- function(object, ...) {
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
-    "varsel()", ...names(), names(formals(varsel.refmodel)), object
+    "varsel()", ...names(), "object", object,
+    pass_args = names(formals(varsel.refmodel))
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))

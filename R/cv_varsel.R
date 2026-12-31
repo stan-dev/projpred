@@ -267,7 +267,8 @@ cv_varsel.default <- function(object, ...) {
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
-    "cv_varsel()", ...names(), names(formals(cv_varsel.refmodel)), object
+    "cv_varsel()", ...names(), "object", object,
+    pass_args = names(formals(cv_varsel.refmodel))
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
@@ -2348,8 +2349,8 @@ run_cvfun.default <- function(object, ...) {
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
-    "run_cvfun()", ...names(), names(formals(run_cvfun.refmodel)), object,
-    fitters = FALSE
+    "run_cvfun()", ...names(), "object", object,
+    pass_args = names(formals(run_cvfun.refmodel)), fitters = FALSE
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))

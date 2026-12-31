@@ -1179,20 +1179,27 @@ fitter_args <- function(fitter) {
   )
 }
 
-# The names of all arguments in `...` that divmin() and divmin_augdat() can
-# use: fitter_args() of all fitters (a new fitter of fitter_args() must be
-# added here), the arguments of the fitter callbacks that are not arguments of
-# their fitters, and the arguments of the divergence minimizers for the
-# warnings and the convergence check. Used to find the names in `...` of
-# varsel(), cv_varsel() and project() that have no effect (see
-# check_dots_nms()).
+# The arguments that the fitter callbacks and the divergence minimizers take
+# from `...` of varsel(), cv_varsel() and project() themselves: the arguments
+# of the callbacks that are not arguments of their fitters, and the arguments
+# of divmin() and divmin_augdat() for the warnings and the convergence check.
+divmin_args_own <- function() {
+  return(c("regul", "thresh_conv", "control", "mlvl_laplace",
+           "throw_warn_sdivmin", "do_check_conv"))
+}
+
+# The names of all arguments in `...` of varsel(), cv_varsel() and project()
+# that divmin() and divmin_augdat() can use: fitter_args() of all fitters (a
+# new fitter of fitter_args() must be added here) and divmin_args_own(). The
+# arguments that proj_to_submodl() always sets itself are left out: a value
+# from `...` has no effect or makes R stop. Used to find the names in `...`
+# that have no effect (see check_dots_nms()).
 fitter_args_all <- function() {
   fitters <- c("glm_ridge", "lm", "glm", "gam", "gamm4", "glmmPQL", "lmer",
                "glmer", "polr", "clmm", "multinom", "mblogit")
-  nms <- c(unlist(lapply(fitters, fitter_args)),
-           "regul", "thresh_conv", "control", "mlvl_laplace",
-           "throw_warn_sdivmin", "do_check_conv")
-  return(setdiff(unique(nms), "..."))
+  nms <- c(unlist(lapply(fitters, fitter_args)), divmin_args_own())
+  return(setdiff(unique(nms),
+                 c("...", "formula", "data", "family", "weights")))
 }
 
 # Use projpred's own implementation to fit non-multilevel non-additive

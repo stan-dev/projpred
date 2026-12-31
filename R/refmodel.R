@@ -1547,13 +1547,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
   # The names in `...`, for a direct call of init_refmodel() or get_refmodel()
   # (the other functions that call them have checked the names, see
   # dots_checked()). `...` go to extend_family(), which ignores unknown names.
-  # `family` is evaluated first, so that an extend_family() call in it checks
-  # its own `...`:
-  force(family)
-  projpred_dots_checked <- isTRUE(called_from_cvrefbuilder) || check_dots_nms(
-    if (is.null(get_refmodel_frame())) "init_refmodel()" else "get_refmodel()",
-    ...names(), character(), object, fitters = FALSE
-  )
+  # A `cvrefbuilder` function gets names that are not for init_refmodel():
+  projpred_dots_checked <- if (isTRUE(called_from_cvrefbuilder)) {
+    ...names()
+  } else {
+    via_get <- !is.null(get_refmodel_frame())
+    check_dots_nms(
+      if (via_get) "get_refmodel()" else "init_refmodel()", ...names(),
+      character(), object, ref_funs = list(extend_family), fitters = FALSE
+    )
+  }
   family <- with_error_call(extend_family(family, ...), from = "extend_family")
 
   if (!called_from_cvrefbuilder) {

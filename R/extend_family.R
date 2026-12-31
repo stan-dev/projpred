@@ -394,10 +394,13 @@ extend_family <- function(family,
                           augdat_args_link = list(),
                           augdat_args_ilink = list(),
                           ...) {
-  # A direct call ignores `...` (init_refmodel() has checked the names, see
-  # dots_checked()):
-  if (...length() > 0 && !dots_checked()) {
-    warn_unused_dots("extend_family()", names(formals(extend_family)), ...)
+  # `...` are ignored. init_refmodel() has checked their names (see
+  # dots_checked()); a direct call warns about them:
+  if (...length() > 0) {
+    nms_dots <- ...names() %||% rep("", ...length())
+    nms_dots[is.na(nms_dots)] <- ""
+    warn_unused_nms("extend_family()", names(formals(extend_family)),
+                    setdiff(nms_dots, dots_checked()))
   }
   if (!is.list(family) || !rlang::is_string(family$family)) {
     rlang::stop_input_type(

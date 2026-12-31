@@ -297,7 +297,7 @@ test_that(paste(
 
 # The warnings of `expr` about names in `...`.
 dots_warns <- function(expr) {
-  grep("ignores|is not an argument", capture_warnings(expr), value = TRUE)
+  grep("ignore|is not an argument", capture_warnings(expr), value = TRUE)
 }
 
 # The warning of function `fun` (a string) for a misspelled `latent`.
@@ -321,6 +321,17 @@ test_that("fitter_args_all() has the arguments of the submodel fitters", {
                     "epsilon", "throw_warn_sdivmin", "do_check_conv") %in% nms))
   expect_false("print_msgs" %in% fitter_args("glm_ridge"))
   expect_error(fitter_args("foo"), "Unknown `fitter`")
+  # The arguments that projpred sets itself are not known names:
+  nms_set <- c("formula", "data", "family", "weights")
+  expect_false(any(nms_set %in% nms))
+  # fitter_args_all() has all fitters of the switch() in fitter_args():
+  switch_call <- Filter(function(expr) {
+    is.call(expr) && identical(expr[[1]], as.name("switch"))
+  }, as.list(body(fitter_args)))[[1]]
+  fitters <- setdiff(names(as.list(switch_call)), "")
+  expect_gte(length(fitters), 12)
+  nms_fitters <- unique(unlist(lapply(fitters, fitter_args)))
+  expect_identical(setdiff(nms_fitters, c(nms, nms_set, "...")), character())
 })
 
 test_that("a name in `...` that no function uses gives one warning (fit)", {
@@ -397,9 +408,23 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
     msg_latnt("get_refmodel()")
   )
   args_no_fam <- p$args_ref[setdiff(names(p$args_ref), "family")]
+  fam_foo <- quote(extend_family(gaussian(), foo = 1))
   expect_identical(
-    dots_warns(do.call("init_refmodel", c(
-      list(p$fit, family = quote(extend_family(gaussian(), foo = 1))),
+    dots_warns(do.call("init_refmodel",
+                       c(list(p$fit, family = fam_foo), args_no_fam))),
+    "extend_family() ignores `foo`."
+  )
+  expect_identical(
+    dots_warns(do.call("varsel", c(
+      list(p$fit, family = fam_foo, nclusters = 2, nterms_max = 1,
+           verbose = 0),
+      args_no_fam
+    ))),
+    "extend_family() ignores `foo`."
+  )
+  expect_identical(
+    dots_warns(do.call("project", c(
+      list(p$fit, family = fam_foo, predictor_terms = "x1", verbose = 0),
       args_no_fam
     ))),
     "extend_family() ignores `foo`."
@@ -410,10 +435,43 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
                         nterms_max = 1, verbose = 0)),
     paste0("varsel() ignores `augmented`. ", aug_hint())
   )
-  expect_error(with_fit("varsel", augdat = TRUE, verbose = 0),
-               "`augdat` is not an argument of varsel().", fixed = TRUE)
-  expect_error(with_fit("get_refmodel", augdat = TRUE),
-               "`augdat` is not an argument of get_refmodel().", fixed = TRUE)
+  # A prefix of several argument names: R stops after the warning.
+  msg_augdat <- function(fun) {
+    paste0("`augdat` is not an argument of ", fun, ", but the start of ",
+           "several argument names: `augdat_y_unqs`, `augdat_link`, ",
+           "`augdat_ilink`, `augdat_args_link`, `augdat_args_ilink`. ",
+           aug_hint())
+  }
+  expect_identical(
+    dots_warns(try(with_fit("varsel", augdat = TRUE, verbose = 0),
+                   silent = TRUE)),
+    msg_augdat("varsel()")
+  )
+  expect_error(
+    suppressWarnings(with_fit("varsel", augdat = TRUE, verbose = 0)),
+    "matches multiple formal arguments"
+  )
+  expect_identical(
+    dots_warns(try(with_fit("get_refmodel", augdat = TRUE), silent = TRUE)),
+    msg_augdat("get_refmodel()")
+  )
+  expect_identical(
+    dots_warns(try(with_fit("get_refmodel", augdat_args = list()),
+                   silent = TRUE)),
+    paste("`augdat_args` is not an argument of get_refmodel(), but the start",
+          "of several argument names: `augdat_args_link`,",
+          "`augdat_args_ilink`.")
+  )
+  # With the full names in the call, R does not match the prefix and does not
+  # stop:
+  refm <- NULL
+  expect_identical(
+    dots_warns(refm <- with_fit("get_refmodel", augdat_args = list(),
+                                augdat_args_link = list(),
+                                augdat_args_ilink = list())),
+    paste0("get_refmodel() ignores `augdat_args`. ", aug_hint())
+  )
+  expect_s3_class(refm, "refmodel")
   # Arguments of the submodel fitters, of get_refmodel() and a prefix of an
   # argument give no warning:
   expect_identical(
@@ -423,6 +481,26 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
     character()
   )
   expect_length(ranking(vs)$fulldata, 1)
+  expect_identical(
+    dots_warns(do.call("varsel", c(
+      list(p$fit, fam = gaussian(), nclusters = 2, nterms_max = 1,
+           verbose = 0),
+      args_no_fam
+    ))),
+    character()
+  )
+  # A prefix that R cannot match, because the call also has the full names:
+  expect_identical(
+    dots_warns(with_fit("varsel", nclust = 5, nclusters = 2,
+                        nclusters_pred = 2, nterms_max = 1, verbose = 0)),
+    "varsel() ignores `nclust`."
+  )
+  # A prefix of an argument of the fitter callbacks:
+  expect_identical(
+    dots_warns(with_fit("varsel", reg = 1e-3, nclusters = 2, nterms_max = 1,
+                        verbose = 0)),
+    "varsel() can ignore `reg`. Use the full argument name `regul`."
+  )
 })
 
 test_that(paste(
@@ -472,6 +550,13 @@ test_that(paste(
                             verbose = 0)),
     msg_has_ref("proj_linpred()")
   )
+  expect_identical(
+    dots_warns(proj_epred(ref, latent = TRUE, predictor_terms = "x1",
+                          verbose = 0)),
+    msg_has_ref("proj_epred()")
+  )
+  expect_identical(dots_warns(proj_epred(prj, foo = 1)),
+                   "proj_epred() ignores `foo`.")
   expect_identical(dots_warns(try(run_cvfun(ref, latent = TRUE, K = 2),
                                   silent = TRUE)),
                    msg_has_ref("run_cvfun()"))
@@ -488,9 +573,15 @@ test_that(paste(
   expect_identical(dots_warns(get_refmodel(ref, foo = 1)),
                    "get_refmodel() ignores `foo`.")
   expect_identical(
+    dots_warns(varsel(ref, augmented = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    paste0("varsel() ignores `augmented`. ", aug_hint())
+  )
+  # (`augdat` is the start of argument names of extend_family().)
+  expect_identical(
     dots_warns(varsel(ref, augdat = TRUE, nclusters = 2, nterms_max = 1,
                       verbose = 0)),
-    paste0("varsel() ignores `augdat`. ", aug_hint())
+    msg_has_ref("varsel()", "augdat")
   )
   # `cvfits` is an argument of init_refmodel() and of cv_varsel():
   expect_identical(
@@ -498,6 +589,80 @@ test_that(paste(
                          nclusters = 2, nterms_max = 1, verbose = 0)),
     character()
   )
+  # A prefix of an argument of get_refmodel():
+  expect_identical(
+    dots_warns(varsel(ref, lat = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    msg_has_ref("varsel()", "lat")
+  )
+  # Arguments that projpred sets itself for the submodel fitters:
+  expect_identical(
+    dots_warns(varsel(ref, family = binomial(), nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    msg_has_ref("varsel()", "family")
+  )
+  expect_identical(
+    dots_warns(varsel(ref, weights = rep(1, 40), nclusters = 2,
+                      nterms_max = 1, verbose = 0)),
+    "varsel() ignores `weights`."
+  )
+  # A prefix that R matches, and one that it cannot match, because the call
+  # also has the full names:
+  expect_identical(
+    dots_warns(vs1 <- varsel(ref, nclusters = 2, nterms = 1, verbose = 0)),
+    character()
+  )
+  expect_length(ranking(vs1)$fulldata, 1)
+  expect_identical(
+    dots_warns(varsel(ref, nclust = 5, nclusters = 2, nclusters_pred = 2,
+                      nterms_max = 1, verbose = 0)),
+    "varsel() ignores `nclust`."
+  )
+  # Arguments of the submodel fitters through cv_varsel.vsel():
+  expect_identical(
+    dots_warns(cv_varsel(vs, regul = 1e-3, validate_search = FALSE,
+                         verbose = 0)),
+    character()
+  )
+  # A run_cvfun() call in an argument checks its own `...`:
+  expect_identical(
+    dots_warns(try(
+      cv_varsel(ref, cv_method = "kfold",
+                cvfits = run_cvfun(ref, K = 2, sed = 1), verbose = 0),
+      silent = TRUE
+    )),
+    "run_cvfun() ignores `sed` (did you mean `seed`?)."
+  )
+})
+
+test_that("the `cvrefbuilder` calls of K-fold CV give no warning", {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  p <- refm_args(parts = TRUE)
+  S <- length(p$args_ref$dis)
+  cvfun <- function(folds) {
+    lapply(seq_len(max(folds)), function(k) {
+      list(beta = p$fit$beta, data = p$fit$data[folds != k, , drop = FALSE])
+    })
+  }
+  # As the default `cvrefbuilder` functions for rstanarm and brms fits, this
+  # one passes names that are not for init_refmodel():
+  cvrefbuilder <- function(cvfit) {
+    init_refmodel(cvfit, data = cvfit$data, formula = y ~ x1 + x2,
+                  family = gaussian(), ref_predfun = p$args_ref$ref_predfun,
+                  dis = rep(1, S), nterms_max = 1, regul = 1e-3,
+                  called_from_cvrefbuilder = TRUE)
+  }
+  ref <- suppressWarnings(do.call(init_refmodel, c(
+    list(p$fit, cvfun = cvfun, cvrefbuilder = cvrefbuilder), p$args_ref
+  )))
+  cvvs <- NULL
+  expect_identical(
+    dots_warns(cvvs <- cv_varsel(ref, cv_method = "kfold", K = 2, nclusters = 2,
+                                 nterms_max = 1, regul = 1e-3, verbose = 0,
+                                 seed = 1)),
+    character()
+  )
+  expect_s3_class(cvvs, "vsel")
 })
 
 test_that(paste(
@@ -545,6 +710,16 @@ test_that(paste(
                       nterms_max = 1, verbose = 0)),
     "varsel() ignores `foo`."
   )
+  # A custom GLM fitter (divmin() finds it in the global environment):
+  fit_glm_tst <- function(...) fit_glm_ridge_callback(...)
+  assign("projpred_fit_glm_tst", fit_glm_tst, envir = globalenv())
+  withr::defer(rm("projpred_fit_glm_tst", envir = globalenv()))
+  withr::local_options(projpred.glm_fitter = "projpred_fit_glm_tst")
+  expect_identical(
+    dots_warns(varsel(ref, foo = 1, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    character()
+  )
 })
 
 test_that("the names in `...` are checked for rstanarm and brms fits", {
@@ -582,12 +757,19 @@ test_that("the names in `...` are checked for rstanarm and brms fits", {
     expect_identical(dots_warns(get_refmodel(fit, augmented = TRUE)),
                      paste0("get_refmodel() ignores `augmented`. ", aug_hint()),
                      info = tstsetup)
-    expect_error(get_refmodel(fit, augdat = TRUE),
-                 "`augdat` is not an argument of get_refmodel().", fixed = TRUE,
-                 info = tstsetup)
-    expect_error(varsel(fit, augdat = TRUE, verbose = 0),
-                 "`augdat` is not an argument of varsel().", fixed = TRUE,
-                 info = tstsetup)
+    # (R stops after the warning.)
+    expect_match(
+      dots_warns(try(get_refmodel(fit, augdat = TRUE), silent = TRUE)),
+      "^`augdat` is not an argument of get_refmodel\\(\\), but the start of",
+      info = tstsetup
+    )
+    expect_match(
+      dots_warns(try(varsel(fit, augdat = TRUE, verbose = 0), silent = TRUE)),
+      "^`augdat` is not an argument of varsel\\(\\), but the start of",
+      info = tstsetup
+    )
+    expect_error(suppressWarnings(get_refmodel(fit, augdat = TRUE)),
+                 "matches multiple formal arguments", info = tstsetup)
     # An argument of get_refmodel() for an object with a reference model:
     refm <- get_refmodel(fit)
     expect_identical(
