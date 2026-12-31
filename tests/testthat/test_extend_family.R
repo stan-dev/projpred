@@ -210,7 +210,16 @@ test_that(paste(
     big_obj <- numeric(n_big)
     args_link <- list()
     suppressMessages(if (dots) {
-      extend_family(binomial(), latent = TRUE, unused_arg = args_link)
+      # (extend_family() warns about the argument in `...`.)
+      withCallingHandlers(
+        extend_family(binomial(), latent = TRUE, unused_arg = args_link),
+        warning = function(w) {
+          if (grepl("ignores `unused_arg`", conditionMessage(w),
+                    fixed = TRUE)) {
+            invokeRestart("muffleWarning")
+          }
+        }
+      )
     } else {
       extend_family(binomial(), latent = TRUE, augdat_args_link = args_link)
     })
