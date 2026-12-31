@@ -150,7 +150,11 @@
 #' @param ... For [get_refmodel.default()] and [get_refmodel.stanreg()]:
 #'   arguments passed to [init_refmodel()]. For the [get_refmodel()] generic:
 #'   arguments passed to the appropriate method. For [init_refmodel()]:
-#'   arguments passed to [extend_family()] (apart from `family`).
+#'   arguments passed to [extend_family()] (apart from `family`). In a direct
+#'   call of [get_refmodel()] or [init_refmodel()], a named argument that none
+#'   of these functions uses gives a warning. The [get_refmodel()] methods for
+#'   an `object` that has a reference model already (classes `refmodel`,
+#'   `vsel` and `projection`) ignore `...`, with a warning.
 #'
 #' @details
 #'
@@ -1036,6 +1040,8 @@ get_refmodel <- function(object, ...) {
 #' @rdname refmodel-init-get
 #' @export
 get_refmodel.refmodel <- function(object, ...) {
+  check_dots_nms("get_refmodel()", ...names(), character(), object,
+                 fitters = FALSE)
   # If the object is already of class `refmodel`, then simply return it as is:
   object
 }
@@ -1043,6 +1049,8 @@ get_refmodel.refmodel <- function(object, ...) {
 #' @rdname refmodel-init-get
 #' @export
 get_refmodel.vsel <- function(object, ...) {
+  check_dots_nms("get_refmodel()", ...names(), character(), object,
+                 fitters = FALSE)
   # The reference model is stored in the `object` of class `vsel`:
   object$refmodel
 }
@@ -1050,6 +1058,8 @@ get_refmodel.vsel <- function(object, ...) {
 #' @rdname refmodel-init-get
 #' @export
 get_refmodel.projection <- function(object, ...) {
+  check_dots_nms("get_refmodel()", ...names(), character(), object,
+                 fitters = FALSE)
   # The reference model is stored in the `object` of class `projection`:
   object$refmodel
 }
@@ -1534,6 +1544,16 @@ init_refmodel <- function(object, data, formula, family, ref_predfun = NULL,
 
   # Family ------------------------------------------------------------------
 
+  # The names in `...`, for a direct call of init_refmodel() or get_refmodel()
+  # (the other functions that call them have checked the names, see
+  # dots_checked()). `...` go to extend_family(), which ignores unknown names.
+  # `family` is evaluated first, so that an extend_family() call in it checks
+  # its own `...`:
+  force(family)
+  projpred_dots_checked <- isTRUE(called_from_cvrefbuilder) || check_dots_nms(
+    if (is.null(get_refmodel_frame())) "init_refmodel()" else "get_refmodel()",
+    ...names(), character(), object, fitters = FALSE
+  )
   family <- with_error_call(extend_family(family, ...), from = "extend_family")
 
   if (!called_from_cvrefbuilder) {

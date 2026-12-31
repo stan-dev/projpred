@@ -128,7 +128,8 @@ which case this may be a named \code{list} of arguments to pass to the function
 supplied to \code{augdat_ilink}.}
 
 \item{...}{Ignored (exists only to swallow up further arguments which might
-be passed to this function).}
+be passed to this function). A direct call of \code{\link[=extend_family]{extend_family()}} gives a
+warning for these arguments.}
 }
 \value{
 The \code{family} object extended in the way needed by \pkg{projpred}.

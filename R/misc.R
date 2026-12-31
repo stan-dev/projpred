@@ -2187,6 +2187,12 @@ args_search_control <- function() {
                   nms))
 }
 
+# The removed arguments of project(), with their replacements (for
+# stop_defunct_args()).
+args_defunct_project <- function() {
+  return(c(solution_terms = "argument `predictor_terms`"))
+}
+
 # The contrast matrices of the factor columns `vars` of `data` that have a
 # `contrasts` attribute (for example, set by brms or by the user). The matrices
 # are evaluated now, so a later change of `options("contrasts")` does not change
@@ -2320,13 +2326,153 @@ dots_after_refmodel <- function(dots) {
   return(dots[!nms %in% args_ref])
 }
 
-# warn_unused_dots() for proj_linpred() and proj_predict(): for an `object`
-# with projections, these ignore `...`; otherwise, they pass `...` to project().
-warn_unused_dots_pred <- function(fun, fun_args, object, ...) {
-  is_prj <- inherits(object, "projection") || is_proj_list(object)
-  warn_unused_dots(fun, fun_args, ...,
-                   allowed = if (!is_prj) names(formals(project)),
-                   strict = is_prj)
+# The check of the names in `...` for proj_linpred() and proj_predict(): for an
+# `object` with projections, these ignore `...`; otherwise, they pass `...` to
+# project() (see check_dots_nms()). Returns `TRUE` (see dots_checked()).
+warn_unused_dots_pred <- function(fun, fun_args, object, ...,
+                                  call = rlang::caller_env()) {
+  if (inherits(object, "projection") || is_proj_list(object)) {
+    warn_unused_dots(fun, fun_args, ...)
+    return(TRUE)
+  }
+  stop_defunct_args("project()", args_defunct_project(), ..., call = call)
+  return(check_dots_nms(fun, ...names(),
+                        c(fun_args, names(formals(project))), object,
+                        call = call))
+}
+
+# Whether a function on the call stack has checked the names in its `...`
+# already. Such a function has the variable `projpred_dots_checked` (`TRUE`) in
+# its frame. The functions that it calls get the same `...` (or a part of them)
+# and must not check them again: they do not know all functions that use
+# `...`.
+dots_checked <- function() {
+  for (frame in sys.frames()) {
+    if (isTRUE(frame[["projpred_dots_checked"]])) {
+      return(TRUE)
+    }
+  }
+  return(FALSE)
+}
+
+# The get_refmodel() method that S3 dispatch selects for `object` (also a
+# method of another package, for example brms).
+get_refmodel_method <- function(object) {
+  for (cls in c(class(object), "default")) {
+    method <- utils::getS3method("get_refmodel", cls, optional = TRUE)
+    if (!is.null(method)) {
+      return(method)
+    }
+  }
+  return(get_refmodel.default)
+}
+
+# The names of the arguments of the functions that make the reference model
+# from the fit `object`: the get_refmodel() method for `object`,
+# init_refmodel() and extend_family().
+refmodel_args <- function(object) {
+  funs <- list(get_refmodel_method(object), init_refmodel, extend_family)
+  nms <- unlist(lapply(funs, function(fun) names(formals(fun))))
+  return(setdiff(unique(nms), c("object", "...")))
+}
+
+# The hint for an argument name that starts with "aug" (for example `augdat`
+# or `augmented`).
+aug_hint <- function() {
+  paste0(
+    "The augmented-data projection has no argument that turns it on. ",
+    "projpred uses it by default for the ordinal and categorical families ",
+    "that support it. For other models, see the `augdat_*` arguments in ",
+    "`?extend_family`."
+  )
+}
+
+# Checks the names `nms` of the arguments in `...` of the exported function
+# `fun` (a string such as "varsel()") and warns about each name that has no
+# effect. `fun_args` are the names of the arguments of `fun` (and of the
+# functions that get `...` from `fun`, if they match the names as `fun` does).
+# `object` is the argument `object` of `fun`:
+# * A fit: `...` also go to the functions that make the reference model (see
+#   refmodel_args()).
+# * An object with a reference model (class `refmodel`, `vsel` or
+#   `projection`): the arguments of these functions have no effect and give a
+#   warning.
+# With `fitters = TRUE`, `...` also go to the divergence minimizer, so the
+# names of fitter_args_all() are known. A custom divergence minimizer or GLM
+# fitter can use any name; then only a name close to a known name (a
+# misspelled argument) gives a warning.
+# R matches a prefix of an argument name, so a prefix is a known name. A prefix
+# of several argument names makes R stop; for a name that starts with "aug",
+# this function stops before that with aug_hint(). Unnamed arguments are not
+# checked.
+# Does nothing if a calling function has checked the names already. Returns
+# `TRUE`: the caller assigns it to `projpred_dots_checked` (see
+# dots_checked()).
+check_dots_nms <- function(fun, nms, fun_args, object, fitters = TRUE,
+                           call = rlang::caller_env()) {
+  nms <- unique(nms[!is.na(nms) & nzchar(nms)])
+  if (length(nms) == 0 || dots_checked()) {
+    return(TRUE)
+  }
+  fun_args <- setdiff(fun_args, "...")
+  has_ref <- inherits(object, c("refmodel", "vsel", "projection"))
+  if (has_ref) {
+    refmodel <- if (inherits(object, "refmodel")) object else object$refmodel
+    ref_args <- refmodel_args(refmodel$fit)
+    known_args <- fun_args
+    is_custom <- !uses_divmin(refmodel, c("divmin", "divmin_augdat"))
+  } else {
+    ref_args <- refmodel_args(object)
+    known_args <- c(fun_args, ref_args)
+    is_custom <- any(startsWith("div_minimizer", nms))
+  }
+  is_custom <- fitters && (is_custom || !isTRUE(
+    getOption("projpred.glm_fitter", "fit_glm_ridge_callback") %in%
+      c("fit_glm_ridge_callback", "fit_glm_callback")
+  ))
+  n_prefix <- vapply(nms, function(nm) sum(startsWith(known_args, nm)),
+                     integer(1), USE.NAMES = FALSE)
+  is_aug <- grepl("^aug", nms, ignore.case = TRUE) & !nms %in% known_args
+  if (!has_ref && any(is_aug & n_prefix > 1)) {
+    rlang::abort(paste0(
+      "`", nms[is_aug & n_prefix > 1][1], "` is not an argument of ", fun,
+      ". ", aug_hint()
+    ), call = call)
+  }
+  nms <- nms[n_prefix == 0]
+  if (fitters) {
+    nms <- setdiff(nms, fitter_args_all())
+  }
+  # Arguments of the functions that make the reference model, for an `object`
+  # that has a reference model:
+  nms_ref <- if (has_ref) intersect(nms, ref_args) else character()
+  if (length(nms_ref) > 0) {
+    warning(
+      fun, " ignores ", paste0("`", nms_ref, "`", collapse = ", "),
+      ", because `object` has a reference model already. Use ",
+      if (length(nms_ref) > 1) "them" else "it", " in the call of ",
+      "get_refmodel() or init_refmodel() that makes the reference model.",
+      call. = FALSE
+    )
+  }
+  nms <- setdiff(nms, nms_ref)
+  # Names that start with "aug":
+  nms_aug <- character()
+  if (!is_custom) {
+    nms_aug <- grep("^aug", nms, ignore.case = TRUE, value = TRUE)
+  }
+  if (length(nms_aug) > 0) {
+    warning(
+      fun, " ignores ", if (length(nms_aug) > 1) "these arguments: ",
+      paste0("`", nms_aug, "`", collapse = ", "), ". ", aug_hint(),
+      call. = FALSE
+    )
+  }
+  # Unknown names:
+  warn_unused_nms(fun, if (has_ref) fun_args else known_args,
+                  setdiff(nms, nms_aug), strict = !is_custom,
+                  passes = is_custom)
+  return(TRUE)
 }
 
 # Splits the arguments `dots` (a list) of function `fun` (a string) between the

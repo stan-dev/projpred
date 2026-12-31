@@ -144,8 +144,13 @@
 #'   divergence minimizer (see argument `div_minimizer` of [init_refmodel()] as
 #'   well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`). A name close to an argument of [varsel()] (a misspelled
-#'   argument) gives a warning.
+#'   is `TRUE`). A named argument gives a warning if none of these functions
+#'   and none of the submodel fitters of \pkg{projpred} uses it (for example
+#'   a misspelled argument). An argument of [get_refmodel()],
+#'   [init_refmodel()] or [extend_family()] (for example `latent`) also gives
+#'   a warning if `object` has a reference model already. With a custom
+#'   `div_minimizer`, only a name close to the name of a known argument gives
+#'   a warning.
 #'
 #' @details
 #'
@@ -283,6 +288,12 @@ varsel <- function(object, ...) {
 #' @rdname varsel
 #' @export
 varsel.default <- function(object, ...) {
+  stop_defunct_args("varsel()", args_search_control(), ...)
+  # (The functions called below do not check the names in `...` again, see
+  # dots_checked().)
+  projpred_dots_checked <- check_dots_nms(
+    "varsel()", ...names(), names(formals(varsel.refmodel)), object
+  )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   return(do.call("varsel", c(list(quote(refmodel)),
@@ -346,8 +357,9 @@ varsel.refmodel <- function(
   mo_fallback_message(start = TRUE)
   stop_defunct_args("varsel()", args_search_control(), ...)
   warn_old_options()
-  warn_unused_dots("varsel()", names(formals(varsel.refmodel)), ...,
-                   strict = FALSE)
+  projpred_dots_checked <- check_dots_nms(
+    "varsel()", ...names(), names(formals(varsel.refmodel)), object
+  )
   check_args_vsel(ndraws = ndraws, nclusters = nclusters,
                   ndraws_pred = ndraws_pred, nclusters_pred = nclusters_pred,
                   refit_prj = refit_prj, nterms_max = nterms_max,

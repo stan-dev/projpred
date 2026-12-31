@@ -178,14 +178,13 @@ test_that("the methods warn about unused or misspelled arguments", {
   # Functions that pass `...` to other functions:
   expect_warning(
     varsel(ref, nclusters = 2, nclusters_prd = 5, nterms_max = 1, verbose = 0),
-    paste("`nclusters_prd` (did you mean `nclusters_pred`?) is not an",
-          "argument of varsel()."),
+    "varsel() ignores `nclusters_prd` (did you mean `nclusters_pred`?).",
     fixed = TRUE
   )
   expect_warning(
     cv_varsel(ref, validate_search = FALSE, nclusters = 2, nterms_max = 1,
               k = 2, verbose = 0),
-    "`k` (did you mean `K`?) is not an argument of cv_varsel()", fixed = TRUE
+    "cv_varsel() ignores `k` (did you mean `K`?).", fixed = TRUE
   )
   expect_warning(project(vs, nterms = 1, ndrws = 5, verbose = 0),
                  "`ndrws` (did you mean `ndraws`?)", fixed = TRUE)
@@ -292,6 +291,337 @@ test_that(paste(
   )))
   expect_length(warns, 1)
   expect_match(warns, "`ndrws` (did you mean `ndraws`?)", fixed = TRUE)
+})
+
+# Names in `...` that no function uses ------------------------------------
+
+# The warnings of `expr` about names in `...`.
+dots_warns <- function(expr) {
+  grep("ignores|is not an argument", capture_warnings(expr), value = TRUE)
+}
+
+# The warning of function `fun` (a string) for a misspelled `latent`.
+msg_latnt <- function(fun) {
+  paste0(fun, " ignores `latnt` (did you mean `latent`?).")
+}
+
+# The warning of function `fun` (a string) for the arguments `nms` of the
+# functions that make the reference model, if the object has one already.
+msg_has_ref <- function(fun, nms = "latent") {
+  paste0(fun, " ignores ", paste0("`", nms, "`", collapse = ", "),
+         ", because `object` has a reference model already. Use ",
+         if (length(nms) > 1) "them" else "it", " in the call of ",
+         "get_refmodel() or init_refmodel() that makes the reference model.")
+}
+
+test_that("fitter_args_all() has the arguments of the submodel fitters", {
+  nms <- fitter_args_all()
+  expect_false("..." %in% nms)
+  expect_true(all(c("regul", "thresh_conv", "qa_updates_max", "control", "nAGQ",
+                    "epsilon", "throw_warn_sdivmin", "do_check_conv") %in% nms))
+  expect_false("print_msgs" %in% fitter_args("glm_ridge"))
+  expect_error(fitter_args("foo"), "Unknown `fitter`")
+})
+
+test_that("a name in `...` that no function uses gives one warning (fit)", {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE,
+                       projpred.warn_cvrefbuilder_NULL = FALSE)
+  p <- refm_args(parts = TRUE)
+  # Calls function `fun` (a string) for the fit, with the arguments of
+  # init_refmodel():
+  with_fit <- function(fun, ...) {
+    do.call(fun, c(list(p$fit, ...), p$args_ref))
+  }
+  # Functions that pass `...` to get_refmodel() and to the submodel fitters:
+  vs <- NULL
+  expect_identical(
+    dots_warns(vs <- with_fit("varsel", latnt = TRUE, nclusters = 2,
+                              nterms_max = 1, verbose = 0)),
+    msg_latnt("varsel()")
+  )
+  expect_false(vs$refmodel$family$for_latent)
+  expect_identical(
+    dots_warns(with_fit("varsel", foo = 1, bar = 2, nclusters = 2,
+                        nterms_max = 1, verbose = 0)),
+    "varsel() ignores these arguments: `foo`, `bar`."
+  )
+  expect_identical(
+    dots_warns(with_fit("cv_varsel", latnt = TRUE, validate_search = FALSE,
+                        nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_latnt("cv_varsel()")
+  )
+  expect_identical(
+    dots_warns(with_fit("project", latnt = TRUE, predictor_terms = "x1",
+                        verbose = 0)),
+    msg_latnt("project()")
+  )
+  expect_identical(
+    dots_warns(with_fit("proj_linpred", latnt = TRUE, predictor_terms = "x1",
+                        verbose = 0)),
+    msg_latnt("proj_linpred()")
+  )
+  expect_identical(
+    dots_warns(with_fit("proj_predict", latnt = TRUE, predictor_terms = "x1",
+                        verbose = 0, .seed = 1)),
+    msg_latnt("proj_predict()")
+  )
+  # run_cvfun() passes `...` only to get_refmodel(). (The reference model has
+  # no `cvfun`, so run_cvfun() stops after the check.)
+  expect_identical(
+    dots_warns(try(with_fit("run_cvfun", latnt = TRUE, regul = 1, K = 2),
+                   silent = TRUE)),
+    paste("run_cvfun() ignores these arguments: `latnt` (did you mean",
+          "`latent`?), `regul`.")
+  )
+  # Direct calls of the functions that make the reference model:
+  expect_identical(dots_warns(with_fit("get_refmodel", latnt = TRUE)),
+                   msg_latnt("get_refmodel()"))
+  expect_identical(
+    dots_warns(with_fit("get_refmodel", nterms_max = 1, regul = 1)),
+    "get_refmodel() ignores these arguments: `nterms_max`, `regul`."
+  )
+  expect_identical(dots_warns(with_fit("init_refmodel", latnt = TRUE)),
+                   msg_latnt("init_refmodel()"))
+  expect_identical(dots_warns(extend_family(binomial(), latnt = TRUE)),
+                   msg_latnt("extend_family()"))
+  # A get_refmodel() or extend_family() call in an argument checks its own
+  # `...`:
+  expect_identical(
+    dots_warns(varsel(with_fit("get_refmodel", latnt = TRUE), nclusters = 2,
+                      nterms_max = 1, verbose = 0)),
+    msg_latnt("get_refmodel()")
+  )
+  expect_identical(
+    dots_warns(project(with_fit("get_refmodel", latnt = TRUE),
+                       predictor_terms = "x1", verbose = 0)),
+    msg_latnt("get_refmodel()")
+  )
+  args_no_fam <- p$args_ref[setdiff(names(p$args_ref), "family")]
+  expect_identical(
+    dots_warns(do.call("init_refmodel", c(
+      list(p$fit, family = quote(extend_family(gaussian(), foo = 1))),
+      args_no_fam
+    ))),
+    "extend_family() ignores `foo`."
+  )
+  # Names with the start "aug":
+  expect_identical(
+    dots_warns(with_fit("varsel", augmented = TRUE, nclusters = 2,
+                        nterms_max = 1, verbose = 0)),
+    paste0("varsel() ignores `augmented`. ", aug_hint())
+  )
+  expect_error(with_fit("varsel", augdat = TRUE, verbose = 0),
+               "`augdat` is not an argument of varsel().", fixed = TRUE)
+  expect_error(with_fit("get_refmodel", augdat = TRUE),
+               "`augdat` is not an argument of get_refmodel().", fixed = TRUE)
+  # Arguments of the submodel fitters, of get_refmodel() and a prefix of an
+  # argument give no warning:
+  expect_identical(
+    dots_warns(vs <- with_fit("varsel", regul = 1e-3, thresh_conv = 1e-8,
+                              control = lme4::lmerControl(), latent = FALSE,
+                              nclusters = 2, nterms = 1, verbose = 0)),
+    character()
+  )
+  expect_length(ranking(vs)$fulldata, 1)
+})
+
+test_that(paste(
+  "an argument of get_refmodel() gives a warning for an object that has a",
+  "reference model"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  ref <- refm_args()
+  vs <- varsel(ref, nclusters = 2, nterms_max = 2, verbose = 0)
+  prj <- project(vs, nterms = 1, verbose = 0)
+  expect_identical(
+    dots_warns(varsel(ref, latent = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    msg_has_ref("varsel()")
+  )
+  expect_identical(
+    dots_warns(varsel(vs, latent = TRUE, dis = NULL, refit_prj = FALSE,
+                      verbose = 0)),
+    msg_has_ref("varsel()", c("latent", "dis"))
+  )
+  expect_identical(
+    dots_warns(varsel(prj, latent = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    msg_has_ref("varsel()")
+  )
+  expect_identical(
+    dots_warns(cv_varsel(ref, latent = TRUE, validate_search = FALSE,
+                         nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_has_ref("cv_varsel()")
+  )
+  expect_identical(
+    dots_warns(cv_varsel(vs, latent = TRUE, validate_search = FALSE,
+                         verbose = 0)),
+    msg_has_ref("cv_varsel()")
+  )
+  expect_identical(
+    dots_warns(project(ref, latent = TRUE, predictor_terms = "x1",
+                       verbose = 0)),
+    msg_has_ref("project()")
+  )
+  expect_identical(
+    dots_warns(project(vs, latent = TRUE, nterms = 1, verbose = 0)),
+    msg_has_ref("project()")
+  )
+  expect_identical(
+    dots_warns(proj_linpred(ref, latent = TRUE, predictor_terms = "x1",
+                            verbose = 0)),
+    msg_has_ref("proj_linpred()")
+  )
+  expect_identical(dots_warns(try(run_cvfun(ref, latent = TRUE, K = 2),
+                                  silent = TRUE)),
+                   msg_has_ref("run_cvfun()"))
+  for (obj in list(ref, vs, prj)) {
+    expect_identical(dots_warns(get_refmodel(obj, latent = TRUE)),
+                     msg_has_ref("get_refmodel()"))
+  }
+  # A name that no function knows:
+  expect_identical(
+    dots_warns(varsel(ref, latnt = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    "varsel() ignores `latnt`."
+  )
+  expect_identical(dots_warns(get_refmodel(ref, foo = 1)),
+                   "get_refmodel() ignores `foo`.")
+  expect_identical(
+    dots_warns(varsel(ref, augdat = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    paste0("varsel() ignores `augdat`. ", aug_hint())
+  )
+  # `cvfits` is an argument of init_refmodel() and of cv_varsel():
+  expect_identical(
+    dots_warns(cv_varsel(ref, cvfits = NULL, validate_search = FALSE,
+                         nclusters = 2, nterms_max = 1, verbose = 0)),
+    character()
+  )
+})
+
+test_that(paste(
+  "an unknown name in `...` gives no warning with a custom divergence",
+  "minimizer"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  p <- refm_args(parts = TRUE)
+  divmin_cust <- function(...) divmin(...)
+  ref_cust <- suppressWarnings(do.call(init_refmodel, c(
+    list(p$fit, div_minimizer = divmin_cust), p$args_ref
+  )))
+  expect_identical(
+    dots_warns(varsel(ref_cust, foo = 1, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    character()
+  )
+  expect_identical(
+    dots_warns(do.call("varsel", c(
+      list(p$fit, div_minimizer = divmin_cust, foo = 1, nclusters = 2,
+           nterms_max = 1, verbose = 0),
+      p$args_ref
+    ))),
+    character()
+  )
+  # A misspelled argument still gives a warning:
+  expect_identical(
+    dots_warns(varsel(ref_cust, nclusters_prd = 2, nclusters = 2,
+                      nterms_max = 1, verbose = 0)),
+    paste("`nclusters_prd` (did you mean `nclusters_pred`?) is not an",
+          "argument of varsel(). varsel() passes it to other functions, which",
+          "can ignore it.")
+  )
+  # An argument of get_refmodel() too:
+  expect_identical(
+    dots_warns(varsel(ref_cust, latent = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    msg_has_ref("varsel()")
+  )
+  # projpred's alternative GLM fitter is not a custom one:
+  withr::local_options(projpred.glm_fitter = "fit_glm_callback")
+  ref <- refm_args()
+  expect_identical(
+    dots_warns(varsel(ref, foo = 1, singular.ok = TRUE, nclusters = 2,
+                      nterms_max = 1, verbose = 0)),
+    "varsel() ignores `foo`."
+  )
+})
+
+test_that("the names in `...` are checked for rstanarm and brms fits", {
+  # (The fits come from `setup.R`.)
+  skip_if_not(exists("args_fit"))
+  tstsetups <- intersect(
+    c("rstanarm.glm.brnll.stdformul.without_wobs.without_offs",
+      "brms.glm.poiss.stdformul.with_wobs.with_offs"),
+    names(args_fit)
+  )
+  skip_if(length(tstsetups) == 0)
+  for (tstsetup in tstsetups) {
+    is_brms <- startsWith(tstsetup, "brms.")
+    fit <- get_fit(tstsetup)
+    trm <- "xco.1"
+    # A misspelled `latent`:
+    refm <- NULL
+    expect_identical(dots_warns(refm <- get_refmodel(fit, latnt = TRUE)),
+                     msg_latnt("get_refmodel()"), info = tstsetup)
+    expect_false(refm$family$for_latent, info = tstsetup)
+    vs <- NULL
+    expect_identical(
+      dots_warns(vs <- varsel(fit, latnt = TRUE, nclusters = 2,
+                              nclusters_pred = 2, nterms_max = 1, verbose = 0,
+                              seed = seed_tst)),
+      msg_latnt("varsel()"), info = tstsetup
+    )
+    expect_false(vs$refmodel$family$for_latent, info = tstsetup)
+    expect_identical(
+      dots_warns(project(fit, latnt = TRUE, predictor_terms = trm,
+                         nclusters = 2, verbose = 0, seed = seed_tst)),
+      msg_latnt("project()"), info = tstsetup
+    )
+    # Names with the start "aug":
+    expect_identical(dots_warns(get_refmodel(fit, augmented = TRUE)),
+                     paste0("get_refmodel() ignores `augmented`. ", aug_hint()),
+                     info = tstsetup)
+    expect_error(get_refmodel(fit, augdat = TRUE),
+                 "`augdat` is not an argument of get_refmodel().", fixed = TRUE,
+                 info = tstsetup)
+    expect_error(varsel(fit, augdat = TRUE, verbose = 0),
+                 "`augdat` is not an argument of varsel().", fixed = TRUE,
+                 info = tstsetup)
+    # An argument of get_refmodel() for an object with a reference model:
+    refm <- get_refmodel(fit)
+    expect_identical(
+      dots_warns(project(refm, latent = TRUE, predictor_terms = trm,
+                         nclusters = 2, verbose = 0, seed = seed_tst)),
+      msg_has_ref("project()"), info = tstsetup
+    )
+    # The arguments of the get_refmodel() method of the fit are known. (The
+    # latent projection does not support the observation weights of the brms
+    # fit.)
+    expect_identical(
+      dots_warns(refm <- get_refmodel(fit, latent = !is_brms, dis = NULL)),
+      character(), info = tstsetup
+    )
+    expect_identical(refm$family$for_latent, !is_brms, info = tstsetup)
+    expect_identical(
+      dots_warns(vs <- varsel(fit, brms_seed = 1, regul = 1e-3, nclusters = 2,
+                              nclusters_pred = 2, nterms_max = 1, verbose = 0,
+                              seed = seed_tst)),
+      if (is_brms) character() else "varsel() ignores `brms_seed`.",
+      info = tstsetup
+    )
+    if (!is_brms) {
+      # The arguments of the augmented-data projection for a binary response:
+      expect_identical(
+        dots_warns(refm <- get_refmodel(
+          fit, augdat_y_unqs = c("0", "1"), augdat_link = augdat_link_binom,
+          augdat_ilink = augdat_ilink_binom
+        )),
+        character(), info = tstsetup
+      )
+      expect_true(refm$family$for_augdat, info = tstsetup)
+    }
+  }
 })
 
 # Defunct functions, arguments and options --------------------------------

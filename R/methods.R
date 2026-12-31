@@ -98,8 +98,9 @@
 #'   distributions on the original response scale (`TRUE`) or on latent scale
 #'   (`FALSE`).
 #' @param ... Arguments passed to [project()] if `object` is not already an
-#'   object returned by [project()]. Otherwise, these arguments give a
-#'   warning.
+#'   object returned by [project()] (a named argument that has no effect gives
+#'   a warning, see argument `...` of [varsel()]). Otherwise, these arguments
+#'   give a warning.
 #'
 #' @details Currently, [proj_predict()] ignores observation weights that are not
 #'   equal to `1`. A corresponding warning is thrown if this is the case.
@@ -358,8 +359,10 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
                          transform = FALSE, integrated = FALSE,
                          allow_nonconst_wdraws_prj = return_draws_matrix,
                          return_draws_matrix = FALSE, .seed = NA, ...) {
-  warn_unused_dots_pred("proj_linpred()", names(formals(proj_linpred)), object,
-                        ...)
+  # (project() does not check the names in `...` again, see dots_checked().)
+  projpred_dots_checked <- warn_unused_dots_pred(
+    "proj_linpred()", names(formals(proj_linpred)), object, ...
+  )
   check_filter_nterms(filter_nterms)
   rlang::check_bool(transform)
   rlang::check_bool(integrated)
@@ -613,8 +616,10 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
                          weightsnew = NULL, filter_nterms = NULL,
                          nresample_clusters = 1000, return_draws_matrix = FALSE,
                          .seed = NA, resp_oscale = TRUE, ...) {
-  warn_unused_dots_pred("proj_predict()", names(formals(proj_predict)), object,
-                        ...)
+  # (project() does not check the names in `...` again, see dots_checked().)
+  projpred_dots_checked <- warn_unused_dots_pred(
+    "proj_predict()", names(formals(proj_predict)), object, ...
+  )
   check_filter_nterms(filter_nterms)
   rlang::check_number_whole(nresample_clusters, min = 1)
   rlang::check_bool(return_draws_matrix)
