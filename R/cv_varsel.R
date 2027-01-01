@@ -275,8 +275,9 @@ cv_varsel.default <- function(object, ...) {
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
-  return(do.call("cv_varsel", c(list(quote(refmodel)),
-                                dots_after_refmodel(list(...)))))
+  return(do.call("cv_varsel", c(
+    list(quote(refmodel)), dots_after_refmodel(list(...), object)
+  )))
 }
 
 #' @rdname cv_varsel

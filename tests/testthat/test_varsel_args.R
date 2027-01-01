@@ -832,15 +832,29 @@ test_that("internal_dots_funs() has the internal functions that get `...`", {
     }
     walk(body(fun))
   }
-  # The names of the functions that `fun` calls with `...` as an argument:
-  dots_callees <- function(fun) {
+  # How function `fun` can pass `...` on: the functions that it calls with
+  # `...` as an argument, the function arguments of lapply(), par_lapply() and
+  # call_with_args() in such calls, and the targets of all do.call() and
+  # do_call() calls (a list from `...` can reach them in a variable):
+  dots_uses <- function(fun) {
     res <- character()
     walk_calls(fun, function(expr) {
-      if (is.name(expr[[1]]) && "..." %in% as.character(expr)[-1]) {
-        res <<- c(res, as.character(expr[[1]]))
+      head <- paste(deparse(expr[[1]]), collapse = "")
+      args <- as.character(expr)[-1]
+      if (head %in% c("do.call", "do_call")) {
+        res <<- c(res, paste0(head, "(", args[1], ")"))
+      } else if ("..." %in% args) {
+        res <<- c(res, head)
+        if (head %in% c("lapply", "par_lapply", "call_with_args")) {
+          nms <- names(expr)[-1] %||% rep("", length(args))
+          funs_arg <- c(args[nms == ""][2],
+                        args[nms %in% c("FUN", ".FUN", ".fun")])
+          res <<- c(res, grep("^[A-Za-z._][A-Za-z0-9._]*$", funs_arg,
+                              value = TRUE))
+        }
       }
     })
-    unique(res)
+    setdiff(unique(res), "...")
   }
   # The names of the arguments of the closure `nm` that `fun` defines:
   closure_args <- function(fun, nm) {
@@ -854,25 +868,42 @@ test_that("internal_dots_funs() has the internal functions that get `...`", {
     })
     unique(res)
   }
-  # Closures of the internal functions, list() (`...` as data), and
-  # get_refmodel() (it does not pass `...` to an internal function):
+  # Allowed next to internal_dots_funs(): closures of the internal functions
+  # (their arguments are in internal_dots_args()); list() (`...` as one
+  # list); get_refmodel() and the exported functions that a default method or
+  # a prediction function calls with `...`; the function for one projection;
+  # and the known do.call() and do_call() calls:
   ok <- c("fetch_submodl", "eval_fd", "one_obs", "one_fold", "list",
-          "get_refmodel")
-  starts <- c(varsel = "varsel.refmodel", cv_varsel = "cv_varsel.refmodel",
-              project = "project")
+          "get_refmodel", "project", "proj_linpred", "onesub_fun",
+          "do.call(varsel)", "do.call(cv_varsel)", "do.call(project)",
+          "do.call(refmodel$div_minimizer)",
+          "do.call(rbind)", "do.call(c)", "do_call(c)", "do_call(.fun)")
+  starts <- list(
+    varsel = c("varsel.default", "varsel.refmodel"),
+    cv_varsel = c("cv_varsel.default", "cv_varsel.refmodel"),
+    project = "project",
+    proj_linpred = c("proj_linpred", "proj_epred", "project"),
+    proj_predict = c("proj_predict", "project")
+  )
   for (path in names(starts)) {
     funs <- internal_dots_funs(path)
-    callees <- unique(unlist(lapply(c(starts[[path]], funs), function(nm) {
-      dots_callees(get(nm, mode = "function"))
+    uses <- unique(unlist(lapply(c(starts[[path]], funs), function(nm) {
+      dots_uses(get(nm, mode = "function"))
     })))
-    expect_identical(setdiff(callees, c(funs, ok)), character(), info = path)
+    expect_identical(setdiff(uses, c(funs, ok)), character(), info = path)
     args_int <- internal_dots_args(path)
     expect_true(all(c("nterms", "reweighting_args", "search_control",
-                      "size_j", "projpred_var") %in% args_int), info = path)
+                      "size_j", "projpred_var") %in% args_int$before),
+                info = path)
     # Arguments that `...` can set:
     expect_false(any(c("...", "throw_warn_sdivmin", "do_check_conv", "regul",
-                       "weights") %in% args_int), info = path)
+                       "weights") %in% unlist(args_int)), info = path)
+    expect_identical(intersect(args_int$before, args_int$after), character(),
+                     info = path)
   }
+  # R matches an argument after `...` only by its exact name:
+  expect_true("call" %in% internal_dots_args("varsel")$after)
+  expect_true(".backend" %in% internal_dots_args("cv_varsel")$after)
   # The arguments of the closures that get `...`:
   expect_identical(closure_args(perf_eval, "fetch_submodl"), c("size_j", "..."))
   args_obs <- closure_args(loo_varsel, "one_obs")
@@ -882,9 +913,14 @@ test_that("internal_dots_funs() has the internal functions that get `...`", {
   expect_identical(args_fold, c("fold", "rk", "k", "verbose_fold", "..."))
   expect_identical(closure_args(loo_varsel, "eval_fd"), "...")
   expect_true(all(setdiff(c(args_obs, args_fold), "...") %in%
-                    internal_dots_args("cv_varsel")))
+                    internal_dots_args("cv_varsel")$before))
   # The arguments of .select() are not on the path of project():
-  expect_false("method" %in% internal_dots_args("project"))
+  expect_false("method" %in% unlist(internal_dots_args("project")))
+  # The functions of proj_helper():
+  expect_true(all(c("onesub_fun", "proj", "extract_y_ind") %in%
+                    internal_dots_args("proj_linpred")$before))
+  expect_true("nresample_clusters" %in%
+                internal_dots_args("proj_predict")$before)
 })
 
 test_that(paste(
@@ -983,12 +1019,49 @@ test_that(paste(
                        verbose = 0)),
     character()
   )
-  # A fitter argument that is a prefix of an argument of an internal function
-  # (`fit` of mgcv::gam(), `fit_idx`):
+  # Arguments of submodel fitters that are prefixes of arguments of internal
+  # functions (`fit` of mgcv::gam() and `fit_idx`, `offset` and
+  # `offset_test`):
   expect_identical(
-    dots_warns(varsel(ref, fit = TRUE, nclusters = 2, nterms_max = 1,
-                      verbose = 0)),
-    character()
+    err_msg(varsel(ref, fit = TRUE, nclusters = 2, nterms_max = 1,
+                   verbose = 0)),
+    msg_int("varsel()", "fit", "fit_idx")
+  )
+  expect_identical(
+    err_msg(cv_varsel(ref, offset = rep(0, 40), validate_search = FALSE,
+                      nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", "offset", "offset_test")
+  )
+  # Arguments of lapply(), of a closure and of par_lapply():
+  expect_identical(
+    err_msg(varsel(ref, FUN = 1, nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_int("varsel()", "FUN")
+  )
+  expect_identical(
+    err_msg(cv_varsel(ref, verbose_obs = 1, validate_search = FALSE,
+                      nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", "verbose_obs")
+  )
+  expect_identical(
+    err_msg(cv_varsel(ref, .backend = 1, validate_search = FALSE,
+                      nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", ".backend")
+  )
+  # R does not match a prefix of an argument after `...` (`.backend` of
+  # par_lapply()), so it gives the warning for an unknown name:
+  expect_identical(
+    dots_warns(cv_varsel(ref, .ba = 1, validate_search = FALSE, nclusters = 2,
+                         nterms_max = 1, verbose = 0)),
+    "cv_varsel() ignores `.ba`."
+  )
+  # Arguments of proj_helper() and of the functions for one projection:
+  expect_identical(
+    err_msg(proj_linpred(vs, onesub_fun = 1, nterms = 1, verbose = 0)),
+    msg_int("proj_linpred()", "onesub_fun")
+  )
+  expect_identical(
+    err_msg(proj_predict(vs, proj = 1, nterms = 1, verbose = 0, .seed = 1)),
+    msg_int("proj_predict()", "proj")
   )
   # The functions that check `...` do not match a name to their own
   # arguments (`fun`):
@@ -1011,6 +1084,41 @@ test_that(paste(
   )
   expect_identical(dots_warns(proj_linpred(prj, fun = 1)),
                    "proj_linpred() ignores `fun`.")
+})
+
+test_that(paste(
+  "the arguments of a get_refmodel() method do not reach the internal",
+  "functions"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE,
+                       projpred.warn_cvrefbuilder_NULL = FALSE)
+  p <- refm_args(parts = TRUE)
+  # A fit with a get_refmodel() method that has an argument `newdata` (as
+  # brms::get_refmodel.brmsfit()). `newdata` is a prefix of the argument
+  # `newdata_test` of perf_eval():
+  fit_cls <- structure(p$fit, class = "projpred_tst_dots")
+  registerS3method(
+    "get_refmodel", "projpred_tst_dots",
+    function(object, newdata = NULL, ...) init_refmodel(unclass(object), ...),
+    envir = asNamespace("projpred")
+  )
+  run <- function(fun, ...) {
+    do.call(fun, c(list(fit_cls, nclusters = 2, nterms_max = 1, verbose = 0,
+                        seed = 1, ...), p$args_ref))
+  }
+  newdata <- p$fit$data[1:5, ]
+  vs <- NULL
+  expect_identical(dots_warns(vs <- run("varsel", newdata = newdata)),
+                   character())
+  expect_equal(vs$summaries, run("varsel")$summaries)
+  cvvs <- NULL
+  expect_identical(
+    dots_warns(cvvs <- run("cv_varsel", newdata = newdata,
+                           validate_search = FALSE)),
+    character()
+  )
+  cvvs_ref <- suppressWarnings(run("cv_varsel", validate_search = FALSE))
+  expect_equal(cvvs$summaries, cvvs_ref$summaries)
 })
 
 # Defunct functions, arguments and options --------------------------------

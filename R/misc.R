@@ -2318,13 +2318,15 @@ warn_unused_nms <- function(fun, fun_args, nms, strict = TRUE,
 }
 
 # The arguments `dots` (a list) of varsel(), cv_varsel() or project() without
-# the arguments of init_refmodel(), after get_refmodel() has used them. Otherwise
-# they reach the submodel fitters, where `formula` and `data` collide with the
-# arguments of the fitters. Only exact names are removed, not prefixes.
-dots_after_refmodel <- function(dots) {
+# the arguments of the functions that make the reference model from `object`
+# (see refmodel_args()), after get_refmodel() has used them. Otherwise they
+# reach the internal functions and the submodel fitters: `formula` and `data`
+# collide with the arguments of the fitters, and R matches `newdata` of
+# brms::get_refmodel.brmsfit() to an argument of perf_eval(). Only exact names
+# are removed, not prefixes.
+dots_after_refmodel <- function(dots, object) {
   nms <- names(dots) %||% rep("", length(dots))
-  args_ref <- setdiff(names(formals(init_refmodel)), c("object", "..."))
-  return(dots[!nms %in% args_ref])
+  return(dots[!nms %in% refmodel_args(object)])
 }
 
 # The check of the names in `...` for proj_linpred() and proj_predict(): for an
@@ -2333,8 +2335,9 @@ dots_after_refmodel <- function(dots) {
 # arguments in `...` (this function does not take `...` itself, because R
 # would match a name in them to its own arguments). Returns the checked names
 # (see dots_checked()) and `fun_args`: proj_helper() also passes arguments of
-# `fun` in the `...` of project().
-check_dots_pred <- function(fun, fun_args, object, nms, n_dots,
+# `fun` in the `...` of project(). `path` is "proj_linpred" or "proj_predict"
+# (see internal_dots_funs()).
+check_dots_pred <- function(fun, fun_args, object, nms, n_dots, path,
                             call = rlang::caller_env()) {
   if (inherits(object, "projection") || is_proj_list(object)) {
     nms <- nms %||% rep("", n_dots)
@@ -2343,7 +2346,7 @@ check_dots_pred <- function(fun, fun_args, object, nms, n_dots,
     return(c(nms, fun_args))
   }
   stop_defunct_args("project()", args_defunct_project(), nms, call = call)
-  stop_internal_dots(fun, nms, "project", object, fun_args = fun_args,
+  stop_internal_dots(fun, nms, path, object, fun_args = fun_args,
                      pass_args = names(formals(project)), call = call)
   nms <- check_dots_nms(fun, nms, fun_args, object,
                         pass_args = names(formals(project)))
@@ -2540,10 +2543,12 @@ check_dots_nms <- function(fun, nms, fun_args, object, pass_args = character(),
   return(nms_all)
 }
 
-# The names of the internal functions that get the `...` of varsel() (`path =
-# "varsel"`), cv_varsel() or project() on the way to the divergence minimizer.
-# A function with `...` that is added to one of these paths must be added here
-# (a test checks the calls with `...` in these functions).
+# The names of the internal functions that get the `...` of an exported
+# function on the way to the divergence minimizer. `path` is "varsel",
+# "cv_varsel" or "project"; "proj_linpred" and "proj_predict" are the path of
+# project() with the functions of proj_helper(). A function with `...` that is
+# added to one of these paths must be added here (a test checks the calls with
+# `...` in these functions).
 internal_dots_funs <- function(path) {
   funs <- c("perf_eval", "proj_to_submodl")
   if (path %in% c("varsel", "cv_varsel")) {
@@ -2558,27 +2563,39 @@ internal_dots_funs <- function(path) {
     funs <- c(funs, "loo_varsel", "kfold_varsel", "par_lapply",
               "call_with_args")
   }
+  if (path %in% c("proj_linpred", "proj_predict")) {
+    # (proj_helper() passes `...` to project() and, through lapply(), to the
+    # function for one projection.)
+    funs <- c(funs, "proj_helper", "lapply", paste0(path, "_aux"))
+  }
   return(funs)
 }
 
 # The names of the arguments of internal_dots_funs(), of the closures in these
 # functions that get `...` (fetch_submodl() of perf_eval(), one_obs() of
-# loo_varsel(), one_fold() of kfold_varsel()), and of the arguments that
-# proj_to_submodl() sets for divmin() and divmin_augdat(). Left out: the
-# arguments of the divergence minimizers that `...` can set
-# (divmin_args_own()), and `formula`, `data`, `family` and `weights` (see
-# check_dots_nms()).
+# loo_varsel(), one_fold() of kfold_varsel()), and of divmin() and
+# divmin_augdat(). Returns a list: `before` are the arguments before `...`,
+# which R also matches by a prefix; `after` are the arguments after `...`,
+# which R matches only by the exact name. Left out: the arguments of the
+# divergence minimizers that `...` can set (divmin_args_own()), and `formula`,
+# `data`, `family` and `weights` (see check_dots_nms()).
 internal_dots_args <- function(path) {
   funs <- c(internal_dots_funs(path), "divmin", "divmin_augdat")
-  nms <- c(unlist(lapply(funs, function(fun) {
+  args <- lapply(funs, function(fun) {
     names(formals(get(fun, mode = "function")))
-  })), "size_j")
+  })
+  n_before <- vapply(args, function(nms) {
+    match("...", nms, nomatch = length(nms) + 1L) - 1L
+  }, integer(1))
+  before <- c(unlist(Map(utils::head, args, n_before)), "size_j")
   if (path == "cv_varsel") {
-    nms <- c(nms, "run_index", "lw_i", "rk", "verbose_obs", "fold", "k",
-             "verbose_fold")
+    before <- c(before, "run_index", "lw_i", "rk", "verbose_obs", "fold", "k",
+                "verbose_fold")
   }
-  return(setdiff(unique(nms), c("...", divmin_args_own(), "formula", "data",
-                                "family", "weights")))
+  no_stop <- c("...", divmin_args_own(), "formula", "data", "family",
+               "weights")
+  return(list(before = setdiff(unique(before), no_stop),
+              after = setdiff(unlist(args), c(before, no_stop))))
 }
 
 # Stops if a name of `nms` (the names of the arguments in `...` of the
@@ -2586,14 +2603,13 @@ internal_dots_args <- function(path) {
 # an internal function on the way to the divergence minimizer (see
 # internal_dots_args(); `path` as there). R matches such a name to that
 # argument, exactly or as a prefix: the internal function then runs with the
-# value, and the divergence minimizer does not get it. A prefix of such an
-# argument also stops if it is not the name of an argument of the submodel
-# fitters (see fitter_args_all()), also where the internal calls set the
-# argument by name, so that R cannot match the prefix. `object`, `fun_args`
-# and `pass_args` are as in check_dots_nms(): the names that the next function
-# matches, and for a fit the arguments of init_refmodel() (see
-# dots_after_refmodel()), do not reach the internal functions. `fun_args` and
-# `pass_args` give the hint for a misspelled argument (see close_arg()).
+# value, and the divergence minimizer does not get it. A prefix also stops
+# where the internal calls set the argument by name, so that R cannot match
+# the prefix. `object`, `fun_args` and `pass_args` are as in check_dots_nms():
+# the names that the next function matches, and for a fit the arguments of the
+# functions that make the reference model (see dots_after_refmodel()), do not
+# reach the internal functions. `fun_args` and `pass_args` give the hint for a
+# misspelled argument (see close_arg()).
 stop_internal_dots <- function(fun, nms, path, object, fun_args = character(),
                                pass_args = character(),
                                call = rlang::caller_env()) {
@@ -2604,15 +2620,14 @@ stop_internal_dots <- function(fun, nms, path, object, fun_args = character(),
   pass <- match_args(nms, pass_args)
   nms <- nms[!(pass$used | pass$ambiguous)]
   if (!inherits(object, c("refmodel", "vsel", "projection"))) {
-    nms <- setdiff(nms, names(formals(init_refmodel)))
+    nms <- setdiff(nms, refmodel_args(object))
   }
   args_int <- internal_dots_args(path)
-  fitter_nms <- fitter_args_all()
   for (nm in nms) {
-    cands <- if (nm %in% args_int) {
+    cands <- if (nm %in% unlist(args_int)) {
       nm
-    } else if (!nm %in% fitter_nms) {
-      args_int[startsWith(args_int, nm)]
+    } else {
+      args_int$before[startsWith(args_int$before, nm)]
     }
     if (length(cands) > 0) {
       hint <- close_arg(nm, setdiff(c(fun_args, pass_args), "..."))

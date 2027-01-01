@@ -362,7 +362,7 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
   # (project() does not check the names in `...` again, see dots_checked().)
   projpred_dots_checked <- check_dots_pred(
     "proj_linpred()", names(formals(proj_linpred)), object, ...names(),
-    ...length()
+    ...length(), path = "proj_linpred"
   )
   check_filter_nterms(filter_nterms)
   rlang::check_bool(transform)
@@ -620,7 +620,7 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
   # (project() does not check the names in `...` again, see dots_checked().)
   projpred_dots_checked <- check_dots_pred(
     "proj_predict()", names(formals(proj_predict)), object, ...names(),
-    ...length()
+    ...length(), path = "proj_predict"
   )
   check_filter_nterms(filter_nterms)
   rlang::check_number_whole(nresample_clusters, min = 1)
@@ -661,7 +661,7 @@ proj_epred <- function(object, newdata = NULL, offsetnew = NULL,
   # dots_checked().)
   projpred_dots_checked <- check_dots_pred(
     "proj_epred()", names(formals(proj_epred)), object, ...names(),
-    ...length()
+    ...length(), path = "proj_linpred"
   )
   out <- with_error_call(proj_linpred(
     object = object, newdata = newdata,

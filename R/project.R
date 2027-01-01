@@ -231,7 +231,7 @@ project <- function(
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   if (!inherits(object, c("vsel", "refmodel"))) {
-    dots_prj <- dots_after_refmodel(list(...))
+    dots_prj <- dots_after_refmodel(list(...), object)
     if (length(dots_prj) < ...length()) {
       # Project from `refmodel`, without the arguments of init_refmodel():
       return(do.call("project", c(
