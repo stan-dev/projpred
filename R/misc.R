@@ -2424,9 +2424,10 @@ aug_hint <- function() {
 # names of fitter_args_all() are known. A custom divergence minimizer or GLM
 # fitter can use any name; then an unknown name gives a warning only if it is
 # close to a known name (a misspelled argument).
-# The names are matched as R does it (see match_args()). A prefix of several
-# argument names makes R stop later; a name that starts with "aug" gets a
-# warning that explains it. Not detected: a prefix of an argument that a
+# The names are matched as R does it (see match_args()). R stops later for a
+# prefix of several argument names, unless the get_refmodel() method sets all
+# but one of them itself; a name that starts with "aug" gets a warning that
+# explains it. Not detected: a prefix of an argument that a
 # get_refmodel() method sets itself in its init_refmodel() call (for example
 # `form` for `formula`). Unnamed arguments are not checked.
 # Returns the names: the caller assigns them to `projpred_dots_checked`, so
@@ -2460,8 +2461,9 @@ check_dots_nms <- function(fun, nms, fun_args, object, pass_args = character(),
       for (i in which(is_aug)) {
         warning(
           "`", nms[i], "` is not an argument of ", fun, ", but the start of ",
-          "several argument names: ",
-          paste0("`", ref$cands[[i]], "`", collapse = ", "), ".",
+          "these argument names: ",
+          paste0("`", ref$cands[[i]], "`", collapse = ", "),
+          ". R stops if it cannot match `", nms[i], "` to one of them.",
           if (startsWith("augdat_", tolower(nms[i]))) paste0(" ", aug_hint()),
           call. = FALSE
         )
@@ -2500,11 +2502,20 @@ check_dots_nms <- function(fun, nms, fun_args, object, pass_args = character(),
   # `...`:
   if (fitters && !is_custom) {
     part <- match_args(nms, c(divmin_args_own(), "..."))
-    for (i in which(part$used)) {
-      warning(fun, " can ignore `", nms[i], "`. Use the full argument name `",
-              part$cands[[i]], "`.", call. = FALSE)
+    is_part <- part$used | part$ambiguous
+    for (i in which(is_part)) {
+      cands <- part$cands[[i]]
+      warning(
+        fun, " can ignore `", nms[i], "`. Use ",
+        if (length(cands) > 1) {
+          "one of the full argument names "
+        } else {
+          "the full argument name "
+        },
+        paste0("`", cands, "`", collapse = ", "), ".", call. = FALSE
+      )
     }
-    nms <- nms[!part$used]
+    nms <- nms[!is_part]
   }
   # Names that start with "aug":
   nms_aug <- character()

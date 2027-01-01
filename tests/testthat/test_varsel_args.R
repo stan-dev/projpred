@@ -438,9 +438,9 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
   # A prefix of several argument names: R stops after the warning.
   msg_augdat <- function(fun) {
     paste0("`augdat` is not an argument of ", fun, ", but the start of ",
-           "several argument names: `augdat_y_unqs`, `augdat_link`, ",
-           "`augdat_ilink`, `augdat_args_link`, `augdat_args_ilink`. ",
-           aug_hint())
+           "these argument names: `augdat_y_unqs`, `augdat_link`, ",
+           "`augdat_ilink`, `augdat_args_link`, `augdat_args_ilink`. R stops ",
+           "if it cannot match `augdat` to one of them. ", aug_hint())
   }
   expect_identical(
     dots_warns(try(with_fit("varsel", augdat = TRUE, verbose = 0),
@@ -459,8 +459,8 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
     dots_warns(try(with_fit("get_refmodel", augdat_args = list()),
                    silent = TRUE)),
     paste("`augdat_args` is not an argument of get_refmodel(), but the start",
-          "of several argument names: `augdat_args_link`,",
-          "`augdat_args_ilink`.")
+          "of these argument names: `augdat_args_link`, `augdat_args_ilink`.",
+          "R stops if it cannot match `augdat_args` to one of them.")
   )
   # With the full names in the call, R does not match the prefix and does not
   # stop:
@@ -500,6 +500,14 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
     dots_warns(with_fit("varsel", reg = 1e-3, nclusters = 2, nterms_max = 1,
                         verbose = 0)),
     "varsel() can ignore `reg`. Use the full argument name `regul`."
+  )
+  # A prefix of two of these arguments. (varsel() stops for `thr`, a prefix
+  # of the removed argument `thresh`.)
+  expect_identical(
+    dots_warns(with_fit("project", thr = FALSE, predictor_terms = "x1",
+                        verbose = 0)),
+    paste("project() can ignore `thr`. Use one of the full argument names",
+          "`thresh_conv`, `throw_warn_sdivmin`.")
   )
 })
 
