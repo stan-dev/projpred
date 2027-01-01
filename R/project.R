@@ -58,8 +58,8 @@
 #'   value or a single numeric value work as well.
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
-#'   minimizer (if `refit_prj` is `TRUE`). A name close to an argument of
-#'   [project()] (a misspelled argument) gives a warning.
+#'   minimizer (if `refit_prj` is `TRUE`). A named argument that has no effect
+#'   gives a warning (see argument `...` of [varsel()]).
 #'
 #' @details Arguments `ndraws` and `nclusters` are automatically truncated at
 #'   the number of posterior draws in the reference model (which is `1` for
@@ -185,8 +185,7 @@ project <- function(
   mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
-  stop_defunct_args("project()",
-                    c(solution_terms = "argument `predictor_terms`"), ...)
+  stop_defunct_args("project()", args_defunct_project(), ...)
   prd_trms_given <- !is.null(predictor_terms)
 
   if (!is.null(predictor_terms) && !is.character(predictor_terms)) {
@@ -222,6 +221,10 @@ project <- function(
     ))
   }
 
+  # (The functions called below, also project() itself, do not check the names
+  # in `...` again, see dots_checked().)
+  projpred_dots_checked <- check_dots_nms("project()", ...names(),
+                                          names(formals(project)), object)
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   if (!inherits(object, c("vsel", "refmodel"))) {
@@ -238,7 +241,6 @@ project <- function(
     }
   }
   warn_old_options()
-  warn_unused_dots("project()", names(formals(project)), ..., strict = FALSE)
 
   ## `seed` -----------------------------------------------------------------
 

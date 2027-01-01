@@ -2187,6 +2187,12 @@ args_search_control <- function() {
                   nms))
 }
 
+# The removed arguments of project(), with their replacements (for
+# stop_defunct_args()).
+args_defunct_project <- function() {
+  return(c(solution_terms = "argument `predictor_terms`"))
+}
+
 # The contrast matrices of the factor columns `vars` of `data` that have a
 # `contrasts` attribute (for example, set by brms or by the user). The matrices
 # are evaluated now, so a later change of `options("contrasts")` does not change
@@ -2320,13 +2326,213 @@ dots_after_refmodel <- function(dots) {
   return(dots[!nms %in% args_ref])
 }
 
-# warn_unused_dots() for proj_linpred() and proj_predict(): for an `object`
-# with projections, these ignore `...`; otherwise, they pass `...` to project().
-warn_unused_dots_pred <- function(fun, fun_args, object, ...) {
-  is_prj <- inherits(object, "projection") || is_proj_list(object)
-  warn_unused_dots(fun, fun_args, ...,
-                   allowed = if (!is_prj) names(formals(project)),
-                   strict = is_prj)
+# The check of the names in `...` for proj_linpred() and proj_predict(): for an
+# `object` with projections, these ignore `...`; otherwise, they pass `...` to
+# project() (see check_dots_nms()). Returns the checked names (see
+# dots_checked()) and `fun_args`: proj_helper() also passes arguments of `fun`
+# in the `...` of project().
+check_dots_pred <- function(fun, fun_args, object, ...,
+                            call = rlang::caller_env()) {
+  if (inherits(object, "projection") || is_proj_list(object)) {
+    nms <- ...names() %||% rep("", ...length())
+    nms[is.na(nms)] <- ""
+    warn_unused_nms(fun, fun_args, setdiff(nms, dots_checked()))
+    return(c(nms, fun_args))
+  }
+  stop_defunct_args("project()", args_defunct_project(), ..., call = call)
+  nms <- check_dots_nms(fun, ...names(), fun_args, object,
+                        pass_args = names(formals(project)))
+  return(c(nms, fun_args))
+}
+
+# The names in `...` that the functions on the call stack have checked already
+# (see check_dots_nms()). Such a function has these names as the variable
+# `projpred_dots_checked` in its frame. The functions that it calls get the
+# same `...` (or a part of them) and must not check these names again: they do
+# not know all functions that use `...`. A name that is not among them (for
+# example in a call that the user wrote in an argument) is checked.
+dots_checked <- function() {
+  return(unique(unlist(lapply(sys.frames(), function(frame) {
+    frame[["projpred_dots_checked"]]
+  }))))
+}
+
+# The get_refmodel() method that S3 dispatch selects for `object` (also a
+# method of another package, for example brms).
+get_refmodel_method <- function(object) {
+  for (cls in c(class(object), "default")) {
+    method <- utils::getS3method("get_refmodel", cls, optional = TRUE)
+    if (!is.null(method)) {
+      return(method)
+    }
+  }
+  return(get_refmodel.default)
+}
+
+# The functions that make the reference model from the fit `object`, in the
+# order in which they get `...`: the get_refmodel() method for `object`,
+# init_refmodel() and extend_family().
+refmodel_funs <- function(object) {
+  return(list(get_refmodel_method(object), init_refmodel, extend_family))
+}
+
+# The names of the arguments of refmodel_funs().
+refmodel_args <- function(object) {
+  nms <- unlist(lapply(refmodel_funs(object),
+                       function(fun) names(formals(fun))))
+  return(setdiff(unique(nms), c("object", "...")))
+}
+
+# How R matches the argument names `nms` of a call to the arguments `args` of
+# the called function (the names of its formals, in their order). Returns a
+# list: `used` (an exact name, or a prefix of one argument that is before `...`
+# and that the call does not name exactly), `ambiguous` (a prefix of several
+# such arguments, so R stops) and `cands` (these arguments).
+match_args <- function(nms, args) {
+  n_dots <- match("...", args, nomatch = length(args) + 1L)
+  args_part <- setdiff(args[seq_len(n_dots - 1L)], nms)
+  is_exact <- nms %in% setdiff(args, "...")
+  cands <- lapply(nms, function(nm) args_part[startsWith(args_part, nm)])
+  cands[is_exact] <- list(character())
+  return(list(used = is_exact | lengths(cands) == 1L,
+              ambiguous = lengths(cands) > 1L, cands = cands))
+}
+
+# The hint for an argument name that starts with "aug" (for example `augdat`
+# or `augmented`).
+aug_hint <- function() {
+  paste0(
+    "The augmented-data projection has no argument that turns it on. ",
+    "projpred uses it by default for the ordinal and categorical families ",
+    "that support it. For other models, see the `augdat_*` arguments in ",
+    "`?extend_family`."
+  )
+}
+
+# Checks the names `nms` of the arguments in `...` of the exported function
+# `fun` (a string such as "varsel()") and warns about each name that has no
+# effect. `fun_args` are the names of the arguments of `fun`; R has matched
+# them already, so they are only used for the hints. `pass_args` are the names
+# of the arguments (with "...") of the function that gets `...` from `fun` and
+# matches them next. `object` is the argument `object` of `fun`:
+# * A fit: `...` also go to the functions `ref_funs` that make the reference
+#   model (the default is refmodel_funs()).
+# * An object with a reference model (class `refmodel`, `vsel` or
+#   `projection`): the arguments of these functions have no effect and give a
+#   warning.
+# With `fitters = TRUE`, `...` also go to the divergence minimizer, so the
+# names of fitter_args_all() are known. A custom divergence minimizer or GLM
+# fitter can use any name; then an unknown name gives a warning only if it is
+# close to a known name (a misspelled argument).
+# The names are matched as R does it (see match_args()). R stops later for a
+# prefix of several argument names, unless the get_refmodel() method sets all
+# but one of them itself; a name that starts with "aug" gets a warning that
+# explains it. Not detected: a prefix of an argument that a
+# get_refmodel() method sets itself in its init_refmodel() call (for example
+# `form` for `formula`). Unnamed arguments are not checked.
+# Returns the names: the caller assigns them to `projpred_dots_checked`, so
+# that the functions that it calls do not check them again (see
+# dots_checked()).
+check_dots_nms <- function(fun, nms, fun_args, object, pass_args = character(),
+                           ref_funs = NULL, fitters = TRUE) {
+  nms_all <- unique(nms[!is.na(nms) & nzchar(nms)])
+  if (length(nms_all) == 0) {
+    return(nms_all)
+  }
+  nms <- setdiff(nms_all, dots_checked())
+  if (length(nms) == 0) {
+    return(nms_all)
+  }
+  hint_args <- setdiff(c(fun_args, pass_args), "...")
+  has_ref <- inherits(object, c("refmodel", "vsel", "projection"))
+  pass <- match_args(nms, pass_args)
+  is_known <- pass$used | pass$ambiguous
+  if (has_ref) {
+    refmodel <- if (inherits(object, "refmodel")) object else object$refmodel
+    ref_args <- refmodel_args(refmodel$fit)
+    is_custom <- !uses_divmin(refmodel, c("divmin", "divmin_augdat"))
+  } else {
+    ref_args <- refmodel_args(object)
+    hint_args <- c(hint_args, ref_args)
+    for (ref_fun in ref_funs %||% refmodel_funs(object)) {
+      ref <- match_args(nms, names(formals(ref_fun)))
+      is_aug <- ref$ambiguous & !is_known &
+        grepl("^aug", nms, ignore.case = TRUE)
+      for (i in which(is_aug)) {
+        warning(
+          "`", nms[i], "` is not an argument of ", fun, ", but the start of ",
+          "these argument names: ",
+          paste0("`", ref$cands[[i]], "`", collapse = ", "),
+          ". R stops if it cannot match `", nms[i], "` to one of them.",
+          if (startsWith("augdat_", tolower(nms[i]))) paste0(" ", aug_hint()),
+          call. = FALSE
+        )
+      }
+      is_known <- is_known | ref$used | ref$ambiguous
+    }
+    is_custom <- any(nchar(nms) >= 3 & startsWith("div_minimizer", nms))
+  }
+  is_custom <- fitters && (is_custom || !isTRUE(
+    getOption("projpred.glm_fitter", "fit_glm_ridge_callback") %in%
+      c("fit_glm_ridge_callback", "fit_glm_callback")
+  ))
+  nms <- nms[!is_known]
+  fitter_nms <- if (fitters) fitter_args_all() else character()
+  # Arguments of the functions that make the reference model (also a prefix
+  # of at least 3 characters), for an `object` that has a reference model:
+  nms_ref <- character()
+  if (has_ref) {
+    is_prefix <- vapply(nms, function(nm) any(startsWith(ref_args, nm)),
+                        logical(1), USE.NAMES = FALSE)
+    nms_ref <- nms[nms %in% ref_args |
+                     (is_prefix & nchar(nms) >= 3 & !nms %in% fitter_nms)]
+  }
+  if (length(nms_ref) > 0) {
+    warning(
+      fun, " ignores ", paste0("`", nms_ref, "`", collapse = ", "),
+      ", because `object` has a reference model already. Use ",
+      if (length(nms_ref) > 1) "them" else "it", " in the call of ",
+      "get_refmodel() or init_refmodel() that makes the reference model.",
+      call. = FALSE
+    )
+  }
+  nms <- setdiff(nms, c(nms_ref, fitter_nms))
+  # A prefix of an argument of the divergence minimizers or of the fitter
+  # callbacks: R matches it only in the fits that call these functions with
+  # `...`:
+  if (fitters && !is_custom) {
+    part <- match_args(nms, c(divmin_args_own(), "..."))
+    is_part <- part$used | part$ambiguous
+    for (i in which(is_part)) {
+      cands <- part$cands[[i]]
+      warning(
+        fun, " can ignore `", nms[i], "`. Use ",
+        if (length(cands) > 1) {
+          "one of the full argument names "
+        } else {
+          "the full argument name "
+        },
+        paste0("`", cands, "`", collapse = ", "), ".", call. = FALSE
+      )
+    }
+    nms <- nms[!is_part]
+  }
+  # Names that start with "aug":
+  nms_aug <- character()
+  if (!is_custom) {
+    nms_aug <- grep("^aug", nms, ignore.case = TRUE, value = TRUE)
+  }
+  if (length(nms_aug) > 0) {
+    warning(
+      fun, " ignores ", if (length(nms_aug) > 1) "these arguments: ",
+      paste0("`", nms_aug, "`", collapse = ", "), ". ", aug_hint(),
+      call. = FALSE
+    )
+  }
+  # Unknown names:
+  warn_unused_nms(fun, hint_args, setdiff(nms, nms_aug), strict = !is_custom,
+                  passes = is_custom)
+  return(nms_all)
 }
 
 # Splits the arguments `dots` (a list) of function `fun` (a string) between the

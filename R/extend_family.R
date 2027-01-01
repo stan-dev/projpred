@@ -104,7 +104,8 @@
 #'   which case this may be a named `list` of arguments to pass to the function
 #'   supplied to `augdat_ilink`.
 #' @param ... Ignored (exists only to swallow up further arguments which might
-#'   be passed to this function).
+#'   be passed to this function). A direct call of [extend_family()] gives a
+#'   warning for these arguments.
 #'
 #' @details
 #'
@@ -393,6 +394,14 @@ extend_family <- function(family,
                           augdat_args_link = list(),
                           augdat_args_ilink = list(),
                           ...) {
+  # `...` are ignored. init_refmodel() has checked their names (see
+  # dots_checked()); a direct call warns about them:
+  if (...length() > 0) {
+    nms_dots <- ...names() %||% rep("", ...length())
+    nms_dots[is.na(nms_dots)] <- ""
+    warn_unused_nms("extend_family()", names(formals(extend_family)),
+                    setdiff(nms_dots, dots_checked()))
+  }
   if (!is.list(family) || !rlang::is_string(family$family)) {
     rlang::stop_input_type(
       family, "a family object (for example from `gaussian()`)"

@@ -60,7 +60,11 @@ class.}
 \item{...}{For \code{\link[=get_refmodel.default]{get_refmodel.default()}} and \code{\link[=get_refmodel.stanreg]{get_refmodel.stanreg()}}:
 arguments passed to \code{\link[=init_refmodel]{init_refmodel()}}. For the \code{\link[=get_refmodel]{get_refmodel()}} generic:
 arguments passed to the appropriate method. For \code{\link[=init_refmodel]{init_refmodel()}}:
-arguments passed to \code{\link[=extend_family]{extend_family()}} (apart from \code{family}).}
+arguments passed to \code{\link[=extend_family]{extend_family()}} (apart from \code{family}). In a direct
+call of \code{\link[=get_refmodel]{get_refmodel()}} or \code{\link[=init_refmodel]{init_refmodel()}}, a named argument that none
+of these functions uses gives a warning. The \code{\link[=get_refmodel]{get_refmodel()}} methods for
+an \code{object} that has a reference model already (classes \code{refmodel},
+\code{vsel} and \code{projection}) ignore \code{...}, with a warning.}
 
 \item{family}{An object of class \code{family} representing the observation model
 (i.e., the distributional family for the response) of the \emph{submodels}.

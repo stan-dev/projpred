@@ -1153,6 +1153,55 @@ drop_lost_levels <- function(data, lost_lvls) {
   return(data)
 }
 
+# The names of the arguments in `...` that the submodel fitter callback for
+# `fitter` passes to its fitter. The callback drops all other names.
+fitter_args <- function(fitter) {
+  fa <- methods::formalArgs
+  switch(
+    fitter,
+    glm_ridge = setdiff(fa(glm_ridge), "print_msgs"),
+    lm = c(fa(stats::lm), fa(stats::lm.fit), fa(stats::lm.wfit)),
+    glm = c(fa(stats::glm), fa(stats::glm.control)),
+    gam = fa(mgcv::gam),
+    gamm4 = c(fa(gamm4::gamm4), fa(lme4::lFormula), fa(lme4::glFormula)),
+    glmmPQL = fa(MASS::glmmPQL),
+    lmer = fa(lme4::lmer),
+    glmer = fa(lme4::glmer),
+    polr = c(fa(MASS::polr), fa(stats::optim)),
+    clmm = c(fa(ordinal::clmm), fa(ordinal::clm.control),
+             if (requireNamespace("ucminf", quietly = TRUE)) {
+               fa(ucminf::ucminf)
+             },
+             fa(stats::nlminb), fa(stats::optim)),
+    multinom = c(fa(nnet::multinom), fa(nnet::nnet)),
+    mblogit = c(fa(mclogit::mblogit), fa(mclogit::mmclogit.control)),
+    stop("Unknown `fitter`. Please notify the package maintainer.")
+  )
+}
+
+# The arguments that the fitter callbacks and the divergence minimizers take
+# from `...` of varsel(), cv_varsel() and project() themselves: the arguments
+# of the callbacks that are not arguments of their fitters, and the arguments
+# of divmin() and divmin_augdat() for the warnings and the convergence check.
+divmin_args_own <- function() {
+  return(c("regul", "thresh_conv", "control", "mlvl_laplace",
+           "throw_warn_sdivmin", "do_check_conv"))
+}
+
+# The names of all arguments in `...` of varsel(), cv_varsel() and project()
+# that divmin() and divmin_augdat() can use: fitter_args() of all fitters (a
+# new fitter of fitter_args() must be added here) and divmin_args_own(). The
+# arguments that proj_to_submodl() always sets itself are left out: a value
+# from `...` has no effect or makes R stop. Used to find the names in `...`
+# that have no effect (see check_dots_nms()).
+fitter_args_all <- function() {
+  fitters <- c("glm_ridge", "lm", "glm", "gam", "gamm4", "glmmPQL", "lmer",
+               "glmer", "polr", "clmm", "multinom", "mblogit")
+  nms <- c(unlist(lapply(fitters, fitter_args)), divmin_args_own())
+  return(setdiff(unique(nms),
+                 c("...", "formula", "data", "family", "weights")))
+}
+
 # Use projpred's own implementation to fit non-multilevel non-additive
 # submodels:
 fit_glm_ridge_callback <- function(formula, data,
@@ -1190,10 +1239,7 @@ fit_glm_ridge_callback <- function(formula, data,
   }
   # Exclude arguments from `...` which cannot be passed to glm_ridge():
   dot_args <- list(...)
-  dot_args <- dot_args[setdiff(
-    intersect(names(dot_args), methods::formalArgs(glm_ridge)),
-    "print_msgs"
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("glm_ridge"))]
   # Call the submodel fitter (it returns its warning messages instead of
   # printing them):
   args_fit <- c(list(x = x, y = y, obsvar = projpred_var, lambda = regul,
@@ -1702,22 +1748,13 @@ fit_glm_callback <- function(formula, family, ...) {
       getOption("projpred.gaussian_not_as_generalized", TRUE)) {
     # Exclude arguments from `...` which cannot be passed to stats::lm():
     dot_args <- list(...)
-    dot_args <- dot_args[intersect(
-      names(dot_args),
-      c(methods::formalArgs(stats::lm),
-        methods::formalArgs(stats::lm.fit),
-        methods::formalArgs(stats::lm.wfit))
-    )]
+    dot_args <- dot_args[intersect(names(dot_args), fitter_args("lm"))]
     # Call the submodel fitter:
     return(do.call(stats::lm, c(list(formula = formula), dot_args)))
   } else {
     # Exclude arguments from `...` which cannot be passed to stats::glm():
     dot_args <- list(...)
-    dot_args <- dot_args[intersect(
-      names(dot_args),
-      c(methods::formalArgs(stats::glm),
-        methods::formalArgs(stats::glm.control))
-    )]
+    dot_args <- dot_args[intersect(names(dot_args), fitter_args("glm"))]
     # Call the submodel fitter:
     return(do.call(stats::glm, c(list(formula = formula, family = family),
                                  dot_args)))
@@ -1728,8 +1765,7 @@ fit_glm_callback <- function(formula, family, ...) {
 fit_gam_callback <- function(formula, ...) {
   # Exclude arguments from `...` which cannot be passed to mgcv::gam():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(names(dot_args),
-                                 methods::formalArgs(mgcv::gam))]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("gam"))]
   # Call the submodel fitter:
   return(do.call(mgcv::gam, c(list(formula = formula), dot_args)))
 }
@@ -1740,12 +1776,7 @@ fit_gamm_callback <- function(formula, projpred_formula_no_random,
                               control = control_callback(family), ...) {
   # Exclude arguments from `...` which cannot be passed to gamm4::gamm4():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(
-    names(dot_args),
-    c(methods::formalArgs(gamm4::gamm4),
-      methods::formalArgs(lme4::lFormula),
-      methods::formalArgs(lme4::glFormula))
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("gamm4"))]
   # As in fit_glmer_callback(). The error handler below reads `family` and
   # `control`, so the changed family and control are copies. `data` is changed
   # in place; glmer_data() does not change it again in a refit:
@@ -1929,10 +1960,7 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
     if (getOption("projpred.PQL", FALSE)) {
       # Exclude arguments from `...` which cannot be passed to MASS::glmmPQL():
       dot_args <- list(...)
-      dot_args <- dot_args[intersect(
-        names(dot_args),
-        methods::formalArgs(MASS::glmmPQL)
-      )]
+      dot_args <- dot_args[intersect(names(dot_args), fitter_args("glmmPQL"))]
       # Without this, the "iteration" messages of MASS::glmmPQL() would be
       # captured as messages of the submodel fitter:
       if (is.null(dot_args[["verbose"]])) {
@@ -2022,10 +2050,7 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
       # Exclude arguments from `...` which cannot be passed to lme4::lmer():
       dot_args <- list(...)
       mo_signs <- dot_args$projpred_mo_signs
-      dot_args <- dot_args[intersect(
-        names(dot_args),
-        methods::formalArgs(lme4::lmer)
-      )]
+      dot_args <- dot_args[intersect(names(dot_args), fitter_args("lmer"))]
       # Call the submodel fitter:
       fit <- do.call(lme4::lmer, c(list(formula = formula, control = control),
                                    dot_args))
@@ -2039,10 +2064,7 @@ fit_glmer_callback <- function(formula, projpred_formula_no_random,
     } else {
       # Exclude arguments from `...` which cannot be passed to lme4::glmer():
       dot_args <- list(...)
-      dot_args <- dot_args[intersect(
-        names(dot_args),
-        methods::formalArgs(lme4::glmer)
-      )]
+      dot_args <- dot_args[intersect(names(dot_args), fitter_args("glmer"))]
       # For the binomial and the Poisson family, glmer_family() gives a family
       # that lme4 evaluates without rounding:
       family_glmer <- glmer_family(family)
@@ -2656,11 +2678,7 @@ fit_cumul <- function(formula, data, family, weights, offset = NULL, ...) {
   }
   # Exclude arguments from `...` which cannot be passed to MASS::polr():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(
-    names(dot_args),
-    c(methods::formalArgs(MASS::polr),
-      methods::formalArgs(stats::optim))
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("polr"))]
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm == "logit") {
@@ -2843,18 +2861,7 @@ fit_cumul_mlvl <- function(formula, data, family, weights, offset = NULL,
   stopifnot(length(weights) == nrow(data))
   # Exclude arguments from `...` which cannot be passed to ordinal::clmm():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(
-    names(dot_args),
-    c(methods::formalArgs(ordinal::clmm),
-      methods::formalArgs(ordinal::clm.control),
-      if (requireNamespace("ucminf", quietly = TRUE)) {
-        methods::formalArgs(ucminf::ucminf)
-      } else {
-        character()
-      },
-      methods::formalArgs(stats::nlminb),
-      methods::formalArgs(stats::optim))
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("clmm"))]
   # A single `(1 | <group>)` term and no arguments for ordinal::clmm() or its
   # optimizers: projpred's own Laplace fit (see mlvl_laplace_cumul()), with
   # ordinal::clmm() as the fallback if it does not converge (the fallback fit
@@ -2971,11 +2978,7 @@ fit_with_fallback <- function(fit_first, fit_second, accept) {
 fit_categ <- function(formula, data, family, weights, ...) {
   # Exclude arguments from `...` which cannot be passed to nnet::multinom():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(
-    names(dot_args),
-    c(methods::formalArgs(nnet::multinom),
-      methods::formalArgs(nnet::nnet))
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("multinom"))]
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm != "logit") {
@@ -3124,11 +3127,7 @@ fit_categ_mlvl <- function(formula, projpred_formula_no_random,
                            projpred_random, data, family, weights, ...) {
   # Exclude arguments from `...` which cannot be passed to mclogit::mblogit():
   dot_args <- list(...)
-  dot_args <- dot_args[intersect(
-    names(dot_args),
-    c(methods::formalArgs(mclogit::mblogit),
-      methods::formalArgs(mclogit::mmclogit.control))
-  )]
+  dot_args <- dot_args[intersect(names(dot_args), fitter_args("mblogit"))]
   # Adapt `link`:
   link_nm <- family$link
   if (link_nm != "logit") {

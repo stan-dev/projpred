@@ -82,8 +82,8 @@
 #'   the divergence minimizer (see argument `div_minimizer` of [init_refmodel()]
 #'   as well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`). A name close to an argument of [cv_varsel()] (a misspelled
-#'   argument) gives a warning.
+#'   is `TRUE`). A named argument that has no effect gives a warning (see
+#'   argument `...` of [varsel()]).
 #'
 #' @inherit varsel details return
 #'
@@ -263,6 +263,13 @@ cv_varsel <- function(object, ...) {
 #' @rdname cv_varsel
 #' @export
 cv_varsel.default <- function(object, ...) {
+  stop_defunct_args("cv_varsel()", args_search_control(), ...)
+  # (The functions called below do not check the names in `...` again, see
+  # dots_checked().)
+  projpred_dots_checked <- check_dots_nms(
+    "cv_varsel()", ...names(), "object", object,
+    pass_args = names(formals(cv_varsel.refmodel))
+  )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   return(do.call("cv_varsel", c(list(quote(refmodel)),
@@ -399,8 +406,9 @@ cv_varsel.refmodel <- function(
   mo_fallback_message(start = TRUE)
   stop_defunct_args("cv_varsel()", args_search_control(), ...)
   warn_old_options()
-  warn_unused_dots("cv_varsel()", names(formals(cv_varsel.refmodel)), ...,
-                   strict = FALSE)
+  projpred_dots_checked <- check_dots_nms(
+    "cv_varsel()", ...names(), names(formals(cv_varsel.refmodel)), object
+  )
   check_args_vsel(ndraws = ndraws, nclusters = nclusters,
                   ndraws_pred = ndraws_pred, nclusters_pred = nclusters_pred,
                   refit_prj = refit_prj, nterms_max = nterms_max,
@@ -2268,8 +2276,8 @@ get_kfold <- function(refmodel, K, cvfits, verbose,
 #'   `NA`, then the PRNG state is reset (to the state before calling
 #'   [run_cvfun()]) upon exiting [run_cvfun()].
 #' @param ... For [run_cvfun.default()]: Arguments passed to [get_refmodel()].
-#'   For [run_cvfun.refmodel()]: ignored. A name close to an argument of
-#'   [run_cvfun()] (a misspelled argument) gives a warning.
+#'   For [run_cvfun.refmodel()]: ignored. A named argument that has no effect
+#'   gives a warning.
 #'
 #' @return An object that can be used as input for [cv_varsel.refmodel()]'s
 #'   argument `cvfits`.
@@ -2338,6 +2346,12 @@ run_cvfun <- function(object, ...) {
 #' @rdname run_cvfun
 #' @export
 run_cvfun.default <- function(object, ...) {
+  # (The functions called below do not check the names in `...` again, see
+  # dots_checked().)
+  projpred_dots_checked <- check_dots_nms(
+    "run_cvfun()", ...names(), "object", object,
+    pass_args = names(formals(run_cvfun.refmodel)), fitters = FALSE
+  )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   return(run_cvfun(refmodel, ...))
@@ -2348,8 +2362,10 @@ run_cvfun.default <- function(object, ...) {
 run_cvfun.refmodel <- function(object,
                                K = if (!inherits(object, "datafit")) 5 else 10,
                                folds = NULL, seed = NA, ...) {
-  warn_unused_dots("run_cvfun()", names(formals(run_cvfun.refmodel)), ...,
-                   strict = FALSE, passes = FALSE)
+  projpred_dots_checked <- check_dots_nms(
+    "run_cvfun()", ...names(), names(formals(run_cvfun.refmodel)), object,
+    fitters = FALSE
+  )
   if (is.null(object$cvfun)) {
     rlang::abort(paste0(
       "The reference model has no `cvfun` (see argument `cvfun` of ",
