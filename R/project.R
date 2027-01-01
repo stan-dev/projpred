@@ -58,8 +58,11 @@
 #'   value or a single numeric value work as well.
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
-#'   minimizer (if `refit_prj` is `TRUE`). A named argument that has no effect
-#'   gives a warning (see argument `...` of [varsel()]).
+#'   minimizer (if `refit_prj` is `TRUE`; without the arguments that only
+#'   [get_refmodel()], [init_refmodel()] or [extend_family()] use). A named
+#'   argument that has no effect gives a warning, and a name that matches an
+#'   argument of an internal function gives an error (see argument `...` of
+#'   [varsel()]).
 #'
 #' @details Arguments `ndraws` and `nclusters` are automatically truncated at
 #'   the number of posterior draws in the reference model (which is `1` for
@@ -185,7 +188,9 @@ project <- function(
   mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
-  stop_defunct_args("project()", args_defunct_project(), ...)
+  stop_defunct_args("project()", args_defunct_project(), ...names())
+  stop_internal_dots("project()", ...names(), "project", object,
+                     fun_args = names(formals(project)))
   prd_trms_given <- !is.null(predictor_terms)
 
   if (!is.null(predictor_terms) && !is.character(predictor_terms)) {
@@ -228,7 +233,8 @@ project <- function(
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
   if (!inherits(object, c("vsel", "refmodel"))) {
-    dots_prj <- dots_after_refmodel(list(...))
+    dots_prj <- dots_after_refmodel(list(...), object,
+                                    names(formals(project)))
     if (length(dots_prj) < ...length()) {
       # Project from `refmodel`, without the arguments of init_refmodel():
       return(do.call("project", c(

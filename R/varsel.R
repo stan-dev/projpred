@@ -139,18 +139,23 @@
 #'   `!is.null(nclusters_pred)`) and for drawing new group-level effects when
 #'   predicting from a multilevel submodel.
 #' @param ... For [varsel.default()]: Arguments passed to [get_refmodel()] as
-#'   well as to [varsel.refmodel()]. For [varsel.vsel()]: Arguments passed to
-#'   [varsel.refmodel()]. For [varsel.refmodel()]: Arguments passed to the
-#'   divergence minimizer (see argument `div_minimizer` of [init_refmodel()] as
-#'   well as section "Draw-wise divergence minimizers" of [projpred-package])
-#'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`). A named argument gives a warning if none of these functions
+#'   well as to [varsel.refmodel()] (without the arguments that only
+#'   [get_refmodel()], [init_refmodel()] or [extend_family()] use). For
+#'   [varsel.vsel()]: Arguments passed to [varsel.refmodel()]. For
+#'   [varsel.refmodel()]: Arguments passed to the divergence minimizer (see
+#'   argument `div_minimizer` of [init_refmodel()] as well as section
+#'   "Draw-wise divergence minimizers" of [projpred-package]) when refitting
+#'   the submodels for the performance evaluation (if `refit_prj` is `TRUE`).
+#'   A named argument gives a warning if none of these functions
 #'   and none of the submodel fitters of \pkg{projpred} uses it (for example
 #'   a misspelled argument). An argument of [get_refmodel()],
 #'   [init_refmodel()] or [extend_family()] (for example `latent`) also gives
 #'   a warning if `object` has a reference model already. With a custom
 #'   `div_minimizer`, which can use any name, an unknown name gives a warning
-#'   only if it is close to the name of a known argument.
+#'   only if it is close to the name of a known argument. A name that matches
+#'   an argument of an internal function of \pkg{projpred} (exactly or as a
+#'   prefix) gives an error. This includes some arguments of submodel fitters,
+#'   for example `offset`.
 #'
 #' @details
 #'
@@ -288,7 +293,9 @@ varsel <- function(object, ...) {
 #' @rdname varsel
 #' @export
 varsel.default <- function(object, ...) {
-  stop_defunct_args("varsel()", args_search_control(), ...)
+  stop_defunct_args("varsel()", args_search_control(), ...names())
+  stop_internal_dots("varsel()", ...names(), "varsel", object,
+                     pass_args = names(formals(varsel.refmodel)))
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
@@ -297,8 +304,10 @@ varsel.default <- function(object, ...) {
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
-  return(do.call("varsel", c(list(quote(refmodel)),
-                             dots_after_refmodel(list(...)))))
+  return(do.call("varsel", c(
+    list(quote(refmodel)),
+    dots_after_refmodel(list(...), object, names(formals(varsel.refmodel)))
+  )))
 }
 
 #' @rdname varsel
@@ -356,7 +365,9 @@ varsel.refmodel <- function(
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
-  stop_defunct_args("varsel()", args_search_control(), ...)
+  stop_defunct_args("varsel()", args_search_control(), ...names())
+  stop_internal_dots("varsel()", ...names(), "varsel", object,
+                     fun_args = names(formals(varsel.refmodel)))
   warn_old_options()
   projpred_dots_checked <- check_dots_nms(
     "varsel()", ...names(), names(formals(varsel.refmodel)), object

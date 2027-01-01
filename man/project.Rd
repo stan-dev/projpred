@@ -78,8 +78,11 @@ value or a single numeric value work as well.}
 
 \item{...}{Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}} (if \code{\link[=get_refmodel]{get_refmodel()}} is
 actually used; see argument \code{object}) as well as to the divergence
-minimizer (if \code{refit_prj} is \code{TRUE}). A named argument that has no effect
-gives a warning (see argument \code{...} of \code{\link[=varsel]{varsel()}}).}
+minimizer (if \code{refit_prj} is \code{TRUE}; without the arguments that only
+\code{\link[=get_refmodel]{get_refmodel()}}, \code{\link[=init_refmodel]{init_refmodel()}} or \code{\link[=extend_family]{extend_family()}} use). A named
+argument that has no effect gives a warning, and a name that matches an
+argument of an internal function gives an error (see argument \code{...} of
+\code{\link[=varsel]{varsel()}}).}
 }
 \value{
 If the projection is performed onto a single submodel (i.e.,

@@ -60,7 +60,8 @@ to \code{\link[=cv_varsel.refmodel]{cv_varsel.refmodel()}}. For \code{\link[=cv_
 the divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}}
 as well as section "Draw-wise divergence minimizers" of \link{projpred-package})
 when refitting the submodels for the performance evaluation (if \code{refit_prj}
-is \code{TRUE}). A named argument that has no effect gives a warning (see
+is \code{TRUE}). A named argument that has no effect gives a warning, and a
+name that matches an argument of an internal function gives an error (see
 argument \code{...} of \code{\link[=varsel]{varsel()}}).}
 
 \item{cv_method}{The CV method, either \code{"LOO"} or \code{"kfold"}. In the \code{"LOO"}
