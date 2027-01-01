@@ -2323,10 +2323,14 @@ warn_unused_nms <- function(fun, fun_args, nms, strict = TRUE,
 # reach the internal functions and the submodel fitters: `formula` and `data`
 # collide with the arguments of the fitters, and R matches `newdata` of
 # brms::get_refmodel.brmsfit() to an argument of perf_eval(). Only exact names
-# are removed, not prefixes.
-dots_after_refmodel <- function(dots, object) {
+# are removed, not prefixes. An argument of a get_refmodel() method or of
+# extend_family() that is also an argument of the next function (`next_args`)
+# stays; an argument of init_refmodel() (for example `cvfits`) does not.
+dots_after_refmodel <- function(dots, object, next_args = character()) {
   nms <- names(dots) %||% rep("", length(dots))
-  return(dots[!nms %in% refmodel_args(object)])
+  args_ref <- c(names(formals(init_refmodel)),
+                setdiff(refmodel_args(object), next_args))
+  return(dots[!nms %in% setdiff(args_ref, c("object", "..."))])
 }
 
 # The check of the names in `...` for proj_linpred() and proj_predict(): for an

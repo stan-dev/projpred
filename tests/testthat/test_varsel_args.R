@@ -1102,6 +1102,10 @@ test_that(paste(
     function(object, newdata = NULL, ...) init_refmodel(unclass(object), ...),
     envir = asNamespace("projpred")
   )
+  withr::defer(rm(
+    "get_refmodel.projpred_tst_dots",
+    envir = asNamespace("projpred")[[".__S3MethodsTable__."]]
+  ))
   run <- function(fun, ...) {
     do.call(fun, c(list(fit_cls, nclusters = 2, nterms_max = 1, verbose = 0,
                         seed = 1, ...), p$args_ref))
@@ -1111,13 +1115,11 @@ test_that(paste(
   expect_identical(dots_warns(vs <- run("varsel", newdata = newdata)),
                    character())
   expect_equal(vs$summaries, run("varsel")$summaries)
+  # (With the LOO validated search, perf_eval() uses `newdata_test`.)
   cvvs <- NULL
-  expect_identical(
-    dots_warns(cvvs <- run("cv_varsel", newdata = newdata,
-                           validate_search = FALSE)),
-    character()
-  )
-  cvvs_ref <- suppressWarnings(run("cv_varsel", validate_search = FALSE))
+  expect_identical(dots_warns(cvvs <- run("cv_varsel", newdata = newdata)),
+                   character())
+  cvvs_ref <- suppressWarnings(run("cv_varsel"))
   expect_equal(cvvs$summaries, cvvs_ref$summaries)
 })
 

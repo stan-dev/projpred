@@ -139,8 +139,10 @@
 #'   `!is.null(nclusters_pred)`) and for drawing new group-level effects when
 #'   predicting from a multilevel submodel.
 #' @param ... For [varsel.default()]: Arguments passed to [get_refmodel()] as
-#'   well as to [varsel.refmodel()]. For [varsel.vsel()]: Arguments passed to
-#'   [varsel.refmodel()]. For [varsel.refmodel()]: Arguments passed to the
+#'   well as to [varsel.refmodel()] (without the arguments of [get_refmodel()],
+#'   [init_refmodel()] and [extend_family()]). For [varsel.vsel()]: Arguments
+#'   passed to [varsel.refmodel()]. For [varsel.refmodel()]: Arguments passed
+#'   to the
 #'   divergence minimizer (see argument `div_minimizer` of [init_refmodel()] as
 #'   well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
@@ -152,7 +154,8 @@
 #'   `div_minimizer`, which can use any name, an unknown name gives a warning
 #'   only if it is close to the name of a known argument. A name that matches
 #'   an argument of an internal function of \pkg{projpred} (exactly or as a
-#'   prefix) gives an error.
+#'   prefix) gives an error. This includes some arguments of submodel fitters,
+#'   for example `offset`.
 #'
 #' @details
 #'
@@ -301,8 +304,10 @@ varsel.default <- function(object, ...) {
   )
   refmodel <- with_error_call(get_refmodel(object, ...),
                               from = c("get_refmodel", "init_refmodel"))
-  return(do.call("varsel", c(list(quote(refmodel)),
-                             dots_after_refmodel(list(...), object))))
+  return(do.call("varsel", c(
+    list(quote(refmodel)),
+    dots_after_refmodel(list(...), object, names(formals(varsel.refmodel)))
+  )))
 }
 
 #' @rdname varsel

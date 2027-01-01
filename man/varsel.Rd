@@ -39,8 +39,10 @@ varsel(object, ...)
 \code{\link[=get_refmodel]{get_refmodel()}}.}
 
 \item{...}{For \code{\link[=varsel.default]{varsel.default()}}: Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}} as
-well as to \code{\link[=varsel.refmodel]{varsel.refmodel()}}. For \code{\link[=varsel.vsel]{varsel.vsel()}}: Arguments passed to
-\code{\link[=varsel.refmodel]{varsel.refmodel()}}. For \code{\link[=varsel.refmodel]{varsel.refmodel()}}: Arguments passed to the
+well as to \code{\link[=varsel.refmodel]{varsel.refmodel()}} (without the arguments of \code{\link[=get_refmodel]{get_refmodel()}},
+\code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=extend_family]{extend_family()}}). For \code{\link[=varsel.vsel]{varsel.vsel()}}: Arguments
+passed to \code{\link[=varsel.refmodel]{varsel.refmodel()}}. For \code{\link[=varsel.refmodel]{varsel.refmodel()}}: Arguments passed
+to the
 divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}} as
 well as section "Draw-wise divergence minimizers" of \link{projpred-package})
 when refitting the submodels for the performance evaluation (if \code{refit_prj}
@@ -52,7 +54,8 @@ a warning if \code{object} has a reference model already. With a custom
 \code{div_minimizer}, which can use any name, an unknown name gives a warning
 only if it is close to the name of a known argument. A name that matches
 an argument of an internal function of \pkg{projpred} (exactly or as a
-prefix) gives an error.}
+prefix) gives an error. This includes some arguments of submodel fitters,
+for example \code{offset}.}
 
 \item{d_test}{A \code{list} of the structure outlined in section "Argument
 \code{d_test}" below, providing test data for evaluating the predictive
