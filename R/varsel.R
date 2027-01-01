@@ -139,14 +139,14 @@
 #'   `!is.null(nclusters_pred)`) and for drawing new group-level effects when
 #'   predicting from a multilevel submodel.
 #' @param ... For [varsel.default()]: Arguments passed to [get_refmodel()] as
-#'   well as to [varsel.refmodel()] (without the arguments of [get_refmodel()],
-#'   [init_refmodel()] and [extend_family()]). For [varsel.vsel()]: Arguments
-#'   passed to [varsel.refmodel()]. For [varsel.refmodel()]: Arguments passed
-#'   to the
-#'   divergence minimizer (see argument `div_minimizer` of [init_refmodel()] as
-#'   well as section "Draw-wise divergence minimizers" of [projpred-package])
-#'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`). A named argument gives a warning if none of these functions
+#'   well as to [varsel.refmodel()] (without the arguments that only
+#'   [get_refmodel()], [init_refmodel()] or [extend_family()] use). For
+#'   [varsel.vsel()]: Arguments passed to [varsel.refmodel()]. For
+#'   [varsel.refmodel()]: Arguments passed to the divergence minimizer (see
+#'   argument `div_minimizer` of [init_refmodel()] as well as section
+#'   "Draw-wise divergence minimizers" of [projpred-package]) when refitting
+#'   the submodels for the performance evaluation (if `refit_prj` is `TRUE`).
+#'   A named argument gives a warning if none of these functions
 #'   and none of the submodel fitters of \pkg{projpred} uses it (for example
 #'   a misspelled argument). An argument of [get_refmodel()],
 #'   [init_refmodel()] or [extend_family()] (for example `latent`) also gives

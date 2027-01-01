@@ -58,9 +58,11 @@
 #'   value or a single numeric value work as well.
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
-#'   minimizer (if `refit_prj` is `TRUE`). A named argument that has no effect
-#'   gives a warning, and a name that matches an argument of an internal
-#'   function gives an error (see argument `...` of [varsel()]).
+#'   minimizer (if `refit_prj` is `TRUE`; without the arguments that only
+#'   [get_refmodel()], [init_refmodel()] or [extend_family()] use). A named
+#'   argument that has no effect gives a warning, and a name that matches an
+#'   argument of an internal function gives an error (see argument `...` of
+#'   [varsel()]).
 #'
 #' @details Arguments `ndraws` and `nclusters` are automatically truncated at
 #'   the number of posterior draws in the reference model (which is `1` for

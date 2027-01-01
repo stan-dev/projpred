@@ -39,14 +39,14 @@ varsel(object, ...)
 \code{\link[=get_refmodel]{get_refmodel()}}.}
 
 \item{...}{For \code{\link[=varsel.default]{varsel.default()}}: Arguments passed to \code{\link[=get_refmodel]{get_refmodel()}} as
-well as to \code{\link[=varsel.refmodel]{varsel.refmodel()}} (without the arguments of \code{\link[=get_refmodel]{get_refmodel()}},
-\code{\link[=init_refmodel]{init_refmodel()}} and \code{\link[=extend_family]{extend_family()}}). For \code{\link[=varsel.vsel]{varsel.vsel()}}: Arguments
-passed to \code{\link[=varsel.refmodel]{varsel.refmodel()}}. For \code{\link[=varsel.refmodel]{varsel.refmodel()}}: Arguments passed
-to the
-divergence minimizer (see argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}} as
-well as section "Draw-wise divergence minimizers" of \link{projpred-package})
-when refitting the submodels for the performance evaluation (if \code{refit_prj}
-is \code{TRUE}). A named argument gives a warning if none of these functions
+well as to \code{\link[=varsel.refmodel]{varsel.refmodel()}} (without the arguments that only
+\code{\link[=get_refmodel]{get_refmodel()}}, \code{\link[=init_refmodel]{init_refmodel()}} or \code{\link[=extend_family]{extend_family()}} use). For
+\code{\link[=varsel.vsel]{varsel.vsel()}}: Arguments passed to \code{\link[=varsel.refmodel]{varsel.refmodel()}}. For
+\code{\link[=varsel.refmodel]{varsel.refmodel()}}: Arguments passed to the divergence minimizer (see
+argument \code{div_minimizer} of \code{\link[=init_refmodel]{init_refmodel()}} as well as section
+"Draw-wise divergence minimizers" of \link{projpred-package}) when refitting
+the submodels for the performance evaluation (if \code{refit_prj} is \code{TRUE}).
+A named argument gives a warning if none of these functions
 and none of the submodel fitters of \pkg{projpred} uses it (for example
 a misspelled argument). An argument of \code{\link[=get_refmodel]{get_refmodel()}},
 \code{\link[=init_refmodel]{init_refmodel()}} or \code{\link[=extend_family]{extend_family()}} (for example \code{latent}) also gives
