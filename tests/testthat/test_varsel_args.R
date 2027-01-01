@@ -181,10 +181,12 @@ test_that("the methods warn about unused or misspelled arguments", {
     "varsel() ignores `nclusters_prd` (did you mean `nclusters_pred`?).",
     fixed = TRUE
   )
-  expect_warning(
+  # (`k` is the name of an argument of an internal function.)
+  expect_error(
     cv_varsel(ref, validate_search = FALSE, nclusters = 2, nterms_max = 1,
               k = 2, verbose = 0),
-    "cv_varsel() ignores `k` (did you mean `K`?).", fixed = TRUE
+    "cv_varsel() does not accept `k` in `...` (did you mean `K`?)",
+    fixed = TRUE
   )
   expect_warning(project(vs, nterms = 1, ndrws = 5, verbose = 0),
                  "`ndrws` (did you mean `ndraws`?)", fixed = TRUE)
@@ -491,9 +493,9 @@ test_that("a name in `...` that no function uses gives one warning (fit)", {
   )
   # A prefix that R cannot match, because the call also has the full names:
   expect_identical(
-    dots_warns(with_fit("varsel", nclust = 5, nclusters = 2,
-                        nclusters_pred = 2, nterms_max = 1, verbose = 0)),
-    "varsel() ignores `nclust`."
+    dots_warns(with_fit("varsel", d_t = NULL, d_test = NULL, nclusters = 2,
+                        nterms_max = 1, verbose = 0)),
+    "varsel() ignores `d_t`."
   )
   # A prefix of an argument of the fitter callbacks:
   expect_identical(
@@ -622,9 +624,9 @@ test_that(paste(
   )
   expect_length(ranking(vs1)$fulldata, 1)
   expect_identical(
-    dots_warns(varsel(ref, nclust = 5, nclusters = 2, nclusters_pred = 2,
+    dots_warns(varsel(ref, d_t = NULL, d_test = NULL, nclusters = 2,
                       nterms_max = 1, verbose = 0)),
-    "varsel() ignores `nclust`."
+    "varsel() ignores `d_t`."
   )
   # Arguments of the submodel fitters through cv_varsel.vsel():
   expect_identical(
@@ -812,6 +814,203 @@ test_that("the names in `...` are checked for rstanarm and brms fits", {
       expect_true(refm$family$for_augdat, info = tstsetup)
     }
   }
+})
+
+# Names in `...` that match arguments of internal functions ----------------
+
+test_that("internal_dots_funs() has the internal functions that get `...`", {
+  # Applies `visit` to each call in the body of function `fun`:
+  walk_calls <- function(fun, visit) {
+    walk <- function(expr) {
+      if (!is.call(expr)) {
+        return(invisible(NULL))
+      }
+      visit(expr)
+      for (i in seq_along(expr)) {
+        if (is.call(expr[[i]])) walk(expr[[i]])
+      }
+    }
+    walk(body(fun))
+  }
+  # The names of the functions that `fun` calls with `...` as an argument:
+  dots_callees <- function(fun) {
+    res <- character()
+    walk_calls(fun, function(expr) {
+      if (is.name(expr[[1]]) && "..." %in% as.character(expr)[-1]) {
+        res <<- c(res, as.character(expr[[1]]))
+      }
+    })
+    unique(res)
+  }
+  # The names of the arguments of the closure `nm` that `fun` defines:
+  closure_args <- function(fun, nm) {
+    res <- NULL
+    walk_calls(fun, function(expr) {
+      if (identical(expr[[1]], as.name("<-")) &&
+          identical(expr[[2]], as.name(nm)) && is.call(expr[[3]]) &&
+          identical(expr[[3]][[1]], as.name("function"))) {
+        res <<- c(res, names(expr[[3]][[2]]))
+      }
+    })
+    unique(res)
+  }
+  # Closures of the internal functions, list() (`...` as data), and
+  # get_refmodel() (it does not pass `...` to an internal function):
+  ok <- c("fetch_submodl", "eval_fd", "one_obs", "one_fold", "list",
+          "get_refmodel")
+  starts <- c(varsel = "varsel.refmodel", cv_varsel = "cv_varsel.refmodel",
+              project = "project")
+  for (path in names(starts)) {
+    funs <- internal_dots_funs(path)
+    callees <- unique(unlist(lapply(c(starts[[path]], funs), function(nm) {
+      dots_callees(get(nm, mode = "function"))
+    })))
+    expect_identical(setdiff(callees, c(funs, ok)), character(), info = path)
+    args_int <- internal_dots_args(path)
+    expect_true(all(c("nterms", "reweighting_args", "search_control",
+                      "size_j", "projpred_var") %in% args_int), info = path)
+    # Arguments that `...` can set:
+    expect_false(any(c("...", "throw_warn_sdivmin", "do_check_conv", "regul",
+                       "weights") %in% args_int), info = path)
+  }
+  # The arguments of the closures that get `...`:
+  expect_identical(closure_args(perf_eval, "fetch_submodl"), c("size_j", "..."))
+  args_obs <- closure_args(loo_varsel, "one_obs")
+  expect_identical(args_obs,
+                   c("run_index", "lw_i", "rk", "verbose_obs", "..."))
+  args_fold <- closure_args(kfold_varsel, "one_fold")
+  expect_identical(args_fold, c("fold", "rk", "k", "verbose_fold", "..."))
+  expect_identical(closure_args(loo_varsel, "eval_fd"), "...")
+  expect_true(all(setdiff(c(args_obs, args_fold), "...") %in%
+                    internal_dots_args("cv_varsel")))
+  # The arguments of .select() are not on the path of project():
+  expect_false("method" %in% internal_dots_args("project"))
+})
+
+test_that(paste(
+  "a name in `...` that matches an argument of an internal function gives",
+  "an error"
+), {
+  withr::local_options(projpred.mssg_ndraws = FALSE, projpred.warn_psis = FALSE)
+  p <- refm_args(parts = TRUE)
+  ref <- refm_args()
+  vs <- varsel(ref, nclusters = 2, nterms_max = 2, verbose = 0)
+  prj <- project(vs, nterms = 1, verbose = 0)
+  with_fit <- function(fun, ...) {
+    do.call(fun, c(list(p$fit, ...), p$args_ref))
+  }
+  # The message of the error of `expr`:
+  err_msg <- function(expr) {
+    gsub("[[:space:]]+", " ",
+         conditionMessage(tryCatch(expr, error = identity)))
+  }
+  msg_int <- function(fun, nm, args = nm) {
+    paste0(fun, " does not accept `", nm, "` in `...`, because the name ",
+           "matches the argument", if (length(args) > 1) "s", " ",
+           paste0("`", args, "`", collapse = ", "),
+           " of an internal function of projpred.")
+  }
+  # R cannot match `nterms` to `nterms_max`, because the call has
+  # `nterms_max`. Without the error, perf_eval() takes `nterms`:
+  expect_identical(
+    err_msg(varsel(ref, nterms_max = 1, nterms = 2, nclusters = 2,
+                   verbose = 0)),
+    msg_int("varsel()", "nterms")
+  )
+  expect_identical(
+    err_msg(with_fit("varsel", nterms_max = 1, nterms = 2, nclusters = 2,
+                     verbose = 0)),
+    msg_int("varsel()", "nterms")
+  )
+  expect_identical(
+    err_msg(cv_varsel(ref, reweighting_args = list(), validate_search = FALSE,
+                      nclusters = 2, nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", "reweighting_args")
+  )
+  expect_identical(
+    err_msg(with_fit("cv_varsel", reweighting_args = list(),
+                     validate_search = FALSE, nclusters = 2, nterms_max = 1,
+                     verbose = 0)),
+    msg_int("cv_varsel()", "reweighting_args")
+  )
+  # A prefix of an argument of an internal function:
+  expect_identical(
+    err_msg(cv_varsel(ref, y_t = 1, validate_search = FALSE, nclusters = 2,
+                      nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", "y_t", "y_test")
+  )
+  expect_identical(
+    err_msg(varsel(ref, nclust = 5, nclusters = 2, nclusters_pred = 2,
+                   nterms_max = 1, verbose = 0)),
+    msg_int("varsel()", "nclust", "nclusters")
+  )
+  expect_identical(
+    err_msg(cv_varsel(ref, nclust = 5, nclusters = 2, nclusters_pred = 2,
+                      validate_search = FALSE, nterms_max = 1, verbose = 0)),
+    msg_int("cv_varsel()", "nclust", c("nclusters", "nclusters_pred"))
+  )
+  # An argument that proj_to_submodl() sets for the divergence minimizer:
+  expect_identical(
+    err_msg(varsel(ref, projpred_var = 1, nclusters = 2, nterms_max = 1,
+                   verbose = 0)),
+    msg_int("varsel()", "projpred_var")
+  )
+  # project() and the prediction functions:
+  expect_identical(
+    err_msg(project(ref, return_preds = TRUE, predictor_terms = "x1",
+                    verbose = 0)),
+    msg_int("project()", "return_preds")
+  )
+  expect_identical(
+    err_msg(with_fit("project", return_preds = TRUE, predictor_terms = "x1",
+                     verbose = 0)),
+    msg_int("project()", "return_preds")
+  )
+  expect_identical(
+    err_msg(proj_linpred(ref, return_preds = TRUE, predictor_terms = "x1",
+                         verbose = 0)),
+    msg_int("proj_linpred()", "return_preds")
+  )
+  expect_identical(
+    err_msg(proj_predict(vs, return_preds = TRUE, nterms = 1, verbose = 0,
+                         .seed = 1)),
+    msg_int("proj_predict()", "return_preds")
+  )
+  # The arguments of .select() are not on the path of project(), so a fitter
+  # argument with the name of one of them gives no error and no warning:
+  expect_identical(
+    dots_warns(project(ref, method = "x", predictor_terms = "x1",
+                       verbose = 0)),
+    character()
+  )
+  # A fitter argument that is a prefix of an argument of an internal function
+  # (`fit` of mgcv::gam(), `fit_idx`):
+  expect_identical(
+    dots_warns(varsel(ref, fit = TRUE, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    character()
+  )
+  # The functions that check `...` do not match a name to their own
+  # arguments (`fun`):
+  expect_identical(
+    dots_warns(varsel(ref, fun = 1, nclusters = 2, nterms_max = 1,
+                      verbose = 0)),
+    "varsel() ignores `fun`."
+  )
+  expect_identical(
+    dots_warns(do.call("cv_varsel", c(
+      list(p$fit, fun = 1, validate_search = FALSE, nclusters = 2,
+           nterms_max = 1, verbose = 0),
+      p$args_ref
+    ))),
+    "cv_varsel() ignores `fun`."
+  )
+  expect_identical(
+    dots_warns(proj_linpred(vs, fun = 1, nterms = 1, verbose = 0)),
+    "proj_linpred() ignores `fun`."
+  )
+  expect_identical(dots_warns(proj_linpred(prj, fun = 1)),
+                   "proj_linpred() ignores `fun`.")
 })
 
 # Defunct functions, arguments and options --------------------------------

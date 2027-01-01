@@ -82,7 +82,8 @@
 #'   the divergence minimizer (see argument `div_minimizer` of [init_refmodel()]
 #'   as well as section "Draw-wise divergence minimizers" of [projpred-package])
 #'   when refitting the submodels for the performance evaluation (if `refit_prj`
-#'   is `TRUE`). A named argument that has no effect gives a warning (see
+#'   is `TRUE`). A named argument that has no effect gives a warning, and a
+#'   name that matches an argument of an internal function gives an error (see
 #'   argument `...` of [varsel()]).
 #'
 #' @inherit varsel details return
@@ -263,7 +264,9 @@ cv_varsel <- function(object, ...) {
 #' @rdname cv_varsel
 #' @export
 cv_varsel.default <- function(object, ...) {
-  stop_defunct_args("cv_varsel()", args_search_control(), ...)
+  stop_defunct_args("cv_varsel()", args_search_control(), ...names())
+  stop_internal_dots("cv_varsel()", ...names(), "cv_varsel", object,
+                     pass_args = names(formals(cv_varsel.refmodel)))
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
@@ -404,7 +407,9 @@ cv_varsel.refmodel <- function(
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
-  stop_defunct_args("cv_varsel()", args_search_control(), ...)
+  stop_defunct_args("cv_varsel()", args_search_control(), ...names())
+  stop_internal_dots("cv_varsel()", ...names(), "cv_varsel", object,
+                     fun_args = names(formals(cv_varsel.refmodel)))
   warn_old_options()
   projpred_dots_checked <- check_dots_nms(
     "cv_varsel()", ...names(), names(formals(cv_varsel.refmodel)), object

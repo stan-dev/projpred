@@ -50,7 +50,9 @@ a misspelled argument). An argument of \code{\link[=get_refmodel]{get_refmodel()
 \code{\link[=init_refmodel]{init_refmodel()}} or \code{\link[=extend_family]{extend_family()}} (for example \code{latent}) also gives
 a warning if \code{object} has a reference model already. With a custom
 \code{div_minimizer}, which can use any name, an unknown name gives a warning
-only if it is close to the name of a known argument.}
+only if it is close to the name of a known argument. A name that matches
+an argument of an internal function of \pkg{projpred} (exactly or as a
+prefix) gives an error.}
 
 \item{d_test}{A \code{list} of the structure outlined in section "Argument
 \code{d_test}" below, providing test data for evaluating the predictive

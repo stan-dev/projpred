@@ -150,7 +150,9 @@
 #'   [init_refmodel()] or [extend_family()] (for example `latent`) also gives
 #'   a warning if `object` has a reference model already. With a custom
 #'   `div_minimizer`, which can use any name, an unknown name gives a warning
-#'   only if it is close to the name of a known argument.
+#'   only if it is close to the name of a known argument. A name that matches
+#'   an argument of an internal function of \pkg{projpred} (exactly or as a
+#'   prefix) gives an error.
 #'
 #' @details
 #'
@@ -288,7 +290,9 @@ varsel <- function(object, ...) {
 #' @rdname varsel
 #' @export
 varsel.default <- function(object, ...) {
-  stop_defunct_args("varsel()", args_search_control(), ...)
+  stop_defunct_args("varsel()", args_search_control(), ...names())
+  stop_internal_dots("varsel()", ...names(), "varsel", object,
+                     pass_args = names(formals(varsel.refmodel)))
   # (The functions called below do not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_nms(
@@ -356,7 +360,9 @@ varsel.refmodel <- function(
   # A new record of the fallbacks of the monotonic projection (see
   # mo_smooth_fallback()):
   mo_fallback_message(start = TRUE)
-  stop_defunct_args("varsel()", args_search_control(), ...)
+  stop_defunct_args("varsel()", args_search_control(), ...names())
+  stop_internal_dots("varsel()", ...names(), "varsel", object,
+                     fun_args = names(formals(varsel.refmodel)))
   warn_old_options()
   projpred_dots_checked <- check_dots_nms(
     "varsel()", ...names(), names(formals(varsel.refmodel)), object

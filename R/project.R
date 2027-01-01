@@ -59,7 +59,8 @@
 #' @param ... Arguments passed to [get_refmodel()] (if [get_refmodel()] is
 #'   actually used; see argument `object`) as well as to the divergence
 #'   minimizer (if `refit_prj` is `TRUE`). A named argument that has no effect
-#'   gives a warning (see argument `...` of [varsel()]).
+#'   gives a warning, and a name that matches an argument of an internal
+#'   function gives an error (see argument `...` of [varsel()]).
 #'
 #' @details Arguments `ndraws` and `nclusters` are automatically truncated at
 #'   the number of posterior draws in the reference model (which is `1` for
@@ -185,7 +186,9 @@ project <- function(
   mo_fallback_message(start = TRUE)
   # Parse input -------------------------------------------------------------
 
-  stop_defunct_args("project()", args_defunct_project(), ...)
+  stop_defunct_args("project()", args_defunct_project(), ...names())
+  stop_internal_dots("project()", ...names(), "project", object,
+                     fun_args = names(formals(project)))
   prd_trms_given <- !is.null(predictor_terms)
 
   if (!is.null(predictor_terms) && !is.character(predictor_terms)) {

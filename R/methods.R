@@ -361,7 +361,8 @@ proj_linpred <- function(object, newdata = NULL, offsetnew = NULL,
                          return_draws_matrix = FALSE, .seed = NA, ...) {
   # (project() does not check the names in `...` again, see dots_checked().)
   projpred_dots_checked <- check_dots_pred(
-    "proj_linpred()", names(formals(proj_linpred)), object, ...
+    "proj_linpred()", names(formals(proj_linpred)), object, ...names(),
+    ...length()
   )
   check_filter_nterms(filter_nterms)
   rlang::check_bool(transform)
@@ -618,7 +619,8 @@ proj_predict <- function(object, newdata = NULL, offsetnew = NULL,
                          .seed = NA, resp_oscale = TRUE, ...) {
   # (project() does not check the names in `...` again, see dots_checked().)
   projpred_dots_checked <- check_dots_pred(
-    "proj_predict()", names(formals(proj_predict)), object, ...
+    "proj_predict()", names(formals(proj_predict)), object, ...names(),
+    ...length()
   )
   check_filter_nterms(filter_nterms)
   rlang::check_number_whole(nresample_clusters, min = 1)
@@ -658,7 +660,8 @@ proj_epred <- function(object, newdata = NULL, offsetnew = NULL,
   # (proj_linpred() does not check the names in `...` again, see
   # dots_checked().)
   projpred_dots_checked <- check_dots_pred(
-    "proj_epred()", names(formals(proj_epred)), object, ...
+    "proj_epred()", names(formals(proj_epred)), object, ...names(),
+    ...length()
   )
   out <- with_error_call(proj_linpred(
     object = object, newdata = newdata,
