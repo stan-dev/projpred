@@ -1084,6 +1084,11 @@ test_that(paste(
   )
   expect_identical(dots_warns(proj_linpred(prj, fun = 1)),
                    "proj_linpred() ignores `fun`.")
+  # With such a name, the check for the removed arguments still runs:
+  expect_error(
+    suppressWarnings(varsel(ref, fun = 1, nlambda = 5, verbose = 0)),
+    "Argument `nlambda` of varsel\\(\\) was removed"
+  )
 })
 
 test_that(paste(
